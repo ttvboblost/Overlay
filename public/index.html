@@ -726,7 +726,8 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
     output.setAttribute("aria-label", scene ? scene.name : "Overlay");
   }
 
-  function connect() {
+  async function connect() {
+    if(mode==="studio"){try{const check=await fetch("/api/auth/session",{cache:"no-store",credentials:"same-origin"});const auth=await check.json();if(!check.ok||!auth.authenticated){document.getElementById("loginScreen").hidden=false;return;}}catch{document.getElementById("connection").textContent="Falha ao validar login";return;}}
     if (mode === "studio") { studio.classList.remove("hidden"); document.getElementById("connection").textContent = "Conectando ao servidor…"; }
     ws = new WebSocket(wsProtocol + "//" + location.host + "/ws/" + encodeURIComponent(key) + "?type=" + mode);
     ws.binaryType="arraybuffer";
