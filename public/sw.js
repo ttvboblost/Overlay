@@ -1,7 +1,6 @@
-const CACHE_NAME = "bob-lost-studio-pwa-v25";
+const CACHE_NAME = "bob-lost-studio-pwa-v26";
 const APP_SHELL = ["/", "/manifest.webmanifest", "/icon.svg", "/scene-editor.html"];
 
-// O usuário escolhe quando aplicar uma atualização já baixada.
 self.addEventListener("message", event => {
   if (event.data && event.data.type === "SKIP_WAITING") self.skipWaiting();
 });
@@ -9,13 +8,12 @@ self.addEventListener("message", event => {
 self.addEventListener("install", event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_NAME);
-    // Baixa novamente o app e o editor novo, sem reutilizar respostas antigas do cache HTTP.
-    await Promise.all(APP_SHELL.map(async url => {
+    // Um recurso secundário indisponível não pode impedir a atualização do app inteiro.
+    await Promise.allSettled(APP_SHELL.map(async url => {
       const response = await fetch(new Request(url, { cache: "reload" }));
       if (!response.ok) throw new Error("Falha ao atualizar " + url);
       await cache.put(url, response);
     }));
-    // Aplica a nova versão automaticamente em todos os clientes deste aparelho.
     await self.skipWaiting();
   })());
 });
@@ -33,7 +31,6 @@ self.addEventListener("fetch", event => {
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== self.location.origin || url.pathname.startsWith("/ws/")) return;
 
-  // Navegações tentam sempre a versão atual do servidor primeiro.
   if (request.mode === "navigate") {
     event.respondWith(
       fetch(request).then(response => {
