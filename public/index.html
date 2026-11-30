@@ -683,7 +683,8 @@
       el.style.width = layer.width + "%"; el.style.height = layer.height + "%";
       if (layer.type === "text") el.textContent = layer.text;
       else if(layer.type==="camera"){el.autoplay=true;el.muted=true;el.playsInline=true;el.style.objectFit="cover";if(layer.mirror)el.style.transform="scaleX(-1)";let stream=outputCameraStreams.get(layer.id);if(stream)el.srcObject=stream;else if(navigator.mediaDevices?.getUserMedia){navigator.mediaDevices.getUserMedia({video:layer.cameraDeviceId?{deviceId:{exact:layer.cameraDeviceId}}:{facingMode:"user"},audio:false}).then(st=>{outputCameraStreams.set(layer.id,st);if(el.isConnected){el.srcObject=st;el.play().catch(()=>{});}}).catch(err=>console.warn("Native camera unavailable in output:",err));}}
-      else if (layer.type === "image" && validImageSource(layer.src)) { el.src = layer.src; el.alt = layer.name || "Imagem/GIF"; el.loading = "eager"; el.decoding = "async"; el.draggable = false; }\n      else if (layer.type === "iframe" && validHttps(layer.src)) { el.src = layer.src; el.allow = "autoplay; fullscreen; picture-in-picture"; el.allowFullscreen = true; }
+      else if (layer.type === "image" && validImageSource(layer.src)) { el.src = layer.src; el.alt = layer.name || "Imagem/GIF"; el.loading = "eager"; el.decoding = "async"; el.draggable = false; }
+      else if (layer.type === "iframe" && validHttps(layer.src)) { el.src = layer.src; el.allow = "autoplay; fullscreen; picture-in-picture"; el.allowFullscreen = true; }
       else return;
       outputCanvas.appendChild(el);
     });
