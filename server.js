@@ -150,8 +150,11 @@ wss.on("connection",ws=>{
   const next=previous.catch(()=>{}).then(async()=>{
    await ready;
    const state=sanitizeState(incoming);
+   // Publica a cena imediatamente; a gravação na nuvem não pode bloquear o output.
+   rooms.set(key,state);
+   broadcast(key);
    await savePersistentState(key,state);
-   rooms.set(key,state);broadcast(key);send(ws,{type:"saved",updatedAt:state.updatedAt});
+   send(ws,{type:"saved",updatedAt:state.updatedAt});
   });
   updateQueues.set(key,next);
   next.catch(error=>{console.error("Persistent save error:",error.message);send(ws,{type:"error",error:"save_failed"});}).finally(()=>{if(updateQueues.get(key)===next)updateQueues.delete(key);});
