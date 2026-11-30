@@ -359,6 +359,14 @@
   const syncUrl = "https://wxhmdvbsktdtdtzeweru.supabase.co/functions/v1/studio-sync";
   const assetPublicBase = "https://wxhmdvbsktdtdtzeweru.supabase.co/storage/v1/object/public/studio-assets/";
 
+
+  let stingerAudioBuffer=null,stingerAudioUrl=null,sceneTransitionBusy=false;
+  function stingerConfig(){return{type:document.getElementById("stingerType")?.value||"slide",duration:Math.max(200,Math.min(5000,Number(document.getElementById("stingerDuration")?.value)||800)),cut:Math.max(10,Math.min(90,Number(document.getElementById("stingerCut")?.value)||50)),volume:Math.max(0,Math.min(1,Number(document.getElementById("stingerVolume")?.value)||0))};}
+  function playStingerSound(){const cfg=stingerConfig();if(stingerAudioUrl){const a=new Audio(stingerAudioUrl);a.volume=cfg.volume;a.play().catch(()=>{});return;}try{const C=window.AudioContext||window.webkitAudioContext;if(!C)return;const ctx=new C(),osc=ctx.createOscillator(),gain=ctx.createGain();osc.type="sawtooth";osc.frequency.setValueAtTime(620,ctx.currentTime);osc.frequency.exponentialRampToValueAtTime(95,ctx.currentTime+.42);gain.gain.setValueAtTime(.0001,ctx.currentTime);gain.gain.linearRampToValueAtTime(.22*cfg.volume,ctx.currentTime+.025);gain.gain.exponentialRampToValueAtTime(.0001,ctx.currentTime+.48);osc.connect(gain);gain.connect(ctx.destination);osc.start();osc.stop(ctx.currentTime+.5);osc.onended=()=>ctx.close();}catch(e){console.warn("Stinger audio unavailable",e);}}
+  function runStinger(nextSceneId,commitScene=true){if(sceneTransitionBusy||!nextSceneId||nextSceneId===state.currentScene)return;sceneTransitionBusy=true;const cfg=stingerConfig(),overlay=document.getElementById("sceneTransitionOverlay");overlay.className="";overlay.classList.add("run",cfg.type);overlay.style.setProperty("--stinger-duration",cfg.duration+"ms");let dyn=document.getElementById("stingerDynamicKeyframes");if(!dyn){dyn=document.createElement("style");dyn.id="stingerDynamicKeyframes";document.head.append(dyn);}const c=cfg.cut;dyn.textContent="@keyframes stingerSlide{0%{transform:translateX(-110%)}"+c+"%{transform:translateX(0)}"+(c+2)+"%{transform:translateX(0)}100%{transform:translateX(110%)}}@keyframes stingerWipe{0%{clip-path:inset(0 100% 0 0)}"+c+"%{clip-path:inset(0)}"+(c+2)+"%{clip-path:inset(0)}100%{clip-path:inset(0 0 0 100%)}}";playStingerSound();const cutTimer=setTimeout(()=>{if(commitScene){state.currentScene=nextSceneId;send();renderStudio();}},cfg.duration*c/100);setTimeout(()=>{clearTimeout(cutTimer);overlay.className="";sceneTransitionBusy=false;},cfg.duration+40);}
+  function switchSceneWithTransition(id){if(sceneTransitionBusy||!state.scenes.some(x=>x.id===id))return;runStinger(id,true);}
+  document.getElementById("stingerAudio")?.addEventListener("change",e=>{const file=e.target.files?.[0];if(!file)return;if(stingerAudioUrl)URL.revokeObjectURL(stingerAudioUrl);stingerAudioUrl=URL.createObjectURL(file);document.getElementById("stingerStatus").textContent="Áudio carregado: "+file.name;});
+  document.getElementById("testStinger")?.addEventListener("click",()=>runStinger(state.currentScene,false));
   function renderStudio() {
     if(state.scenes.length&&!state.scenes.some(scene=>scene.id===state.currentScene)){state.currentScene=state.scenes[0].id;send();}
     studio.classList.remove("hidden");
@@ -378,7 +386,7 @@
       const button = document.createElement("button");
       button.className = "scene" + (state.currentScene === scene.id ? " active" : "");
       button.textContent = scene.name;
-      button.onclick = () => { state.currentScene = scene.id; send(); renderStudio(); };
+      button.onclick = () => switchSceneWithTransition(scene.id);
       scenes.appendChild(button);
     });
     ["duplicateScene","renameScene","deleteScene","addCurrentToDeck"].forEach(id => {
@@ -392,7 +400,7 @@
     deck.forEach((sceneId,index)=>{
       const scene=state.scenes.find(item=>item.id===sceneId);
       const wrap=document.createElement("div");wrap.className="deck-button"+(state.currentScene===sceneId?" active":"");
-      const activate=document.createElement("button");activate.className="deck-main";activate.textContent=scene.name;activate.onclick=()=>{state.currentScene=sceneId;send();renderStudio();};
+      const activate=document.createElement("button");activate.className="deck-main";activate.textContent=scene.name;activate.onclick=()=>switchSceneWithTransition(sceneId);
       const up=document.createElement("button");up.className="secondary deck-action";up.textContent="↑";up.title="Mover no Deck para cima";up.disabled=index===0;
       up.onclick=()=>{[state.deck[index-1],state.deck[index]]=[state.deck[index],state.deck[index-1]];send();renderStudio();};
       const down=document.createElement("button");down.className="secondary deck-action";down.textContent="↓";down.title="Mover no Deck para baixo";down.disabled=index===deck.length-1;
@@ -461,7 +469,7 @@
     deck.forEach(sceneId=>{
       const scene=state.scenes.find(item=>item.id===sceneId);if(!scene)return;
       const button=document.createElement("button");button.className="chatdeck-key"+(state.currentScene===sceneId?" active":"");button.textContent=scene.name;button.title="Ativar cena "+scene.name;
-      button.onclick=()=>{state.currentScene=sceneId;send();renderStudio();};host.appendChild(button);
+      button.onclick=()=>switchSceneWithTransition(sceneId);host.appendChild(button);
     });
     const clip=document.createElement("button");clip.className="chatdeck-key clip";clip.textContent="✂ CLIPAR LIVE";clip.title="Criar um clipe usando Bob Lost Clips";clip.onclick=createLiveClip;host.appendChild(clip);
   }
