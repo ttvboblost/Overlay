@@ -7,7 +7,7 @@
 <title>BOB LOST STUDIO</title>
 <style>
 :root{color-scheme:dark;--bg:#090d16;--panel:#111a29;--panel2:#172338;--line:#26364e;--text:#f3f6fc;--muted:#91a2bb;--blue:#3388ff;--cyan:#46d7e8}
-*{box-sizing:border-box}html,body{margin:0;min-height:100%;font-family:Inter,system-ui,Arial,sans-serif;background:var(--bg);color:var(--text)}button,input,select{font:inherit}button{border:0;border-radius:12px;padding:12px 14px;background:var(--blue);color:white;font-weight:700;cursor:pointer}button.secondary{background:var(--panel2);border:1px solid var(--line)}button.danger{background:#54232d}.app{max-width:1100px;margin:auto;padding:18px}.top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}.brand{font-weight:900;letter-spacing:.08em}.brand span{color:var(--cyan)}.status{font-size:12px;color:var(--muted)}.layout{display:grid;grid-template-columns:1fr 1fr;gap:14px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px;min-width:0}.panel h2{font-size:16px;margin:0 0 12px}.scenes{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}.scene{background:var(--panel2);border:1px solid var(--line);padding:15px 10px;text-align:left}.scene.active{border-color:var(--cyan);box-shadow:inset 0 0 0 1px var(--cyan)}.field{display:flex;flex-direction:column;gap:6px;margin:10px 0}.field label{font-size:12px;color:var(--muted)}input,select{width:100%;background:#0b1220;border:1px solid var(--line);border-radius:10px;padding:12px;color:var(--text);min-width:0}.row{display:flex;gap:8px}.row>*{flex:1;min-width:0}.small{font-size:12px;color:var(--muted);line-height:1.5}.asset{display:flex;align-items:center;gap:10px;padding:9px;border:1px solid var(--line);border-radius:12px;margin-top:8px}.asset img{width:76px;height:56px;object-fit:contain;background:#080d16;border-radius:8px}.asset .asset-info{flex:1;min-width:0;overflow-wrap:anywhere}.asset .asset-actions{display:flex;gap:6px;flex-wrap:wrap}.asset button{padding:8px 10px;font-size:12px}.layer{border:1px solid var(--line);border-radius:12px;padding:10px;margin-top:8px;display:flex;justify-content:space-between;gap:8px;align-items:center}.layer strong{font-size:13px}.preview{position:relative;width:100%;aspect-ratio:16/9;border:1px dashed #48617e;border-radius:12px;overflow:hidden;background:linear-gradient(45deg,#111a29 25%,transparent 25%,transparent 75%,#111a29 75%),linear-gradient(45deg,#111a29 25%,#0c1422 25%,#0c1422 75%,#111a29 75%);background-size:24px 24px;background-position:0 0,12px 12px}.preview .preview-label{position:absolute;inset:0;display:grid;place-items:center;color:#91a2bb;font-size:12px}.editor-stage{position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;border:1px solid var(--line);border-radius:12px;background-color:#090d16;background-image:linear-gradient(45deg,#182337 25%,transparent 25%,transparent 75%,#182337 75%),linear-gradient(45deg,#182337 25%,#090d16 25%,#090d16 75%,#182337 75%);background-size:24px 24px;background-position:0 0,12px 12px;touch-action:none}.editor-layer{position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;overflow:hidden;border:1px solid #46d7e8;background:#17304a99;color:#fff;font-size:clamp(10px,2vw,18px);font-weight:800;text-align:center;overflow-wrap:anywhere;user-select:none;touch-action:none}.editor-layer.selected{outline:2px solid #ffcf4a;outline-offset:2px;z-index:5}.editor-layer img{width:100%;height:100%;object-fit:contain;pointer-events:none}.editor-layer .placeholder{padding:4px;font-size:10px}.url{overflow-wrap:anywhere;background:#0b1220;border:1px solid var(--line);border-radius:10px;padding:10px;font-size:12px}.hidden{display:none!important}.boot-message{margin:12px 0;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--muted);line-height:1.5}.boot-message strong{display:block;color:var(--text);margin-bottom:5px}#output{position:fixed;inset:0;width:100vw;height:100vh;overflow:hidden;background:transparent}#output .output-canvas{position:absolute;left:50%;top:50%;width:1920px;height:1080px;overflow:hidden;transform:translate(-50%,-50%) scale(var(--canvas-scale,1));transform-origin:center center;background:transparent}#output .layer-out{position:absolute;object-fit:contain;transform:translate(-50%,-50%);max-width:none;max-height:none}#output .text-out{color:white;font-size:56px;font-weight:800;text-shadow:0 2px 8px #000;white-space:pre-wrap}#output iframe{border:0;background:transparent}#output .camera{position:absolute;inset:0;width:100%;height:100%;border:0}#output .empty{display:none}
+*{box-sizing:border-box}html,body{margin:0;min-height:100%;font-family:Inter,system-ui,Arial,sans-serif;background:var(--bg);color:var(--text)}button,input,select{font:inherit}button{border:0;border-radius:12px;padding:12px 14px;background:var(--blue);color:white;font-weight:700;cursor:pointer}button.secondary{background:var(--panel2);border:1px solid var(--line)}button.danger{background:#54232d}.app{max-width:1100px;margin:auto;padding:18px}.top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}.brand{font-weight:900;letter-spacing:.08em}.brand span{color:var(--cyan)}.status{font-size:12px;color:var(--muted)}.layout{display:flex;flex-direction:column;gap:14px}.layout>.panel:has(#editorStage){order:-1}.editor-toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}.editor-toolbar button{flex:1;min-width:100px}.editor-stage{touch-action:none}.editor-stage.focus-mode{position:fixed;z-index:9999;inset:0;width:min(100vw,177.7778vh);height:auto;aspect-ratio:16/9;margin:auto;border-radius:0;background-color:#090d16}.editor-stage.focus-mode:before{content:"";position:fixed;inset:0;background:#05080e;z-index:-1}.editor-stage.focus-mode .editor-layer{font-size:clamp(12px,2.5vw,32px)}.editor-layer .resize-handle{position:absolute;width:22px;height:22px;background:#76f0d0;border:2px solid #07131a;border-radius:6px;z-index:8;touch-action:none}.editor-layer .resize-nw{left:-2px;top:-2px}.editor-layer .resize-ne{right:-2px;top:-2px}.editor-layer .resize-sw{left:-2px;bottom:-2px}.editor-layer .resize-se{right:-2px;bottom:-2px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px;min-width:0}.panel h2{font-size:16px;margin:0 0 12px}.scenes{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}.scene{background:var(--panel2);border:1px solid var(--line);padding:15px 10px;text-align:left}.scene.active{border-color:var(--cyan);box-shadow:inset 0 0 0 1px var(--cyan)}.field{display:flex;flex-direction:column;gap:6px;margin:10px 0}.field label{font-size:12px;color:var(--muted)}input,select{width:100%;background:#0b1220;border:1px solid var(--line);border-radius:10px;padding:12px;color:var(--text);min-width:0}.row{display:flex;gap:8px}.row>*{flex:1;min-width:0}.small{font-size:12px;color:var(--muted);line-height:1.5}.asset{display:flex;align-items:center;gap:10px;padding:9px;border:1px solid var(--line);border-radius:12px;margin-top:8px}.asset img{width:76px;height:56px;object-fit:contain;background:#080d16;border-radius:8px}.asset .asset-info{flex:1;min-width:0;overflow-wrap:anywhere}.asset .asset-actions{display:flex;gap:6px;flex-wrap:wrap}.asset button{padding:8px 10px;font-size:12px}.layer{border:1px solid var(--line);border-radius:12px;padding:10px;margin-top:8px;display:flex;justify-content:space-between;gap:8px;align-items:center}.layer strong{font-size:13px}.preview{position:relative;width:100%;aspect-ratio:16/9;border:1px dashed #48617e;border-radius:12px;overflow:hidden;background:linear-gradient(45deg,#111a29 25%,transparent 25%,transparent 75%,#111a29 75%),linear-gradient(45deg,#111a29 25%,#0c1422 25%,#0c1422 75%,#111a29 75%);background-size:24px 24px;background-position:0 0,12px 12px}.preview .preview-label{position:absolute;inset:0;display:grid;place-items:center;color:#91a2bb;font-size:12px}.editor-stage{position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;border:1px solid var(--line);border-radius:12px;background-color:#090d16;background-image:linear-gradient(45deg,#182337 25%,transparent 25%,transparent 75%,#182337 75%),linear-gradient(45deg,#182337 25%,#090d16 25%,#090d16 75%,#182337 75%);background-size:24px 24px;background-position:0 0,12px 12px;touch-action:none}.editor-layer{position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;overflow:hidden;border:1px solid #46d7e8;background:#17304a99;color:#fff;font-size:clamp(10px,2vw,18px);font-weight:800;text-align:center;overflow-wrap:anywhere;user-select:none;touch-action:none}.editor-layer.selected{outline:2px solid #ffcf4a;outline-offset:2px;z-index:5}.editor-layer img{width:100%;height:100%;object-fit:contain;pointer-events:none}.editor-layer .placeholder{padding:4px;font-size:10px}.url{overflow-wrap:anywhere;background:#0b1220;border:1px solid var(--line);border-radius:10px;padding:10px;font-size:12px}.hidden{display:none!important}.boot-message{margin:12px 0;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--muted);line-height:1.5}.boot-message strong{display:block;color:var(--text);margin-bottom:5px}#output{position:fixed;inset:0;width:100vw;height:100vh;overflow:hidden;background:transparent}#output .output-canvas{position:absolute;left:50%;top:50%;width:1920px;height:1080px;overflow:hidden;transform:translate(-50%,-50%) scale(var(--canvas-scale,1));transform-origin:center center;background:transparent}#output .layer-out{position:absolute;object-fit:contain;transform:translate(-50%,-50%);max-width:none;max-height:none}#output .text-out{color:white;font-size:56px;font-weight:800;text-shadow:0 2px 8px #000;white-space:pre-wrap}#output iframe{border:0;background:transparent}#output .camera{position:absolute;inset:0;width:100%;height:100%;border:0}#output .empty{display:none}
 @media(max-width:720px){.app{padding:12px}.layout{grid-template-columns:1fr}.top{align-items:flex-start}.panel{padding:13px}.scenes{grid-template-columns:repeat(2,1fr)}}
 </style>
 </head>
@@ -44,8 +44,8 @@
       <p id="assetStatus" class="small">Arquivos ficam guardados no armazenamento do projeto e podem ser usados em qualquer cena (até 100 arquivos por sala).</p>
       <div id="assetList"></div>
     </section>
-    <section class="panel">
-      <h2>Pré-visualização da cena</h2><div id="editorStage" class="editor-stage"><div class="preview-label">Selecione ou arraste um elemento</div></div><p class="small">Toque em um elemento para selecioná-lo e arraste para reposicionar. Para ajustar tamanho e conteúdo, use o botão Editar na lista.</p>
+    <section class="panel" id="previewPanel">
+      <h2>Editor visual • Prévia 16:9</h2><div class="editor-toolbar"><button id="focusEditor" class="secondary" type="button">⛶ Tela cheia</button><button id="deselectLayer" class="secondary" type="button">Desselecionar</button><button id="openAddTools" class="secondary" type="button">＋ Adicionar</button><button id="openLayers" class="secondary" type="button">▦ Camadas</button></div><div id="editorStage" class="editor-stage"><div class="preview-label">Adicione elementos e arraste-os livremente nesta prévia</div></div><p class="small">Toque para selecionar; arraste para mover. Use as quatro alças nos cantos para redimensionar livremente. A prévia mantém a proporção 16:9 da transmissão.</p>
     </section>
     <section class="panel">
       <h2>Elementos cadastrados</h2><div id="layers"></div>
@@ -138,89 +138,33 @@
   }
 
   function renderEditorStage() {
-    const stage = document.getElementById("editorStage");
-    if (!stage || !state) return;
-    stage.innerHTML = "";
-    const visible = state.layers.filter(layer => layer.sceneId === state.currentScene);
-    if (!visible.length) {
-      const empty = document.createElement("div");
-      empty.className = "preview-label";
-      empty.textContent = "Adicione elementos para montar esta cena";
-      stage.appendChild(empty);
-      return;
-    }
-    visible.forEach(layer => {
-      const item = document.createElement("div");
-      item.className = "editor-layer" + (selectedLayerId === layer.id ? " selected" : "");
-      item.style.left = layer.x + "%";
-      item.style.top = layer.y + "%";
-      item.style.width = layer.width + "%";
-      item.style.height = layer.height + "%";
-      if (layer.type === "image" && validHttps(layer.src)) {
-        const img = document.createElement("img");
-        img.src = layer.src;
-        img.alt = "Prévia do elemento";
-        item.appendChild(img);
-      } else {
-        const label = document.createElement("span");
-        label.className = "placeholder";
-        label.textContent = layer.type === "text" ? layer.text : "WIDGET";
-        item.appendChild(label);
-      }
-      item.addEventListener("pointerdown", event => {
-        event.preventDefault();
-        selectedLayerId = layer.id;
-        const rect = stage.getBoundingClientRect();
-        const startX = event.clientX, startY = event.clientY;
-        const initialX = Number(layer.x), initialY = Number(layer.y);
-        item.classList.add("selected");
-        item.setPointerCapture(event.pointerId);
-        const move = moveEvent => {
-          const dx = (moveEvent.clientX - startX) / rect.width * 100;
-          const dy = (moveEvent.clientY - startY) / rect.height * 100;
-          item.style.left = Math.max(0, Math.min(100, initialX + dx)) + "%";
-          item.style.top = Math.max(0, Math.min(100, initialY + dy)) + "%";
-        };
-        const finish = finishEvent => {
-          item.removeEventListener("pointermove", move);
-          item.removeEventListener("pointerup", finish);
-          item.removeEventListener("pointercancel", finish);
-          const dx = (finishEvent.clientX - startX) / rect.width * 100;
-          const dy = (finishEvent.clientY - startY) / rect.height * 100;
-          layer.x = Math.max(0, Math.min(100, Math.round(initialX + dx)));
-          layer.y = Math.max(0, Math.min(100, Math.round(initialY + dy)));
-          renderEditorStage();
-          if (dx !== 0 || dy !== 0) send();
-        };
-        item.addEventListener("pointermove", move);
-        item.addEventListener("pointerup", finish);
-        item.addEventListener("pointercancel", finish);
+    const stage=document.getElementById("editorStage"); if(!stage||!state)return; stage.innerHTML="";
+    const visible=state.layers.filter(layer=>layer.sceneId===state.currentScene);
+    if(!visible.length){const empty=document.createElement("div");empty.className="preview-label";empty.textContent="Adicione elementos para montar esta cena";stage.appendChild(empty);return;}
+    visible.forEach(layer=>{
+      const item=document.createElement("div");item.className="editor-layer"+(selectedLayerId===layer.id?" selected":"");
+      item.style.left=layer.x+"%";item.style.top=layer.y+"%";item.style.width=layer.width+"%";item.style.height=layer.height+"%";
+      if(layer.type==="image"&&validHttps(layer.src)){const img=document.createElement("img");img.src=layer.src;img.alt="Prévia do elemento";item.appendChild(img);}
+      else{const label=document.createElement("span");label.className="placeholder";label.textContent=layer.type==="text"?layer.text:"WIDGET";item.appendChild(label);}
+      item.addEventListener("pointerdown",event=>{
+        if(event.target.classList.contains("resize-handle"))return;event.preventDefault();selectedLayerId=layer.id;
+        const rect=stage.getBoundingClientRect(),sx=event.clientX,sy=event.clientY,ix=Number(layer.x),iy=Number(layer.y);item.setPointerCapture(event.pointerId);
+        const move=e=>{item.style.left=Math.max(0,Math.min(100,ix+(e.clientX-sx)/rect.width*100))+"%";item.style.top=Math.max(0,Math.min(100,iy+(e.clientY-sy)/rect.height*100))+"%";};
+        const finish=e=>{item.removeEventListener("pointermove",move);item.removeEventListener("pointerup",finish);item.removeEventListener("pointercancel",finish);layer.x=Math.max(0,Math.min(100,Math.round(ix+(e.clientX-sx)/rect.width*100)));layer.y=Math.max(0,Math.min(100,Math.round(iy+(e.clientY-sy)/rect.height*100)));renderEditorStage();if(e.clientX!==sx||e.clientY!==sy)send();};
+        item.addEventListener("pointermove",move);item.addEventListener("pointerup",finish);item.addEventListener("pointercancel",finish);
       });
-      item.addEventListener("click", () => { selectedLayerId = layer.id; renderEditorStage(); });
-      if (selectedLayerId === layer.id) {
-        const resize = document.createElement("div");
-        resize.title = "Arraste para redimensionar";
-        resize.style.cssText = "position:absolute;right:0;bottom:0;width:18px;height:18px;background:#ffcf4a;border:2px solid #101827;border-radius:5px;cursor:nwse-resize;touch-action:none";
-        resize.addEventListener("pointerdown", event => {
-          event.preventDefault(); event.stopPropagation();
-          const rect = stage.getBoundingClientRect();
-          const startX = event.clientX, startY = event.clientY;
-          const startW = Number(layer.width), startH = Number(layer.height);
-          resize.setPointerCapture(event.pointerId);
-          const move = moveEvent => {
-            const width = Math.max(5,Math.min(100,startW+(moveEvent.clientX-startX)/rect.width*100));
-            const height = Math.max(5,Math.min(100,startH+(moveEvent.clientY-startY)/rect.height*100));
-            item.style.width = width+"%"; item.style.height = height+"%";
-          };
-          const finish = finishEvent => {
-            resize.removeEventListener("pointermove",move); resize.removeEventListener("pointerup",finish); resize.removeEventListener("pointercancel",finish);
-            layer.width = Math.max(5,Math.min(100,Math.round(startW+(finishEvent.clientX-startX)/rect.width*100)));
-            layer.height = Math.max(5,Math.min(100,Math.round(startH+(finishEvent.clientY-startY)/rect.height*100)));
-            renderEditorStage(); send();
-          };
-          resize.addEventListener("pointermove",move); resize.addEventListener("pointerup",finish); resize.addEventListener("pointercancel",finish);
+      item.addEventListener("click",()=>{selectedLayerId=layer.id;renderEditorStage();});
+      if(selectedLayerId===layer.id){
+        [["nw",-1,-1],["ne",1,-1],["sw",-1,1],["se",1,1]].forEach(([corner,dx,dy])=>{
+          const h=document.createElement("div");h.className="resize-handle resize-"+corner;h.title="Arraste para redimensionar";
+          h.addEventListener("pointerdown",event=>{
+            event.preventDefault();event.stopPropagation();const rect=stage.getBoundingClientRect(),sx=event.clientX,sy=event.clientY,sw=Number(layer.width),sh=Number(layer.height);h.setPointerCapture(event.pointerId);
+            const calc=e=>({w:Math.max(3,Math.min(100,sw+dx*(e.clientX-sx)/rect.width*100)),h:Math.max(3,Math.min(100,sh+dy*(e.clientY-sy)/rect.height*100))});
+            const move=e=>{const v=calc(e);item.style.width=v.w+"%";item.style.height=v.h+"%";};
+            const finish=e=>{h.removeEventListener("pointermove",move);h.removeEventListener("pointerup",finish);h.removeEventListener("pointercancel",finish);const v=calc(e);layer.width=Math.round(v.w);layer.height=Math.round(v.h);if(corner.includes("w"))layer.x=Math.max(0,Math.min(100,Math.round(Number(layer.x)+(sw-layer.width)/2)));if(corner.includes("n"))layer.y=Math.max(0,Math.min(100,Math.round(Number(layer.y)+(sh-layer.height)/2)));renderEditorStage();send();};
+            h.addEventListener("pointermove",move);h.addEventListener("pointerup",finish);h.addEventListener("pointercancel",finish);
+          });item.appendChild(h);
         });
-        item.appendChild(resize);
       }
       stage.appendChild(item);
     });
@@ -366,6 +310,12 @@
   if (mode === "studio") {
     document.getElementById("uploadAsset").onclick = uploadAsset;
     document.getElementById("refreshAssets").onclick = refreshAssets;
+    document.getElementById("focusEditor").onclick=()=>{const stage=document.getElementById("editorStage"),active=stage.classList.toggle("focus-mode");document.getElementById("focusEditor").textContent=active?"✕ Sair da tela cheia":"⛶ Tela cheia";};
+    document.getElementById("deselectLayer").onclick=()=>{selectedLayerId=null;renderEditorStage();};
+    document.getElementById("openAddTools").onclick=()=>document.getElementById("layerType").scrollIntoView({behavior:"smooth",block:"center"});
+    document.getElementById("openLayers").onclick=()=>document.getElementById("layers").scrollIntoView({behavior:"smooth",block:"center"});
+    document.addEventListener("keydown",event=>{if(event.key==="Escape"){document.getElementById("editorStage").classList.remove("focus-mode");document.getElementById("focusEditor").textContent="⛶ Tela cheia";}});
+
     refreshAssets();
     document.getElementById("newScene").onclick = () => { const name = prompt("Nome da nova cena:"); if (!name || !name.trim()) return; if (state.scenes.length >= 20) return alert("O limite é de 20 cenas."); const id = "scene-" + (crypto.randomUUID ? crypto.randomUUID() : Date.now()); state.scenes.push({id,name:name.trim().slice(0,40)}); state.currentScene = id; send(); renderStudio(); };
     document.getElementById("duplicateScene").onclick = () => { const source = state.scenes.find(s => s.id === state.currentScene); if (!source) return; if (state.scenes.length >= 20) return alert("O limite é de 20 cenas."); const id = "scene-" + (crypto.randomUUID ? crypto.randomUUID() : Date.now()); state.scenes.push({id,name:(source.name + " cópia").slice(0,40)}); const copies = state.layers.filter(layer => layer.sceneId === source.id).map(layer => ({...layer,id:(crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()),sceneId:id})); if (state.layers.length + copies.length > 80) { state.scenes.pop(); return alert("Não há espaço para duplicar todas as camadas desta cena. Exclua elementos antes."); } state.layers.push(...copies); state.currentScene = id; selectedLayerId = null; send(); renderStudio(); };
