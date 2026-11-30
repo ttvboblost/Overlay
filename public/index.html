@@ -161,6 +161,7 @@
   const output = document.getElementById("output");
   const outputCanvas = document.createElement("div");
   outputCanvas.className = "output-canvas";
+  let state = null;
   if (mode === "output" || mode === "audio") { document.documentElement.style.background = "transparent"; document.body.style.background = "transparent"; output.appendChild(outputCanvas); }
   function fitOutputCanvas() {
     if ((mode !== "output" && mode !== "audio") || !outputCanvas) return;
@@ -174,7 +175,6 @@
   }
   const wsProtocol = location.protocol === "https:" ? "wss:" : "ws:";
   let ws = null;
-  let state = null;
   let selectedLayerId = null;
   let editorEntrySnapshot = null, editorAspectLocked = false, editorPreviewClean = false;
   let reconnectDelay = 1000;
