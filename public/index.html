@@ -7,7 +7,7 @@
 <title>BOB LOST STUDIO</title>
 <style>
 :root{color-scheme:dark;--bg:#090d16;--panel:#111a29;--panel2:#172338;--line:#26364e;--text:#f3f6fc;--muted:#91a2bb;--blue:#3388ff;--cyan:#46d7e8}
-*{box-sizing:border-box}html,body{margin:0;min-height:100%;font-family:Inter,system-ui,Arial,sans-serif;background:var(--bg);color:var(--text)}button,input,select{font:inherit}button{border:0;border-radius:12px;padding:12px 14px;background:var(--blue);color:white;font-weight:700;cursor:pointer}button.secondary{background:var(--panel2);border:1px solid var(--line)}button.danger{background:#54232d}.app{max-width:1100px;margin:auto;padding:18px}.top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}.brand{font-weight:900;letter-spacing:.08em}.brand span{color:var(--cyan)}.status{font-size:12px;color:var(--muted)}.layout{display:grid;grid-template-columns:1fr 1fr;gap:14px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px;min-width:0}.panel h2{font-size:16px;margin:0 0 12px}.scenes{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}.scene{background:var(--panel2);border:1px solid var(--line);padding:15px 10px;text-align:left}.scene.active{border-color:var(--cyan);box-shadow:inset 0 0 0 1px var(--cyan)}.field{display:flex;flex-direction:column;gap:6px;margin:10px 0}.field label{font-size:12px;color:var(--muted)}input,select{width:100%;background:#0b1220;border:1px solid var(--line);border-radius:10px;padding:12px;color:var(--text);min-width:0}.row{display:flex;gap:8px}.row>*{flex:1;min-width:0}.small{font-size:12px;color:var(--muted);line-height:1.5}.layer{border:1px solid var(--line);border-radius:12px;padding:10px;margin-top:8px;display:flex;justify-content:space-between;gap:8px;align-items:center}.layer strong{font-size:13px}.preview{position:relative;width:100%;aspect-ratio:16/9;border:1px dashed #48617e;border-radius:12px;overflow:hidden;background:linear-gradient(45deg,#111a29 25%,transparent 25%,transparent 75%,#111a29 75%),linear-gradient(45deg,#111a29 25%,#0c1422 25%,#0c1422 75%,#111a29 75%);background-size:24px 24px;background-position:0 0,12px 12px}.preview .preview-label{position:absolute;inset:0;display:grid;place-items:center;color:#91a2bb;font-size:12px}.editor-stage{position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;border:1px solid var(--line);border-radius:12px;background-color:#090d16;background-image:linear-gradient(45deg,#182337 25%,transparent 25%,transparent 75%,#182337 75%),linear-gradient(45deg,#182337 25%,#090d16 25%,#090d16 75%,#182337 75%);background-size:24px 24px;background-position:0 0,12px 12px;touch-action:none}.editor-layer{position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;overflow:hidden;border:1px solid #46d7e8;background:#17304a99;color:#fff;font-size:clamp(10px,2vw,18px);font-weight:800;text-align:center;overflow-wrap:anywhere;user-select:none;touch-action:none}.editor-layer.selected{outline:2px solid #ffcf4a;outline-offset:2px;z-index:5}.editor-layer img{width:100%;height:100%;object-fit:contain;pointer-events:none}.editor-layer .placeholder{padding:4px;font-size:10px}.url{overflow-wrap:anywhere;background:#0b1220;border:1px solid var(--line);border-radius:10px;padding:10px;font-size:12px}.hidden{display:none!important}#output{position:fixed;inset:0;width:100vw;height:100vh;overflow:hidden;background:transparent}#output .layer-out{position:absolute;object-fit:contain;transform:translate(-50%,-50%);max-width:none;max-height:none}#output .text-out{color:white;font-size:clamp(18px,4vw,56px);font-weight:800;text-shadow:0 2px 8px #000;white-space:pre-wrap}#output iframe{border:0;background:transparent}#output .camera{position:absolute;inset:0;width:100%;height:100%;border:0}#output .empty{display:none}
+*{box-sizing:border-box}html,body{margin:0;min-height:100%;font-family:Inter,system-ui,Arial,sans-serif;background:var(--bg);color:var(--text)}button,input,select{font:inherit}button{border:0;border-radius:12px;padding:12px 14px;background:var(--blue);color:white;font-weight:700;cursor:pointer}button.secondary{background:var(--panel2);border:1px solid var(--line)}button.danger{background:#54232d}.app{max-width:1100px;margin:auto;padding:18px}.top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}.brand{font-weight:900;letter-spacing:.08em}.brand span{color:var(--cyan)}.status{font-size:12px;color:var(--muted)}.layout{display:grid;grid-template-columns:1fr 1fr;gap:14px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px;min-width:0}.panel h2{font-size:16px;margin:0 0 12px}.scenes{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}.scene{background:var(--panel2);border:1px solid var(--line);padding:15px 10px;text-align:left}.scene.active{border-color:var(--cyan);box-shadow:inset 0 0 0 1px var(--cyan)}.field{display:flex;flex-direction:column;gap:6px;margin:10px 0}.field label{font-size:12px;color:var(--muted)}input,select{width:100%;background:#0b1220;border:1px solid var(--line);border-radius:10px;padding:12px;color:var(--text);min-width:0}.row{display:flex;gap:8px}.row>*{flex:1;min-width:0}.small{font-size:12px;color:var(--muted);line-height:1.5}.asset{display:flex;align-items:center;gap:10px;padding:9px;border:1px solid var(--line);border-radius:12px;margin-top:8px}.asset img{width:76px;height:56px;object-fit:contain;background:#080d16;border-radius:8px}.asset .asset-info{flex:1;min-width:0;overflow-wrap:anywhere}.asset .asset-actions{display:flex;gap:6px;flex-wrap:wrap}.asset button{padding:8px 10px;font-size:12px}.layer{border:1px solid var(--line);border-radius:12px;padding:10px;margin-top:8px;display:flex;justify-content:space-between;gap:8px;align-items:center}.layer strong{font-size:13px}.preview{position:relative;width:100%;aspect-ratio:16/9;border:1px dashed #48617e;border-radius:12px;overflow:hidden;background:linear-gradient(45deg,#111a29 25%,transparent 25%,transparent 75%,#111a29 75%),linear-gradient(45deg,#111a29 25%,#0c1422 25%,#0c1422 75%,#111a29 75%);background-size:24px 24px;background-position:0 0,12px 12px}.preview .preview-label{position:absolute;inset:0;display:grid;place-items:center;color:#91a2bb;font-size:12px}.editor-stage{position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;border:1px solid var(--line);border-radius:12px;background-color:#090d16;background-image:linear-gradient(45deg,#182337 25%,transparent 25%,transparent 75%,#182337 75%),linear-gradient(45deg,#182337 25%,#090d16 25%,#090d16 75%,#182337 75%);background-size:24px 24px;background-position:0 0,12px 12px;touch-action:none}.editor-layer{position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;overflow:hidden;border:1px solid #46d7e8;background:#17304a99;color:#fff;font-size:clamp(10px,2vw,18px);font-weight:800;text-align:center;overflow-wrap:anywhere;user-select:none;touch-action:none}.editor-layer.selected{outline:2px solid #ffcf4a;outline-offset:2px;z-index:5}.editor-layer img{width:100%;height:100%;object-fit:contain;pointer-events:none}.editor-layer .placeholder{padding:4px;font-size:10px}.url{overflow-wrap:anywhere;background:#0b1220;border:1px solid var(--line);border-radius:10px;padding:10px;font-size:12px}.hidden{display:none!important}#output{position:fixed;inset:0;width:100vw;height:100vh;overflow:hidden;background:transparent}#output .layer-out{position:absolute;object-fit:contain;transform:translate(-50%,-50%);max-width:none;max-height:none}#output .text-out{color:white;font-size:clamp(18px,4vw,56px);font-weight:800;text-shadow:0 2px 8px #000;white-space:pre-wrap}#output iframe{border:0;background:transparent}#output .camera{position:absolute;inset:0;width:100%;height:100%;border:0}#output .empty{display:none}
 @media(max-width:720px){.app{padding:12px}.layout{grid-template-columns:1fr}.top{align-items:flex-start}.panel{padding:13px}.scenes{grid-template-columns:repeat(2,1fr)}}
 </style>
 </head>
@@ -35,6 +35,13 @@
       <div class="row"><div class="field"><label>Posição X (%)</label><input id="layerX" type="number" min="0" max="100" value="50"></div><div class="field"><label>Posição Y (%)</label><input id="layerY" type="number" min="0" max="100" value="50"></div></div>
       <div class="row"><div class="field"><label>Largura (%)</label><input id="layerW" type="number" min="5" max="100" value="30"></div><div class="field"><label>Altura (%)</label><input id="layerH" type="number" min="5" max="100" value="20"></div></div>
       <button id="addLayer">Adicionar elemento</button>
+    </section>
+    <section class="panel">
+      <h2>Biblioteca de imagens e GIFs</h2>
+      <div class="field"><label>Enviar da galeria do celular (PNG, JPG, WEBP ou GIF • até 10 MB)</label><input id="assetFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></div>
+      <div class="row"><button id="uploadAsset">Enviar arquivo</button><button id="refreshAssets" class="secondary">Atualizar biblioteca</button></div>
+      <p id="assetStatus" class="small">Arquivos ficam guardados no armazenamento do projeto e podem ser usados em qualquer cena.</p>
+      <div id="assetList"></div>
     </section>
     <section class="panel">
       <h2>Pré-visualização da cena</h2><div id="editorStage" class="editor-stage"><div class="preview-label">Selecione ou arraste um elemento</div></div><p class="small">Toque em um elemento para selecioná-lo e arraste para reposicionar. Para ajustar tamanho e conteúdo, use o botão Editar na lista.</p>
@@ -70,6 +77,8 @@
   const validHttps = (value) => { try { const u = new URL(value); return u.protocol === "https:"; } catch { return false; } };
   const send = () => { if (!state) return; pendingSave = true; const c = document.getElementById("connection"); if (c) c.textContent = ws && ws.readyState === WebSocket.OPEN ? "Enviando alterações…" : "Alterações aguardando conexão…"; if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({type:"update",state})); };
   const outputUrl = location.origin + "/output/" + key;
+  const syncUrl = "https://wxhmdvbsktdtdtzeweru.supabase.co/functions/v1/studio-sync";
+  const assetPublicBase = "https://wxhmdvbsktdtdtzeweru.supabase.co/storage/v1/object/public/studio-assets/";
 
   function renderStudio() {
     studio.classList.remove("hidden");
@@ -202,6 +211,82 @@
     });
   }
 
+  async function assetApi(action, extra = {}) {
+    const response = await fetch(syncUrl, { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({action,roomKey:key,...extra}) });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || "Falha na biblioteca");
+    return data;
+  }
+
+  async function refreshAssets() {
+    const list = document.getElementById("assetList");
+    if (!list) return;
+    list.innerHTML = '<p class="small">Carregando arquivos…</p>';
+    try {
+      const data = await assetApi("list-assets");
+      list.innerHTML = "";
+      if (!data.assets || !data.assets.length) {
+        list.innerHTML = '<p class="small">Nenhum arquivo enviado ainda.</p>';
+        return;
+      }
+      data.assets.forEach(asset => {
+        const row = document.createElement("div");
+        row.className = "asset";
+        const img = document.createElement("img"); img.src = asset.url; img.alt = asset.name;
+        const info = document.createElement("div"); info.className = "asset-info";
+        const title = document.createElement("strong"); title.textContent = asset.name;
+        const meta = document.createElement("div"); meta.className = "small"; meta.textContent = asset.size ? (Math.round(asset.size/1024) + " KB") : "Imagem/GIF";
+        info.append(title,meta);
+        const actions = document.createElement("div"); actions.className = "asset-actions";
+        const use = document.createElement("button"); use.textContent = "Usar";
+        use.onclick = () => {
+          document.getElementById("layerType").value = "image";
+          document.getElementById("layerValue").value = asset.url;
+          document.getElementById("layerScene").value = state.currentScene;
+          document.getElementById("layerValue").focus();
+          document.getElementById("assetStatus").textContent = "Arquivo selecionado. Ajuste posição e tamanho e toque em Adicionar elemento.";
+        };
+        const remove = document.createElement("button"); remove.className = "danger"; remove.textContent = "Excluir";
+        remove.onclick = async () => {
+          if (!confirm("Excluir " + asset.name + " da biblioteca?")) return;
+          remove.disabled = true;
+          try { await assetApi("delete-asset",{path:asset.path}); await refreshAssets(); document.getElementById("assetStatus").textContent = "Arquivo excluído."; }
+          catch (error) { remove.disabled = false; alert(error.message); }
+        };
+        actions.append(use,remove); row.append(img,info,actions); list.appendChild(row);
+      });
+    } catch (error) {
+      list.innerHTML = '<p class="small">Não foi possível carregar a biblioteca: ' + esc(error.message) + '</p>';
+    }
+  }
+
+  async function uploadAsset() {
+    const input = document.getElementById("assetFile");
+    const file = input.files && input.files[0];
+    const status = document.getElementById("assetStatus");
+    const button = document.getElementById("uploadAsset");
+    if (!file) return alert("Escolha uma imagem ou GIF na galeria.");
+    const allowed = ["image/png","image/jpeg","image/webp","image/gif"];
+    if (!allowed.includes(file.type)) return alert("Formato não aceito. Use PNG, JPG, WEBP ou GIF.");
+    if (file.size > 10 * 1024 * 1024) return alert("O arquivo ultrapassa o limite de 10 MB.");
+    button.disabled = true; status.textContent = "Preparando envio…";
+    try {
+      const signed = await assetApi("create-upload",{name:file.name,mime:file.type,size:file.size});
+      const safePath = signed.path.split("/").map(encodeURIComponent).join("/");
+      const uploadUrl = signed.projectUrl + "/storage/v1/object/upload/sign/" + encodeURIComponent(signed.bucket) + "/" + safePath + "?token=" + encodeURIComponent(signed.token);
+      const form = new FormData(); form.append("cacheControl","3600"); form.append("",file);
+      status.textContent = "Enviando " + file.name + "…";
+      const response = await fetch(uploadUrl,{method:"PUT",body:form});
+      if (!response.ok) throw new Error("O armazenamento recusou o arquivo (HTTP " + response.status + ").");
+      input.value = "";
+      status.textContent = "Arquivo enviado com sucesso.";
+      await refreshAssets();
+    } catch (error) {
+      status.textContent = "Falha no envio: " + error.message;
+      alert("Não foi possível enviar o arquivo: " + error.message);
+    } finally { button.disabled = false; }
+  }
+
   function renderOutput() {
     output.classList.remove("hidden");
     const scene = state.scenes.find(s => s.id === state.currentScene);
@@ -253,6 +338,9 @@
   connect();
 
   if (mode === "studio") {
+    document.getElementById("uploadAsset").onclick = uploadAsset;
+    document.getElementById("refreshAssets").onclick = refreshAssets;
+    refreshAssets();
     document.getElementById("newScene").onclick = () => { const name = prompt("Nome da nova cena:"); if (!name || !name.trim()) return; if (state.scenes.length >= 20) return alert("O limite é de 20 cenas."); const id = "scene-" + (crypto.randomUUID ? crypto.randomUUID() : Date.now()); state.scenes.push({id,name:name.trim().slice(0,40)}); state.currentScene = id; send(); renderStudio(); };
     document.getElementById("duplicateScene").onclick = () => { const source = state.scenes.find(s => s.id === state.currentScene); if (!source) return; if (state.scenes.length >= 20) return alert("O limite é de 20 cenas."); const id = "scene-" + (crypto.randomUUID ? crypto.randomUUID() : Date.now()); state.scenes.push({id,name:(source.name + " cópia").slice(0,40)}); const copies = state.layers.filter(layer => layer.sceneId === source.id).map(layer => ({...layer,id:(crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()),sceneId:id})); if (state.layers.length + copies.length > 80) { state.scenes.pop(); return alert("Não há espaço para duplicar todas as camadas desta cena. Exclua elementos antes."); } state.layers.push(...copies); state.currentScene = id; selectedLayerId = null; send(); renderStudio(); };\n    document.getElementById("renameScene").onclick = () => { const scene = state.scenes.find(s => s.id === state.currentScene); if (!scene) return; const name = prompt("Novo nome da cena:",scene.name); if (!name || !name.trim()) return; scene.name = name.trim().slice(0,40); send(); renderStudio(); };
     document.getElementById("deleteScene").onclick = () => { if (state.scenes.length <= 1) return alert("Mantenha pelo menos uma cena."); const scene = state.scenes.find(s => s.id === state.currentScene); if (!scene || !confirm("Excluir a cena " + scene.name + " e seus elementos?")) return; state.scenes = state.scenes.filter(s => s.id !== scene.id); state.layers = state.layers.filter(l => l.sceneId !== scene.id); state.currentScene = state.scenes[0].id; selectedLayerId = null; send(); renderStudio(); };
