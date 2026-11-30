@@ -74,6 +74,17 @@ body.deck-chat-fullscreen #pwaUpdateNotice{display:none!important}#output #pwaUp
 .resize-n{top:-5px}.resize-s{bottom:-5px}
 .resize-e,.resize-w{width:9px;height:42%;top:29%;cursor:ew-resize}
 .resize-e{right:-5px}.resize-w{left:-5px}
+
+/* Isolamento real do Deck + Chat: apenas os botões do Deck e o iframe do chat ficam visíveis. */
+body.deck-chat-fullscreen{height:100dvh!important;min-height:100dvh!important;overflow:hidden!important;background:#070b12!important}
+body.deck-chat-fullscreen #studio{position:fixed!important;inset:0!important;z-index:2147482000!important;width:100vw!important;max-width:none!important;height:100dvh!important;min-height:100dvh!important;margin:0!important;padding:0!important;overflow:hidden!important;background:#070b12!important}
+body.deck-chat-fullscreen #studio>*:not(#chatDeckView){display:none!important}
+body.deck-chat-fullscreen #chatDeckView{position:absolute!important;inset:0!important;z-index:1!important;display:grid!important;width:100%!important;height:100%!important;min-height:0!important;max-height:none!important;margin:0!important;padding:6px!important;grid-template-columns:minmax(0,40fr) minmax(0,60fr)!important;gap:6px!important;background:#070b12!important;overflow:hidden!important}
+body.deck-chat-fullscreen #chatDeckView .chatdeck-pane{display:flex!important;flex-direction:column!important;min-width:0!important;min-height:0!important;height:100%!important;padding:4px!important;border:0!important;border-radius:8px!important;overflow:hidden!important;background:#0b1220!important}
+body.deck-chat-fullscreen #chatDeckView .chatdeck-pane h2,body.deck-chat-fullscreen #chatDeckView .chatdeck-url,body.deck-chat-fullscreen #chatDeckView .chatdeck-note,body.deck-chat-fullscreen #chatDeckView .audio-control,body.deck-chat-fullscreen #chatDeckView #chatDeckStatus{display:none!important}
+body.deck-chat-fullscreen #chatDeckView #chatDeckButtons{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;align-content:start!important;flex:1 1 auto!important;width:100%!important;height:100%!important;min-height:0!important;gap:6px!important;overflow:auto!important;padding:0!important}
+body.deck-chat-fullscreen #chatDeckView #chatDeckButtons .chatdeck-key{min-height:54px!important;font-size:12px!important}
+body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!important;flex:1 1 auto!important;align-self:stretch!important;width:100%!important;height:100%!important;min-height:0!important;border:0!important;border-radius:6px!important;background:#080b12!important}
 </style>
 </head>
 <body>
@@ -144,7 +155,7 @@ body.deck-chat-fullscreen #pwaUpdateNotice{display:none!important}#output #pwaUp
       <div id="layerDrawer" class="layer-drawer hidden"><div id="closeLayerDrawer" class="layer-drawer-backdrop"></div><div class="layer-drawer-sheet"><div class="layer-drawer-heading"><strong>Adicionar camada</strong><button id="dismissLayerDrawer" class="secondary" type="button">×</button></div><button type="button" data-layer-action="image">▧　Imagem / GIF por link</button><button type="button" data-layer-action="iframe">▣　Widget / URL externa</button><button type="button" data-layer-action="text">T　Texto personalizado</button><button type="button" data-layer-action="asset">▤　Biblioteca do dispositivo</button><button type="button" data-layer-action="camera">◉　Câmera VDO.Ninja</button></div></div>
       <div id="layersDrawer" class="layer-drawer hidden"><div id="closeLayersDrawer" class="layer-drawer-backdrop"></div><div class="layer-drawer-sheet"><div class="layer-drawer-heading"><strong>Camadas da cena</strong><button id="dismissLayersDrawer" class="secondary" type="button">×</button></div><div id="editorLayerList"></div></div></div>
     </section>
-    <section class="panel">
+    <section class="panel" id="registeredLayersPanel">
       <h2>Elementos cadastrados</h2><div id="layers"></div>
       <p class="small">As configurações são persistidas no Supabase. O estado é carregado ao abrir o painel ou a URL de saída e salvo automaticamente após cada alteração.</p>
     </section>
@@ -784,7 +795,17 @@ body.deck-chat-fullscreen #pwaUpdateNotice{display:none!important}#output #pwaUp
 
     // Organiza os painéis existentes em uma dashboard por áreas, sem recriar os controles.
     const directPanels=Array.from(studioLayout.children).filter(node=>node.classList.contains("panel"));
-    const [scenePanel,deckPanel,cameraPanel,addLayerPanel,libraryPanel,previewCardPanel,layersPanel]=directPanels;
+    const panelContaining=selector=>directPanels.find(panel=>panel.matches(selector)||panel.querySelector(selector));
+    const scenePanel=panelContaining("#scenes");
+    const deckPanel=panelContaining("#deckButtons");
+    const cameraPanel=panelContaining("#cameraUrl");
+    const nativeCameraPanel=panelContaining("#nativeCameraPanel");
+    const addLayerPanel=panelContaining("#addLayer");
+    const libraryPanel=panelContaining("#assetList");
+    const previewCardPanel=panelContaining("#previewPanel");
+    const layersPanel=panelContaining("#registeredLayersPanel");
+    const mappedPanels=[scenePanel,deckPanel,cameraPanel,nativeCameraPanel,addLayerPanel,libraryPanel,previewCardPanel,layersPanel];
+    if(mappedPanels.some(panel=>!panel)){console.error("Falha ao organizar os painéis do estúdio: um painel esperado não foi encontrado.");}
     const dashboardNav=document.createElement("nav");dashboardNav.className="dashboard-nav";dashboardNav.setAttribute("aria-label","Seções do estúdio");
     const pageRoot=document.createElement("div");pageRoot.id="dashboardPages";
     const makePage=(id,title,description)=>{const page=document.createElement("section");page.className="dashboard-page"+(id==="overview"?"":" hidden");page.id="page-"+id;const heading=document.createElement("div");heading.className="dashboard-heading";heading.innerHTML="<h2>"+title+"</h2><p>"+description+"</p>";page.appendChild(heading);pageRoot.appendChild(page);return page;};
@@ -808,14 +829,14 @@ body.deck-chat-fullscreen #pwaUpdateNotice{display:none!important}#output #pwaUp
     linkFields.forEach(field=>pages.links.appendChild(field));
     const linkHelp=scenePanel.querySelector("p.small");if(linkHelp)pages.links.appendChild(linkHelp);
     pages.scenes.appendChild(scenePanel);pages.scenes.appendChild(previewCardPanel);pages.scenes.appendChild(addLayerPanel);
-    pages.overlays.append(cameraPanel,libraryPanel,layersPanel);
+    pages.overlays.append(cameraPanel,nativeCameraPanel,libraryPanel,layersPanel);
     const audioControl=document.querySelector("#chatDeckView .audio-control");
     const chatConfigRow=document.querySelector("#chatDeckView .chatdeck-url");
     const chatConfigStatus=document.getElementById("chatDeckStatus");
     pages.settings.appendChild(deckPanel);
     if(audioControl)pages.settings.appendChild(audioControl);
     if(chatConfigRow||chatConfigStatus){const chatSettings=document.createElement("section");chatSettings.className="panel";chatSettings.innerHTML="<h2>Configuração do chat</h2><p class=\"small\">O endereço do widget fica aqui; na tela Deck + Chat aparece somente o chat.</p>";if(chatConfigRow)chatSettings.appendChild(chatConfigRow);if(chatConfigStatus)chatSettings.appendChild(chatConfigStatus);pages.settings.appendChild(chatSettings);}
-    pages.deck.appendChild(chatDeckView);
+    // chatDeckView permanece como filho direto de #studio para permitir isolamento total em tela cheia.
     const linkIntro=document.createElement("p");linkIntro.className="small";linkIntro.textContent="Use o link geral como fonte visual no Streamlabs e o link exclusivo de áudio como uma fonte separada. O áudio não está embutido na saída visual.";pages.links.appendChild(linkIntro);
     const settingsPanel=document.createElement("section");settingsPanel.className="panel";settingsPanel.innerHTML='<h2>Estado do estúdio</h2><p class="small">A conexão e a sincronização aparecem no indicador do cabeçalho. As cenas, camadas e configurações desta sala são sincronizadas com o servidor.</p><div class="field"><label>ESTADO DA CONEXÃO</label><div id="dashboardConnection" class="url">Aguardando conexão…</div></div><div class="field"><label>API BOB LOST CLIPS</label><div id="clipApiStatus" class="url">Verificando integração…</div><p class="small">A chave fica protegida no ambiente do servidor; ela não é exibida no PWA nem na saída do Streamlabs.</p></div><div class="field"><label>IDENTIFICADOR DA SALA</label><div class="url" id="dashboardRoomKey"></div></div>';pages.settings.appendChild(settingsPanel);
     fetch("/api/clip/status",{cache:"no-store"}).then(response=>response.json()).then(data=>{const target=document.getElementById("clipApiStatus");if(target)target.textContent=data.configured?"Configurada • pronta para criar clipes":"Pendente • falta cadastrar BOB_LOST_CLIPS_API_KEY no Render";}).catch(()=>{const target=document.getElementById("clipApiStatus");if(target)target.textContent="Não foi possível verificar a integração.";});
@@ -879,7 +900,7 @@ body.deck-chat-fullscreen #pwaUpdateNotice{display:none!important}#output #pwaUp
     document.getElementById("cancelEditor").onclick=cancelSceneEditor;
     document.getElementById("closeLayersDrawer").onclick=()=>document.getElementById("layersDrawer").classList.add("hidden");document.getElementById("dismissLayersDrawer").onclick=()=>document.getElementById("layersDrawer").classList.add("hidden");
     document.getElementById("openLayers").onclick=()=>{renderEditorLayerList();document.getElementById("layersDrawer").classList.remove("hidden");};
-    document.addEventListener("keydown",event=>{if(event.key==="Escape"){exitEditorView();closeLayerDrawer();}});
+    document.addEventListener("keydown",event=>{if(event.key==="Escape"){if(document.body.classList.contains("deck-chat-fullscreen")){navigateDashboard("overview");return;}exitEditorView();closeLayerDrawer();}});
 
     refreshMicrophoneDevices();
     refreshAssets();
