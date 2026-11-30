@@ -65,7 +65,7 @@
       <p class="small">As configurações são persistidas no Supabase. O estado é carregado ao abrir o painel ou a URL de saída e salvo automaticamente após cada alteração.</p>
     </section>
   </div>
-  <section id="chatDeckView" class="chatdeck-view" aria-label="Chat e Deck"><div class="chatdeck-pane"><h2>DECK • 40%</h2><div id="chatDeckButtons" class="chatdeck-buttons"></div><section class="audio-control"><h3>ÁUDIO • BM800 / V8</h3><div class="audio-call-mode">MODO LIGAÇÃO • voz em tempo real</div><div class="audio-device"><select id="micDevice" aria-label="Entrada de áudio"><option value="">Entrada padrão do Android</option></select></div><div class="audio-actions"><button id="micStart" type="button">📞 INICIAR LIGAÇÃO</button><button id="micMute" class="secondary" type="button" disabled>MUTAR</button></div><div class="audio-meter"><span id="micMeter"></span></div><p id="micStatus" class="chatdeck-note">Conecte a V8 por Bluetooth ao A01 e ligue o microfone.</p></section></div><div class="chatdeck-pane"><h2>CHAT AO VIVO • 60%</h2><div class="chatdeck-url"><input id="streamlabsChatUrl" type="url" inputmode="url" autocomplete="off" placeholder="Cole aqui o link do chat Streamlabs"><button id="saveStreamlabsChat" type="button">ABRIR</button></div><iframe id="streamlabsChatFrame" title="Chat Streamlabs" allow="autoplay; clipboard-write" referrerpolicy="no-referrer"></iframe><p id="chatDeckStatus" class="chatdeck-note">Cole o link do widget do Streamlabs para exibir o chat aqui.</p></div></section>
+  <section id="chatDeckView" class="chatdeck-view" aria-label="Chat e Deck"><div class="chatdeck-pane"><h2>DECK • 40%</h2><div id="chatDeckButtons" class="chatdeck-buttons"></div><section class="audio-control"><h3>ÁUDIO • BM800 / V8</h3><div class="audio-call-mode">MODO LIGAÇÃO • voz em tempo real</div><div class="audio-device"><select id="micDevice" aria-label="Entrada de áudio"><option value="">Selecione a entrada de áudio</option></select><button id="refreshMicDevices" type="button" class="secondary">ATUALIZAR ENTRADAS</button></div><div class="audio-actions"><button id="micStart" type="button">📞 INICIAR LIGAÇÃO</button><button id="micMute" class="secondary" type="button" disabled>MUTAR</button></div><div class="audio-meter"><span id="micMeter"></span></div><p id="micStatus" class="chatdeck-note">Conecte a V8 por Bluetooth ao A01 e ligue o microfone.</p></section></div><div class="chatdeck-pane"><h2>CHAT AO VIVO • 60%</h2><div class="chatdeck-url"><input id="streamlabsChatUrl" type="url" inputmode="url" autocomplete="off" placeholder="Cole aqui o link do chat Streamlabs"><button id="saveStreamlabsChat" type="button">ABRIR</button></div><iframe id="streamlabsChatFrame" title="Chat Streamlabs" allow="autoplay; clipboard-write" referrerpolicy="no-referrer"></iframe><p id="chatDeckStatus" class="chatdeck-note">Cole o link do widget do Streamlabs para exibir o chat aqui.</p></div></section>
 </div>
 <div id="output" class="hidden"></div>
 <script>
@@ -105,7 +105,21 @@
   function closeAudioPeer(){if(audioPeer){try{audioPeer.close();}catch{}audioPeer=null;}}
   async function refreshMicrophoneDevices(){
     const select=document.getElementById("micDevice");if(!select||!navigator.mediaDevices?.enumerateDevices)return;
-    try{const devices=await navigator.mediaDevices.enumerateDevices();micDevices=devices.filter(d=>d.kind==="audioinput");const previous=select.value;select.innerHTML="";micDevices.forEach((device,index)=>{const option=document.createElement("option");option.value=device.deviceId;option.textContent=device.label||("Entrada de áudio "+(index+1));select.appendChild(option);});if(previous&&micDevices.some(d=>d.deviceId===previous))select.value=previous;if(!micDevices.length){const option=document.createElement("option");option.value="";option.textContent="Nenhuma entrada detectada";select.appendChild(option);}}catch{}
+    try{
+      const devices=await navigator.mediaDevices.enumerateDevices();
+      micDevices=devices.filter(d=>d.kind==="audioinput");
+      const previous=select.value;
+      select.innerHTML="";
+      const placeholder=document.createElement("option");placeholder.value="";placeholder.textContent="Selecione a entrada de áudio";select.appendChild(placeholder);
+      micDevices.forEach((device,index)=>{const option=document.createElement("option");option.value=device.deviceId;option.textContent=device.label||("Entrada de áudio "+(index+1));select.appendChild(option);});
+      const preferred=micDevices.find(d=>/usb|v8|external|headset|wired|bluetooth|hands.?free|line.?in/i.test(d.label||""));
+      if(previous&&micDevices.some(d=>d.deviceId===previous))select.value=previous;
+      else if(preferred)select.value=preferred.deviceId;
+      const status=document.getElementById("micStatus");
+      if(status)status.textContent=micDevices.length
+        ? "Entradas detectadas: "+micDevices.map((d,i)=>d.label||("Entrada "+(i+1))).join(" | ")+". Selecione a entrada correspondente à V8."
+        : "Nenhuma entrada identificada pelo Android/Chrome. Verifique o cabo e a conexão USB de áudio.";
+    }catch(error){const status=document.getElementById("micStatus");if(status)status.textContent="Não foi possível listar as entradas: "+error.message;}
   }
   async function connectStudioAudioPeer(){
     if(!micStream||!ws||ws.readyState!==WebSocket.OPEN)return;
@@ -123,8 +137,12 @@
     try{
       start.disabled=true;status.textContent="Iniciando áudio em modo ligação e procurando a V8…";
       if(!micDevices.length){const permissionStream=await navigator.mediaDevices.getUserMedia({audio:true,video:false});permissionStream.getTracks().forEach(t=>t.stop());await refreshMicrophoneDevices();}
-      const chosen=select?.value||"";const audio={echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1};if(chosen)audio.deviceId={exact:chosen};
-      micStream=await navigator.mediaDevices.getUserMedia({audio,video:false});await refreshMicrophoneDevices();
+      const chosen=select?.value||"";
+      if(micDevices.length>1&&!chosen)throw new Error("Escolha a entrada da V8 na lista antes de iniciar. Não vou usar o microfone interno por padrão.");
+      const audio={echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:2};
+      if(chosen)audio.deviceId={exact:chosen};
+      micStream=await navigator.mediaDevices.getUserMedia({audio,video:false});
+      await refreshMicrophoneDevices();
       const track=micStream.getAudioTracks()[0],settings=track?.getSettings?.()||{};const actual=micDevices.find(d=>d.deviceId===settings.deviceId);
       await connectStudioAudioPeer();
       micAudioContext=new (window.AudioContext||window.webkitAudioContext)();await micAudioContext.resume();const source=micAudioContext.createMediaStreamSource(micStream);micAnalyser=micAudioContext.createAnalyser();micAnalyser.fftSize=256;source.connect(micAnalyser);
@@ -530,6 +548,7 @@
     const savedChat=localStorage.getItem(chatStorageKey);if(savedChat)applyStreamlabsChat(savedChat);
     document.getElementById("saveStreamlabsChat").onclick=()=>applyStreamlabsChat(chatInput.value);
     document.getElementById("micStart").onclick=startStudioMicrophone;
+    document.getElementById("refreshMicDevices").onclick=async()=>{await refreshMicrophoneDevices();};
     document.getElementById("micDevice").onchange=()=>{if(micStream){micStream.getTracks().forEach(t=>t.stop());micStream=null;closeAudioPeer();document.getElementById("micMute").disabled=true;document.getElementById("micStart").disabled=false;document.getElementById("micStart").textContent="📞 INICIAR LIGAÇÃO";document.getElementById("micStatus").textContent="Entrada alterada. Inicie a ligação novamente para usar este microfone.";}};navigator.mediaDevices?.addEventListener?.("devicechange",refreshMicrophoneDevices);
     document.getElementById("micMute").onclick=toggleStudioMute;
     document.getElementById("openChatDeck").onclick=()=>{const opening=!chatDeckView.classList.contains("active");chatDeckView.classList.toggle("active",opening);studioLayout.classList.toggle("hidden",opening);document.getElementById("openChatDeck").textContent=opening?"VOLTAR AO STUDIO":"CHAT / DECK";if(opening)renderChatDeck();};
