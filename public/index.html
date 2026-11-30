@@ -25,6 +25,32 @@
 #previewPanel.editor-workspace-active .editor-help{font-size:10px;margin:0;flex-shrink:0}
 #previewPanel.editor-workspace-active .layer-drawer-sheet{max-height:78dvh;padding-bottom:calc(env(safe-area-inset-bottom) + 16px)}
 @media(max-height:520px){#previewPanel.editor-workspace-active .editor-stage{width:min(100%,calc((100dvh - 125px)*1.7778));max-height:calc(100dvh - 125px)}#previewPanel.editor-workspace-active .editor-toolbar button{padding:7px 4px}}
+/* Editor visual full screen */
+#previewPanel.editor-workspace-active{position:fixed!important;z-index:9998;inset:0;width:100vw;height:100dvh;max-height:100dvh;min-height:0;overflow:hidden;border:0;border-radius:0;padding:calc(env(safe-area-inset-top) + 7px) 8px calc(env(safe-area-inset-bottom) + 8px);background:#080d17;display:flex;flex-direction:column;gap:7px}
+#previewPanel.editor-workspace-active .editor-topline{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:6px;margin:0;flex:0 0 auto}
+#previewPanel.editor-workspace-active .editor-topline>button{padding:9px 8px;font-size:10px;white-space:nowrap}
+.editor-scene-title{text-align:center;min-width:0}.editor-scene-title strong{font-size:12px;letter-spacing:.06em}.editor-scene-title span{display:block;color:var(--muted);font-size:10px;margin-top:2px}
+#previewPanel.editor-workspace-active #editorScenePicker{width:auto;max-width:100px;padding:8px;font-size:10px}
+#previewPanel.editor-workspace-active .editor-toolbar{display:flex;gap:5px;flex-wrap:wrap;margin:0;flex:0 0 auto}
+#previewPanel.editor-workspace-active .editor-toolbar button{flex:1 1 20%;min-width:0;padding:9px 4px;font-size:10px;white-space:nowrap}
+#previewPanel.editor-workspace-active #saveEditorNow{background:#168b67;box-shadow:inset 0 0 0 1px #65e9b6}
+#previewPanel.editor-workspace-active .editor-stage{width:min(100%,calc((100dvh - 185px)*16/9));height:auto;max-height:calc(100dvh - 180px);aspect-ratio:16/9;flex:0 1 auto;margin:auto;border:1px solid #405a78;border-radius:7px;touch-action:none}
+#previewPanel.editor-workspace-active .editor-stage.vertical{width:min(calc((100dvh - 185px)*9/16),100%);aspect-ratio:9/16;max-height:calc(100dvh - 180px)}
+#previewPanel.editor-workspace-active .editor-stage.clean .editor-layer{border-color:transparent!important;outline:0!important}
+#previewPanel.editor-workspace-active .editor-stage.clean .resize-handle,#previewPanel.editor-workspace-active .editor-stage.clean .layer-more{display:none!important}
+#previewPanel.editor-workspace-active .editor-layer{border:2px solid #43d9ee;background:#14304a55}
+#previewPanel.editor-workspace-active .editor-layer.selected{outline:2px solid #ffce45;outline-offset:1px}
+.editor-layer .layer-more{position:absolute;right:2px;top:2px;width:26px;height:26px;padding:0;border-radius:7px;background:#07111ddd;border:1px solid #8ba4c2;color:white;font-size:18px;line-height:1;z-index:10;touch-action:manipulation}
+.editor-layer .resize-handle{width:20px;height:20px;border-radius:50%;background:#ffce45;border:2px solid #111827;z-index:11}
+#previewPanel.editor-workspace-active .editor-help{font-size:9px;line-height:1.25;margin:0;flex:0 0 auto;text-align:center}
+.layer-drawer{z-index:10010}.layer-drawer-sheet{gap:8px}
+.editor-layer-row{display:grid;grid-template-columns:1fr auto auto auto;gap:5px;align-items:center;padding:8px;border:1px solid var(--line);border-radius:10px;background:#0b1422;margin:6px 0}
+.editor-layer-row.active{border-color:#ffce45;background:#17283b}
+.editor-layer-row .layer-select{background:transparent;text-align:left;padding:7px 3px;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.editor-layer-row button{padding:8px 9px;font-size:10px}
+#previewPanel.editor-workspace-active.preview-clean .editor-toolbar,#previewPanel.editor-workspace-active.preview-clean .editor-help{opacity:.12}
+@media(max-width:420px){#previewPanel.editor-workspace-active .editor-topline{gap:3px}#previewPanel.editor-workspace-active .editor-topline>button{padding:8px 5px;font-size:9px}#previewPanel.editor-workspace-active #editorScenePicker{max-width:78px;padding:7px 3px}#previewPanel.editor-workspace-active .editor-toolbar button{flex-basis:22%;font-size:9px;padding:8px 2px}}
+@media(max-height:520px){#previewPanel.editor-workspace-active .editor-stage{width:min(100%,calc((100dvh - 145px)*16/9));max-height:calc(100dvh - 140px)}#previewPanel.editor-workspace-active .editor-stage.vertical{width:min(calc((100dvh - 145px)*9/16),100%);max-height:calc(100dvh - 140px)}}
 </style>
 </head>
 <body>
@@ -68,11 +94,11 @@
       <div id="assetList"></div>
     </section>
     <section class="panel" id="previewPanel">
-      <div class="editor-topline"><div><strong>EDITOR DE CENA</strong><span>Composição da transmissão • 16:9</span></div><select id="editorScenePicker" aria-label="Mudar para outra cena"></select></div>
-      <div class="editor-toolbar"><button id="focusEditor" class="secondary" type="button">⛶ Editor em tela cheia</button><button id="openAddTools" type="button">＋ Adicionar camada</button><button id="openLayers" class="secondary" type="button">▦ Camadas</button><button id="deselectLayer" class="secondary" type="button">Desselecionar</button><button id="saveEditorNow" type="button">Salvar</button><button id="closeEditor" class="secondary" type="button">Fechar</button></div>
-      <div id="editorStage" class="editor-stage"><div class="preview-label">Adicione elementos e arraste-os livremente nesta prévia</div></div>
-      <p class="small editor-help">Toque em uma camada para selecionar. Arraste para mover e use as alças nos cantos para redimensionar livremente. A prévia mantém a proporção 16:9 da transmissão.</p>
-      <div id="layerDrawer" class="layer-drawer hidden"><div id="closeLayerDrawer" class="layer-drawer-backdrop"></div><div class="layer-drawer-sheet"><div class="layer-drawer-heading"><strong>Adicionar uma camada</strong><button id="dismissLayerDrawer" class="secondary" type="button">×</button></div><button type="button" data-layer-action="image">▧　Adicionar uma imagem / GIF por link</button><button type="button" data-layer-action="iframe">▣　Adicionar um widget / URL</button><button type="button" data-layer-action="text">T　Adicionar texto personalizado</button><button type="button" data-layer-action="asset">▤　Abrir biblioteca do dispositivo</button><button type="button" data-layer-action="camera">◉　Configurar câmera VDO.Ninja</button></div></div>
+      <div class="editor-topline"><button id="closeEditor" class="secondary" type="button">← Editor de cena</button><div class="editor-scene-title"><strong>BOB LOST • EDITOR</strong><span id="editorAspectLabel">Cena horizontal • 16:9</span></div><select id="editorScenePicker" aria-label="Mudar de cena"></select></div>
+      <div class="editor-toolbar"><button id="toggleOrientation" class="secondary" type="button">↔ 16:9 / 9:16</button><button id="resetEditor" class="secondary" type="button">Redefinir</button><button id="previewEditor" class="secondary" type="button">Visualizar</button><button id="openLayers" class="secondary" type="button">☷ Camadas</button><button id="openAddTools" type="button">＋ Adicionar</button><button id="resizeMode" class="secondary" type="button">Proporção: livre</button><button id="cancelEditor" class="secondary" type="button">Cancelar</button><button id="saveEditorNow" type="button">Salvar</button></div>
+      <div id="editorStage" class="editor-stage"><div class="preview-label">Adicione elementos e arraste-os livremente nesta prévia</div></div><p class="small editor-help">Toque para selecionar • arraste para mover • puxe os cantos para redimensionar. Camadas permite ocultar, ordenar e selecionar.</p>
+      <div id="layerDrawer" class="layer-drawer hidden"><div id="closeLayerDrawer" class="layer-drawer-backdrop"></div><div class="layer-drawer-sheet"><div class="layer-drawer-heading"><strong>Adicionar camada</strong><button id="dismissLayerDrawer" class="secondary" type="button">×</button></div><button type="button" data-layer-action="image">▧　Imagem / GIF por link</button><button type="button" data-layer-action="iframe">▣　Widget / URL externa</button><button type="button" data-layer-action="text">T　Texto personalizado</button><button type="button" data-layer-action="asset">▤　Biblioteca do dispositivo</button><button type="button" data-layer-action="camera">◉　Câmera VDO.Ninja</button></div></div>
+      <div id="layersDrawer" class="layer-drawer hidden"><div id="closeLayersDrawer" class="layer-drawer-backdrop"></div><div class="layer-drawer-sheet"><div class="layer-drawer-heading"><strong>Camadas da cena</strong><button id="dismissLayersDrawer" class="secondary" type="button">×</button></div><div id="editorLayerList"></div></div></div>
     </section>
     <section class="panel">
       <h2>Elementos cadastrados</h2><div id="layers"></div>
@@ -94,7 +120,7 @@
   if (mode === "output" || mode === "audio") { document.documentElement.style.background = "transparent"; document.body.style.background = "transparent"; output.appendChild(outputCanvas); }
   function fitOutputCanvas() {
     if ((mode !== "output" && mode !== "audio") || !outputCanvas) return;
-    const scale = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+    const portrait=state?.scenes?.find(s=>s.id===state.currentScene)?.orientation==="portrait";const cw=portrait?1080:1920,ch=portrait?1920:1080;outputCanvas.style.width=cw+"px";outputCanvas.style.height=ch+"px";const scale=Math.min(window.innerWidth/cw,window.innerHeight/ch);
     outputCanvas.style.setProperty("--canvas-scale", String(Number.isFinite(scale) && scale > 0 ? scale : 1));
   }
   if (mode === "output" || mode === "audio") {
@@ -106,6 +132,7 @@
   let ws = null;
   let state = null;
   let selectedLayerId = null;
+  let editorEntrySnapshot = null, editorAspectLocked = false, editorPreviewClean = false;
   let reconnectDelay = 1000;
   let reconnectTimer = null;
   let pendingSave = false;
@@ -402,39 +429,26 @@
     const clip=document.createElement("button");clip.className="chatdeck-key clip";clip.textContent="✂ CLIPAR LIVE";clip.title="Criar um clipe usando Bob Lost Clips";clip.onclick=createLiveClip;host.appendChild(clip);
   }
 
-  function renderEditorStage() {
-    const stage=document.getElementById("editorStage"); if(!stage||!state)return; stage.innerHTML="";
-    if(!state.currentScene){const empty=document.createElement("div");empty.className="preview-label";empty.textContent="Crie uma cena para começar a montar sua transmissão";stage.appendChild(empty);return;}
-    const visible=state.layers.filter(layer=>layer.sceneId===state.currentScene);
-    if(!visible.length){const empty=document.createElement("div");empty.className="preview-label";empty.textContent="Adicione camadas para montar esta cena";stage.appendChild(empty);return;}
-    visible.forEach(layer=>{
-      const item=document.createElement("div");item.className="editor-layer"+(selectedLayerId===layer.id?" selected":"");
-      item.style.left=layer.x+"%";item.style.top=layer.y+"%";item.style.width=layer.width+"%";item.style.height=layer.height+"%";
-      if(layer.type==="image"&&validHttps(layer.src)){const img=document.createElement("img");img.src=layer.src;img.alt="Prévia do elemento";img.draggable=false;item.appendChild(img);}
-      else if(layer.type==="iframe"&&validHttps(layer.src)){const frame=document.createElement("iframe");frame.src=layer.src;frame.title="Prévia do widget externo";frame.loading="lazy";frame.referrerPolicy="no-referrer";frame.allow="autoplay; fullscreen; picture-in-picture";frame.style.cssText="width:100%;height:100%;border:0;pointer-events:none;background:transparent";item.appendChild(frame);}
-      else{const label=document.createElement("span");label.className="placeholder";label.textContent=layer.type==="text"?layer.text:"WIDGET";item.appendChild(label);}
-      item.addEventListener("pointerdown",event=>{
-        if(event.target.classList.contains("resize-handle"))return;event.preventDefault();selectedLayerId=layer.id;
-        const rect=stage.getBoundingClientRect(),sx=event.clientX,sy=event.clientY,ix=Number(layer.x),iy=Number(layer.y);item.setPointerCapture(event.pointerId);
-        const move=e=>{item.style.left=Math.max(0,Math.min(100,ix+(e.clientX-sx)/rect.width*100))+"%";item.style.top=Math.max(0,Math.min(100,iy+(e.clientY-sy)/rect.height*100))+"%";};
-        const finish=e=>{item.removeEventListener("pointermove",move);item.removeEventListener("pointerup",finish);item.removeEventListener("pointercancel",finish);layer.x=Math.max(0,Math.min(100,Math.round(ix+(e.clientX-sx)/rect.width*100)));layer.y=Math.max(0,Math.min(100,Math.round(iy+(e.clientY-sy)/rect.height*100)));renderEditorStage();if(e.clientX!==sx||e.clientY!==sy)send();};
-        item.addEventListener("pointermove",move);item.addEventListener("pointerup",finish);item.addEventListener("pointercancel",finish);
-      });
-      item.addEventListener("click",()=>{selectedLayerId=layer.id;renderEditorStage();});
+  function renderEditorStage(){
+    const stage=document.getElementById("editorStage");if(!stage||!state)return;stage.innerHTML="";
+    const scene=state.scenes.find(x=>x.id===state.currentScene),portrait=scene?.orientation==="portrait";stage.classList.toggle("vertical",portrait);
+    const label=document.getElementById("editorAspectLabel");if(label)label.textContent=portrait?"Cena vertical • 9:16":"Cena horizontal • 16:9";
+    const toggle=document.getElementById("toggleOrientation");if(toggle)toggle.textContent=portrait?"↕ 9:16 vertical":"↔ 16:9 horizontal";
+    if(!scene){const e=document.createElement("div");e.className="preview-label";e.textContent="Crie uma cena para começar";stage.append(e);return;}
+    const layers=state.layers.filter(x=>x.sceneId===state.currentScene&&x.visible!==false);
+    if(!layers.length){const e=document.createElement("div");e.className="preview-label";e.textContent="Adicione camadas para montar esta cena";stage.append(e);}
+    layers.forEach(layer=>{
+      const item=document.createElement("div");item.className="editor-layer"+(selectedLayerId===layer.id?" selected":"");item.style.left=layer.x+"%";item.style.top=layer.y+"%";item.style.width=layer.width+"%";item.style.height=layer.height+"%";
+      if(layer.type==="image"&&validHttps(layer.src)){const img=document.createElement("img");img.src=layer.src;img.alt="Prévia";img.draggable=false;item.append(img);}
+      else if(layer.type==="iframe"&&validHttps(layer.src)){const frame=document.createElement("iframe");frame.src=layer.src;frame.title="Widget externo";frame.loading="lazy";frame.referrerPolicy="no-referrer";frame.style.cssText="width:100%;height:100%;border:0;pointer-events:none;background:transparent";item.append(frame);}
+      else{const t=document.createElement("span");t.className="placeholder";t.textContent=layer.type==="text"?layer.text:"WIDGET";item.append(t);}
+      item.addEventListener("pointerdown",e=>{if(e.target.classList.contains("resize-handle")||e.target.classList.contains("layer-more"))return;e.preventDefault();selectedLayerId=layer.id;const r=stage.getBoundingClientRect(),sx=e.clientX,sy=e.clientY,ix=+layer.x,iy=+layer.y;item.setPointerCapture(e.pointerId);const move=p=>{item.style.left=Math.max(0,Math.min(100,ix+(p.clientX-sx)/r.width*100))+"%";item.style.top=Math.max(0,Math.min(100,iy+(p.clientY-sy)/r.height*100))+"%";};const finish=p=>{item.removeEventListener("pointermove",move);item.removeEventListener("pointerup",finish);item.removeEventListener("pointercancel",finish);layer.x=Math.max(0,Math.min(100,Math.round(ix+(p.clientX-sx)/r.width*100)));layer.y=Math.max(0,Math.min(100,Math.round(iy+(p.clientY-sy)/r.height*100)));renderEditorStage();if(p.clientX!==sx||p.clientY!==sy)send();};item.addEventListener("pointermove",move);item.addEventListener("pointerup",finish);item.addEventListener("pointercancel",finish);});
+      item.addEventListener("click",e=>{if(e.target.classList.contains("layer-more"))return;selectedLayerId=layer.id;renderEditorStage();});
       if(selectedLayerId===layer.id){
-        [["nw",-1,-1],["ne",1,-1],["sw",-1,1],["se",1,1]].forEach(([corner,dx,dy])=>{
-          const h=document.createElement("div");h.className="resize-handle resize-"+corner;h.title="Arraste para redimensionar";
-          h.addEventListener("pointerdown",event=>{
-            event.preventDefault();event.stopPropagation();const rect=stage.getBoundingClientRect(),sx=event.clientX,sy=event.clientY,sw=Number(layer.width),sh=Number(layer.height);h.setPointerCapture(event.pointerId);
-            const calc=e=>({w:Math.max(3,Math.min(100,sw+dx*(e.clientX-sx)/rect.width*100)),h:Math.max(3,Math.min(100,sh+dy*(e.clientY-sy)/rect.height*100))});
-            const move=e=>{const v=calc(e);item.style.width=v.w+"%";item.style.height=v.h+"%";};
-            const finish=e=>{h.removeEventListener("pointermove",move);h.removeEventListener("pointerup",finish);h.removeEventListener("pointercancel",finish);const v=calc(e);layer.width=Math.round(v.w);layer.height=Math.round(v.h);if(corner.includes("w"))layer.x=Math.max(0,Math.min(100,Math.round(Number(layer.x)+(sw-layer.width)/2)));if(corner.includes("n"))layer.y=Math.max(0,Math.min(100,Math.round(Number(layer.y)+(sh-layer.height)/2)));renderEditorStage();send();};
-            h.addEventListener("pointermove",move);h.addEventListener("pointerup",finish);h.addEventListener("pointercancel",finish);
-          });item.appendChild(h);
-        });
-      }
-      stage.appendChild(item);
-    });
+        const more=document.createElement("button");more.type="button";more.className="layer-more";more.textContent="⋮";more.title="Opções";more.addEventListener("pointerdown",e=>e.stopPropagation());more.onclick=e=>{e.stopPropagation();const a=prompt("Opções:\n1 editar conteúdo\n2 duplicar\n3 excluir","1");if(a==="1"){const v=prompt(layer.type==="text"?"Editar texto:":"Editar URL HTTPS:",layer.type==="text"?layer.text:layer.src);if(v===null||!v.trim())return;if(layer.type!=="text"&&!validHttps(v.trim()))return alert("Use URL HTTPS válida.");if(layer.type==="text")layer.text=v.trim();else layer.src=v.trim();send();renderStudio();}else if(a==="2"){if(state.layers.length>=80)return alert("Limite de 80 camadas.");const c={...layer,id:crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random(),x:Math.min(95,+layer.x+4),y:Math.min(95,+layer.y+4)};state.layers.push(c);selectedLayerId=c.id;send();renderStudio();}else if(a==="3"&&confirm("Excluir camada?")){state.layers=state.layers.filter(x=>x.id!==layer.id);selectedLayerId=null;send();renderStudio();}};item.append(more);
+        [["nw",-1,-1],["ne",1,-1],["sw",-1,1],["se",1,1]].forEach(([corner,dx,dy])=>{const h=document.createElement("div");h.className="resize-handle resize-"+corner;h.title="Arraste para redimensionar";h.addEventListener("pointerdown",e=>{e.preventDefault();e.stopPropagation();const r=stage.getBoundingClientRect(),sx=e.clientX,sy=e.clientY,sw=+layer.width,sh=+layer.height,ratio=sw/sh;h.setPointerCapture(e.pointerId);const calc=p=>{let w=Math.max(3,Math.min(100,sw+dx*(p.clientX-sx)/r.width*100)),hh=Math.max(3,Math.min(100,sh+dy*(p.clientY-sy)/r.height*100));if(editorAspectLocked){if(Math.abs(w-sw)>=Math.abs(hh-sh))hh=w/ratio;else w=hh*ratio;}return{w:Math.max(3,Math.min(100,w)),hh:Math.max(3,Math.min(100,hh))};};const move=p=>{const v=calc(p);item.style.width=v.w+"%";item.style.height=v.hh+"%";};const finish=p=>{h.removeEventListener("pointermove",move);h.removeEventListener("pointerup",finish);h.removeEventListener("pointercancel",finish);const v=calc(p);layer.width=Math.round(v.w);layer.height=Math.round(v.hh);if(corner.includes("w"))layer.x=Math.max(0,Math.min(100,Math.round(+layer.x+(sw-layer.width)/2)));if(corner.includes("n"))layer.y=Math.max(0,Math.min(100,Math.round(+layer.y+(sh-layer.height)/2)));renderEditorStage();send();};h.addEventListener("pointermove",move);h.addEventListener("pointerup",finish);h.addEventListener("pointercancel",finish);});item.append(h);});
+      }stage.append(item);
+    });stage.classList.toggle("clean",editorPreviewClean);
   }
 
   function createLayerDirect(type,value){
@@ -561,8 +575,8 @@
     output.classList.remove("hidden");
     if(mode==="audio"){renderAudioOutput();return;}
     const scene = state.scenes.find(s => s.id === state.currentScene);
-    const sceneLayers = state.layers.filter(l => l.sceneId === state.currentScene);
-    const signature = JSON.stringify({cameraUrl:state.cameraUrl,currentScene:state.currentScene,layers:sceneLayers});
+    const sceneLayers = state.layers.filter(l => l.sceneId === state.currentScene && l.visible !== false);
+    const scene=state.scenes.find(s=>s.id===state.currentScene),portrait=scene?.orientation==="portrait";outputCanvas.style.width=(portrait?1080:1920)+"px";outputCanvas.style.height=(portrait?1920:1080)+"px";fitOutputCanvas();const signature=JSON.stringify({cameraUrl:state.cameraUrl,currentScene:state.currentScene,orientation:scene?.orientation,layers:sceneLayers});
     if (signature === lastOutputSignature) return;
     lastOutputSignature = signature;
     Array.from(outputCanvas.children).forEach(child => { if (child !== cameraFrame) child.remove(); });
@@ -737,10 +751,17 @@
     document.getElementById("refreshAssets").onclick = refreshAssets;
     const previewPanel=document.getElementById("previewPanel");
     const exitEditorView=()=>{previewPanel.classList.remove("editor-workspace-active");document.body.style.overflow="";document.getElementById("focusEditor").textContent="⛶ Visualizar";};
-    document.getElementById("focusEditor").onclick=()=>{const active=previewPanel.classList.toggle("editor-workspace-active");document.body.style.overflow=active?"hidden":"";document.getElementById("focusEditor").textContent=active?"✕ Sair da visualização":"⛶ Visualizar";};
-    document.getElementById("closeEditor").onclick=exitEditorView;
+    document.getElementById("focusEditor").onclick=()=>openSceneEditor();
+    
+    function cloneEditorState(){return JSON.parse(JSON.stringify(state));}
+    function openSceneEditor(){if(!state?.currentScene)return alert("Crie ou selecione uma cena.");if(!editorEntrySnapshot)editorEntrySnapshot=cloneEditorState();previewPanel.classList.add("editor-workspace-active");document.body.style.overflow="hidden";document.getElementById("focusEditor").textContent="✕ Sair";renderStudio();}
+    function cancelSceneEditor(){if(editorEntrySnapshot){state=JSON.parse(JSON.stringify(editorEntrySnapshot));send();editorEntrySnapshot=null;selectedLayerId=null;}exitEditorView();document.getElementById("layersDrawer").classList.add("hidden");editorPreviewClean=false;previewPanel.classList.remove("preview-clean");renderStudio();}
+    function resetSceneLayout(){const scene=state?.scenes?.find(x=>x.id===state.currentScene);if(!scene)return;if(!Array.isArray(scene.defaultLayers))scene.defaultLayers=state.layers.filter(x=>x.sceneId===scene.id).map(x=>({...x}));const base=scene.defaultLayers.map(x=>({...x}));state.layers=state.layers.filter(x=>x.sceneId!==scene.id).concat(base);selectedLayerId=null;renderStudio();send();}
+    function renderEditorLayerList(){const host=document.getElementById("editorLayerList");if(!host||!state)return;host.innerHTML="";const list=state.layers.filter(x=>x.sceneId===state.currentScene).reverse();if(!list.length){host.textContent="Esta cena ainda não tem camadas.";return;}list.forEach(layer=>{const row=document.createElement("div");row.className="editor-layer-row"+(selectedLayerId===layer.id?" active":"");const pick=document.createElement("button");pick.className="layer-select";pick.textContent=(layer.type==="text"?layer.text:layer.type==="iframe"?"Widget externo":"Imagem / GIF").slice(0,44)||"Camada";pick.onclick=()=>{selectedLayerId=layer.id;document.getElementById("layersDrawer").classList.add("hidden");renderEditorStage();};const vis=document.createElement("button");vis.className="secondary";vis.textContent=layer.visible===false?"Mostrar":"Ocultar";vis.onclick=()=>{layer.visible=layer.visible===false;send();renderStudio();renderEditorLayerList();};const up=document.createElement("button");up.className="secondary";up.textContent="↑";up.onclick=()=>{const a=state.layers.map((x,i)=>({x,i})).filter(v=>v.x.sceneId===layer.sceneId),p=a.findIndex(v=>v.x.id===layer.id);if(p<a.length-1){const i=a[p].i,j=a[p+1].i;[state.layers[i],state.layers[j]]=[state.layers[j],state.layers[i]];send();renderStudio();renderEditorLayerList();}};const down=document.createElement("button");down.className="secondary";down.textContent="↓";down.onclick=()=>{const a=state.layers.map((x,i)=>({x,i})).filter(v=>v.x.sceneId===layer.sceneId),p=a.findIndex(v=>v.x.id===layer.id);if(p>0){const i=a[p].i,j=a[p-1].i;[state.layers[i],state.layers[j]]=[state.layers[j],state.layers[i]];send();renderStudio();renderEditorLayerList();}};row.append(pick,vis,up,down);host.append(row);});}
+
+    document.getElementById("closeEditor").onclick=()=>{if(previewPanel.classList.contains("editor-workspace-active"))cancelSceneEditor();else openSceneEditor();};
     document.getElementById("editorScenePicker").onchange=event=>{if(state.scenes.some(scene=>scene.id===event.target.value)){state.currentScene=event.target.value;selectedLayerId=null;send();renderStudio();}};
-    document.getElementById("saveEditorNow").onclick=()=>{send();document.getElementById("saveEditorNow").textContent="Salvando…";};
+    document.getElementById("saveEditorNow").onclick=()=>{send();document.getElementById("saveEditorNow").textContent="Salvando…";editorEntrySnapshot=cloneEditorState();};
     document.getElementById("openAddTools").onclick=()=>document.getElementById("layerDrawer").classList.remove("hidden");
     const closeLayerDrawer=()=>document.getElementById("layerDrawer").classList.add("hidden");
     document.getElementById("closeLayerDrawer").onclick=closeLayerDrawer;
@@ -759,8 +780,13 @@
       if(value===null||!value.trim())return;
       createLayerDirect(action,value.trim());
     }));
-    document.getElementById("deselectLayer").onclick=()=>{selectedLayerId=null;renderEditorStage();};
-    document.getElementById("openLayers").onclick=()=>{exitEditorView();document.getElementById("layers").scrollIntoView({behavior:"smooth",block:"center"});};
+    document.getElementById("toggleOrientation").onclick=()=>{const scene=state.scenes.find(x=>x.id===state.currentScene);if(!scene)return;scene.orientation=scene.orientation==="portrait"?"landscape":"portrait";renderStudio();send();};
+    document.getElementById("resetEditor").onclick=resetSceneLayout;
+    document.getElementById("previewEditor").onclick=()=>{editorPreviewClean=!editorPreviewClean;document.getElementById("editorStage").classList.toggle("clean",editorPreviewClean);previewPanel.classList.toggle("preview-clean",editorPreviewClean);document.getElementById("previewEditor").textContent=editorPreviewClean?"Editar":"Visualizar";};
+    document.getElementById("resizeMode").onclick=()=>{editorAspectLocked=!editorAspectLocked;document.getElementById("resizeMode").textContent=editorAspectLocked?"Proporção: fixa":"Proporção: livre";};
+    document.getElementById("cancelEditor").onclick=cancelSceneEditor;
+    document.getElementById("closeLayersDrawer").onclick=()=>document.getElementById("layersDrawer").classList.add("hidden");document.getElementById("dismissLayersDrawer").onclick=()=>document.getElementById("layersDrawer").classList.add("hidden");
+    document.getElementById("openLayers").onclick=()=>{renderEditorLayerList();document.getElementById("layersDrawer").classList.remove("hidden");};
     document.addEventListener("keydown",event=>{if(event.key==="Escape"){exitEditorView();closeLayerDrawer();}});
 
     refreshMicrophoneDevices();
