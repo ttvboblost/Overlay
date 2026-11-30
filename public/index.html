@@ -214,7 +214,10 @@
   async function assetApi(action, extra = {}) {
     const response = await fetch(syncUrl, { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({action,roomKey:key,...extra}) });
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || "Falha na biblioteca");
+    if (!response.ok) {
+      const messages = { asset_limit_reached:"Você atingiu o limite de 100 arquivos nesta sala.", invalid_file:"Formato ou tamanho inválido. Use PNG, JPG, WEBP ou GIF de até 10 MB.", invalid_asset_path:"Este arquivo não pertence a esta sala." };
+      throw new Error(messages[data.error] || data.error || "Falha na biblioteca");
+    }
     return data;
   }
 
