@@ -16,7 +16,7 @@
   <header class="top"><div><div class="brand">BOB LOST <span>STUDIO</span></div><div class="status">Central de produção • uma única URL de saída</div></div><div id="connection" class="status">Conectando…</div></header>
   <div class="layout">
     <section class="panel">
-      <h2>Troca de cenas</h2><div id="scenes" class="scenes"></div>
+      <h2>Troca de cenas</h2><div id="scenes" class="scenes"></div><div class="row" style="margin-top:10px"><button id="newScene" class="secondary">＋ Nova cena</button><button id="renameScene" class="secondary">Renomear</button><button id="deleteScene" class="danger">Excluir cena</button></div>
       <div class="field"><label>URL única para adicionar no Streamlabs Mobile</label><div id="outputUrl" class="url"></div></div>
       <button id="copyUrl" class="secondary">Copiar URL de transmissão</button>
       <p class="small">Adicione esta URL uma vez como item personalizado. A troca de cenas será feita aqui, sem trocar o endereço no Streamlabs.</p>
@@ -53,6 +53,7 @@
   const wsProtocol = location.protocol === "https:" ? "wss:" : "ws:";
   const ws = new WebSocket(wsProtocol + "//" + location.host + "/ws/" + encodeURIComponent(key) + "?type=" + mode);
   let state = null;
+  let selectedLayerId = null;
 
   const esc = (value) => String(value).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const validHttps = (value) => { try { const u = new URL(value); return u.protocol === "https:"; } catch { return false; } };
@@ -83,9 +84,12 @@
       item.className = "layer";
       const title = layer.type === "text" ? layer.text : layer.src;
       item.innerHTML = '<div><strong>' + esc(layer.type.toUpperCase()) + '</strong><div class="small">' + esc(layer.sceneId) + ' • ' + esc(title).slice(0,100) + '</div></div>';
+      const actions = document.createElement("div"); actions.className = "row"; actions.style.maxWidth = "150px";
+      const edit = document.createElement("button"); edit.className = "secondary"; edit.textContent = "Editar";
+      edit.onclick = () => { selectedLayerId = layer.id; document.getElementById("layerType").value = layer.type; document.getElementById("layerValue").value = layer.type === "text" ? layer.text : layer.src; document.getElementById("layerScene").value = layer.sceneId; document.getElementById("layerX").value = layer.x; document.getElementById("layerY").value = layer.y; document.getElementById("layerW").value = layer.width; document.getElementById("layerH").value = layer.height; document.getElementById("addLayer").textContent = "Salvar alterações"; document.getElementById("layerValue").focus(); };
       const remove = document.createElement("button"); remove.className = "danger"; remove.textContent = "Excluir";
-      remove.onclick = () => { state.layers = state.layers.filter(x => x.id !== layer.id); send(); renderStudio(); };
-      item.appendChild(remove); layers.appendChild(item);
+      remove.onclick = () => { state.layers = state.layers.filter(x => x.id !== layer.id); if (selectedLayerId === layer.id) selectedLayerId = null; send(); renderStudio(); };
+      actions.append(edit,remove); item.appendChild(actions); layers.appendChild(item);
     });
   }
 
@@ -118,10 +122,17 @@
   ws.addEventListener("open", () => { const c = document.getElementById("connection"); if (c) c.textContent = "Conectado"; });
   ws.addEventListener("close", () => { const c = document.getElementById("connection"); if (c) c.textContent = "Desconectado"; });
   ws.addEventListener("message", event => {
-    try { const message = JSON.parse(event.data); if (message.type !== "state") return; state = message.state; if (mode === "output") renderOutput(); else renderStudio(); } catch {}
+    try { const message = JSON.parse(event.data);
+      if (message.type === "state") { state = message.state; if (mode === "output") renderOutput(); else renderStudio(); }
+      else if (message.type === "saved") { const c = document.getElementById("connection"); if (c) c.textContent = "Conectado • alterações salvas"; }
+      else if (message.type === "error") { const c = document.getElementById("connection"); if (c) c.textContent = "Erro ao salvar • tente novamente"; }
+    } catch {}
   });
 
   if (mode === "studio") {
+    document.getElementById("newScene").onclick = () => { const name = prompt("Nome da nova cena:"); if (!name || !name.trim()) return; const id = "scene-" + (crypto.randomUUID ? crypto.randomUUID() : Date.now()); state.scenes.push({id,name:name.trim().slice(0,40)}); state.currentScene = id; send(); renderStudio(); };
+    document.getElementById("renameScene").onclick = () => { const scene = state.scenes.find(s => s.id === state.currentScene); if (!scene) return; const name = prompt("Novo nome da cena:",scene.name); if (!name || !name.trim()) return; scene.name = name.trim().slice(0,40); send(); renderStudio(); };
+    document.getElementById("deleteScene").onclick = () => { if (state.scenes.length <= 1) return alert("Mantenha pelo menos uma cena."); const scene = state.scenes.find(s => s.id === state.currentScene); if (!scene || !confirm("Excluir a cena " + scene.name + " e seus elementos?")) return; state.scenes = state.scenes.filter(s => s.id !== scene.id); state.layers = state.layers.filter(l => l.sceneId !== scene.id); state.currentScene = state.scenes[0].id; selectedLayerId = null; send(); renderStudio(); };
     document.getElementById("copyUrl").onclick = async () => { try { await navigator.clipboard.writeText(outputUrl); document.getElementById("copyUrl").textContent = "URL copiada!"; } catch { prompt("Copie a URL:", outputUrl); } };
     document.getElementById("saveCamera").onclick = () => {
       const value = document.getElementById("cameraUrl").value.trim();
@@ -133,13 +144,9 @@
       const value = document.getElementById("layerValue").value.trim();
       if (!value) return alert("Informe um link ou texto.");
       if (type !== "text" && !validHttps(value)) return alert("Por segurança, use links HTTPS.");
-      state.layers.push({
-        id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())),
-        type, sceneId: document.getElementById("layerScene").value,
-        src: type === "text" ? "" : value, text: type === "text" ? value : "",
-        x: Number(document.getElementById("layerX").value), y: Number(document.getElementById("layerY").value),
-        width: Number(document.getElementById("layerW").value), height: Number(document.getElementById("layerH").value)
-      });
+      const layerData = { type, sceneId: document.getElementById("layerScene").value, src: type === "text" ? "" : value, text: type === "text" ? value : "", x: Number(document.getElementById("layerX").value), y: Number(document.getElementById("layerY").value), width: Number(document.getElementById("layerW").value), height: Number(document.getElementById("layerH").value) };
+      if (selectedLayerId) { const existing = state.layers.find(x => x.id === selectedLayerId); if (existing) Object.assign(existing,layerData); selectedLayerId = null; document.getElementById("addLayer").textContent = "Adicionar elemento"; }
+      else state.layers.push({id:(crypto.randomUUID ? crypto.randomUUID() : String(Date.now())),...layerData});
       document.getElementById("layerValue").value = ""; send(); renderStudio();
     };
     document.getElementById("layerType").onchange = event => { document.getElementById("layerValue").placeholder = event.target.value === "text" ? "Digite o texto" : "Cole um link HTTPS"; };
