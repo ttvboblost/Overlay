@@ -94,7 +94,7 @@
   let cameraFrame = null;
 
   let cameraFrameUrl = "";
-  let micStream=null,audioPeer=null,micAnalyser=null,micAudioContext=null;
+  let micStream=null,audioPeer=null,micAnalyser=null,micAudioContext=null,pendingRtcCandidates=[];
   function sendRtc(signal){if(ws&&ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type:"rtc",signal}));}
   function closeAudioPeer(){if(audioPeer){try{audioPeer.close();}catch{}audioPeer=null;}}
   async function startStudioMicrophone(){
@@ -125,7 +125,7 @@
           closeAudioPeer();audioPeer=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});
           audioPeer.onicecandidate=e=>{if(e.candidate)sendRtc({candidate:e.candidate});};
           audioPeer.ontrack=e=>{let player=document.getElementById("studioAudio");if(!player){player=document.createElement("audio");player.id="studioAudio";player.autoplay=true;player.playsInline=true;player.style.display="none";document.body.appendChild(player);}player.srcObject=e.streams[0];player.play().catch(()=>{});};
-          await audioPeer.setRemoteDescription(signal.description);const answer=await audioPeer.createAnswer();await audioPeer.setLocalDescription(answer);sendRtc({description:audioPeer.localDescription});
+          await audioPeer.setRemoteDescription(signal.description);for(const candidate of pendingRtcCandidates.splice(0))await audioPeer.addIceCandidate(candidate);const answer=await audioPeer.createAnswer();await audioPeer.setLocalDescription(answer);sendRtc({description:audioPeer.localDescription});
         }else if(signal.candidate&&audioPeer)await audioPeer.addIceCandidate(signal.candidate);
       }else if(mode==="studio"&&from==="output"&&audioPeer){
         if(signal.description)await audioPeer.setRemoteDescription(signal.description);else if(signal.candidate)await audioPeer.addIceCandidate(signal.candidate);
