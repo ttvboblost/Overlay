@@ -117,6 +117,7 @@ body.deck-chat-fullscreen #chatDeckView .deck-mic-control{display:none!important
 button,input,select{min-height:40px}
 @media(max-width:760px){
  .studio-home-workspace{grid-template-columns:minmax(0,1fr);gap:9px}
+ .studio-main-chat-card{order:-1}
  .studio-main-chat-pane{min-height:44dvh}
  .studio-main-chat-pane iframe{min-height:38dvh}
  .studio-live-preview{max-height:32dvh}
@@ -961,7 +962,7 @@ button,input,select{min-height:40px}
     const mainChatPane=chatDeckView.querySelectorAll(".chatdeck-pane")[1];
     const chatCard=document.createElement("section");chatCard.className="panel studio-main-chat-card";const chatHeading=document.createElement("div");chatHeading.className="studio-card-heading";chatHeading.innerHTML='<div><h2>CHAT AO VIVO</h2><p>Leitura do chat da transmissão</p></div>';
     if(mainChatPane){mainChatPane.classList.add("studio-main-chat-pane");const chatTitle=mainChatPane.querySelector("h2");if(chatTitle)chatTitle.remove();chatHeading.appendChild(mainChatPane.querySelector("#chatDeckStatus")||document.createElement("span"));chatCard.append(chatHeading,mainChatPane);}
-    homeWorkspace.append(studioPreviewCard,chatCard);pages.overview.appendChild(homeWorkspace);
+    homeWorkspace.append(studioPreviewCard,chatCard);pages.overview.insertBefore(homeWorkspace,overviewGrid);
     const audioSummary=document.createElement("section");audioSummary.className="panel studio-audio-summary";audioSummary.innerHTML='<div><strong>ÁUDIO • V8 / BM800</strong><p id="studioAudioSummaryStatus">Verificando entrada de áudio…</p></div><button type="button" class="secondary">ABRIR CONFIGURAÇÕES</button>';audioSummary.querySelector("button").addEventListener("click",()=>navigateDashboard("audio"));pages.overview.appendChild(audioSummary);
     const updateAudioSummary=()=>{const target=document.getElementById("studioAudioSummaryStatus"),source=document.getElementById("micStatus");if(target)target.textContent=source?.textContent||"Entrada de áudio ainda não conectada.";};
     if(mainChatPane){
