@@ -582,7 +582,7 @@
           }
           else if(message.event==="status"){const label={connecting:"Conectando ao chat…",connected:"Chat Twitch conectado • #"+(message.channel||""),disconnected:"Chat desconectado",error:message.message||"Erro na conexão com a Twitch"};const status=document.getElementById("chatDeckStatus");if(status)status.textContent=label[message.status]||message.message||"Status atualizado";}
         }
-        else if (message.type === "saved") { pendingSave = false; const c = document.getElementById("connection"); if (c) c.textContent = "Conectado • alterações salvas"; }
+        else if (message.type === "saved") { pendingSave = false; const c = document.getElementById("connection"); if (c) c.textContent = "Conectado • alterações salvas"; const saveButton=document.getElementById("saveEditorNow");if(saveButton)saveButton.textContent="Salvo ✓"; }
         else if (message.type === "error") { const c = document.getElementById("connection"); if (c) c.textContent = "Falha ao sincronizar • tentando novamente"; if (mode === "studio" && !state) { const boot = document.getElementById("bootMessage"); boot.classList.remove("hidden"); boot.innerHTML = "<strong>O servidor respondeu, mas não conseguiu recuperar as cenas.</strong>O painel vai tentar novamente automaticamente. Se persistir, será necessário corrigir a conexão com o banco."; } if (mode === "studio" && state) { pendingSave = true; setTimeout(() => { if (ws && ws.readyState === WebSocket.OPEN) send(); }, 1800); } }
       } catch {}
     });
