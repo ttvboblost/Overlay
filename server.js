@@ -93,7 +93,7 @@ server.on("upgrade",(request,socket,head)=>{
  const url=new URL(request.url,"http://localhost"),match=url.pathname.match(/^\/ws\/([a-zA-Z0-9_-]{4,80})$/);
  if(!match)return socket.destroy();
  const key=match[1];
- wss.handleUpgrade(request,socket,head,ws=>{ws.roomKey=key;ws.clientType=url.searchParams.get("type")==="output"?"output":"studio";wss.emit("connection",ws);});
+ wss.handleUpgrade(request,socket,head,ws=>{ws.roomKey=key;ws.clientType=["output","audio"].includes(url.searchParams.get("type"))?url.searchParams.get("type"):"studio";wss.emit("connection",ws);});
 });
 wss.on("connection",ws=>{
  const key=ws.roomKey;
@@ -104,7 +104,7 @@ wss.on("connection",ws=>{
  ws.on("message",raw=>{
   let message;try{message=JSON.parse(raw.toString());}catch{return;}
   if(!message||typeof message!=="object")return;
-  if(message.type==="rtc"&&["studio","output"].includes(ws.clientType)){
+  if(message.type==="rtc"&&["studio","output","audio"].includes(ws.clientType)){
    const payload=JSON.stringify({type:"rtc",from:ws.clientType,signal:message.signal});
    for(const peer of clients.get(key)||[])if(peer!==ws&&peer.clientType!==ws.clientType)send(peer,{type:"rtc",from:ws.clientType,signal:message.signal});
    return;
