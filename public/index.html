@@ -65,15 +65,15 @@
 <script>
 (() => {
   const pathParts = location.pathname.split("/").filter(Boolean);
-  const mode = pathParts[0] === "output" ? "output" : "studio";
+  const mode = pathParts[0] === "audio" ? "audio" : pathParts[0] === "output" ? "output" : "studio";
   const key = pathParts[1] || "boblost-demo";
   const studio = document.getElementById("studio");
   const output = document.getElementById("output");
   const outputCanvas = document.createElement("div");
   outputCanvas.className = "output-canvas";
-  if (mode === "output") { document.documentElement.style.background = "transparent"; document.body.style.background = "transparent"; output.appendChild(outputCanvas); }
+  if (mode === "output" || mode === "audio") { document.documentElement.style.background = "transparent"; document.body.style.background = "transparent"; output.appendChild(outputCanvas); }
   function fitOutputCanvas() {
-    if (mode !== "output" || !outputCanvas) return;
+    if ((mode !== "output" && mode !== "audio") || !outputCanvas) return;
     const scale = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
     outputCanvas.style.setProperty("--canvas-scale", String(Number.isFinite(scale) && scale > 0 ? scale : 1));
   }
@@ -124,14 +124,14 @@
   async function handleRtcSignal(signal,from){
     if(!signal)return;
     try{
-      if(mode==="output"&&from==="studio"){
+      if((mode==="output"||mode==="audio")&&from==="studio"){
         if(signal.description){
           closeAudioPeer();audioPeer=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});
           audioPeer.onicecandidate=e=>{if(e.candidate)sendRtc({candidate:e.candidate});};
           audioPeer.ontrack=e=>{let player=document.getElementById("studioAudio");if(!player){player=document.createElement("audio");player.id="studioAudio";player.autoplay=true;player.playsInline=true;player.style.display="none";document.body.appendChild(player);}player.srcObject=e.streams[0];player.play().catch(()=>{});};
           await audioPeer.setRemoteDescription(signal.description);for(const candidate of pendingRtcCandidates.splice(0))await audioPeer.addIceCandidate(candidate);const answer=await audioPeer.createAnswer();await audioPeer.setLocalDescription(answer);sendRtc({description:audioPeer.localDescription});
         }else if(signal.candidate&&audioPeer)await audioPeer.addIceCandidate(signal.candidate);
-      }else if(mode==="studio"&&from==="output"&&audioPeer){
+      }else if(mode==="studio"&&(from==="output"||from==="audio")&&audioPeer){
         if(signal.description)await audioPeer.setRemoteDescription(signal.description);else if(signal.candidate)await audioPeer.addIceCandidate(signal.candidate);
       }
     }catch(error){const status=document.getElementById("micStatus");if(status)status.textContent="Falha na conexão de áudio: "+error.message;}
@@ -140,7 +140,7 @@
   const esc = (value) => String(value).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const validHttps = (value) => { try { const u = new URL(value); return u.protocol === "https:"; } catch { return false; } };
   const send = () => { if (!state) return; pendingSave = true; const c = document.getElementById("connection"); if (c) c.textContent = ws && ws.readyState === WebSocket.OPEN ? "Enviando alterações…" : "Alterações aguardando conexão…"; if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({type:"update",state})); };
-  const outputUrl = location.origin + "/output/" + key;
+  const outputUrl = location.origin + "/output/" + key;\n  const audioUrl = location.origin + "/audio/" + key;
   const syncUrl = "https://wxhmdvbsktdtdtzeweru.supabase.co/functions/v1/studio-sync";
   const assetPublicBase = "https://wxhmdvbsktdtdtzeweru.supabase.co/storage/v1/object/public/studio-assets/";
 
@@ -148,7 +148,7 @@
     studio.classList.remove("hidden");
     document.getElementById("bootMessage").classList.add("hidden");
     document.getElementById("studioLayout").classList.remove("hidden");
-    document.getElementById("outputUrl").textContent = outputUrl;
+    document.getElementById("outputUrl").textContent = outputUrl;\n    const audioUrlNode=document.getElementById("audioOutputUrl");if(audioUrlNode)audioUrlNode.textContent=audioUrl;
     const scenes = document.getElementById("scenes");
     scenes.innerHTML = "";
     state.scenes.forEach(scene => {
@@ -343,7 +343,7 @@
     } finally { button.disabled = false; }
   }
 
-  function renderOutput() {
+  function renderAudioOutput(){\n    output.classList.remove("hidden");\n    if(!document.getElementById("activateStudioAudio")){const panel=document.createElement("div");panel.style.cssText="position:fixed;inset:0;display:grid;place-items:center;background:#090d16;color:#f3f6fc;font:700 16px system-ui;text-align:center;padding:24px";panel.innerHTML="<div>BOB LOST STUDIO<br><span style=\\"color:#46d7e8\\">ÁUDIO AO VIVO</span><br><button id=\\"activateStudioAudio\\" style=\\"margin-top:18px;padding:14px 22px;border:0;border-radius:12px;background:#3388ff;color:white;font-weight:800\\">ATIVAR ÁUDIO</button><p id=\\"audioOutputStatus\\" style=\\"font-size:12px;color:#91a2bb\\">Aguardando ligação do Studio…</p></div>";output.appendChild(panel);document.getElementById("activateStudioAudio").onclick=()=>{const player=document.getElementById("studioAudio");if(player)player.play().then(()=>{document.getElementById("audioOutputStatus").textContent="Áudio ativado."}).catch(()=>{document.getElementById("audioOutputStatus").textContent="Não foi possível iniciar o áudio."});};}\n  }\n\n  function renderOutput() {
     output.classList.remove("hidden");
     const scene = state.scenes.find(s => s.id === state.currentScene);
     const sceneLayers = state.layers.filter(l => l.sceneId === state.currentScene);
@@ -387,7 +387,7 @@
     ws.addEventListener("message", event => {
       try { const message = JSON.parse(event.data);
         if(message.type==="rtc"){handleRtcSignal(message.signal,message.from);return;}
-        if (message.type === "state") { if (pendingSave && mode === "studio") { if (awaitingInitialState) { awaitingInitialState = false; send(); } return; } awaitingInitialState = false; state = message.state; if (mode === "output") renderOutput(); else renderStudio(); }
+        if (message.type === "state") { if (pendingSave && mode === "studio") { if (awaitingInitialState) { awaitingInitialState = false; send(); } return; } awaitingInitialState = false; state = message.state; if (mode === "output" || mode === "audio") renderOutput(); else renderStudio(); }
         else if (message.type === "chat" && mode === "studio") {
           if(message.event==="message"){
             const box=document.getElementById("chatDeckMessages"),row=document.createElement("div");row.className="chat-message";
@@ -444,7 +444,7 @@
     document.getElementById("duplicateScene").onclick = () => { const source = state.scenes.find(s => s.id === state.currentScene); if (!source) return; if (state.scenes.length >= 20) return alert("O limite é de 20 cenas."); const id = "scene-" + (crypto.randomUUID ? crypto.randomUUID() : Date.now()); state.scenes.push({id,name:(source.name + " cópia").slice(0,40)}); const copies = state.layers.filter(layer => layer.sceneId === source.id).map(layer => ({...layer,id:(crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()),sceneId:id})); if (state.layers.length + copies.length > 80) { state.scenes.pop(); return alert("Não há espaço para duplicar todas as camadas desta cena. Exclua elementos antes."); } state.layers.push(...copies); state.currentScene = id; selectedLayerId = null; send(); renderStudio(); };
     document.getElementById("renameScene").onclick = () => { const scene = state.scenes.find(s => s.id === state.currentScene); if (!scene) return; const name = prompt("Novo nome da cena:",scene.name); if (!name || !name.trim()) return; scene.name = name.trim().slice(0,40); send(); renderStudio(); };
     document.getElementById("deleteScene").onclick = () => { if (state.scenes.length <= 1) return alert("Mantenha pelo menos uma cena."); const scene = state.scenes.find(s => s.id === state.currentScene); if (!scene || !confirm("Excluir a cena " + scene.name + " e seus elementos?")) return; state.scenes = state.scenes.filter(s => s.id !== scene.id); state.layers = state.layers.filter(l => l.sceneId !== scene.id); state.deck = (state.deck||[]).filter(id => id !== scene.id); state.currentScene = state.scenes[0].id; selectedLayerId = null; send(); renderStudio(); };
-    document.getElementById("copyUrl").onclick = async () => { try { await navigator.clipboard.writeText(outputUrl); document.getElementById("copyUrl").textContent = "URL copiada!"; } catch { prompt("Copie a URL:", outputUrl); } };
+    document.getElementById("copyUrl").onclick = async () => { try { await navigator.clipboard.writeText(outputUrl); document.getElementById("copyUrl").textContent = "URL copiada!"; } catch { prompt("Copie a URL:", outputUrl); } };\n    document.getElementById("copyAudioUrl").onclick = async () => { try { await navigator.clipboard.writeText(audioUrl); document.getElementById("copyAudioUrl").textContent = "URL copiada!"; } catch { prompt("Copie a URL de áudio:", audioUrl); } };
     document.getElementById("saveCamera").onclick = () => {
       const value = document.getElementById("cameraUrl").value.trim();
       if (value && !validHttps(value)) return alert("Use um link HTTPS válido do VDO.Ninja.");
