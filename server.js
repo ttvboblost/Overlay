@@ -40,7 +40,7 @@ app.post("/api/clip",async(req,res)=>{
   return res.status(502).json({ok:false,error:"clip_api_unavailable",message:"Não foi possível alcançar o Bob Lost Clips. Tente novamente."});
  }finally{clipInFlight.delete(ip);}
 });
-app.get("/studio/:key",(req,res)=>{if(!validAdminToken(req.query.admin))return res.status(401).type("text").send("Acesso ao estúdio não autorizado. Abra o link administrativo correto.");res.sendFile(path.join(PUBLIC_DIR,"index.html"));});
+app.get("/studio/:key",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"index.html")));
 app.get(["/output/:key","/audio/:key"],(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"index.html")));
 app.get("/",(_req,res)=>res.redirect("/studio/boblost-demo"));
 const defaultState=()=>({currentScene:null,scenes:[],deck:[],cameraUrl:"",layers:[],settings:{stinger:{type:"slide",duration:5000,cut:50,volume:.7,imageUrl:"",audioUrl:""},chatUrl:""},updatedAt:Date.now()});
