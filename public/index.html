@@ -63,6 +63,8 @@
   let pendingSave = false;
   let awaitingInitialState = false;
   let lastOutputSignature = "";
+  let cameraFrame = null;
+  let cameraFrameUrl = "";
 
   const esc = (value) => String(value).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const validHttps = (value) => { try { const u = new URL(value); return u.protocol === "https:"; } catch { return false; } };
@@ -171,6 +173,31 @@
         item.addEventListener("pointercancel", finish);
       });
       item.addEventListener("click", () => { selectedLayerId = layer.id; renderEditorStage(); });
+      if (selectedLayerId === layer.id) {
+        const resize = document.createElement("div");
+        resize.title = "Arraste para redimensionar";
+        resize.style.cssText = "position:absolute;right:0;bottom:0;width:18px;height:18px;background:#ffcf4a;border:2px solid #101827;border-radius:5px;cursor:nwse-resize;touch-action:none";
+        resize.addEventListener("pointerdown", event => {
+          event.preventDefault(); event.stopPropagation();
+          const rect = stage.getBoundingClientRect();
+          const startX = event.clientX, startY = event.clientY;
+          const startW = Number(layer.width), startH = Number(layer.height);
+          resize.setPointerCapture(event.pointerId);
+          const move = moveEvent => {
+            const width = Math.max(5,Math.min(100,startW+(moveEvent.clientX-startX)/rect.width*100));
+            const height = Math.max(5,Math.min(100,startH+(moveEvent.clientY-startY)/rect.height*100));
+            item.style.width = width+"%"; item.style.height = height+"%";
+          };
+          const finish = finishEvent => {
+            resize.removeEventListener("pointermove",move); resize.removeEventListener("pointerup",finish); resize.removeEventListener("pointercancel",finish);
+            layer.width = Math.max(5,Math.min(100,Math.round(startW+(finishEvent.clientX-startX)/rect.width*100)));
+            layer.height = Math.max(5,Math.min(100,Math.round(startH+(finishEvent.clientY-startY)/rect.height*100)));
+            renderEditorStage(); send();
+          };
+          resize.addEventListener("pointermove",move); resize.addEventListener("pointerup",finish); resize.addEventListener("pointercancel",finish);
+        });
+        item.appendChild(resize);
+      }
       stage.appendChild(item);
     });
   }
@@ -182,14 +209,20 @@
     const signature = JSON.stringify({cameraUrl:state.cameraUrl,currentScene:state.currentScene,layers:sceneLayers});
     if (signature === lastOutputSignature) return;
     lastOutputSignature = signature;
-    output.innerHTML = "";
+    Array.from(output.children).forEach(child => { if (child !== cameraFrame) child.remove(); });
     if (state.cameraUrl && validHttps(state.cameraUrl)) {
-      const camera = document.createElement("iframe");
-      camera.className = "camera";
-      camera.allow = "camera; microphone; autoplay; fullscreen; picture-in-picture";
-      camera.allowFullscreen = true;
-      camera.src = state.cameraUrl;
-      output.appendChild(camera);
+      if (!cameraFrame) {
+        cameraFrame = document.createElement("iframe");
+        cameraFrame.className = "camera";
+        cameraFrame.allow = "camera; microphone; autoplay; fullscreen; picture-in-picture";
+        cameraFrame.allowFullscreen = true;
+      }
+      if (cameraFrameUrl !== state.cameraUrl) { cameraFrame.src = state.cameraUrl; cameraFrameUrl = state.cameraUrl; }
+      if (cameraFrame.parentElement !== output) output.prepend(cameraFrame);
+    } else if (cameraFrame) {
+      cameraFrame.remove();
+      cameraFrame = null;
+      cameraFrameUrl = "";
     }
     sceneLayers.forEach(layer => {
       const el = layer.type === "iframe" ? document.createElement("iframe") : layer.type === "text" ? document.createElement("div") : document.createElement("img");
