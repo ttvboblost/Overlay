@@ -130,6 +130,56 @@ button,input,select{min-height:40px}
  .studio-live-preview{max-height:calc(100dvh - 290px)}
 }
 @supports(height:100dvh){html,body{min-height:100dvh}}
+
+/* Sistema visual global: superfícies consistentes, toque acessível e layout seguro. */
+:root{--success:#29c779;--warning:#f4b942;--danger:#e45b66;--focus:#7bb6ff}
+html,body{width:100%;min-width:0;overflow-x:hidden}
+body{padding-bottom:env(safe-area-inset-bottom)}
+body:not(.deck-chat-fullscreen) #studio.app{width:min(100%,1440px);max-width:1440px;padding:clamp(8px,1.6vw,22px);min-height:100dvh}
+button,input,select{min-width:0}
+button{min-height:42px;box-shadow:none;transition:background-color .12s ease,border-color .12s ease,filter .12s ease}
+button.secondary{background:#172338;border-color:#30425c}
+button.danger{background:#542630;border:1px solid #85404c}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+input::placeholder{color:#73849c;opacity:1}
+.panel{box-shadow:none;background:#111a29;border-color:#28384f;border-radius:14px}
+.panel h2{font-weight:750;letter-spacing:.01em}
+.dashboard-nav{backdrop-filter:none;background:#0c1320;border-color:#293a52;top:env(safe-area-inset-top,0px);box-shadow:0 4px 16px #0002}
+.dashboard-nav button{border-radius:10px;min-height:42px;background:#152238}
+.dashboard-nav button.active{background:#164965;border-color:#438fdc;box-shadow:inset 0 0 0 1px #438fdc}
+.dashboard-shortcut{background:#121e30;border-color:#2b3d56;border-radius:12px;min-height:76px;box-shadow:none}
+.dashboard-shortcut:active,.scene:active,.chatdeck-key:active{filter:brightness(1.12)}
+.dashboard-shortcut strong{font-size:13px}
+.dashboard-page{gap:12px}
+.field{min-width:0}
+.field input,.field select,.field textarea{min-height:42px}
+.url{overflow-wrap:anywhere;word-break:break-word}
+.asset,.layer{background:#101a2a;border-color:#2a3b53}
+.chatdeck-key{box-shadow:none;background:#18314b;border-color:#355a7c}
+.chatdeck-key.clip{background:#3c285e;border-color:#71549c}
+@media(max-width:720px){
+ body:not(.deck-chat-fullscreen) #studio.app{padding:calc(env(safe-area-inset-top) + 7px) 7px calc(env(safe-area-inset-bottom) + 10px)}
+ .dashboard-nav{gap:5px;padding:6px;border-radius:12px}
+ .dashboard-nav button{font-size:10px;padding:8px 3px;min-height:42px}
+ .dashboard-overview{gap:7px}
+ .dashboard-shortcut{padding:12px;min-height:72px}
+ .panel{border-radius:12px;padding:11px}
+ .row{flex-wrap:wrap}
+ .row>*{flex:1 1 140px}
+}
+@media(max-width:360px){
+ .dashboard-nav{grid-template-columns:repeat(4,minmax(0,1fr))}
+ .dashboard-nav button{font-size:9px}
+ .dashboard-shortcut strong{font-size:12px}
+ .dashboard-shortcut span{font-size:10px}
+ .studio-chat-toolbar button{flex:1 1 100px}
+}
+@media(orientation:landscape) and (max-height:520px){
+ body:not(.deck-chat-fullscreen) #studio.app{padding:5px}
+ .dashboard-nav{position:relative;top:auto;margin-bottom:7px;padding:4px}
+ .dashboard-nav button{min-height:34px;padding:5px 3px}
+ .dashboard-page{gap:7px}
+}
 </style>
 </head>
 <body>
