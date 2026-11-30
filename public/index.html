@@ -460,8 +460,58 @@
   }
   connect();
 
-  if("serviceWorker" in navigator && location.protocol==="https:"){
-    window.addEventListener("load",()=>navigator.serviceWorker.register("/sw.js",{scope:"/"}).catch(error=>console.warn("PWA service worker:",error)));
+  // Atualização do PWA: avisa antes de trocar a versão e preserva os dados do usuário.
+  if ("serviceWorker" in navigator && location.protocol === "https:") {
+    let waitingWorker = null;
+    let reloadingForUpdate = false;
+    function showPwaUpdate() {
+      let banner = document.getElementById("pwaUpdateNotice");
+      if (!banner) {
+        banner = document.createElement("section");
+        banner.id = "pwaUpdateNotice";
+        banner.setAttribute("role", "status");
+        banner.style.cssText = "position:fixed;z-index:99999;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));padding:16px;background:#14243a;color:#fff;border:1px solid #46d7e8;border-radius:16px;box-shadow:0 8px 32px #0009;font:14px system-ui;display:flex;gap:12px;align-items:center;justify-content:space-between";
+        banner.innerHTML = '<div style="flex:1"><strong style="display:block;font-size:15px">Atualização disponível</strong><span style="opacity:.85">Uma nova versão do BOB LOST STUDIO está pronta.</span></div><button id="pwaUpdateNow" type="button" style="border:0;border-radius:10px;padding:12px 14px;background:#3388ff;color:white;font-weight:800;white-space:nowrap">ATUALIZAR</button>';
+        document.body.appendChild(banner);
+        banner.querySelector("#pwaUpdateNow").addEventListener("click", () => {
+          if (!waitingWorker) return;
+          banner.querySelector("#pwaUpdateNow").textContent = "ATUALIZANDO…";
+          waitingWorker.postMessage({ type: "SKIP_WAITING" });
+        });
+      }
+      banner.style.display = "flex";
+    }
+    window.addEventListener("load", async () => {
+      try {
+        const registration = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+        if (registration.waiting && navigator.serviceWorker.controller) {
+          waitingWorker = registration.waiting;
+          showPwaUpdate();
+        }
+        registration.addEventListener("updatefound", () => {
+          const installing = registration.installing;
+          if (!installing) return;
+          installing.addEventListener("statechange", () => {
+            if (installing.state === "installed" && navigator.serviceWorker.controller) {
+              waitingWorker = installing;
+              showPwaUpdate();
+            }
+          });
+        });
+        const checkForUpdate = () => registration.update().catch(() => {});
+        setInterval(checkForUpdate, 30 * 60 * 1000);
+        document.addEventListener("visibilitychange", () => {
+          if (document.visibilityState === "visible") checkForUpdate();
+        });
+      } catch (error) {
+        console.warn("PWA service worker:", error);
+      }
+    });
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (reloadingForUpdate) return;
+      reloadingForUpdate = true;
+      window.location.reload();
+    });
   }
 
   if (mode === "studio") {
