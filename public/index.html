@@ -44,10 +44,10 @@
 .editor-layer .resize-handle{width:20px;height:20px;border-radius:50%;background:#ffce45;border:2px solid #111827;z-index:11}
 #previewPanel.editor-workspace-active .editor-help{font-size:9px;line-height:1.25;margin:0;flex:0 0 auto;text-align:center}
 .layer-drawer{z-index:10010}.layer-drawer-sheet{gap:8px}
-.editor-layer-row{display:grid;grid-template-columns:1fr auto auto auto;gap:5px;align-items:center;padding:8px;border:1px solid var(--line);border-radius:10px;background:#0b1422;margin:6px 0}
+.editor-layer-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto auto;gap:4px;align-items:center;padding:8px;border:1px solid var(--line);border-radius:10px;background:#0b1422;margin:6px 0}
 .editor-layer-row.active{border-color:#ffce45;background:#17283b}
 .editor-layer-row .layer-select{background:transparent;text-align:left;padding:7px 3px;min-width:0;overflow:hidden;text-overflow:ellipsis}
-.editor-layer-row button{padding:8px 9px;font-size:10px}
+.editor-layer-row button{padding:8px 7px;font-size:10px}.editor-layer-row .danger{background:#a52b3b;color:#fff;border-color:#ff7886}
 #previewPanel.editor-workspace-active.preview-clean .editor-toolbar,#previewPanel.editor-workspace-active.preview-clean .editor-help{opacity:.12}
 @media(max-width:420px){#previewPanel.editor-workspace-active .editor-topline{gap:3px}#previewPanel.editor-workspace-active .editor-topline>button{padding:8px 5px;font-size:9px}#previewPanel.editor-workspace-active #editorScenePicker{max-width:78px;padding:7px 3px}#previewPanel.editor-workspace-active .editor-toolbar button{flex-basis:22%;font-size:9px;padding:8px 2px}}
 @media(max-height:520px){#previewPanel.editor-workspace-active .editor-stage{width:min(100%,calc((100dvh - 145px)*16/9));max-height:calc(100dvh - 140px)}#previewPanel.editor-workspace-active .editor-stage.vertical{width:min(calc((100dvh - 145px)*9/16),100%);max-height:calc(100dvh - 140px)}}
