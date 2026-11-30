@@ -529,7 +529,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
       const item=document.createElement("div");item.className="editor-layer"+(selectedLayerId===layer.id?" selected":"");item.style.left=layer.x+"%";item.style.top=layer.y+"%";item.style.width=layer.width+"%";item.style.height=layer.height+"%";
       if(layer.type==="camera"){item.classList.toggle("camera-mirror",!!layer.mirror);if(nativeCameraStream){const video=document.createElement("video");video.autoplay=true;video.muted=true;video.playsInline=true;video.srcObject=nativeCameraStream;item.append(video);}else{const t=document.createElement("span");t.className="placeholder";t.textContent="CÂMERA NATIVA • reabra para autorizar";item.append(t);}}
       else if(layer.type==="image"&&validImageSource(layer.src)){const img=document.createElement("img");img.src=layer.src;img.alt="Prévia";img.draggable=false;img.decoding="async";item.append(img);}
-      else if(layer.type==="iframe"&&validHttps(layer.src)){const frame=document.createElement("iframe");frame.src=layer.src;frame.title="Widget externo";frame.loading="lazy";frame.referrerPolicy="no-referrer";frame.style.cssText="width:100%;height:100%;border:0;pointer-events:none;background:transparent";item.append(frame);}
+      else if(layer.type==="iframe"&&validHttps(layer.src)){const frame=document.createElement("iframe");frame.src=layer.src;frame.title="Widget externo";frame.loading="lazy";frame.referrerPolicy="strict-origin-when-cross-origin";frame.style.cssText="width:100%;height:100%;border:0;pointer-events:none;background:transparent";item.append(frame);}
       else{const t=document.createElement("span");t.className="placeholder";t.textContent=layer.type==="text"?layer.text:"WIDGET";item.append(t);}
       item.addEventListener("pointerdown",e=>{if(e.target.classList.contains("resize-handle")||e.target.classList.contains("layer-more"))return;e.preventDefault();selectedLayerId=layer.id;const r=stage.getBoundingClientRect(),sx=e.clientX,sy=e.clientY,ix=+layer.x,iy=+layer.y;item.setPointerCapture(e.pointerId);const move=p=>{item.style.left=Math.max(0,Math.min(100,ix+(p.clientX-sx)/r.width*100))+"%";item.style.top=Math.max(0,Math.min(100,iy+(p.clientY-sy)/r.height*100))+"%";};const finish=p=>{item.removeEventListener("pointermove",move);item.removeEventListener("pointerup",finish);item.removeEventListener("pointercancel",finish);layer.x=Math.max(0,Math.min(100,Math.round(ix+(p.clientX-sx)/r.width*100)));layer.y=Math.max(0,Math.min(100,Math.round(iy+(p.clientY-sy)/r.height*100)));renderEditorStage();if(p.clientX!==sx||p.clientY!==sy)send();};item.addEventListener("pointermove",move);item.addEventListener("pointerup",finish);item.addEventListener("pointercancel",finish);});
       item.addEventListener("click",e=>{if(e.target.classList.contains("layer-more"))return;selectedLayerId=layer.id;renderEditorStage();});
@@ -922,10 +922,15 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
       if (value && !validHttps(value)) return alert("Use um link HTTPS válido do VDO.Ninja.");
       state.cameraUrl = value; send();
     };
+    const layerValueInput=document.getElementById("layerValue");
+    const layerTypeSelect=document.getElementById("layerType");
+    const isMidfielderAlert=value=>{try{const u=new URL(value);return u.protocol==="https:"&&u.hostname==="midfielder.tv.br"&&u.pathname.startsWith("/alertbox/");}catch{return false;}};
+    // Links do AlertBox MidFielder são páginas de widget, nunca imagens. Detecta automaticamente ao colar.
+    layerValueInput.addEventListener("input",()=>{if(isMidfielderAlert(layerValueInput.value.trim())){layerTypeSelect.value="iframe";layerValueInput.placeholder="Widget MidFielder detectado • página incorporada";if(+document.getElementById("layerW").value===30&&+document.getElementById("layerH").value===20){document.getElementById("layerW").value=100;document.getElementById("layerH").value=100;}}});
     document.getElementById("addLayer").onclick = () => {
       if(!state.currentScene||!state.scenes.some(scene=>scene.id===state.currentScene))return alert("Crie uma cena antes de adicionar camadas.");
-      const type = document.getElementById("layerType").value;
       const value = document.getElementById("layerValue").value.trim();
+      const type = isMidfielderAlert(value)?"iframe":document.getElementById("layerType").value;
       if (!value) return alert("Informe um link ou texto.");
       if (type !== "text" && !validHttps(value)) return alert("Por segurança, use links HTTPS.");
       if (!selectedLayerId && state.layers.length >= 80) return alert("O limite é de 80 elementos. Exclua algum antes de adicionar outro.");
