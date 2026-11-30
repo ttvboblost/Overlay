@@ -161,7 +161,7 @@ server.on("upgrade",async(request,socket,head)=>{
  const url=new URL(request.url,"http://localhost"),match=url.pathname.match(/^\/ws\/([a-zA-Z0-9_-]{4,80})$/);
  if(!match)return socket.destroy();
  const key=match[1],clientType=["output","audio"].includes(url.searchParams.get("type"))?url.searchParams.get("type"):"studio";
- if(clientType==="studio"){const session=await authenticatedUser({headers:request.headers},null).catch(()=>null);if(!session)return socket.destroy();}
+ if(clientType==="studio"){const session=await verifyAccessToken(readCookie({headers:request.headers},SESSION_COOKIE)).catch(()=>null);if(!session)return socket.destroy();}
  const roomClients=clients.get(key)||new Set();if(roomClients.size>=8)return socket.destroy();
  wss.handleUpgrade(request,socket,head,ws=>{ws.roomKey=key;ws.clientType=clientType;wss.emit("connection",ws);});
 });
