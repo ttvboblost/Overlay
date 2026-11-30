@@ -243,6 +243,8 @@
         const actions = document.createElement("div"); actions.className = "asset-actions";
         const use = document.createElement("button"); use.textContent = "Usar";
         use.onclick = () => {
+          selectedLayerId = null;
+          document.getElementById("addLayer").textContent = "Adicionar elemento";
           document.getElementById("layerType").value = "image";
           document.getElementById("layerValue").value = asset.url;
           document.getElementById("layerScene").value = state.currentScene;
