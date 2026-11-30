@@ -31,7 +31,7 @@ O servidor usa a porta definida em `PORT` (padrão 10000).
 - Câmera VDO.Ninja por link, preservada ao trocar de cena.
 - Imagens e GIFs por URL HTTPS ou enviados da galeria do celular.
 - Biblioteca persistente de arquivos no Supabase Storage, com listagem, seleção e exclusão.
-- Upload restrito a PNG, JPG, WEBP e GIF, com limite de 10 MB por arquivo e URL de upload temporária.
+- Upload restrito a PNG, JPG, WEBP e GIF, com limite de 10 MB por arquivo, até 100 arquivos por sala e URL de upload temporária.
 - Widgets externos por iframe, quando o provedor permitir incorporação.
 - Texto simples.
 - Pré-visualização da cena no painel, com reposicionamento e redimensionamento por toque/arraste.
