@@ -215,7 +215,7 @@
     const response = await fetch(syncUrl, { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({action,roomKey:key,...extra}) });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      const messages = { asset_limit_reached:"Você atingiu o limite de 100 arquivos nesta sala.", invalid_file:"Formato ou tamanho inválido. Use PNG, JPG, WEBP ou GIF de até 10 MB.", invalid_asset_path:"Este arquivo não pertence a esta sala." };
+      const messages = { asset_limit_reached:"Você atingiu o limite de 100 arquivos nesta sala.", invalid_file:"Formato ou tamanho inválido. Use PNG, JPG, WEBP ou GIF de até 10 MB.", invalid_asset_path:"Este arquivo não pertence a esta sala.", room_not_found:"A sala ainda não foi inicializada. Atualize a biblioteca em instantes." };
       throw new Error(messages[data.error] || data.error || "Falha na biblioteca");
     }
     return data;
@@ -226,6 +226,7 @@
     if (!list) return;
     list.innerHTML = '<p class="small">Carregando arquivos…</p>';
     try {
+      await assetApi("load");
       const data = await assetApi("list-assets");
       list.innerHTML = "";
       if (!data.assets || !data.assets.length) {
