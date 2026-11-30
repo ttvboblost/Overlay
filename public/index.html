@@ -140,7 +140,8 @@
   const esc = (value) => String(value).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const validHttps = (value) => { try { const u = new URL(value); return u.protocol === "https:"; } catch { return false; } };
   const send = () => { if (!state) return; pendingSave = true; const c = document.getElementById("connection"); if (c) c.textContent = ws && ws.readyState === WebSocket.OPEN ? "Enviando alterações…" : "Alterações aguardando conexão…"; if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({type:"update",state})); };
-  const outputUrl = location.origin + "/output/" + key;\n  const audioUrl = location.origin + "/audio/" + key;
+  const outputUrl = location.origin + "/output/" + key;
+  const audioUrl = location.origin + "/audio/" + key;
   const syncUrl = "https://wxhmdvbsktdtdtzeweru.supabase.co/functions/v1/studio-sync";
   const assetPublicBase = "https://wxhmdvbsktdtdtzeweru.supabase.co/storage/v1/object/public/studio-assets/";
 
@@ -148,7 +149,8 @@
     studio.classList.remove("hidden");
     document.getElementById("bootMessage").classList.add("hidden");
     document.getElementById("studioLayout").classList.remove("hidden");
-    document.getElementById("outputUrl").textContent = outputUrl;\n    const audioUrlNode=document.getElementById("audioOutputUrl");if(audioUrlNode)audioUrlNode.textContent=audioUrl;
+    document.getElementById("outputUrl").textContent = outputUrl;
+    const audioUrlNode=document.getElementById("audioOutputUrl");if(audioUrlNode)audioUrlNode.textContent=audioUrl;
     const scenes = document.getElementById("scenes");
     scenes.innerHTML = "";
     state.scenes.forEach(scene => {
@@ -463,7 +465,8 @@
     document.getElementById("duplicateScene").onclick = () => { const source = state.scenes.find(s => s.id === state.currentScene); if (!source) return; if (state.scenes.length >= 20) return alert("O limite é de 20 cenas."); const id = "scene-" + (crypto.randomUUID ? crypto.randomUUID() : Date.now()); state.scenes.push({id,name:(source.name + " cópia").slice(0,40)}); const copies = state.layers.filter(layer => layer.sceneId === source.id).map(layer => ({...layer,id:(crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()),sceneId:id})); if (state.layers.length + copies.length > 80) { state.scenes.pop(); return alert("Não há espaço para duplicar todas as camadas desta cena. Exclua elementos antes."); } state.layers.push(...copies); state.currentScene = id; selectedLayerId = null; send(); renderStudio(); };
     document.getElementById("renameScene").onclick = () => { const scene = state.scenes.find(s => s.id === state.currentScene); if (!scene) return; const name = prompt("Novo nome da cena:",scene.name); if (!name || !name.trim()) return; scene.name = name.trim().slice(0,40); send(); renderStudio(); };
     document.getElementById("deleteScene").onclick = () => { if (state.scenes.length <= 1) return alert("Mantenha pelo menos uma cena."); const scene = state.scenes.find(s => s.id === state.currentScene); if (!scene || !confirm("Excluir a cena " + scene.name + " e seus elementos?")) return; state.scenes = state.scenes.filter(s => s.id !== scene.id); state.layers = state.layers.filter(l => l.sceneId !== scene.id); state.deck = (state.deck||[]).filter(id => id !== scene.id); state.currentScene = state.scenes[0].id; selectedLayerId = null; send(); renderStudio(); };
-    document.getElementById("copyUrl").onclick = async () => { try { await navigator.clipboard.writeText(outputUrl); document.getElementById("copyUrl").textContent = "URL copiada!"; } catch { prompt("Copie a URL:", outputUrl); } };\n    document.getElementById("copyAudioUrl").onclick = async () => { try { await navigator.clipboard.writeText(audioUrl); document.getElementById("copyAudioUrl").textContent = "URL copiada!"; } catch { prompt("Copie a URL de áudio:", audioUrl); } };
+    document.getElementById("copyUrl").onclick = async () => { try { await navigator.clipboard.writeText(outputUrl); document.getElementById("copyUrl").textContent = "URL copiada!"; } catch { prompt("Copie a URL:", outputUrl); } };
+    document.getElementById("copyAudioUrl").onclick = async () => { try { await navigator.clipboard.writeText(audioUrl); document.getElementById("copyAudioUrl").textContent = "URL copiada!"; } catch { prompt("Copie a URL de áudio:", audioUrl); } };
     document.getElementById("saveCamera").onclick = () => {
       const value = document.getElementById("cameraUrl").value.trim();
       if (value && !validHttps(value)) return alert("Use um link HTTPS válido do VDO.Ninja.");
