@@ -186,9 +186,12 @@
             let player=document.getElementById("studioAudio");
             if(!player){player=document.createElement("audio");player.id="studioAudio";player.autoplay=true;player.playsInline=true;player.style.display="none";document.body.appendChild(player);}
             player.srcObject=e.streams[0];
+            player.autoplay=true;player.muted=false;player.playsInline=true;
             const status=document.getElementById("audioOutputStatus");
-            if(status)status.textContent="SINAL RECEBIDO DO STUDIO. "+(audioPlaybackRequested?"Ativando reprodução…":"Toque em ATIVAR ÁUDIO para ouvir.");
-            if(audioPlaybackRequested)player.play().then(()=>{if(status)status.textContent="Áudio ao vivo reproduzindo."}).catch(()=>{if(status)status.textContent="Toque novamente em ATIVAR ÁUDIO para liberar o som."});
+            if(status)status.textContent="SINAL RECEBIDO DO STUDIO. Tentando iniciar reprodução automática…";
+            player.play().then(()=>{if(status)status.textContent="Áudio ao vivo reproduzindo automaticamente."}).catch(error=>{
+              if(status)status.textContent="SINAL RECEBIDO, mas o navegador bloqueou o áudio automático ("+error.name+"). O Streamlabs precisa permitir reprodução de áudio na fonte do navegador.";
+            });
           };
           await audioPeer.setRemoteDescription(signal.description);
           for(const candidate of pendingRtcCandidates.splice(0))await audioPeer.addIceCandidate(candidate);
