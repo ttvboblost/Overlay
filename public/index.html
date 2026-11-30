@@ -119,12 +119,6 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
         <p class="small" id="stingerStatus">Estilo animado ativo. Você pode escolher uma imagem/GIF e um áudio separadamente.</p>
       </div>
     </section>
-    <section class="panel">
-      <h2>Câmera VDO.Ninja</h2>
-      <div class="field"><label>Cole o link da câmera ou da view do VDO.Ninja</label><input id="cameraUrl" placeholder="https://vdo.ninja/?view=..."></div>
-      <button id="saveCamera">Aplicar câmera</button>
-      <p class="small">A câmera será incorporada na composição de saída. A compatibilidade do iframe e do vídeo será validada no Streamlabs Mobile.</p>
-    </section>
     <section class="panel" id="nativeCameraPanel">
       <h2>Câmera nativa do dispositivo</h2>
       <p class="small">Captura direta pelo navegador. Use HTTPS e permita o acesso à câmera quando solicitado.</p>
@@ -169,6 +163,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
   const pathParts = location.pathname.split("/").filter(Boolean);
   const mode = pathParts[0] === "audio" ? "audio" : pathParts[0] === "output" ? "output" : "studio";
   const key = pathParts[1] || "boblost-demo";
+  const adminToken = mode==="studio" ? (new URLSearchParams(location.search).get("admin")||"") : "";
   const studio = document.getElementById("studio");
   const output = document.getElementById("output");
   const outputCanvas = document.createElement("div");
@@ -456,7 +451,6 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
     else if(state.currentScene)sceneSelect.value=state.currentScene;
     if(state.currentScene&&state.scenes.some(s=>s.id===state.currentScene))sceneSelect.value=state.currentScene;
     const addLayerButton=document.getElementById("addLayer");if(addLayerButton)addLayerButton.disabled=!state.currentScene;
-    document.getElementById("cameraUrl").value = state.cameraUrl || "";
     renderEditorStage();
     const layers = document.getElementById("layers");
     layers.innerHTML = "";
@@ -553,7 +547,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
   }
 
   async function assetApi(action, extra = {}) {
-    const response = await fetch(syncUrl, { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({action,roomKey:key,...extra}) });
+    const response = await fetch(syncUrl, { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({action,roomKey:key,adminToken,...extra}) });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
       const messages = { asset_limit_reached:"Você atingiu o limite de 100 arquivos nesta sala.", invalid_file:"Formato ou tamanho inválido. Use PNG, JPG, WEBP ou GIF de até 10 MB.", invalid_asset_path:"Este arquivo não pertence a esta sala.", room_not_found:"A sala ainda não foi inicializada. Atualize a biblioteca em instantes." };
@@ -721,7 +715,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
 
   function connect() {
     if (mode === "studio") { studio.classList.remove("hidden"); document.getElementById("connection").textContent = "Conectando ao servidor…"; }
-    ws = new WebSocket(wsProtocol + "//" + location.host + "/ws/" + encodeURIComponent(key) + "?type=" + mode);
+    ws = new WebSocket(wsProtocol + "//" + location.host + "/ws/" + encodeURIComponent(key) + "?type=" + mode + (mode==="studio"?"&admin="+encodeURIComponent(adminToken):""));
     ws.binaryType="arraybuffer";
     ws.addEventListener("open", () => { reconnectDelay = 1000; awaitingInitialState = true; const c = document.getElementById("connection"); if (c) c.textContent = pendingSave ? "Reconectado • sincronizando…" : "Conectado"; const audioStatus=document.getElementById("audioOutputStatus"); if(mode==="audio"&&audioStatus)audioStatus.textContent="Conectado ao servidor seguro. Aguardando o áudio do A01…"; if(mode==="studio")updateMicAudioStatus(); });
     ws.addEventListener("close", () => { const c = document.getElementById("connection"); if (c) c.textContent = "Conexão perdida • reconectando…"; if (mode === "studio" && !state) { const boot = document.getElementById("bootMessage"); boot.classList.remove("hidden"); boot.innerHTML = "<strong>Não foi possível carregar suas cenas.</strong>O painel continua tentando se conectar. Verifique sua internet e aguarde a reconexão automática."; } clearTimeout(reconnectTimer); reconnectTimer = setTimeout(connect, reconnectDelay); reconnectDelay = Math.min(reconnectDelay * 2, 30000); });
@@ -842,13 +836,12 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
     const panelContaining=selector=>directPanels.find(panel=>panel.matches(selector)||panel.querySelector(selector));
     const scenePanel=panelContaining("#scenes");
     const deckPanel=panelContaining("#deckButtons");
-    const cameraPanel=panelContaining("#cameraUrl");
     const nativeCameraPanel=panelContaining("#nativeCameraPanel");
     const addLayerPanel=panelContaining("#addLayer");
     const libraryPanel=panelContaining("#assetList");
     const previewCardPanel=panelContaining("#previewPanel");
     const layersPanel=panelContaining("#registeredLayersPanel");
-    const mappedPanels=[scenePanel,deckPanel,cameraPanel,nativeCameraPanel,addLayerPanel,libraryPanel,previewCardPanel,layersPanel];
+    const mappedPanels=[scenePanel,deckPanel,nativeCameraPanel,addLayerPanel,libraryPanel,previewCardPanel,layersPanel];
     if(mappedPanels.some(panel=>!panel)){console.error("Falha ao organizar os painéis do estúdio: um painel esperado não foi encontrado.");}
     const dashboardNav=document.createElement("nav");dashboardNav.className="dashboard-nav";dashboardNav.setAttribute("aria-label","Seções do estúdio");
     const pageRoot=document.createElement("div");pageRoot.id="dashboardPages";
@@ -927,10 +920,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
       const action=button.dataset.layerAction;closeLayerDrawer();
       if(action==="asset"){document.getElementById("assetFile").click();return;}
       if(action==="camera"){
-        const value=prompt("Cole o link HTTPS da câmera VDO.Ninja:",state.cameraUrl||"");
-        if(value===null||!value.trim())return;
-        if(!validHttps(value.trim()))return alert("Use um link HTTPS válido.");
-        createLayerDirect("iframe",value.trim());return;
+        await addNativeCameraLayer();return;
       }
       const prompts={image:"Cole o link HTTPS da imagem ou GIF:",iframe:"Cole o link HTTPS do widget externo:",text:"Digite o texto que deseja colocar na cena:"};
       const value=prompt(prompts[action]||"Informe o conteúdo da camada:");
@@ -961,11 +951,6 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
     document.getElementById("deleteScene").onclick = () => { const scene = state.scenes.find(s => s.id === state.currentScene); if (!scene || !confirm("Excluir a cena " + scene.name + " e seus elementos?")) return; state.scenes = state.scenes.filter(s => s.id !== scene.id); state.layers = state.layers.filter(l => l.sceneId !== scene.id); state.deck = (state.deck||[]).filter(id => id !== scene.id); state.currentScene = state.scenes[0]?.id || null; selectedLayerId = null; send(); renderStudio(); };
     document.getElementById("copyUrl").onclick = async () => { try { await navigator.clipboard.writeText(outputUrl); document.getElementById("copyUrl").textContent = "URL copiada!"; } catch { prompt("Copie a URL:", outputUrl); } };
     document.getElementById("copyAudioUrl").onclick = async () => { try { await navigator.clipboard.writeText(audioUrl); document.getElementById("copyAudioUrl").textContent = "URL copiada!"; } catch { prompt("Copie a URL de áudio:", audioUrl); } };
-    document.getElementById("saveCamera").onclick = () => {
-      const value = document.getElementById("cameraUrl").value.trim();
-      if (value && !validHttps(value)) return alert("Use um link HTTPS válido do VDO.Ninja.");
-      state.cameraUrl = value; send();
-    };
     const layerValueInput=document.getElementById("layerValue");
     const layerTypeSelect=document.getElementById("layerType");
     const isMidfielderAlert=value=>{try{const u=new URL(value);return u.protocol==="https:"&&u.hostname==="midfielder.tv.br"&&u.pathname.startsWith("/alertbox/");}catch{return false;}};
