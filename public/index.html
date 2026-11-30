@@ -104,30 +104,40 @@
   function sendRtc(signal){if(ws&&ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type:"rtc",signal}));}
   function closeAudioPeer(){if(audioPeer){try{audioPeer.close();}catch{}audioPeer=null;}}
   const isExternalAudioInput=device=>/bluetooth|\bbt\b|hands.?free|headset|v8|usb|external|wired|line.?in/i.test(device?.label||"");
-  async function refreshMicrophoneDevices(){
+  async function refreshMicrophoneDevices(requestPermission=false){
     const select=document.getElementById("micDevice");if(!select||!navigator.mediaDevices?.enumerateDevices)return;
+    const status=document.getElementById("micStatus");
     try{
+      // Android/Chrome costuma ocultar os nomes reais das entradas até conceder
+      // permissão de microfone. O botão de atualizar agora libera os rótulos
+      // antes de montar a lista, sem manter o microfone aberto.
+      if(requestPermission){
+        status.textContent="Autorizando a identificação das entradas de áudio…";
+        const permissionStream=await navigator.mediaDevices.getUserMedia({audio:true,video:false});
+        permissionStream.getTracks().forEach(track=>track.stop());
+      }
       const devices=await navigator.mediaDevices.enumerateDevices();
       micDevices=devices.filter(d=>d.kind==="audioinput");
       const previous=select.value;
-      select.innerHTML="";
-      const placeholder=document.createElement("option");placeholder.value="";placeholder.textContent="Selecione a entrada Bluetooth da V8";select.appendChild(placeholder);
+      select.replaceChildren();
+      const placeholder=document.createElement("option");placeholder.value="";placeholder.textContent="Selecione a entrada de áudio";select.appendChild(placeholder);
       micDevices.forEach((device,index)=>{
         const option=document.createElement("option");option.value=device.deviceId;
-        option.textContent=(isExternalAudioInput(device)?"🎧 ":"")+ (device.label||("Entrada de áudio "+(index+1)));
+        option.textContent=(isExternalAudioInput(device)?"🎧 ":"")+(device.label||("Entrada de áudio "+(index+1)+" (nome oculto pelo Android)"));
         option.dataset.external=isExternalAudioInput(device)?"true":"false";
         select.appendChild(option);
       });
       const preferred=micDevices.find(isExternalAudioInput);
       if(previous&&micDevices.some(d=>d.deviceId===previous))select.value=previous;
       else if(preferred)select.value=preferred.deviceId;
-      const status=document.getElementById("micStatus");
       if(status)status.textContent=preferred
-        ? "Entrada externa encontrada: "+(preferred.label||"Bluetooth/headset")+". Ela foi pré-selecionada. Confirme a V8 antes de iniciar."
+        ? "Entrada externa detectada: "+preferred.label+". Selecione-a e inicie a ligação."
         : micDevices.length
-          ? "O Chrome só listou: "+micDevices.map((d,i)=>d.label||("Entrada "+(i+1))).join(" | ")+". Ainda não apareceu uma entrada identificada como Bluetooth/V8. Não inicie usando o mic interno."
-          : "Nenhuma entrada de microfone listada. Confira se a V8 está conectada ao A01 por Bluetooth com perfil de chamada/mãos livres.";
-    }catch(error){const status=document.getElementById("micStatus");if(status)status.textContent="Não foi possível listar as entradas: "+error.message;}
+          ? "O Android listou "+micDevices.length+" entrada(s), mas não identificou Bluetooth/V8 pelo nome. A permissão foi liberada; confira se a V8 está conectada no perfil de chamada (HFP) e veja os nomes exibidos."
+          : "Nenhuma entrada de microfone listada. A V8 precisa aparecer no Android como dispositivo de entrada/perfil de chamada (HFP).";
+    }catch(error){
+      if(status)status.textContent="Não foi possível atualizar as entradas: "+(error.name==="NotAllowedError"?"permissão de microfone negada. Autorize o microfone para este site nas permissões do Chrome.":error.message);
+    }
   }
   async function connectStudioAudioPeer(){
     if(!micStream||!ws||ws.readyState!==WebSocket.OPEN)return;
@@ -559,7 +569,7 @@
     const savedChat=localStorage.getItem(chatStorageKey);if(savedChat)applyStreamlabsChat(savedChat);
     document.getElementById("saveStreamlabsChat").onclick=()=>applyStreamlabsChat(chatInput.value);
     document.getElementById("micStart").onclick=startStudioMicrophone;
-    document.getElementById("refreshMicDevices").onclick=async()=>{await refreshMicrophoneDevices();};
+    document.getElementById("refreshMicDevices").onclick=async()=>{await refreshMicrophoneDevices(true);};
     document.getElementById("micDevice").onchange=()=>{if(micStream){micStream.getTracks().forEach(t=>t.stop());micStream=null;closeAudioPeer();document.getElementById("micMute").disabled=true;document.getElementById("micStart").disabled=false;document.getElementById("micStart").textContent="📞 INICIAR LIGAÇÃO";document.getElementById("micStatus").textContent="Entrada alterada. Inicie a ligação novamente para usar este microfone.";}};navigator.mediaDevices?.addEventListener?.("devicechange",refreshMicrophoneDevices);
     document.getElementById("micMute").onclick=toggleStudioMute;
     document.getElementById("openChatDeck").onclick=()=>{const opening=!chatDeckView.classList.contains("active");chatDeckView.classList.toggle("active",opening);studioLayout.classList.toggle("hidden",opening);document.getElementById("openChatDeck").textContent=opening?"VOLTAR AO STUDIO":"CHAT / DECK";if(opening)renderChatDeck();};
