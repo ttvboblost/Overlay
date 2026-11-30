@@ -286,6 +286,7 @@
   const assetPublicBase = "https://wxhmdvbsktdtdtzeweru.supabase.co/storage/v1/object/public/studio-assets/";
 
   function renderStudio() {
+    if(state.scenes.length&&!state.scenes.some(scene=>scene.id===state.currentScene)){state.currentScene=state.scenes[0].id;send();}
     studio.classList.remove("hidden");
     document.getElementById("bootMessage").classList.add("hidden");
     document.getElementById("studioLayout").classList.remove("hidden");
@@ -335,6 +336,7 @@
     sceneSelect.disabled=!state.scenes.length;
     if (state.scenes.some(s => s.id === previous)) sceneSelect.value = previous;
     else if(state.currentScene)sceneSelect.value=state.currentScene;
+    if(state.currentScene&&state.scenes.some(s=>s.id===state.currentScene))sceneSelect.value=state.currentScene;
     const addLayerButton=document.getElementById("addLayer");if(addLayerButton)addLayerButton.disabled=!state.currentScene;
     document.getElementById("cameraUrl").value = state.cameraUrl || "";
     renderEditorStage();
@@ -688,8 +690,8 @@
     const linkFields=Array.from(scenePanel.querySelectorAll(".field")).filter(field=>/LINK GERAL|LINK EXCLUSIVO/.test(field.querySelector("label")?.textContent||""));
     linkFields.forEach(field=>pages.links.appendChild(field));
     const linkHelp=scenePanel.querySelector("p.small");if(linkHelp)pages.links.appendChild(linkHelp);
-    pages.scenes.appendChild(scenePanel);pages.scenes.appendChild(previewCardPanel);
-    pages.overlays.append(cameraPanel,addLayerPanel,libraryPanel,layersPanel);
+    pages.scenes.appendChild(scenePanel);pages.scenes.appendChild(previewCardPanel);pages.scenes.appendChild(addLayerPanel);
+    pages.overlays.append(cameraPanel,libraryPanel,layersPanel);
     pages.deck.appendChild(deckPanel);
     const audioControl=document.querySelector("#chatDeckView .audio-control");if(audioControl)pages.audio.appendChild(audioControl);
     pages.deck.appendChild(chatDeckView);
@@ -766,7 +768,10 @@
       if (type !== "text" && !validHttps(value)) return alert("Por segurança, use links HTTPS.");
       if (!selectedLayerId && state.layers.length >= 80) return alert("O limite é de 80 elementos. Exclua algum antes de adicionar outro.");
       const number = id => { const value = Number(document.getElementById(id).value); return Number.isFinite(value) ? value : 50; };
-      const layerData = { type, sceneId: document.getElementById("layerScene").value, src: type === "text" ? "" : value, text: type === "text" ? value : "", x: Math.max(0,Math.min(100,number("layerX"))), y: Math.max(0,Math.min(100,number("layerY"))), width: Math.max(5,Math.min(100,number("layerW"))), height: Math.max(5,Math.min(100,number("layerH"))) };
+      const requestedScene=document.getElementById("layerScene").value;
+      const targetSceneId=state.scenes.some(scene=>scene.id===requestedScene)?requestedScene:state.currentScene;
+      if(!state.scenes.some(scene=>scene.id===targetSceneId))return alert("Selecione ou crie uma cena antes de adicionar elementos.");
+      const layerData = { type, sceneId: targetSceneId, src: type === "text" ? "" : value, text: type === "text" ? value : "", x: Math.max(0,Math.min(100,number("layerX"))), y: Math.max(0,Math.min(100,number("layerY"))), width: Math.max(5,Math.min(100,number("layerW"))), height: Math.max(5,Math.min(100,number("layerH"))) };
       if (selectedLayerId) { const existing = state.layers.find(x => x.id === selectedLayerId); if (existing) Object.assign(existing,layerData); selectedLayerId = null; document.getElementById("addLayer").textContent = "Adicionar elemento"; }
       else state.layers.push({id:(crypto.randomUUID ? crypto.randomUUID() : String(Date.now())),...layerData});
       document.getElementById("layerValue").value = ""; send(); renderStudio();
