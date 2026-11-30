@@ -1,4 +1,4 @@
-const CACHE_NAME = "bob-lost-studio-pwa-v32";
+const CACHE_NAME = "bob-lost-studio-pwa-v33";
 const APP_SHELL = ["/", "/manifest.webmanifest", "/icon.svg", "/scene-editor.html"];
 
 self.addEventListener("message", event => {
@@ -14,8 +14,7 @@ self.addEventListener("install", event => {
       if (!response.ok) throw new Error("Falha ao atualizar " + url);
       await cache.put(url, response);
     }));
-    // Ativa automaticamente também nas atualizações, sem depender de login ou toque do usuário.
-    await self.skipWaiting();
+    // Em atualizações, aguarda o usuário tocar em ATUALIZAR no aviso persistente.
   })());
 });
 
