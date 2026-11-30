@@ -108,7 +108,7 @@ function sanitizeState(incoming){
   const type=["image","iframe","text","camera"].includes(layer?.type)?layer.type:"image";
   const sceneId=String(layer?.sceneId||"");
   if(!sceneIds.has(sceneId))return null;
-  const rawSrc=typeof layer?.src==="string"?layer.src:"";const isImageData=type==="image"&&rawSrc.length<=245000&&/^data:image\/(?:webp|png|jpeg|gif);base64,[A-Za-z0-9+/=]+$/.test(rawSrc);const src=(type==="text"||type==="camera")?"":(isImageData?rawSrc:safeHttps(rawSrc));
+  const rawSrc=typeof layer?.src==="string"?layer.src:"";const isImageData=type==="image"&&rawSrc.length<=700000&&/^data:image\/(?:webp|png|jpeg|gif);base64,[A-Za-z0-9+/=]+$/.test(rawSrc);const src=(type==="text"||type==="camera")?"":(isImageData?rawSrc:safeHttps(rawSrc));
   const text=typeof layer?.text==="string"?layer.text.slice(0,500):"";
   if(type!=="text"&&type!=="camera"&&!src)return null;
   if(type==="text"&&!text.trim())return null;
