@@ -28,15 +28,22 @@ O servidor usa a porta definida em `PORT` (padrão 10000).
 ## Recursos atuais
 - Quatro cenas predefinidas, com criação, duplicação (incluindo camadas), renomeação, exclusão e troca em tempo real (limite de 20).
 - Uma URL de saída por chave de sala, com fundo transparente para composição em camadas.
-- Câmera VDO.Ninja por link.
-- Imagens e GIFs por URL HTTPS.
+- Câmera VDO.Ninja por link, preservada ao trocar de cena.
+- Imagens e GIFs por URL HTTPS ou enviados da galeria do celular.
+- Biblioteca persistente de arquivos no Supabase Storage, com listagem, seleção e exclusão.
+- Upload restrito a PNG, JPG, WEBP e GIF, com limite de 10 MB por arquivo e URL de upload temporária.
 - Widgets externos por iframe, quando o provedor permitir incorporação.
-- Texto simples.\n- Pré-visualização da cena no painel, com reposicionamento e redimensionamento por toque/arraste.\n- Edição, exclusão e ordenação das camadas (frente/trás), com limite de 80 elementos.\n- Reconexão automática e retorno visual do estado de salvamento.\n- Câmera VDO.Ninja preservada ao trocar de cena, evitando reiniciar o vídeo desnecessariamente.\n- Heartbeat WebSocket e limite de tamanho de mensagens para conexões mais resilientes.\n- Validação no servidor de cenas, referências e URLs HTTPS.
+- Texto simples.
+- Pré-visualização da cena no painel, com reposicionamento e redimensionamento por toque/arraste.
+- Edição, exclusão e ordenação das camadas (frente/trás), com limite de 80 elementos.
+- Reconexão automática e retorno visual do estado de salvamento.
+- Heartbeat WebSocket e limite de tamanho de mensagens para conexões mais resilientes.
+- Validação no servidor de cenas, referências e URLs HTTPS.
 - Persistência do estado no Supabase.
 
 ## Limitações e segurança pendentes
 - O painel e a saída ainda usam a mesma chave de sala; antes de uso público, separar credencial administrativa e chave somente de leitura da saída.
 - A autenticação do painel ainda precisa ser implementada.
 - A chave padrão de demonstração é previsível e deve ser trocada antes de qualquer uso fora de testes.
-- O upload de arquivos para Supabase Storage ainda não foi implementado.
+- Os arquivos enviados ficam em um bucket público para que a URL de saída do Streamlabs consiga carregá-los; qualquer pessoa que tenha a URL de um arquivo pode visualizá-lo.
 - A compatibilidade de transparência, câmera, áudio e iframes precisa ser validada no Streamlabs Mobile real.
