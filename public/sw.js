@@ -1,4 +1,4 @@
-const CACHE_NAME = "bob-lost-studio-pwa-v23";
+const CACHE_NAME = "bob-lost-studio-pwa-v24";
 const APP_SHELL = ["/", "/manifest.webmanifest", "/icon.svg", "/scene-editor.html"];
 
 // O usuário escolhe quando aplicar uma atualização já baixada.
