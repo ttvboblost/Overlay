@@ -96,7 +96,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
 .studio-live-dot{font-size:9px;letter-spacing:.08em;color:#4ade80;border:1px solid #236c4b;border-radius:20px;padding:5px 8px}
 .studio-live-preview{position:relative;width:100%;aspect-ratio:20/11;max-height:42dvh;overflow:hidden;border:1px solid var(--line);border-radius:10px;background-color:#05080d;background-image:linear-gradient(45deg,#ffffff0b 25%,transparent 25%),linear-gradient(-45deg,#ffffff0b 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#ffffff0b 75%),linear-gradient(-45deg,transparent 75%,#ffffff0b 75%);background-size:18px 18px;background-position:0 0,0 9px,9px -9px,-9px 0}
 .studio-live-preview.portrait{width:min(100%,220px);aspect-ratio:11/20;margin-inline:auto;max-height:42dvh}
-.studio-preview-layer{position:absolute;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.studio-preview-layer{position:absolute;display:flex;align-items:center;justify-content:center;overflow:hidden;transform:translate(-50%,-50%)}
 .studio-preview-layer img,.studio-preview-layer iframe{width:100%;height:100%;object-fit:contain;border:0}
 .studio-preview-layer iframe{pointer-events:none}
 .studio-preview-layer>span{display:flex;width:100%;height:100%;align-items:center;justify-content:center;text-align:center;white-space:pre-wrap;overflow:hidden;font-weight:800}
@@ -575,7 +575,7 @@ input::placeholder{color:#73849c;opacity:1}
       const item=document.createElement("div");item.className="studio-preview-layer";item.style.left=Number(layer.x||0)+"%";item.style.top=Number(layer.y||0)+"%";item.style.width=Number(layer.width||30)+"%";item.style.height=Number(layer.height||20)+"%";
       if(layer.type==="image"&&validImageSource(layer.src)){const img=document.createElement("img");img.src=layer.src;img.alt="";img.loading="lazy";img.decoding="async";item.append(img);}
       else if(layer.type==="iframe"&&validHttps(layer.src)){const frame=document.createElement("iframe");frame.src=layer.src;frame.title="Prévia do widget";frame.loading="lazy";frame.referrerPolicy="strict-origin-when-cross-origin";frame.sandbox="allow-scripts allow-same-origin allow-forms allow-popups";item.append(frame);}
-      else if(layer.type==="text"){const text=document.createElement("span");text.textContent=layer.text||"";text.style.color=layer.color||"#fff";text.style.fontSize="clamp(8px,2.5vw,28px)";item.append(text);}
+      else if(layer.type==="text"){const text=document.createElement("span");text.textContent=layer.text||"";text.style.color=layer.color||"#fff";text.style.fontSize=Math.max(8,Math.min(72,stage.clientWidth*(Number(layer.fontSize||56)/2000)))+"px";item.append(text);}
       else if(layer.type==="camera"){const camera=document.createElement("div");camera.className="studio-preview-camera";camera.textContent="CÂMERA • FONTE EXTERNA";item.append(camera);}
       stage.append(item);
     });
