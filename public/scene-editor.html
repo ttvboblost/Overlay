@@ -15,7 +15,8 @@
 const $=id=>document.getElementById(id),clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),copy=x=>JSON.parse(JSON.stringify(x));
 const params=new URLSearchParams(location.search);let room=params.get("room");
 if(!room){try{const u=new URL(document.referrer);room=u.pathname.split("/").filter(Boolean)[1]||"boblost-demo"}catch{room="boblost-demo"}}
-const wsUrl=(location.protocol==="https:"?"wss://":"ws://")+location.host+"/ws/"+encodeURIComponent(room)+"?type=studio";
+const adminToken=params.get("admin")||(()=>{try{return new URL(document.referrer).searchParams.get("admin")||""}catch{return ""}})();
+const wsUrl=(location.protocol==="https:"?"wss://":"ws://")+location.host+"/ws/"+encodeURIComponent(room)+"?type=studio&admin="+encodeURIComponent(adminToken);
 let ws=null,state=null,selected=null,tab="sources",preview=false,aspectLock=false,drag=null,historyStack=[],futureStack=[],lastSig="",nativeStream=null;
 const isMobile=()=>innerWidth<=760;const activeScene=()=>state?.scenes?.find(s=>s.id===state.currentScene);const layers=()=>state?.layers?.filter(l=>l.sceneId===state.currentScene)||[];const getLayer=()=>layers().find(l=>l.id===selected);
 function toast(msg){const t=$("toast");t.textContent=msg;t.hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.hidden=true,1900)}
@@ -48,13 +49,13 @@ host.querySelectorAll("[data-source]").forEach(b=>b.onclick=()=>addSource(b.data
 const l=getLayer();if(l&&tab==="properties"){const bind=(id,fn)=>$(id)?.addEventListener("change",()=>{checkpoint();fn();changed()});bind("pName",()=>l.name=$("pName").value);bind("pX",()=>l.x=clamp(+$("pX").value,0,100-l.width));bind("pY",()=>l.y=clamp(+$("pY").value,0,100-l.height));bind("pW",()=>l.width=clamp(+$("pW").value,1,100-l.x));bind("pH",()=>l.height=clamp(+$("pH").value,1,100-l.y));bind("pLock",()=>l.locked=$("pLock").checked);bind("pText",()=>l.text=$("pText").value);bind("pColor",()=>l.color=$("pColor").value);bind("pSize",()=>l.fontSize=clamp(+$("pSize").value,8,240));bind("pSrc",()=>l.src=$("pSrc").value.trim());bind("pMirror",()=>l.mirror=$("pMirror").checked);$("pRatio")?.addEventListener("change",()=>aspectLock=$("pRatio").checked);$("replaceImage")?.addEventListener("click",()=>chooseGalleryFile(async file=>{const data=await imageToDataUrl(file);checkpoint();l.src=data;l.name=file.name.replace(/\\.[^.]+$/,"").slice(0,90)||"Imagem";changed()}))}}
 async function imageToDataUrl(file){
  if(!file||!file.type.startsWith("image/"))throw new Error("Escolha uma imagem da galeria");
- if(file.type==="image/gif"){if(file.size>180*1024)throw new Error("GIF acima de 180 KB. Reduza o arquivo para manter a animação.");return await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(new Error("Falha ao ler imagem"));r.readAsDataURL(file)})}
+ if(file.type==="image/gif"){if(file.size>500*1024)throw new Error("GIF acima de 500 KB. Reduza o arquivo para manter a animação.");return await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(new Error("Falha ao ler imagem"));r.readAsDataURL(file)})}
  const source=await createImageBitmap(file);let w=source.width,h=source.height,scale=Math.min(1,1600/Math.max(w,h));w=Math.round(w*scale);h=Math.round(h*scale);
  const canvas=document.createElement("canvas");canvas.width=w;canvas.height=h;canvas.getContext("2d").drawImage(source,0,0,w,h);
  let quality=.82,data=canvas.toDataURL("image/webp",quality);
- while(data.length>245000&&quality>.48){quality-=.08;data=canvas.toDataURL("image/webp",quality)}
- while(data.length>245000&&Math.max(w,h)>640){w=Math.round(w*.82);h=Math.round(h*.82);canvas.width=w;canvas.height=h;canvas.getContext("2d").drawImage(source,0,0,w,h);data=canvas.toDataURL("image/webp",quality)}
- source.close?.();if(data.length>245000)throw new Error("Imagem muito grande. Escolha uma imagem menor.");return data;
+ while(data.length>700000&&quality>.48){quality-=.08;data=canvas.toDataURL("image/webp",quality)}
+ while(data.length>700000&&Math.max(w,h)>640){w=Math.round(w*.82);h=Math.round(h*.82);canvas.width=w;canvas.height=h;canvas.getContext("2d").drawImage(source,0,0,w,h);data=canvas.toDataURL("image/webp",quality)}
+ source.close?.();if(data.length>700000)throw new Error("Imagem acima do limite de 700 KB. Escolha uma imagem menor.");return data;
 }
 function chooseGalleryFile(onReady){const input=document.createElement("input");input.type="file";input.accept="image/*";input.style.display="none";document.body.append(input);input.onchange=async()=>{try{const file=input.files?.[0];if(file)await onReady(file)}catch(e){toast(e.message||"Não foi possível importar a imagem")}finally{input.remove()}};input.click()}
 function addSource(type){
