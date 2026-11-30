@@ -18,9 +18,9 @@
   <div id="studioLayout" class="layout hidden">
     <section class="panel">
       <h2>Troca de cenas</h2><div id="scenes" class="scenes"></div><div class="row" style="margin-top:10px"><button id="newScene" class="secondary">＋ Nova cena</button><button id="duplicateScene" class="secondary">Duplicar</button><button id="renameScene" class="secondary">Renomear</button><button id="deleteScene" class="danger">Excluir cena</button></div>
-      <div class="field"><label>URL única para adicionar no Streamlabs</label><div id="outputUrl" class="url"></div></div>
-      <button id="copyUrl" class="secondary">Copiar URL de transmissão</button>
-      <p class="small">Streamlabs Mobile: adicione como item personalizado usando o link do site. Streamlabs Desktop: adicione como Browser Source. Use a tela 16:9; a troca de cenas será feita aqui, sem trocar a URL.</p>
+      <div class="field"><label>LINK GERAL • VÍDEO / CENAS (SEM ÁUDIO)</label><div id="outputUrl" class="url"></div><button id="copyUrl" class="secondary">Copiar link geral</button></div>
+      <div class="field"><label>LINK EXCLUSIVO • ÁUDIO BM800 / V8</label><div id="audioOutputUrl" class="url"></div><button id="copyAudioUrl" class="secondary">Copiar link de áudio</button></div>
+      <p class="small">No Streamlabs Mobile, adicione os dois links separadamente: o geral para a imagem e o de áudio para receber somente a voz. A composição visual não carrega o áudio.</p>
     </section>
     <section class="panel" id="deckPanel">
       <h2>Deck de cenas • atalhos manuais</h2>
@@ -77,7 +77,7 @@
     const scale = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
     outputCanvas.style.setProperty("--canvas-scale", String(Number.isFinite(scale) && scale > 0 ? scale : 1));
   }
-  if (mode === "output") {
+  if (mode === "output" || mode === "audio") {
     fitOutputCanvas();
     window.addEventListener("resize", fitOutputCanvas, {passive:true});
     window.addEventListener("orientationchange", fitOutputCanvas, {passive:true});
@@ -343,8 +343,10 @@
     } finally { button.disabled = false; }
   }
 
-  function renderAudioOutput(){\n    output.classList.remove("hidden");\n    if(!document.getElementById("activateStudioAudio")){const panel=document.createElement("div");panel.style.cssText="position:fixed;inset:0;display:grid;place-items:center;background:#090d16;color:#f3f6fc;font:700 16px system-ui;text-align:center;padding:24px";panel.innerHTML="<div>BOB LOST STUDIO<br><span style=\\"color:#46d7e8\\">ÁUDIO AO VIVO</span><br><button id=\\"activateStudioAudio\\" style=\\"margin-top:18px;padding:14px 22px;border:0;border-radius:12px;background:#3388ff;color:white;font-weight:800\\">ATIVAR ÁUDIO</button><p id=\\"audioOutputStatus\\" style=\\"font-size:12px;color:#91a2bb\\">Aguardando ligação do Studio…</p></div>";output.appendChild(panel);document.getElementById("activateStudioAudio").onclick=()=>{const player=document.getElementById("studioAudio");if(player)player.play().then(()=>{document.getElementById("audioOutputStatus").textContent="Áudio ativado."}).catch(()=>{document.getElementById("audioOutputStatus").textContent="Não foi possível iniciar o áudio."});};}\n  }\n\n  function renderOutput() {
+  function renderAudioOutput(){
+    output.classList.remove("hidden");\n    if(!document.getElementById("activateStudioAudio")){const panel=document.createElement("div");panel.style.cssText="position:fixed;inset:0;display:grid;place-items:center;background:#090d16;color:#f3f6fc;font:700 16px system-ui;text-align:center;padding:24px";panel.innerHTML="<div>BOB LOST STUDIO<br><span style=\\"color:#46d7e8\\">ÁUDIO AO VIVO</span><br><button id=\\"activateStudioAudio\\" style=\\"margin-top:18px;padding:14px 22px;border:0;border-radius:12px;background:#3388ff;color:white;font-weight:800\\">ATIVAR ÁUDIO</button><p id=\\"audioOutputStatus\\" style=\\"font-size:12px;color:#91a2bb\\">Aguardando ligação do Studio…</p></div>";output.appendChild(panel);document.getElementById("activateStudioAudio").onclick=()=>{const player=document.getElementById("studioAudio");if(player)player.play().then(()=>{document.getElementById("audioOutputStatus").textContent="Áudio ativado."}).catch(()=>{document.getElementById("audioOutputStatus").textContent="Não foi possível iniciar o áudio."});};}\n  }\n\n  function renderOutput() {
     output.classList.remove("hidden");
+    if(mode==="audio"){renderAudioOutput();return;}
     const scene = state.scenes.find(s => s.id === state.currentScene);
     const sceneLayers = state.layers.filter(l => l.sceneId === state.currentScene);
     const signature = JSON.stringify({cameraUrl:state.cameraUrl,currentScene:state.currentScene,layers:sceneLayers});
