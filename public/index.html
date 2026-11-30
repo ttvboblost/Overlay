@@ -224,7 +224,6 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
 (async () => {
   const pathParts = location.pathname.split("/").filter(Boolean);
   const mode = pathParts[0] === "audio" ? "audio" : pathParts[0] === "output" ? "output" : "studio";
-  if(mode!=="studio")document.getElementById("loginScreen").hidden=true;
   const key = pathParts[1] || "boblost-demo";
   let adminToken="";
   const studio = document.getElementById("studio");
