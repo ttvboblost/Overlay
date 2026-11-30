@@ -27,7 +27,7 @@ O servidor usa a porta definida em `PORT` (padrão 10000).
 
 ## Recursos atuais
 - Quatro cenas predefinidas, com criação, duplicação (incluindo camadas), renomeação, exclusão e troca em tempo real (limite de 20).
-- Uma URL de saída por chave de sala, com fundo transparente para composição em camadas.
+- Uma URL de saída por chave de sala, com fundo transparente e tela fixa 1920×1080 (16:9), escalada proporcionalmente ao tamanho da janela para manter o layout em celulares e computadores.
 - Câmera VDO.Ninja por link, preservada ao trocar de cena.
 - Imagens e GIFs por URL HTTPS ou enviados da galeria do celular.
 - Biblioteca persistente de arquivos no Supabase Storage, com listagem, seleção e exclusão.
@@ -46,4 +46,4 @@ O servidor usa a porta definida em `PORT` (padrão 10000).
 - A autenticação do painel ainda precisa ser implementada.
 - A chave padrão de demonstração é previsível e deve ser trocada antes de qualquer uso fora de testes.
 - Os arquivos enviados ficam em um bucket público para que a URL de saída do Streamlabs consiga carregá-los; qualquer pessoa que tenha a URL de um arquivo pode visualizá-lo.
-- A compatibilidade de transparência, câmera, áudio e iframes precisa ser validada no Streamlabs Mobile real.
+- A saída foi preparada para Streamlabs Mobile como item personalizado com URL e Streamlabs Desktop como Browser Source. O Streamlabs Mobile também documenta itens personalizados com links de sites. A transparência real, a câmera VDO.Ninja, áudio e iframes ainda precisam de validação prática dentro do app em Android/iOS e no Desktop; sites de terceiros podem bloquear incorporação.
