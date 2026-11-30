@@ -28,7 +28,7 @@ O servidor usa a porta definida em `PORT` (padrão 10000).
 ## Recursos atuais
 - Quatro cenas predefinidas, com criação, duplicação (incluindo camadas), renomeação, exclusão e troca em tempo real (limite de 20).
 - Uma URL de saída por chave de sala, com fundo transparente e tela fixa 1920×1080 (16:9), escalada proporcionalmente ao tamanho da janela para manter o layout em celulares e computadores.
-- Câmera nativa do dispositivo, adicionada como camada redimensionável em cada cena.
+- Cadastro de camada de câmera no editor (a saída atual `/output` ainda não renderiza camadas do tipo `camera`).
 - Imagens e GIFs por URL HTTPS ou enviados da galeria do celular.
 - Biblioteca persistente de arquivos no Supabase Storage, com listagem, seleção e exclusão.
 - Upload restrito a PNG, JPG, WEBP e GIF, com limite de 10 MB por arquivo, até 100 arquivos por sala e URL de upload temporária.
@@ -46,4 +46,4 @@ O servidor usa a porta definida em `PORT` (padrão 10000).
 - A saída `/output/:key` é somente leitura na interface, mas carrega o estado da sala e os arquivos necessários à composição.
 - Os arquivos enviados ficam em um bucket público para que a URL de saída do Streamlabs consiga carregá-los; qualquer pessoa que tenha a URL de um arquivo pode visualizá-lo.
 - Para restaurar autenticação sem expor segredos, é necessário definir o provedor/fluxo de login ou a política de token no servidor e configurar os segredos exclusivamente no ambiente do backend. Nenhuma credencial foi alterada nesta revisão.
-- A saída foi preparada para Streamlabs Mobile como item personalizado com URL e Streamlabs Desktop como Browser Source. A transparência real, VDO.Ninja, áudio e iframes ainda precisam de validação prática dentro do app em Android/iOS e no Desktop; sites de terceiros podem bloquear incorporação.
+- A saída foi preparada para Streamlabs Mobile como item personalizado com URL e Streamlabs Desktop como Browser Source. A camada nativa `camera` não é renderizada atualmente em `/output`. Não há integração dedicada a VDO.Ninja no código atual; URLs HTTPS de terceiros podem ser adicionadas como iframe genérico, se o provedor permitir. A transparência real, áudio e iframes ainda precisam de validação prática dentro do app em Android/iOS e no Desktop; sites de terceiros podem bloquear incorporação.
