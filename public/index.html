@@ -753,7 +753,7 @@
     document.getElementById("refreshAssets").onclick = refreshAssets;
     const previewPanel=document.getElementById("previewPanel");
     const exitEditorView=()=>{previewPanel.classList.remove("editor-workspace-active");document.body.style.overflow="";document.getElementById("focusEditor").textContent="⛶ Visualizar";};
-    document.getElementById("focusEditor").onclick=()=>openSceneEditor();
+    document.getElementById("focusEditor").onclick=()=>{location.href="/scene-editor.html";};
     
     function cloneEditorState(){return JSON.parse(JSON.stringify(state));}
     function openSceneEditor(){if(!state?.currentScene)return alert("Crie ou selecione uma cena.");const scene=state.scenes.find(x=>x.id===state.currentScene);if(scene&&!Array.isArray(scene.defaultLayers)){scene.defaultLayers=state.layers.filter(x=>x.sceneId===scene.id).map(x=>({...x}));send();}if(!editorEntrySnapshot)editorEntrySnapshot=cloneEditorState();previewPanel.classList.add("editor-workspace-active");document.body.style.overflow="hidden";document.getElementById("focusEditor").textContent="✕ Sair";renderStudio();}
