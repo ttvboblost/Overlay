@@ -1,7 +1,8 @@
 const express = require("express");
 const http = require("http");
 const path = require("path");
-const { WebSocketServer } = require("ws");
+const WebSocket = require("ws");
+const { WebSocketServer } = WebSocket;
 
 const app = express();
 const server = http.createServer(app);
@@ -37,7 +38,7 @@ function roomFor(key) {
   return rooms.get(key);
 }
 function send(ws, payload) {
-  if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(payload));
+  if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(payload));
 }
 function broadcast(key) {
   const state = roomFor(key);
