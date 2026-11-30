@@ -11,9 +11,28 @@ const PORT=process.env.PORT||10000;
 const PUBLIC_DIR=path.join(__dirname,"public");
 const SUPABASE_SYNC_URL=process.env.SUPABASE_SYNC_URL||"https://wxhmdvbsktdtdtzeweru.supabase.co/functions/v1/studio-sync";
 app.disable("x-powered-by");
+app.use(express.json({limit:"1mb"}));
 app.use((req,res,next)=>{res.setHeader("X-Content-Type-Options","nosniff");res.setHeader("Referrer-Policy","strict-origin-when-cross-origin");res.setHeader("Permissions-Policy","camera=(self), microphone=(self), geolocation=()");next();});
 app.use(express.static(PUBLIC_DIR,{etag:true,maxAge:"1h"}));
 const ADMIN_TOKEN=process.env.STUDIO_ADMIN_TOKEN||"";
+
+const SUPABASE_URL=process.env.SUPABASE_URL||"https://wxhmdvbsktdtdtzeweru.supabase.co";
+const SUPABASE_ANON_KEY=process.env.SUPABASE_ANON_KEY||"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Ind4aG1kdmJza3RkdGR0emV3ZXJ1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU5OTk2ODIsImV4cCI6MjExMTU3NTY4Mn0.IE_B-kXIWcF5pNjFliSP7IUo44uANaUUVoJdrkh_eks";
+const ALLOWED_LOGIN_EMAIL="itzbuxa@gmail.com";
+const SESSION_COOKIE="bob_studio_access";
+const REFRESH_COOKIE="bob_studio_refresh";
+function readCookie(req,name){const raw=String(req.headers.cookie||"");for(const part of raw.split(";")){const at=part.indexOf("=");if(at<0)continue;if(part.slice(0,at).trim()===name)return decodeURIComponent(part.slice(at+1).trim());}return "";}
+function setAuthCookies(res,data){const secure="; Path=/; HttpOnly; Secure; SameSite=Lax";const access=String(data.access_token||""),refresh=String(data.refresh_token||"");const maxAge=Math.max(60,Math.min(86400,Number(data.expires_in)||3600));if(access)res.append("Set-Cookie",SESSION_COOKIE+"="+encodeURIComponent(access)+secure+"; Max-Age="+maxAge);if(refresh)res.append("Set-Cookie",REFRESH_COOKIE+"="+encodeURIComponent(refresh)+secure+"; Max-Age=2592000");}
+function clearAuthCookies(res){const base="; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0";res.append("Set-Cookie",SESSION_COOKIE+"="+base);res.append("Set-Cookie",REFRESH_COOKIE+"="+base);}
+async function supabaseAuth(path,body){const response=await fetch(SUPABASE_URL+"/auth/v1/"+path,{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPABASE_ANON_KEY},body:JSON.stringify(body),signal:AbortSignal.timeout(12000)});const data=await response.json().catch(()=>({}));return {response,data};}
+async function verifyAccessToken(token){if(!token)return null;const response=await fetch(SUPABASE_URL+"/auth/v1/user",{headers:{"apikey":SUPABASE_ANON_KEY,"Authorization":"Bearer "+token},signal:AbortSignal.timeout(10000)});if(!response.ok)return null;const user=await response.json().catch(()=>null);return String(user?.email||"").toLowerCase()===ALLOWED_LOGIN_EMAIL?user:null;}
+async function authenticatedUser(req,res){let access=readCookie(req,SESSION_COOKIE);let user=await verifyAccessToken(access);if(user)return user;const refresh=readCookie(req,REFRESH_COOKIE);if(refresh){const result=await supabaseAuth("token?grant_type=refresh_token",{refresh_token:refresh});if(result.response.ok&&String(result.data?.user?.email||"").toLowerCase()===ALLOWED_LOGIN_EMAIL){if(res)setAuthCookies(res,result.data);return result.data.user;}}if(res)clearAuthCookies(res);return null;}
+app.post("/api/auth/login",async(req,res)=>{const email=String(req.body?.email||"").trim().toLowerCase(),password=String(req.body?.password||"");if(email!==ALLOWED_LOGIN_EMAIL)return res.status(403).json({error:"email_not_allowed",message:"Este e-mail não tem autorização para acessar o Studio."});if(password.length<8)return res.status(400).json({error:"invalid_credentials",message:"Informe sua senha."});try{const result=await supabaseAuth("token?grant_type=password",{email,password});if(!result.response.ok||String(result.data?.user?.email||"").toLowerCase()!==ALLOWED_LOGIN_EMAIL)return res.status(401).json({error:"login_failed",message:"E-mail ou senha incorretos."});setAuthCookies(res,result.data);return res.json({ok:true,email:ALLOWED_LOGIN_EMAIL});}catch(error){console.error("Studio login error:",error.message);return res.status(503).json({error:"auth_unavailable",message:"Não foi possível conectar ao serviço de autenticação."});}});
+app.post("/api/auth/signup",async(req,res)=>{const email=String(req.body?.email||"").trim().toLowerCase(),password=String(req.body?.password||"");if(email!==ALLOWED_LOGIN_EMAIL)return res.status(403).json({error:"email_not_allowed",message:"Somente itzbuxa@gmail.com pode criar uma conta."});if(password.length<8)return res.status(400).json({error:"weak_password",message:"A senha precisa ter pelo menos 8 caracteres."});try{const result=await supabaseAuth("signup",{email,password});if(!result.response.ok){const message=String(result.data?.msg||result.data?.message||"");return res.status(400).json({error:"signup_failed",message:/already registered|already exists/i.test(message)?"Este e-mail já possui cadastro. Entre com sua senha.":message||"Não foi possível criar a conta."});}if(result.data?.access_token&&String(result.data?.user?.email||"").toLowerCase()===ALLOWED_LOGIN_EMAIL){setAuthCookies(res,result.data);return res.json({ok:true,authenticated:true});}return res.json({ok:true,authenticated:false,confirmationRequired:true,message:"Cadastro iniciado. Confira o e-mail para confirmar a conta e depois entre com sua senha."});}catch(error){console.error("Studio signup error:",error.message);return res.status(503).json({error:"auth_unavailable",message:"Não foi possível conectar ao serviço de autenticação."});}});
+app.get("/api/auth/session",async(req,res)=>{try{const user=await authenticatedUser(req,res);return res.json({authenticated:Boolean(user),email:user?.email||null});}catch{return res.status(503).json({authenticated:false,error:"auth_unavailable"});}});
+app.post("/api/auth/logout",(_req,res)=>{clearAuthCookies(res);res.json({ok:true});});
+app.post("/api/studio-sync",async(req,res)=>{const user=await authenticatedUser(req,res);if(!user)return res.status(401).json({error:"login_required"});const payload=req.body&&typeof req.body==="object"?req.body:{};if(!["load","create-upload","list-assets","delete-asset","save-chat-url"].includes(payload.action))return res.status(400).json({error:"invalid_action"});try{const data=await callSyncFunction({...payload,roomKey:String(payload.roomKey||"")});return res.json(data);}catch(error){console.error("Studio sync proxy error:",error.message);return res.status(502).json({error:"sync_failed",message:"Falha ao acessar os arquivos do Studio."});}});
+
 function validAdminToken(value){if(!ADMIN_TOKEN||typeof value!=="string")return false;const a=Buffer.from(value),b=Buffer.from(ADMIN_TOKEN);return a.length===b.length&&crypto.timingSafeEqual(a,b);}
 const clipRate=new Map(),clipInFlight=new Set();
 app.get("/health",(_req,res)=>res.json({ok:true,service:"bob-lost-studio",audioRelay:"pcm16-websocket-24000"}));
@@ -138,11 +157,11 @@ wss.on("connection",ws=>{
  ws.isAlive=true;
  ws.on("pong",()=>{ws.isAlive=true;});
 });
-server.on("upgrade",(request,socket,head)=>{
+server.on("upgrade",async(request,socket,head)=>{
  const url=new URL(request.url,"http://localhost"),match=url.pathname.match(/^\/ws\/([a-zA-Z0-9_-]{4,80})$/);
  if(!match)return socket.destroy();
  const key=match[1],clientType=["output","audio"].includes(url.searchParams.get("type"))?url.searchParams.get("type"):"studio";
- if(clientType==="studio"&&!validAdminToken(url.searchParams.get("admin")))return socket.destroy();
+ if(clientType==="studio"){const session=await authenticatedUser({headers:request.headers},null).catch(()=>null);if(!session)return socket.destroy();}
  const roomClients=clients.get(key)||new Set();if(roomClients.size>=8)return socket.destroy();
  wss.handleUpgrade(request,socket,head,ws=>{ws.roomKey=key;ws.clientType=clientType;wss.emit("connection",ws);});
 });
