@@ -1,5 +1,5 @@
-const CACHE_NAME = "bob-lost-studio-pwa-v12";
-const APP_SHELL = ["/", "/manifest.webmanifest", "/icon.svg"];
+const CACHE_NAME = "bob-lost-studio-pwa-v13";
+const APP_SHELL = ["/", "/manifest.webmanifest", "/icon.svg", "/scene-editor.html"];
 
 // O usuário escolhe quando aplicar uma atualização já baixada.
 self.addEventListener("message", event => {
