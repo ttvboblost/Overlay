@@ -36,7 +36,7 @@ function connectTwitchChat(roomKey,accessToken,login,channel){
 }
 app.disable("x-powered-by");
 app.use(express.static(PUBLIC_DIR,{etag:true,maxAge:"1h"}));
-app.get("/health",(_req,res)=>res.json({ok:true,service:"bob-lost-studio",twitchConfigured:Boolean(TWITCH_CLIENT_ID&&TWITCH_CLIENT_SECRET)}));
+app.get("/health",(_req,res)=>res.json({ok:true,service:"bob-lost-studio",twitchConfigured:Boolean(TWITCH_CLIENT_ID)}));
 app.get("/twitch/connect",(req,res)=>{
  const room=String(req.query.room||""),channel=String(req.query.channel||"").trim().toLowerCase().replace(/^#/,"");
  if(!/^[a-zA-Z0-9_-]{4,80}$/.test(room)||!/^[a-z0-9_]{1,25}$/.test(channel))return res.status(400).send("Sala ou canal Twitch inválido.");
@@ -157,7 +157,13 @@ wss.on("connection",ws=>{
  ready.then(state=>send(ws,{type:"state",state})).catch(error=>{console.error("Persistent load error:",error.message);send(ws,{type:"error",error:"persistence_unavailable"});ws.close(1011,"Persistent storage unavailable");});
  ws.on("message",raw=>{
   let message;try{message=JSON.parse(raw.toString());}catch{return;}
-  if(ws.clientType!=="studio"||!message||message.type!=="update")return;
+  if(!message||typeof message!=="object")return;
+  if(message.type==="rtc"&&["studio","output"].includes(ws.clientType)){
+   const payload=JSON.stringify({type:"rtc",from:ws.clientType,signal:message.signal});
+   for(const peer of clients.get(key)||[])if(peer!==ws&&peer.clientType!==ws.clientType)send(peer,{type:"rtc",from:ws.clientType,signal:message.signal});
+   return;
+  }
+  if(ws.clientType!=="studio"||message.type!=="update")return;
   const incoming=message.state;
   if(!incoming||!Array.isArray(incoming.scenes)||!Array.isArray(incoming.layers))return;
   const previous=updateQueues.get(key)||Promise.resolve();
