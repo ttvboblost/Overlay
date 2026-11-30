@@ -51,7 +51,7 @@ function sanitizeState(incoming){
 function send(ws,payload){if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify(payload));}
 function broadcast(key){const state=rooms.get(key);if(state)for(const client of clients.get(key)||[])send(client,{type:"state",state});}
 server.on("upgrade",(request,socket,head)=>{
- const url=new URL(request.url,"http://localhost"),match=url.pathname.match(/^\\/ws\\/([a-zA-Z0-9_-]{4,80})$/);
+ const url=new URL(request.url,"http://localhost"),match=url.pathname.match(/^\/ws\/([a-zA-Z0-9_-]{4,80})$/);
  if(!match)return socket.destroy();
  const key=match[1];
  wss.handleUpgrade(request,socket,head,ws=>{ws.roomKey=key;ws.clientType=url.searchParams.get("type")==="output"?"output":"studio";wss.emit("connection",ws);});
