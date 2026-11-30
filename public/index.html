@@ -887,13 +887,26 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
     const chatInput=document.getElementById("streamlabsChatUrl");
     const chatFrame=document.getElementById("streamlabsChatFrame");
     const chatStorageKey="bob-lost-studio-chat-"+key;
-    function applyStreamlabsChat(value){
+    async function applyStreamlabsChat(value,persist=true){
       const url=String(value||"").trim();if(!url){chatStatus.textContent="Cole o link do widget do Streamlabs para exibir o chat aqui.";return;}
-      try{const parsed=new URL(url);if(!["https:","http:"].includes(parsed.protocol))throw new Error("Link inválido");chatFrame.src=parsed.href;chatInput.value=parsed.href;state.settings=state.settings||{};state.settings.chatUrl=parsed.href;send();chatStatus.textContent="Chat Streamlabs carregado e salvo na nuvem para os dois aparelhos.";}
-      catch{chatStatus.textContent="Link inválido. Cole a URL completa do widget do Streamlabs.";}
+      let parsed;try{parsed=new URL(url);if(parsed.protocol!=="https:")throw new Error("Link inválido");}catch{chatStatus.textContent="Link inválido. Cole a URL HTTPS completa do widget do Streamlabs.";return;}
+      const normalized=parsed.href;
+      try{
+        if(persist){
+          chatStatus.textContent="Salvando link do chat permanentemente…";
+          const response=await fetch(syncUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"save-chat-url",roomKey:key,adminToken,chatUrl:normalized})});
+          const data=await response.json().catch(()=>({}));
+          if(!response.ok||data.ok!==true)throw new Error(data.error||"Não foi possível salvar o link na nuvem.");
+        }
+        try{localStorage.setItem(chatStorageKey,normalized);}catch{}
+        chatFrame.src=normalized;chatInput.value=normalized;
+        state.settings=state.settings||{};state.settings.chatUrl=normalized;
+        chatStatus.textContent="Link salvo permanentemente. O chat será restaurado ao reabrir o app.";
+      }catch(error){chatStatus.textContent="Falha ao salvar o link: "+(error.message||"tente novamente.");}
     }
-    const sharedChat=state?.settings?.chatUrl;if(sharedChat)applyStreamlabsChat(sharedChat);
-    document.getElementById("saveStreamlabsChat").onclick=()=>applyStreamlabsChat(chatInput.value);
+    const sharedChat=state?.settings?.chatUrl||(()=>{try{return localStorage.getItem(chatStorageKey)||"";}catch{return "";}})();
+    if(sharedChat)applyStreamlabsChat(sharedChat,!state?.settings?.chatUrl);
+    document.getElementById("saveStreamlabsChat").onclick=()=>applyStreamlabsChat(chatInput.value,true);
     document.getElementById("micStart").onclick=startStudioMicrophone;
     document.getElementById("refreshMicDevices").onclick=async()=>{await refreshMicrophoneDevices(true);};
     document.getElementById("micDevice").onchange=()=>{if(micStream){micStream.getTracks().forEach(t=>t.stop());micStream=null;stopMicPcmTransport();document.getElementById("micMute").disabled=true;document.getElementById("micStart").disabled=false;document.getElementById("micStart").textContent="📞 INICIAR LIGAÇÃO";document.getElementById("micStatus").textContent="Entrada alterada. Inicie a ligação novamente para usar este microfone.";}};navigator.mediaDevices?.addEventListener?.("devicechange",refreshMicrophoneDevices);
