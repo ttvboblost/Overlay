@@ -165,6 +165,66 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
 <button id="focusEditor" class="hidden" type="button" aria-hidden="true"></button>
 <div id="output" class="hidden"></div>
 <script>
+/* Atualização do PWA disponível também na tela pública de login, sem sessão autenticada. */
+(() => {
+  if (!("serviceWorker" in navigator) || location.protocol !== "https:" || /^\/(output|audio)\//.test(location.pathname)) return;
+  let waitingWorker = null;
+  let reloadingForUpdate = false;
+  function showPwaUpdate() {
+    let banner = document.getElementById("pwaUpdateNotice");
+    if (!banner) {
+      banner = document.createElement("section");
+      banner.id = "pwaUpdateNotice";
+      banner.setAttribute("role", "status");
+      banner.style.cssText = "position:fixed;z-index:999999;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));padding:16px;background:#14243a;color:#fff;border:1px solid #46d7e8;border-radius:16px;box-shadow:0 8px 32px #0009;font:14px system-ui;display:flex;gap:12px;align-items:center;justify-content:space-between";
+      banner.innerHTML = '<div style="flex:1"><strong style="display:block;font-size:15px">Atualização disponível</strong><span style="opacity:.85">Uma nova versão do BOB LOST STUDIO está pronta.</span></div><button id="pwaUpdateNow" type="button" style="border:0;border-radius:10px;padding:12px 14px;background:#3388ff;color:white;font-weight:800;white-space:nowrap">ATUALIZAR</button>';
+      document.body.appendChild(banner);
+      banner.querySelector("#pwaUpdateNow").addEventListener("click", () => {
+        if (!waitingWorker) return;
+        banner.querySelector("#pwaUpdateNow").textContent = "ATUALIZANDO…";
+        waitingWorker.postMessage({ type: "SKIP_WAITING" });
+      });
+    }
+    banner.style.display = "flex";
+  }
+  window.addEventListener("load", async () => {
+    try {
+      const registration = await navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" });
+      const checkWaiting = () => {
+        if (registration.waiting && navigator.serviceWorker.controller) {
+          waitingWorker = registration.waiting;
+          showPwaUpdate();
+        }
+      };
+      checkWaiting();
+      registration.addEventListener("updatefound", () => {
+        const installing = registration.installing;
+        if (!installing) return;
+        installing.addEventListener("statechange", () => {
+          if (installing.state === "installed" && navigator.serviceWorker.controller) {
+            waitingWorker = installing;
+            showPwaUpdate();
+          }
+        });
+      });
+      const checkForUpdate = () => registration.update().then(checkWaiting).catch(() => {});
+      checkForUpdate();
+      setInterval(checkForUpdate, 60 * 1000);
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") checkForUpdate();
+      });
+    } catch (error) {
+      console.warn("PWA service worker:", error);
+    }
+  });
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!waitingWorker || reloadingForUpdate) return;
+    reloadingForUpdate = true;
+    window.location.reload();
+  });
+})();
+</script>
+<script>
 (async () => {
   const pathParts = location.pathname.split("/").filter(Boolean);
   const mode = pathParts[0] === "audio" ? "audio" : pathParts[0] === "output" ? "output" : "studio";
@@ -797,61 +857,6 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
     document.addEventListener("visibilitychange",()=>{if(!document.hidden)refreshOutputState();});
   }
   connect();
-
-  // Atualização do PWA: avisa antes de trocar a versão e preserva os dados do usuário.
-  if (mode === "studio" && "serviceWorker" in navigator && location.protocol === "https:") {
-    let waitingWorker = null;
-    let reloadingForUpdate = false;
-    function showPwaUpdate() {
-      let banner = document.getElementById("pwaUpdateNotice");
-      if (!banner) {
-        banner = document.createElement("section");
-        banner.id = "pwaUpdateNotice";
-        banner.setAttribute("role", "status");
-        banner.style.cssText = "position:fixed;z-index:99999;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));padding:16px;background:#14243a;color:#fff;border:1px solid #46d7e8;border-radius:16px;box-shadow:0 8px 32px #0009;font:14px system-ui;display:flex;gap:12px;align-items:center;justify-content:space-between";
-        banner.innerHTML = '<div style="flex:1"><strong style="display:block;font-size:15px">Atualização disponível</strong><span style="opacity:.85">Uma nova versão do BOB LOST STUDIO está pronta.</span></div><button id="pwaUpdateNow" type="button" style="border:0;border-radius:10px;padding:12px 14px;background:#3388ff;color:white;font-weight:800;white-space:nowrap">ATUALIZAR</button>';
-        document.body.appendChild(banner);
-        banner.querySelector("#pwaUpdateNow").addEventListener("click", () => {
-          if (!waitingWorker) return;
-          banner.querySelector("#pwaUpdateNow").textContent = "ATUALIZANDO…";
-          waitingWorker.postMessage({ type: "SKIP_WAITING" });
-        });
-      }
-      banner.style.display = "flex";
-    }
-    window.addEventListener("load", async () => {
-      try {
-        const registration = await navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" });
-        if (registration.waiting && navigator.serviceWorker.controller) {
-          waitingWorker = registration.waiting;
-          showPwaUpdate();
-        }
-        registration.addEventListener("updatefound", () => {
-          const installing = registration.installing;
-          if (!installing) return;
-          installing.addEventListener("statechange", () => {
-            if (installing.state === "installed" && navigator.serviceWorker.controller) {
-              waitingWorker = installing;
-              showPwaUpdate();
-            }
-          });
-        });
-        const checkForUpdate = () => registration.update().catch(() => {});
-        checkForUpdate();
-        setInterval(checkForUpdate, 60 * 1000);
-        document.addEventListener("visibilitychange", () => {
-          if (document.visibilityState === "visible") checkForUpdate();
-        });
-      } catch (error) {
-        console.warn("PWA service worker:", error);
-      }
-    });
-    navigator.serviceWorker.addEventListener("controllerchange", () => {
-      if (reloadingForUpdate) return;
-      reloadingForUpdate = true;
-      window.location.reload();
-    });
-  }
 
   if (mode === "studio") {
     const chatDeckView=document.getElementById("chatDeckView");
