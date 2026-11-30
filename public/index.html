@@ -576,7 +576,7 @@
     if(mode==="audio"){renderAudioOutput();return;}
     const scene = state.scenes.find(s => s.id === state.currentScene);
     const sceneLayers = state.layers.filter(l => l.sceneId === state.currentScene && l.visible !== false);
-    const scene=state.scenes.find(s=>s.id===state.currentScene),portrait=scene?.orientation==="portrait";outputCanvas.style.width=(portrait?1080:1920)+"px";outputCanvas.style.height=(portrait?1920:1080)+"px";fitOutputCanvas();const signature=JSON.stringify({cameraUrl:state.cameraUrl,currentScene:state.currentScene,orientation:scene?.orientation,layers:sceneLayers});
+    const portrait=scene?.orientation==="portrait";outputCanvas.style.width=(portrait?1080:1920)+"px";outputCanvas.style.height=(portrait?1920:1080)+"px";fitOutputCanvas();const signature=JSON.stringify({cameraUrl:state.cameraUrl,currentScene:state.currentScene,orientation:scene?.orientation,layers:sceneLayers});
     if (signature === lastOutputSignature) return;
     lastOutputSignature = signature;
     Array.from(outputCanvas.children).forEach(child => { if (child !== cameraFrame) child.remove(); });
