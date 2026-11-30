@@ -124,7 +124,7 @@
   async function handleRtcSignal(signal,from){
     if(!signal)return;
     try{
-      if((mode==="output"||mode==="audio")&&from==="studio"){
+      if(mode==="audio"&&from==="studio"){
         if(signal.description){
           closeAudioPeer();audioPeer=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});
           audioPeer.onicecandidate=e=>{if(e.candidate)sendRtc({candidate:e.candidate});};
