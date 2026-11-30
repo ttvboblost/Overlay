@@ -248,10 +248,15 @@
         };
         const remove = document.createElement("button"); remove.className = "danger"; remove.textContent = "Excluir";
         remove.onclick = async () => {
-          if (!confirm("Excluir " + asset.name + " da biblioteca?")) return;
+          const linked = state.layers.filter(layer => layer.src === asset.url);
+          const warning = linked.length ? " Este arquivo está sendo usado em " + linked.length + " elemento(s); eles também serão removidos das cenas." : "";
+          if (!confirm("Excluir " + asset.name + " da biblioteca?" + warning)) return;
           remove.disabled = true;
-          try { await assetApi("delete-asset",{path:asset.path}); await refreshAssets(); document.getElementById("assetStatus").textContent = "Arquivo excluído."; }
-          catch (error) { remove.disabled = false; alert(error.message); }
+          try {
+            await assetApi("delete-asset",{path:asset.path});
+            if (linked.length) { state.layers = state.layers.filter(layer => layer.src !== asset.url); selectedLayerId = null; send(); renderStudio(); }
+            await refreshAssets(); document.getElementById("assetStatus").textContent = "Arquivo excluído.";
+          } catch (error) { remove.disabled = false; alert(error.message); }
         };
         actions.append(use,remove); row.append(img,info,actions); list.appendChild(row);
       });
