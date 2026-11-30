@@ -205,10 +205,19 @@
   function renderChatDeck() {
     const host=document.getElementById("chatDeckButtons"); if(!host||!state)return;
     host.innerHTML="";
-    const deck=(Array.isArray(state.deck)?state.deck:[]).filter(id=>state.scenes.some(scene=>scene.id===id));
-    deck.forEach(id=>{const scene=state.scenes.find(item=>item.id===id);const button=document.createElement("button");button.className="chatdeck-key"+(state.currentScene===id?" active":"");button.textContent=scene.name;button.onclick=()=>{state.currentScene=id;send();renderStudio();};host.appendChild(button);});
-    const clip=document.createElement("button");clip.className="chatdeck-key clip";clip.textContent="✂ CLIPAR LIVE";clip.title="Criar um clipe da live pela API Bob Lost Clips";clip.onclick=()=>{const status=document.getElementById("chatDeckStatus");status.textContent="Botão reservado para a integração segura com Bob Lost Clips. A conexão da API ainda precisa ser configurada no servidor.";};host.appendChild(clip);
-    if(!deck.length){const empty=document.createElement("p");empty.className="chatdeck-note";empty.textContent="Nenhuma cena no Deck ainda. Adicione cenas pelo painel principal.";host.prepend(empty);}
+    const names=["INÍCIO","GAMEPLAY","VOLTO JÁ","CHAT","FIM"];
+    const normalize=value=>String(value||"").normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toLowerCase().trim();
+    let changed=false;const fixedIds=[];
+    names.forEach(name=>{
+      let scene=state.scenes.find(item=>normalize(item.name)===normalize(name));
+      if(!scene&&state.scenes.length<20){scene={id:"scene-"+(crypto.randomUUID?crypto.randomUUID():Date.now()+Math.random()),name:name[0]+name.slice(1).toLowerCase()};state.scenes.push(scene);changed=true;}
+      if(scene)fixedIds.push(scene.id);
+      const button=document.createElement("button");button.className="chatdeck-key"+(scene&&state.currentScene===scene.id?" active":"");button.textContent=name;button.disabled=!scene;
+      button.onclick=()=>{if(!scene)return;state.currentScene=scene.id;send();renderStudio();};host.appendChild(button);
+    });
+    if(JSON.stringify(state.deck||[])!==JSON.stringify(fixedIds)){state.deck=fixedIds;changed=true;}
+    const clip=document.createElement("button");clip.className="chatdeck-key clip";clip.textContent="✂ CLIPAR";clip.title="Criar um clipe da live";clip.onclick=()=>{const status=document.getElementById("chatDeckStatus");status.textContent="O botão CLIPAR está reservado. A ação de criar o clipe será ligada à API Bob Lost Clips.";};host.appendChild(clip);
+    if(changed)send();
   }
 
   function renderEditorStage() {
