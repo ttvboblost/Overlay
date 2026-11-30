@@ -11,7 +11,6 @@ const PORT=process.env.PORT||10000;
 const PUBLIC_DIR=path.join(__dirname,"public");
 const SUPABASE_SYNC_URL=process.env.SUPABASE_SYNC_URL||"https://wxhmdvbsktdtdtzeweru.supabase.co/functions/v1/studio-sync";
 const TWITCH_CLIENT_ID=process.env.TWITCH_CLIENT_ID||"";
-const TWITCH_CLIENT_SECRET=process.env.TWITCH_CLIENT_SECRET||"";
 const TWITCH_REDIRECT_URI=process.env.TWITCH_REDIRECT_URI||"https://bob-lost-studio.onrender.com/twitch/callback";
 const twitchOAuthStates=new Map(),twitchSessions=new Map(),twitchSockets=new Map();
 function broadcastChat(roomKey,payload){for(const client of clients.get(roomKey)||[])send(client,{type:"chat",...payload});}
@@ -41,10 +40,13 @@ app.get("/health",(_req,res)=>res.json({ok:true,service:"bob-lost-studio",twitch
 app.get("/twitch/connect",(req,res)=>{
  const room=String(req.query.room||""),channel=String(req.query.channel||"").trim().toLowerCase().replace(/^#/,"");
  if(!/^[a-zA-Z0-9_-]{4,80}$/.test(room)||!/^[a-z0-9_]{1,25}$/.test(channel))return res.status(400).send("Sala ou canal Twitch inválido.");
- if(!TWITCH_CLIENT_ID||!TWITCH_CLIENT_SECRET)return res.status(503).send("Integração Twitch ainda não configurada no servidor.");
- const state=crypto.randomBytes(24).toString("hex");twitchOAuthStates.set(state,{room,channel,expires:Date.now()+10*60*1000});
+ if(!TWITCH_CLIENT_ID)return res.status(503).send("Integração Twitch ainda não configurada no servidor.");
+ const state=crypto.randomBytes(24).toString("hex");
+ const verifier=crypto.randomBytes(32).toString("base64url");
+ const challenge=crypto.createHash("sha256").update(verifier).digest("base64url");
+ twitchOAuthStates.set(state,{room,channel,verifier,expires:Date.now()+10*60*1000});
  for(const [key,value] of twitchOAuthStates)if(value.expires<Date.now())twitchOAuthStates.delete(key);
- const params=new URLSearchParams({client_id:TWITCH_CLIENT_ID,redirect_uri:TWITCH_REDIRECT_URI,response_type:"code",scope:"chat:read",state,force_verify:"true"});
+ const params=new URLSearchParams({client_id:TWITCH_CLIENT_ID,redirect_uri:TWITCH_REDIRECT_URI,response_type:"code",scope:"chat:read",state,force_verify:"true",code_challenge:challenge,code_challenge_method:"S256"});
  res.redirect("https://id.twitch.tv/oauth2/authorize?"+params.toString());
 });
 app.get("/twitch/callback",async(req,res)=>{
@@ -52,7 +54,7 @@ app.get("/twitch/callback",async(req,res)=>{
  if(!saved||saved.expires<Date.now())return res.status(400).send("Autorização expirada. Volte ao Studio e tente novamente.");
  if(req.query.error)return res.redirect("/studio/"+encodeURIComponent(saved.room)+"?twitch=denied");
  try{
-  const body=new URLSearchParams({client_id:TWITCH_CLIENT_ID,client_secret:TWITCH_CLIENT_SECRET,code:String(req.query.code||""),grant_type:"authorization_code",redirect_uri:TWITCH_REDIRECT_URI});
+  const body=new URLSearchParams({client_id:TWITCH_CLIENT_ID,code:String(req.query.code||""),code_verifier:saved.verifier,grant_type:"authorization_code",redirect_uri:TWITCH_REDIRECT_URI});
   const tokenResponse=await fetch("https://id.twitch.tv/oauth2/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body,signal:AbortSignal.timeout(15000)});
   const token=await tokenResponse.json();if(!tokenResponse.ok||!token.access_token)throw new Error("Token exchange failed");
   const validate=await fetch("https://id.twitch.tv/oauth2/validate",{headers:{Authorization:"OAuth "+token.access_token},signal:AbortSignal.timeout(10000)});
@@ -62,7 +64,7 @@ app.get("/twitch/callback",async(req,res)=>{
   res.redirect("/studio/"+encodeURIComponent(saved.room)+"?twitch=connected");
  }catch(error){console.error("Twitch OAuth error:",error.message);res.redirect("/studio/"+encodeURIComponent(saved.room)+"?twitch=error");}
 });
-app.get("/twitch/status",(req,res)=>{const room=String(req.query.room||"");const session=twitchSessions.get(room);res.json({configured:Boolean(TWITCH_CLIENT_ID&&TWITCH_CLIENT_SECRET),connected:Boolean(session&&twitchSockets.has(room)),channel:session?.channel||"",login:session?.login||""});});
+app.get("/twitch/status",(req,res)=>{const room=String(req.query.room||"");const session=twitchSessions.get(room);res.json({configured:Boolean(TWITCH_CLIENT_ID),connected:Boolean(session&&twitchSockets.has(room)),channel:session?.channel||"",login:session?.login||""});});
 app.post("/twitch/disconnect",express.json(),(req,res)=>{const room=String(req.body?.room||"");closeTwitchChat(room);twitchSessions.delete(room);broadcastChat(room,{event:"status",status:"disconnected"});res.json({ok:true});});
 app.get(["/studio/:key","/output/:key"],(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"index.html")));
 app.get("/",(_req,res)=>res.redirect("/studio/boblost-demo"));
