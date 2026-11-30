@@ -4,6 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#090d16">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="BOB LOST STUDIO">
 <title>BOB LOST STUDIO</title>
 <style>
 :root{color-scheme:dark;--bg:#090d16;--panel:#111a29;--panel2:#172338;--line:#26364e;--text:#f3f6fc;--muted:#91a2bb;--blue:#3388ff;--cyan:#46d7e8}
@@ -453,6 +459,10 @@
     });
   }
   connect();
+
+  if("serviceWorker" in navigator && location.protocol==="https:"){
+    window.addEventListener("load",()=>navigator.serviceWorker.register("/sw.js",{scope:"/"}).catch(error=>console.warn("PWA service worker:",error)));
+  }
 
   if (mode === "studio") {
     const chatDeckView=document.getElementById("chatDeckView");
