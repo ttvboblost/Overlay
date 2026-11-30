@@ -1,4 +1,4 @@
-const CACHE_NAME = "bob-lost-studio-pwa-v37";
+const CACHE_NAME = "bob-lost-studio-pwa-v38";
 const APP_SHELL = ["/", "/manifest.webmanifest", "/icon.svg", "/scene-editor.html"];
 
 self.addEventListener("message", event => {
@@ -14,7 +14,8 @@ self.addEventListener("install", event => {
       if (!response.ok) throw new Error("Falha ao atualizar " + url);
       await cache.put(url, response);
     }));
-    // Em atualizações, aguarda o usuário tocar em ATUALIZAR no aviso persistente.
+    // Ativa automaticamente: a PWA não depende de um aviso que pode não aparecer no Android.
+    await self.skipWaiting();
   })());
 });
 
