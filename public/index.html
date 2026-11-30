@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#090d16">
+<title>BOB LOST STUDIO</title>
+<style>
+:root{color-scheme:dark;--bg:#090d16;--panel:#111a29;--panel2:#172338;--line:#26364e;--text:#f3f6fc;--muted:#91a2bb;--blue:#3388ff;--cyan:#46d7e8}
+*{box-sizing:border-box}html,body{margin:0;min-height:100%;font-family:Inter,system-ui,Arial,sans-serif;background:var(--bg);color:var(--text)}button,input,select{font:inherit}button{border:0;border-radius:12px;padding:12px 14px;background:var(--blue);color:white;font-weight:700;cursor:pointer}button.secondary{background:var(--panel2);border:1px solid var(--line)}button.danger{background:#54232d}.app{max-width:1100px;margin:auto;padding:18px}.top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}.brand{font-weight:900;letter-spacing:.08em}.brand span{color:var(--cyan)}.status{font-size:12px;color:var(--muted)}.layout{display:grid;grid-template-columns:1fr 1fr;gap:14px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px;min-width:0}.panel h2{font-size:16px;margin:0 0 12px}.scenes{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}.scene{background:var(--panel2);border:1px solid var(--line);padding:15px 10px;text-align:left}.scene.active{border-color:var(--cyan);box-shadow:inset 0 0 0 1px var(--cyan)}.field{display:flex;flex-direction:column;gap:6px;margin:10px 0}.field label{font-size:12px;color:var(--muted)}input,select{width:100%;background:#0b1220;border:1px solid var(--line);border-radius:10px;padding:12px;color:var(--text);min-width:0}.row{display:flex;gap:8px}.row>*{flex:1;min-width:0}.small{font-size:12px;color:var(--muted);line-height:1.5}.layer{border:1px solid var(--line);border-radius:12px;padding:10px;margin-top:8px;display:flex;justify-content:space-between;gap:8px;align-items:center}.layer strong{font-size:13px}.preview{position:relative;width:100%;aspect-ratio:16/9;border:1px dashed #48617e;border-radius:12px;overflow:hidden;background:linear-gradient(45deg,#111a29 25%,transparent 25%,transparent 75%,#111a29 75%),linear-gradient(45deg,#111a29 25%,#0c1422 25%,#0c1422 75%,#111a29 75%);background-size:24px 24px;background-position:0 0,12px 12px}.preview .preview-label{position:absolute;inset:0;display:grid;place-items:center;color:#91a2bb;font-size:12px}.url{overflow-wrap:anywhere;background:#0b1220;border:1px solid var(--line);border-radius:10px;padding:10px;font-size:12px}.hidden{display:none!important}#output{position:fixed;inset:0;width:100vw;height:100vh;overflow:hidden;background:transparent}#output .layer-out{position:absolute;object-fit:contain;transform:translate(-50%,-50%);max-width:none;max-height:none}#output .text-out{color:white;font-size:clamp(18px,4vw,56px);font-weight:800;text-shadow:0 2px 8px #000;white-space:pre-wrap}#output iframe{border:0;background:transparent}#output .camera{position:absolute;inset:0;width:100%;height:100%;border:0}#output .empty{display:none}
+@media(max-width:720px){.app{padding:12px}.layout{grid-template-columns:1fr}.top{align-items:flex-start}.panel{padding:13px}.scenes{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<div id="studio" class="app hidden">
+  <header class="top"><div><div class="brand">BOB LOST <span>STUDIO</span></div><div class="status">Central de produção • uma única URL de saída</div></div><div id="connection" class="status">Conectando…</div></header>
+  <div class="layout">
+    <section class="panel">
+      <h2>Troca de cenas</h2><div id="scenes" class="scenes"></div>
+      <div class="field"><label>URL única para adicionar no Streamlabs Mobile</label><div id="outputUrl" class="url"></div></div>
+      <button id="copyUrl" class="secondary">Copiar URL de transmissão</button>
+      <p class="small">Adicione esta URL uma vez como item personalizado. A troca de cenas será feita aqui, sem trocar o endereço no Streamlabs.</p>
+    </section>
+    <section class="panel">
+      <h2>Câmera VDO.Ninja</h2>
+      <div class="field"><label>Cole o link da câmera ou da view do VDO.Ninja</label><input id="cameraUrl" placeholder="https://vdo.ninja/?view=..."></div>
+      <button id="saveCamera">Aplicar câmera</button>
+      <p class="small">A câmera será incorporada na composição de saída. A compatibilidade do iframe e do vídeo será validada no Streamlabs Mobile.</p>
+    </section>
+    <section class="panel">
+      <h2>Adicionar elementos à cena</h2>
+      <div class="field"><label>Tipo de elemento</label><select id="layerType"><option value="image">Imagem / GIF por link</option><option value="iframe">Widget externo / MidFielder</option><option value="text">Texto</option></select></div>
+      <div class="field"><label>Link HTTPS ou texto</label><input id="layerValue" placeholder="Cole um link de GIF, overlay ou widget"></div>
+      <div class="field"><label>Adicionar à cena</label><select id="layerScene"></select></div>
+      <div class="row"><div class="field"><label>Posição X (%)</label><input id="layerX" type="number" min="0" max="100" value="50"></div><div class="field"><label>Posição Y (%)</label><input id="layerY" type="number" min="0" max="100" value="50"></div></div>
+      <div class="row"><div class="field"><label>Largura (%)</label><input id="layerW" type="number" min="5" max="100" value="30"></div><div class="field"><label>Altura (%)</label><input id="layerH" type="number" min="5" max="100" value="20"></div></div>
+      <button id="addLayer">Adicionar elemento</button>
+    </section>
+    <section class="panel">
+      <h2>Elementos cadastrados</h2><div id="layers"></div>
+      <p class="small">Este primeiro protótipo salva o estado em memória no servidor. A persistência definitiva e o envio de arquivos da galeria entram depois da validação da URL no Streamlabs Mobile.</p>
+    </section>
+  </div>
+</div>
+<div id="output" class="hidden"></div>
+<script>
+(() => {
+  const pathParts = location.pathname.split("/").filter(Boolean);
+  const mode = pathParts[0] === "output" ? "output" : "studio";
+  const key = pathParts[1] || "boblost-demo";
+  const studio = document.getElementById("studio");
+  const output = document.getElementById("output");
+  const wsProtocol = location.protocol === "https:" ? "wss:" : "ws:";
+  const ws = new WebSocket(wsProtocol + "//" + location.host + "/ws/" + encodeURIComponent(key) + "?type=" + mode);
+  let state = null;
+
+  const esc = (value) => String(value).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const validHttps = (value) => { try { const u = new URL(value); return u.protocol === "https:"; } catch { return false; } };
+  const send = () => { if (ws.readyState === WebSocket.OPEN && state) ws.send(JSON.stringify({type:"update",state})); };
+  const outputUrl = location.origin + "/output/" + key;
+
+  function renderStudio() {
+    studio.classList.remove("hidden");
+    document.getElementById("outputUrl").textContent = outputUrl;
+    const scenes = document.getElementById("scenes");
+    scenes.innerHTML = "";
+    state.scenes.forEach(scene => {
+      const button = document.createElement("button");
+      button.className = "scene" + (state.currentScene === scene.id ? " active" : "");
+      button.textContent = scene.name;
+      button.onclick = () => { state.currentScene = scene.id; send(); renderStudio(); };
+      scenes.appendChild(button);
+    });
+    const sceneSelect = document.getElementById("layerScene");
+    const previous = sceneSelect.value;
+    sceneSelect.innerHTML = state.scenes.map(s => '<option value="' + esc(s.id) + '">' + esc(s.name) + '</option>').join("");
+    if (state.scenes.some(s => s.id === previous)) sceneSelect.value = previous;
+    document.getElementById("cameraUrl").value = state.cameraUrl || "";
+    const layers = document.getElementById("layers");
+    layers.innerHTML = "";
+    state.layers.forEach(layer => {
+      const item = document.createElement("div");
+      item.className = "layer";
+      const title = layer.type === "text" ? layer.text : layer.src;
+      item.innerHTML = '<div><strong>' + esc(layer.type.toUpperCase()) + '</strong><div class="small">' + esc(layer.sceneId) + ' • ' + esc(title).slice(0,100) + '</div></div>';
+      const remove = document.createElement("button"); remove.className = "danger"; remove.textContent = "Excluir";
+      remove.onclick = () => { state.layers = state.layers.filter(x => x.id !== layer.id); send(); renderStudio(); };
+      item.appendChild(remove); layers.appendChild(item);
+    });
+  }
+
+  function renderOutput() {
+    output.classList.remove("hidden");
+    output.innerHTML = "";
+    const scene = state.scenes.find(s => s.id === state.currentScene);
+    const sceneLayers = state.layers.filter(l => l.sceneId === state.currentScene);
+    if (state.cameraUrl && validHttps(state.cameraUrl)) {
+      const camera = document.createElement("iframe");
+      camera.className = "camera";
+      camera.allow = "camera; microphone; autoplay; fullscreen; picture-in-picture";
+      camera.allowFullscreen = true;
+      camera.src = state.cameraUrl;
+      output.appendChild(camera);
+    }
+    sceneLayers.forEach(layer => {
+      const el = layer.type === "iframe" ? document.createElement("iframe") : layer.type === "text" ? document.createElement("div") : document.createElement("img");
+      el.className = "layer-out" + (layer.type === "text" ? " text-out" : "");
+      el.style.left = layer.x + "%"; el.style.top = layer.y + "%";
+      el.style.width = layer.width + "%"; el.style.height = layer.height + "%";
+      if (layer.type === "text") el.textContent = layer.text;
+      else if (validHttps(layer.src)) { el.src = layer.src; if (layer.type === "iframe") { el.allow = "autoplay; fullscreen; picture-in-picture"; el.allowFullscreen = true; } }
+      else return;
+      output.appendChild(el);
+    });
+    output.setAttribute("aria-label", scene ? scene.name : "Overlay");
+  }
+
+  ws.addEventListener("open", () => { const c = document.getElementById("connection"); if (c) c.textContent = "Conectado"; });
+  ws.addEventListener("close", () => { const c = document.getElementById("connection"); if (c) c.textContent = "Desconectado"; });
+  ws.addEventListener("message", event => {
+    try { const message = JSON.parse(event.data); if (message.type !== "state") return; state = message.state; if (mode === "output") renderOutput(); else renderStudio(); } catch {}
+  });
+
+  if (mode === "studio") {
+    document.getElementById("copyUrl").onclick = async () => { try { await navigator.clipboard.writeText(outputUrl); document.getElementById("copyUrl").textContent = "URL copiada!"; } catch { prompt("Copie a URL:", outputUrl); } };
+    document.getElementById("saveCamera").onclick = () => {
+      const value = document.getElementById("cameraUrl").value.trim();
+      if (value && !validHttps(value)) return alert("Use um link HTTPS válido do VDO.Ninja.");
+      state.cameraUrl = value; send();
+    };
+    document.getElementById("addLayer").onclick = () => {
+      const type = document.getElementById("layerType").value;
+      const value = document.getElementById("layerValue").value.trim();
+      if (!value) return alert("Informe um link ou texto.");
+      if (type !== "text" && !validHttps(value)) return alert("Por segurança, use links HTTPS.");
+      state.layers.push({
+        id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())),
+        type, sceneId: document.getElementById("layerScene").value,
+        src: type === "text" ? "" : value, text: type === "text" ? value : "",
+        x: Number(document.getElementById("layerX").value), y: Number(document.getElementById("layerY").value),
+        width: Number(document.getElementById("layerW").value), height: Number(document.getElementById("layerH").value)
+      });
+      document.getElementById("layerValue").value = ""; send(); renderStudio();
+    };
+    document.getElementById("layerType").onchange = event => { document.getElementById("layerValue").placeholder = event.target.value === "text" ? "Digite o texto" : "Cole um link HTTPS"; };
+  }
+})();
+</script>
+</body>
+</html>
