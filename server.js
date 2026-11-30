@@ -5,7 +5,7 @@ const WebSocket=require("ws");
 const {WebSocketServer}=WebSocket;
 const app=express();
 const server=http.createServer(app);
-const wss=new WebSocketServer({noServer:true,maxPayload:512*1024});
+const wss=new WebSocketServer({noServer:true,maxPayload:1024*1024});
 const PORT=process.env.PORT||10000;
 const PUBLIC_DIR=path.join(__dirname,"public");
 const SUPABASE_SYNC_URL=process.env.SUPABASE_SYNC_URL||"https://wxhmdvbsktdtdtzeweru.supabase.co/functions/v1/studio-sync";
@@ -82,7 +82,7 @@ function sanitizeState(incoming){
   const type=["image","iframe","text","camera"].includes(layer?.type)?layer.type:"image";
   const sceneId=String(layer?.sceneId||"");
   if(!sceneIds.has(sceneId))return null;
-  const src=(type==="text"||type==="camera")?"":safeHttps(layer?.src);
+  const rawSrc=typeof layer?.src==="string"?layer.src:"";const isImageData=type==="image"&&rawSrc.length<=245000&&/^data:image\/(?:webp|png|jpeg|gif);base64,[A-Za-z0-9+/=]+$/.test(rawSrc);const src=(type==="text"||type==="camera")?"":(isImageData?rawSrc:safeHttps(rawSrc));
   const text=typeof layer?.text==="string"?layer.text.slice(0,500):"";
   if(type!=="text"&&type!=="camera"&&!src)return null;
   if(type==="text"&&!text.trim())return null;
