@@ -1,4 +1,4 @@
-const CACHE_NAME = "bob-lost-studio-pwa-v24";
+const CACHE_NAME = "bob-lost-studio-pwa-v25";
 const APP_SHELL = ["/", "/manifest.webmanifest", "/icon.svg", "/scene-editor.html"];
 
 // O usuário escolhe quando aplicar uma atualização já baixada.
@@ -15,6 +15,8 @@ self.addEventListener("install", event => {
       if (!response.ok) throw new Error("Falha ao atualizar " + url);
       await cache.put(url, response);
     }));
+    // Aplica a nova versão automaticamente em todos os clientes deste aparelho.
+    await self.skipWaiting();
   })());
 });
 
