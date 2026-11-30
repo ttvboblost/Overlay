@@ -1,7 +1,6 @@
 const express=require("express");
 const http=require("http");
 const path=require("path");
-const crypto=require("crypto");
 const WebSocket=require("ws");
 const {WebSocketServer}=WebSocket;
 const app=express();
@@ -14,11 +13,9 @@ app.disable("x-powered-by");
 app.use(express.json({limit:"1mb"}));
 app.use((req,res,next)=>{res.setHeader("X-Content-Type-Options","nosniff");res.setHeader("Referrer-Policy","strict-origin-when-cross-origin");res.setHeader("Permissions-Policy","camera=(self), microphone=(self), geolocation=()");next();});
 app.use(express.static(PUBLIC_DIR,{etag:true,maxAge:"1h"}));
-const ADMIN_TOKEN=process.env.STUDIO_ADMIN_TOKEN||"";
 
 app.post("/api/studio-sync",async(req,res)=>{const payload=req.body&&typeof req.body==="object"?req.body:{};if(!["load","create-upload","list-assets","delete-asset","save-chat-url"].includes(payload.action))return res.status(400).json({error:"invalid_action"});try{const data=await callSyncFunction({...payload,roomKey:String(payload.roomKey||"")});return res.json(data);}catch(error){console.error("Studio sync proxy error:",error.message);return res.status(502).json({error:"sync_failed",message:"Falha ao acessar os arquivos do Studio."});}});
 
-function validAdminToken(value){if(!ADMIN_TOKEN||typeof value!=="string")return false;const a=Buffer.from(value),b=Buffer.from(ADMIN_TOKEN);return a.length===b.length&&crypto.timingSafeEqual(a,b);}
 const clipRate=new Map(),clipInFlight=new Set();
 app.get("/health",(_req,res)=>res.json({ok:true,service:"bob-lost-studio",audioRelay:"pcm16-websocket-24000"}));
 const CLIP_API_BASE="https://bob-lost-clip.onrender.com/api/clips/streamelements";
@@ -50,9 +47,7 @@ app.get("/",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"index.html")));
 const defaultState=()=>({currentScene:null,scenes:[],deck:[],cameraUrl:"",layers:[],settings:{stinger:{type:"slide",duration:5000,cut:50,volume:.7,imageUrl:"",audioUrl:""},chatUrl:""},updatedAt:Date.now()});
 const rooms=new Map(),clients=new Map(),roomLoads=new Map(),updateQueues=new Map();
 async function callSyncFunction(payload){
- if(payload.action!=="load"&&!ADMIN_TOKEN)throw new Error("Studio admin token is not configured");
- const body=payload.action==="load"?payload:{...payload,adminToken:ADMIN_TOKEN};
- const response=await fetch(SUPABASE_SYNC_URL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});
+ const response=await fetch(SUPABASE_SYNC_URL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),signal:AbortSignal.timeout(15000)});
  const raw=await response.text();let data={};try{data=raw?JSON.parse(raw):{};}catch{}
  if(!response.ok)throw new Error("Supabase "+payload.action+" failed: HTTP "+response.status+" "+raw.slice(0,300));
  return data;
