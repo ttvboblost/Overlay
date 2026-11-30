@@ -65,7 +65,7 @@
       <p class="small">As configurações são persistidas no Supabase. O estado é carregado ao abrir o painel ou a URL de saída e salvo automaticamente após cada alteração.</p>
     </section>
   </div>
-  <section id="chatDeckView" class="chatdeck-view" aria-label="Chat e Deck"><div class="chatdeck-pane"><h2>DECK • 40%</h2><div id="chatDeckButtons" class="chatdeck-buttons"></div><section class="audio-control"><h3>ÁUDIO • BM800 / V8</h3><div class="audio-call-mode">MODO LIGAÇÃO • voz em tempo real</div><div class="audio-device"><select id="micDevice" aria-label="Entrada de áudio"><option value="">Selecione a entrada de áudio</option></select><button id="refreshMicDevices" type="button" class="secondary">ATUALIZAR ENTRADAS</button></div><div class="audio-actions"><button id="micStart" type="button">📞 INICIAR LIGAÇÃO</button><button id="micMute" class="secondary" type="button" disabled>MUTAR</button></div><div class="audio-meter"><span id="micMeter"></span></div><p id="micStatus" class="chatdeck-note">Conecte a V8 por Bluetooth ao A01 e ligue o microfone.</p></section></div><div class="chatdeck-pane"><h2>CHAT AO VIVO • 60%</h2><div class="chatdeck-url"><input id="streamlabsChatUrl" type="url" inputmode="url" autocomplete="off" placeholder="Cole aqui o link do chat Streamlabs"><button id="saveStreamlabsChat" type="button">ABRIR</button></div><iframe id="streamlabsChatFrame" title="Chat Streamlabs" allow="autoplay; clipboard-write" referrerpolicy="no-referrer"></iframe><p id="chatDeckStatus" class="chatdeck-note">Cole o link do widget do Streamlabs para exibir o chat aqui.</p></div></section>
+  <section id="chatDeckView" class="chatdeck-view" aria-label="Chat e Deck"><div class="chatdeck-pane"><h2>DECK • 40%</h2><div id="chatDeckButtons" class="chatdeck-buttons"></div><section class="audio-control"><h3>ÁUDIO • BM800 / V8</h3><div class="audio-call-mode">MODO LIGAÇÃO • voz em tempo real</div><div class="audio-device"><select id="micDevice" aria-label="Entrada de áudio"><option value="">Selecione a entrada de áudio</option></select><button id="refreshMicDevices" type="button" class="secondary">ATUALIZAR ENTRADAS</button></div><div class="audio-actions"><button id="micStart" type="button">📞 INICIAR LIGAÇÃO</button><button id="micMute" class="secondary" type="button" disabled>MUTAR</button></div><div class="audio-meter"><span id="micMeter"></span></div><p id="micStatus" class="chatdeck-note">A01: conecte a V8 por Bluetooth, toque em ATUALIZAR ENTRADAS e selecione a entrada Bluetooth/V8. O P2 do G42 é independente e não será usado pelo Studio.</p></section></div><div class="chatdeck-pane"><h2>CHAT AO VIVO • 60%</h2><div class="chatdeck-url"><input id="streamlabsChatUrl" type="url" inputmode="url" autocomplete="off" placeholder="Cole aqui o link do chat Streamlabs"><button id="saveStreamlabsChat" type="button">ABRIR</button></div><iframe id="streamlabsChatFrame" title="Chat Streamlabs" allow="autoplay; clipboard-write" referrerpolicy="no-referrer"></iframe><p id="chatDeckStatus" class="chatdeck-note">Cole o link do widget do Streamlabs para exibir o chat aqui.</p></div></section>
 </div>
 <div id="output" class="hidden"></div>
 <script>
@@ -103,6 +103,7 @@
   let micStream=null,audioPeer=null,micAnalyser=null,micAudioContext=null,pendingRtcCandidates=[],micDevices=[],audioPlaybackRequested=false;
   function sendRtc(signal){if(ws&&ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type:"rtc",signal}));}
   function closeAudioPeer(){if(audioPeer){try{audioPeer.close();}catch{}audioPeer=null;}}
+  const isExternalAudioInput=device=>/bluetooth|\bbt\b|hands.?free|headset|v8|usb|external|wired|line.?in/i.test(device?.label||"");
   async function refreshMicrophoneDevices(){
     const select=document.getElementById("micDevice");if(!select||!navigator.mediaDevices?.enumerateDevices)return;
     try{
@@ -110,15 +111,22 @@
       micDevices=devices.filter(d=>d.kind==="audioinput");
       const previous=select.value;
       select.innerHTML="";
-      const placeholder=document.createElement("option");placeholder.value="";placeholder.textContent="Selecione a entrada de áudio";select.appendChild(placeholder);
-      micDevices.forEach((device,index)=>{const option=document.createElement("option");option.value=device.deviceId;option.textContent=device.label||("Entrada de áudio "+(index+1));select.appendChild(option);});
-      const preferred=micDevices.find(d=>/usb|v8|external|headset|wired|bluetooth|hands.?free|line.?in/i.test(d.label||""));
+      const placeholder=document.createElement("option");placeholder.value="";placeholder.textContent="Selecione a entrada Bluetooth da V8";select.appendChild(placeholder);
+      micDevices.forEach((device,index)=>{
+        const option=document.createElement("option");option.value=device.deviceId;
+        option.textContent=(isExternalAudioInput(device)?"🎧 ":"")+ (device.label||("Entrada de áudio "+(index+1)));
+        option.dataset.external=isExternalAudioInput(device)?"true":"false";
+        select.appendChild(option);
+      });
+      const preferred=micDevices.find(isExternalAudioInput);
       if(previous&&micDevices.some(d=>d.deviceId===previous))select.value=previous;
       else if(preferred)select.value=preferred.deviceId;
       const status=document.getElementById("micStatus");
-      if(status)status.textContent=micDevices.length
-        ? "Entradas detectadas: "+micDevices.map((d,i)=>d.label||("Entrada "+(i+1))).join(" | ")+". Selecione a entrada correspondente à V8."
-        : "Nenhuma entrada identificada pelo Android/Chrome. Verifique o cabo e a conexão USB de áudio.";
+      if(status)status.textContent=preferred
+        ? "Entrada externa encontrada: "+(preferred.label||"Bluetooth/headset")+". Ela foi pré-selecionada. Confirme a V8 antes de iniciar."
+        : micDevices.length
+          ? "O Chrome só listou: "+micDevices.map((d,i)=>d.label||("Entrada "+(i+1))).join(" | ")+". Ainda não apareceu uma entrada identificada como Bluetooth/V8. Não inicie usando o mic interno."
+          : "Nenhuma entrada de microfone listada. Confira se a V8 está conectada ao A01 por Bluetooth com perfil de chamada/mãos livres.";
     }catch(error){const status=document.getElementById("micStatus");if(status)status.textContent="Não foi possível listar as entradas: "+error.message;}
   }
   async function connectStudioAudioPeer(){
@@ -138,17 +146,20 @@
       start.disabled=true;status.textContent="Iniciando áudio em modo ligação e procurando a V8…";
       if(!micDevices.length){const permissionStream=await navigator.mediaDevices.getUserMedia({audio:true,video:false});permissionStream.getTracks().forEach(t=>t.stop());await refreshMicrophoneDevices();}
       const chosen=select?.value||"";
-      if(micDevices.length>1&&!chosen)throw new Error("Escolha a entrada da V8 na lista antes de iniciar. Não vou usar o microfone interno por padrão.");
-      const audio={echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:2};
-      if(chosen)audio.deviceId={exact:chosen};
+      if(!chosen)throw new Error("Selecione explicitamente a entrada Bluetooth/V8. O Studio não vai iniciar usando o microfone interno automaticamente.");
+      const selectedDevice=micDevices.find(d=>d.deviceId===chosen);
+      if(!selectedDevice)throw new Error("A entrada selecionada desapareceu. Atualize a lista e escolha novamente.");
+      if(!isExternalAudioInput(selectedDevice)&&!confirm("Esta entrada não foi identificada como Bluetooth/V8. Ela pode ser o microfone interno. Deseja usá-la mesmo assim?"))throw new Error("Entrada não confirmada. Conecte a V8 por Bluetooth e atualize as entradas.");
+      const audio={echoCancellation:false,noiseSuppression:false,autoGainControl:false};
+      audio.deviceId={exact:chosen};
       micStream=await navigator.mediaDevices.getUserMedia({audio,video:false});
       await refreshMicrophoneDevices();
-      const track=micStream.getAudioTracks()[0],settings=track?.getSettings?.()||{};const actual=micDevices.find(d=>d.deviceId===settings.deviceId);
+      const track=micStream.getAudioTracks()[0],settings=track?.getSettings?.()||{};const actual=micDevices.find(d=>d.deviceId===settings.deviceId)||selectedDevice;
       await connectStudioAudioPeer();
       micAudioContext=new (window.AudioContext||window.webkitAudioContext)();await micAudioContext.resume();const source=micAudioContext.createMediaStreamSource(micStream);micAnalyser=micAudioContext.createAnalyser();micAnalyser.fftSize=256;source.connect(micAnalyser);
       const data=new Uint8Array(micAnalyser.frequencyBinCount);const meter=()=>{if(!micAnalyser)return;micAnalyser.getByteTimeDomainData(data);let sum=0;for(const v of data){const n=(v-128)/128;sum+=n*n;}const rms=Math.sqrt(sum/data.length);const bar=document.getElementById("micMeter");if(bar)bar.style.width=Math.min(100,Math.round(rms*260))+"%";requestAnimationFrame(meter);};meter();
       start.textContent="📞 LIGAÇÃO ATIVA";mute.disabled=false;mute.textContent="MUTAR";const processing=[settings.echoCancellation?"cancelamento de eco":"sem cancelamento de eco",settings.noiseSuppression?"redução de ruído":"sem redução de ruído",settings.autoGainControl?"ganho automático":"ganho manual"].join(" • ");
-      status.textContent="MIC CAPTURANDO: "+(actual?.label||track.label||"entrada selecionada pelo Android")+". Fale ou toque na V8 e observe o medidor. "+processing+".";
+      status.textContent=(isExternalAudioInput(actual)?"BLUETOOTH/V8 CAPTURANDO: ":"ENTRADA CAPTURANDO: ")+(actual?.label||track.label||"entrada selecionada pelo Android")+". Fale ou toque na V8 e observe o medidor. "+processing+".";
     }catch(error){micStream?.getTracks().forEach(t=>t.stop());micStream=null;start.disabled=false;start.textContent="📞 INICIAR LIGAÇÃO";status.textContent="Falha ao iniciar áudio: "+(error.name==="NotAllowedError"?"permissão negada":error.name==="OverconstrainedError"?"A entrada escolhida não está disponível. Selecione outra.":error.message);}
   }
   function toggleStudioMute(){if(!micStream)return;const track=micStream.getAudioTracks()[0];if(!track)return;track.enabled=!track.enabled;const button=document.getElementById("micMute"),status=document.getElementById("micStatus");button.textContent=track.enabled?"MUTAR":"ATIVAR MIC";status.textContent=track.enabled?"Ligação ativa • microfone transmitindo.":"Ligação ativa • microfone mutado."; }
