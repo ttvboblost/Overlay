@@ -14,7 +14,7 @@ app.use(express.static(PUBLIC_DIR,{etag:true,maxAge:"1h"}));
 app.get("/health",(_req,res)=>res.json({ok:true,service:"bob-lost-studio",audioRelay:"pcm16-websocket-24000"}));
 app.get(["/studio/:key","/output/:key","/audio/:key"],(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"index.html")));
 app.get("/",(_req,res)=>res.redirect("/studio/boblost-demo"));
-const defaultState=()=>({currentScene:"cena-1",scenes:[{id:"cena-1",name:"Cena 1"}],deck:[],cameraUrl:"",layers:[],updatedAt:Date.now()});
+const defaultState=()=>({currentScene:null,scenes:[],deck:[],cameraUrl:"",layers:[],updatedAt:Date.now()});
 const rooms=new Map(),clients=new Map(),roomLoads=new Map(),updateQueues=new Map();
 async function callSyncFunction(payload){
  const response=await fetch(SUPABASE_SYNC_URL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),signal:AbortSignal.timeout(10000)});
@@ -48,10 +48,9 @@ function sanitizeState(incoming){
   seenScenes.add(id);
   return {id,name:String(scene?.name||"Cena").trim().slice(0,40)||"Cena"};
  });
- if(scenes.length===0)scenes.push({id:"inicio",name:"Início"});
  const sceneIds=new Set(scenes.map(scene=>scene.id));
  const requestedScene=String(incoming.currentScene||"");
- const currentScene=sceneIds.has(requestedScene)?requestedScene:scenes[0].id;
+ const currentScene=sceneIds.has(requestedScene)?requestedScene:null;
  const safeHttps=value=>{
   if(typeof value!=="string"||!value.trim())return "";
   try{const url=new URL(value);return url.protocol==="https:"?value.slice(0,2048):"";}catch{return "";}
@@ -63,7 +62,8 @@ function sanitizeState(incoming){
   if(seenLayers.has(id))id=(id.slice(0,38)+"-"+index).slice(0,50);
   seenLayers.add(id);
   const type=["image","iframe","text"].includes(layer?.type)?layer.type:"image";
-  const sceneId=sceneIds.has(String(layer?.sceneId||""))?String(layer.sceneId):currentScene;
+  const sceneId=String(layer?.sceneId||"");
+  if(!sceneIds.has(sceneId))return null;
   const src=type==="text"?"":safeHttps(layer?.src);
   const text=typeof layer?.text==="string"?layer.text.slice(0,500):"";
   if(type!=="text"&&!src)return null;
@@ -72,7 +72,7 @@ function sanitizeState(incoming){
  }).filter(Boolean);
  const rawDeck=Array.isArray(incoming.deck)?incoming.deck:[];
  const deck=[...new Set(rawDeck.map(id=>String(id)).filter(id=>sceneIds.has(id)))].slice(0,20);
- return {currentScene,scenes,deck,cameraUrl,layers,updatedAt:Date.now()};
+ return {currentScene,scenes,deck,cameraUrl,layers:scenes.length?layers:[],updatedAt:Date.now()};
 }
 function send(ws,payload){if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify(payload));}
 function broadcast(key){const state=rooms.get(key);if(state)for(const client of clients.get(key)||[])send(client,{type:"state",state});}
