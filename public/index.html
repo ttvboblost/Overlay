@@ -55,7 +55,7 @@
 /* Scene transition + native camera editor */
 #sceneTransitionOverlay{position:fixed;inset:0;z-index:2147483000;pointer-events:none;display:none;background:#05090d;overflow:hidden}
 #sceneTransitionOverlay.run{display:block}
-#sceneTransitionOverlay .stinger-shape{position:absolute;inset:-15%;background:linear-gradient(115deg,#80f5d2 0 35%,#102b32 35% 62%,#05090d 62%);transform:translateX(-110%);will-change:transform}
+#sceneTransitionOverlay .stinger-shape{position:absolute;inset:-15%;background:linear-gradient(115deg,#80f5d2 0 35%,#102b32 35% 62%,#05090d 62%);background-position:center;background-size:cover;transform:translateX(-110%);will-change:transform}
 #sceneTransitionOverlay.run.slide .stinger-shape{animation:stingerSlide var(--stinger-duration,800ms) cubic-bezier(.7,0,.2,1) both}
 #sceneTransitionOverlay.run.wipe .stinger-shape{animation:stingerWipe var(--stinger-duration,800ms) ease-in-out both}
 #sceneTransitionOverlay.run.flash .stinger-shape{animation:stingerFlash var(--stinger-duration,800ms) ease-in-out both}
@@ -101,10 +101,10 @@
           <label>Volume <input id="stingerVolume" type="range" min="0" max="1" step=".05" value=".7"></label>
         </div>
         <div class="row" style="margin-top:8px">
-          <label>Áudio MP3 / WAV / OGG<input id="stingerAudio" type="file" accept="audio/mpeg,audio/wav,audio/ogg,.mp3,.wav,.ogg"></label>
+          <label>Imagem/GIF da transição<input id="stingerImage" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label><label>Áudio MP3 / WAV / OGG<input id="stingerAudio" type="file" accept="audio/mpeg,audio/wav,audio/ogg,.mp3,.wav,.ogg"></label>
           <button class="secondary" id="testStinger">▶ Testar transição</button>
         </div>
-        <p class="small" id="stingerStatus">Efeito sintetizado ativo até carregar um áudio.</p>
+        <p class="small" id="stingerStatus">Estilo animado ativo. Você pode escolher uma imagem/GIF e um áudio separadamente.</p>
       </div>
     </section>
     <section class="panel">
@@ -359,7 +359,7 @@
 
 
   const esc = (value) => String(value).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-  const validHttps = (value) => { try { const u = new URL(value); return u.protocol === "https:"; } catch { return false; } };
+  const validHttps = (value) => { try { const u = new URL(value); return u.protocol === "https:"; } catch { return false; } };\n  const validImageSource = value => validHttps(value) || (typeof value === "string" && /^data:image\\/(?:gif|png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(value) && value.length <= 245000);
   const send = () => { if (!state) return; pendingSave = true; const c = document.getElementById("connection"); if (c) c.textContent = ws && ws.readyState === WebSocket.OPEN ? "Enviando alterações…" : "Alterações aguardando conexão…"; if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({type:"update",state})); };
   const outputUrl = location.origin + "/output/" + key;
   const audioUrl = location.origin + "/audio/" + key;
@@ -367,12 +367,31 @@
   const assetPublicBase = "https://wxhmdvbsktdtdtzeweru.supabase.co/storage/v1/object/public/studio-assets/";
 
 
-  let stingerAudioBuffer=null,stingerAudioUrl=null,sceneTransitionBusy=false;
+  let stingerAudioBuffer=null,stingerAudioUrl=null,stingerImageUrl=localStorage.getItem("bob-lost-stinger-image:"+key)||"",sceneTransitionBusy=false;
+  const stingerShape=document.querySelector("#sceneTransitionOverlay .stinger-shape");
+  if(stingerImageUrl&&stingerShape)stingerShape.style.backgroundImage="url("+JSON.stringify(stingerImageUrl)+")";
+  async function uploadStingerImage(file){
+    if(!file||!["image/png","image/jpeg","image/webp","image/gif"].includes(file.type))throw new Error("Escolha PNG, JPG, WEBP ou GIF.");
+    if(file.size>10*1024*1024)throw new Error("A imagem/GIF deve ter até 10 MB.");
+    const signed=await assetApi("create-upload",{name:file.name,mime:file.type,size:file.size});
+    const safePath=signed.path.split("/").map(encodeURIComponent).join("/");
+    const uploadUrl=signed.projectUrl+"/storage/v1/object/upload/sign/"+encodeURIComponent(signed.bucket)+"/"+safePath+"?token="+encodeURIComponent(signed.token);
+    const response=await fetch(uploadUrl,{method:"PUT",headers:{"Content-Type":file.type,"x-upsert":"false"},body:file});
+    if(!response.ok)throw new Error("Falha ao enviar imagem da transição (HTTP "+response.status+").");
+    return assetPublicBase+safePath;
+  }
   function stingerConfig(){return{type:document.getElementById("stingerType")?.value||"slide",duration:Math.max(200,Math.min(5000,Number(document.getElementById("stingerDuration")?.value)||800)),cut:Math.max(10,Math.min(90,Number(document.getElementById("stingerCut")?.value)||50)),volume:Math.max(0,Math.min(1,Number(document.getElementById("stingerVolume")?.value)||0))};}
   function playStingerSound(){const cfg=stingerConfig();if(stingerAudioUrl){const a=new Audio(stingerAudioUrl);a.volume=cfg.volume;a.play().catch(()=>{});return;}try{const C=window.AudioContext||window.webkitAudioContext;if(!C)return;const ctx=new C(),osc=ctx.createOscillator(),gain=ctx.createGain();osc.type="sawtooth";osc.frequency.setValueAtTime(620,ctx.currentTime);osc.frequency.exponentialRampToValueAtTime(95,ctx.currentTime+.42);gain.gain.setValueAtTime(.0001,ctx.currentTime);gain.gain.linearRampToValueAtTime(.22*cfg.volume,ctx.currentTime+.025);gain.gain.exponentialRampToValueAtTime(.0001,ctx.currentTime+.48);osc.connect(gain);gain.connect(ctx.destination);osc.start();osc.stop(ctx.currentTime+.5);osc.onended=()=>ctx.close();}catch(e){console.warn("Stinger audio unavailable",e);}}
-  function runStinger(nextSceneId,commitScene=true){if(sceneTransitionBusy||!nextSceneId||(commitScene&&nextSceneId===state.currentScene))return;sceneTransitionBusy=true;const cfg=stingerConfig(),overlay=document.getElementById("sceneTransitionOverlay");overlay.className="";overlay.classList.add("run",cfg.type);overlay.style.setProperty("--stinger-duration",cfg.duration+"ms");let dyn=document.getElementById("stingerDynamicKeyframes");if(!dyn){dyn=document.createElement("style");dyn.id="stingerDynamicKeyframes";document.head.append(dyn);}const c=cfg.cut;dyn.textContent="@keyframes stingerSlide{0%{transform:translateX(-110%)}"+c+"%{transform:translateX(0)}"+(c+2)+"%{transform:translateX(0)}100%{transform:translateX(110%)}}@keyframes stingerWipe{0%{clip-path:inset(0 100% 0 0)}"+c+"%{clip-path:inset(0)}"+(c+2)+"%{clip-path:inset(0)}100%{clip-path:inset(0 0 0 100%)}}";playStingerSound();const cutTimer=setTimeout(()=>{if(commitScene){state.currentScene=nextSceneId;send();renderStudio();}},cfg.duration*c/100);setTimeout(()=>{clearTimeout(cutTimer);overlay.className="";sceneTransitionBusy=false;},cfg.duration+40);}
+  function runStinger(nextSceneId,commitScene=true){if(sceneTransitionBusy||!nextSceneId||(commitScene&&nextSceneId===state.currentScene))return;sceneTransitionBusy=true;const cfg=stingerConfig(),overlay=document.getElementById("sceneTransitionOverlay");overlay.className="";overlay.classList.add("run",cfg.type);overlay.style.setProperty("--stinger-duration",cfg.duration+"ms");const shape=overlay.querySelector(".stinger-shape");shape.style.backgroundImage=stingerImageUrl?"url("+JSON.stringify(stingerImageUrl)+")":"";let dyn=document.getElementById("stingerDynamicKeyframes");if(!dyn){dyn=document.createElement("style");dyn.id="stingerDynamicKeyframes";document.head.append(dyn);}const c=cfg.cut;dyn.textContent="@keyframes stingerSlide{0%{transform:translateX(-110%)}"+c+"%{transform:translateX(0)}"+(c+2)+"%{transform:translateX(0)}100%{transform:translateX(110%)}}@keyframes stingerWipe{0%{clip-path:inset(0 100% 0 0)}"+c+"%{clip-path:inset(0)}"+(c+2)+"%{clip-path:inset(0)}100%{clip-path:inset(0 0 0 100%)}}";playStingerSound();const cutTimer=setTimeout(()=>{if(commitScene){state.currentScene=nextSceneId;send();renderStudio();}},cfg.duration*c/100);setTimeout(()=>{clearTimeout(cutTimer);overlay.className="";sceneTransitionBusy=false;},cfg.duration+40);}
   function switchSceneWithTransition(id){if(sceneTransitionBusy||!state.scenes.some(x=>x.id===id))return;runStinger(id,true);}
   document.getElementById("stingerAudio")?.addEventListener("change",e=>{const file=e.target.files?.[0];if(!file)return;if(stingerAudioUrl)URL.revokeObjectURL(stingerAudioUrl);stingerAudioUrl=URL.createObjectURL(file);document.getElementById("stingerStatus").textContent="Áudio carregado: "+file.name;});
+  document.getElementById("stingerImage")?.addEventListener("change",async e=>{
+    const file=e.target.files?.[0];if(!file)return;const status=document.getElementById("stingerStatus"),input=e.target;
+    status.textContent="Enviando imagem/GIF da transição…";input.disabled=true;
+    try{stingerImageUrl=await uploadStingerImage(file);localStorage.setItem("bob-lost-stinger-image:"+key,stingerImageUrl);const shape=document.querySelector("#sceneTransitionOverlay .stinger-shape");if(shape)shape.style.backgroundImage="url("+JSON.stringify(stingerImageUrl)+")";status.textContent="Imagem/GIF da transição carregada: "+file.name+" • estilo selecionado mantido.";}
+    catch(err){status.textContent="Falha ao carregar imagem: "+err.message;alert(err.message);}
+    finally{input.disabled=false;input.value="";}
+  });
   document.getElementById("testStinger")?.addEventListener("click",()=>runStinger(state.currentScene,false));
   function renderStudio() {
     if(state.scenes.length&&!state.scenes.some(scene=>scene.id===state.currentScene)){state.currentScene=state.scenes[0].id;send();}
@@ -499,7 +518,7 @@
     layers.forEach(layer=>{
       const item=document.createElement("div");item.className="editor-layer"+(selectedLayerId===layer.id?" selected":"");item.style.left=layer.x+"%";item.style.top=layer.y+"%";item.style.width=layer.width+"%";item.style.height=layer.height+"%";
       if(layer.type==="camera"){item.classList.toggle("camera-mirror",!!layer.mirror);if(nativeCameraStream){const video=document.createElement("video");video.autoplay=true;video.muted=true;video.playsInline=true;video.srcObject=nativeCameraStream;item.append(video);}else{const t=document.createElement("span");t.className="placeholder";t.textContent="CÂMERA NATIVA • reabra para autorizar";item.append(t);}}
-      else if(layer.type==="image"&&validHttps(layer.src)){const img=document.createElement("img");img.src=layer.src;img.alt="Prévia";img.draggable=false;item.append(img);}
+      else if(layer.type==="image"&&validImageSource(layer.src)){const img=document.createElement("img");img.src=layer.src;img.alt="Prévia";img.draggable=false;img.decoding="async";item.append(img);}
       else if(layer.type==="iframe"&&validHttps(layer.src)){const frame=document.createElement("iframe");frame.src=layer.src;frame.title="Widget externo";frame.loading="lazy";frame.referrerPolicy="no-referrer";frame.style.cssText="width:100%;height:100%;border:0;pointer-events:none;background:transparent";item.append(frame);}
       else{const t=document.createElement("span");t.className="placeholder";t.textContent=layer.type==="text"?layer.text:"WIDGET";item.append(t);}
       item.addEventListener("pointerdown",e=>{if(e.target.classList.contains("resize-handle")||e.target.classList.contains("layer-more"))return;e.preventDefault();selectedLayerId=layer.id;const r=stage.getBoundingClientRect(),sx=e.clientX,sy=e.clientY,ix=+layer.x,iy=+layer.y;item.setPointerCapture(e.pointerId);const move=p=>{item.style.left=Math.max(0,Math.min(100,ix+(p.clientX-sx)/r.width*100))+"%";item.style.top=Math.max(0,Math.min(100,iy+(p.clientY-sy)/r.height*100))+"%";};const finish=p=>{item.removeEventListener("pointermove",move);item.removeEventListener("pointerup",finish);item.removeEventListener("pointercancel",finish);layer.x=Math.max(0,Math.min(100,Math.round(ix+(p.clientX-sx)/r.width*100)));layer.y=Math.max(0,Math.min(100,Math.round(iy+(p.clientY-sy)/r.height*100)));renderEditorStage();if(p.clientX!==sx||p.clientY!==sy)send();};item.addEventListener("pointermove",move);item.addEventListener("pointerup",finish);item.addEventListener("pointercancel",finish);});
@@ -663,7 +682,7 @@
       el.style.width = layer.width + "%"; el.style.height = layer.height + "%";
       if (layer.type === "text") el.textContent = layer.text;
       else if(layer.type==="camera"){el.autoplay=true;el.muted=true;el.playsInline=true;el.style.objectFit="cover";if(layer.mirror)el.style.transform="scaleX(-1)";let stream=outputCameraStreams.get(layer.id);if(stream)el.srcObject=stream;else if(navigator.mediaDevices?.getUserMedia){navigator.mediaDevices.getUserMedia({video:layer.cameraDeviceId?{deviceId:{exact:layer.cameraDeviceId}}:{facingMode:"user"},audio:false}).then(st=>{outputCameraStreams.set(layer.id,st);if(el.isConnected){el.srcObject=st;el.play().catch(()=>{});}}).catch(err=>console.warn("Native camera unavailable in output:",err));}}
-      else if (validHttps(layer.src)) { el.src = layer.src; if (layer.type === "iframe") { el.allow = "autoplay; fullscreen; picture-in-picture"; el.allowFullscreen = true; } }
+      else if (layer.type === "image" && validImageSource(layer.src)) { el.src = layer.src; el.alt = layer.name || "Imagem/GIF"; el.loading = "eager"; el.decoding = "async"; el.draggable = false; }\n      else if (layer.type === "iframe" && validHttps(layer.src)) { el.src = layer.src; el.allow = "autoplay; fullscreen; picture-in-picture"; el.allowFullscreen = true; }
       else return;
       outputCanvas.appendChild(el);
     });
