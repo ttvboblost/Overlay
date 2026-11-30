@@ -385,8 +385,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
   const send = () => { if (!state) return; pendingSave = true; const c = document.getElementById("connection"); if (c) c.textContent = ws && ws.readyState === WebSocket.OPEN ? "Enviando alterações…" : "Alterações aguardando conexão…"; if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({type:"update",state})); };
   const outputUrl = location.origin + "/output/" + key;
   const audioUrl = location.origin + "/audio/" + key;
-  const syncUrl = "https://wxhmdvbsktdtdtzeweru.supabase.co/functions/v1/studio-sync";
-  const assetPublicBase = "https://wxhmdvbsktdtdtzeweru.supabase.co/storage/v1/object/public/studio-assets/";
+    const assetPublicBase = "https://wxhmdvbsktdtdtzeweru.supabase.co/storage/v1/object/public/studio-assets/";
 
 
   let stingerAudioBuffer=null,stingerAudioUrl="",stingerImageUrl="",sceneTransitionBusy=false;
@@ -728,7 +727,6 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
   }
 
   function connect() {
-    if(mode==="studio"&&!adminToken){studio.classList.remove("hidden");const c=document.getElementById("connection");if(c)c.textContent="Acesso administrativo necessário • abra o link seguro do estúdio";return;}
     if (mode === "studio") { studio.classList.remove("hidden"); document.getElementById("connection").textContent = "Conectando ao servidor…"; }
     ws = new WebSocket(wsProtocol + "//" + location.host + "/ws/" + encodeURIComponent(key) + "?type=" + mode);
     ws.binaryType="arraybuffer";
