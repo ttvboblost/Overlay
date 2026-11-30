@@ -26,12 +26,12 @@ npm start
 O servidor usa a porta definida em `PORT` (padrão 10000).
 
 ## Recursos atuais
-- Quatro cenas predefinidas com troca em tempo real.
+- Quatro cenas predefinidas, com criação, renomeação, exclusão e troca em tempo real (limite de 20).
 - Uma URL de saída por chave de sala.
 - Câmera VDO.Ninja por link.
 - Imagens e GIFs por URL HTTPS.
 - Widgets externos por iframe, quando o provedor permitir incorporação.
-- Texto simples.
+- Texto simples.\n- Pré-visualização da cena no painel, com reposicionamento por toque/arraste.\n- Edição, exclusão e ordenação das camadas (frente/trás), com limite de 80 elementos.\n- Reconexão automática e retorno visual do estado de salvamento.\n- Validação no servidor de cenas, referências e URLs HTTPS.
 - Persistência do estado no Supabase.
 
 ## Limitações e segurança pendentes
