@@ -567,15 +567,15 @@ input::placeholder{color:#73849c;opacity:1}
     const scene=state.scenes.find(item=>String(item.id)===String(state.currentScene));
     stage.replaceChildren();
     if(!scene){if(label)label.textContent="Crie ou selecione uma cena para visualizar.";return;}
-    if(label)label.textContent="PRÉVIA • "+scene.name+" • "+(scene.orientation==="portrait"?"VERTICAL":"HORIZONTAL");
+    const hasUnsupportedCamera=state.layers.some(layer=>String(layer.sceneId)===String(scene.id)&&layer.visible!==false&&layer.type==="camera");if(label)label.textContent="PRÉVIA • "+scene.name+" • "+(scene.orientation==="portrait"?"VERTICAL":"HORIZONTAL")+(hasUnsupportedCamera?" • câmera não é enviada pela saída atual":"");
     stage.classList.toggle("portrait",scene.orientation==="portrait");
-    const layers=state.layers.filter(layer=>String(layer.sceneId)===String(scene.id)&&layer.visible!==false);
+    const layers=state.layers.filter(layer=>String(layer.sceneId)===String(scene.id)&&layer.visible!==false&&layer.type!=="camera");
     if(!layers.length){const empty=document.createElement("div");empty.className="studio-preview-empty";empty.textContent="Esta cena ainda não tem elementos.";stage.append(empty);return;}
     layers.forEach(layer=>{
       const item=document.createElement("div");item.className="studio-preview-layer";item.style.left=Number(layer.x||0)+"%";item.style.top=Number(layer.y||0)+"%";item.style.width=Number(layer.width||30)+"%";item.style.height=Number(layer.height||20)+"%";
       if(layer.type==="image"&&validImageSource(layer.src)){const img=document.createElement("img");img.src=layer.src;img.alt="";img.loading="lazy";img.decoding="async";item.append(img);}
       else if(layer.type==="iframe"&&validHttps(layer.src)){const frame=document.createElement("iframe");frame.src=layer.src;frame.title="Prévia do widget";frame.loading="lazy";frame.referrerPolicy="strict-origin-when-cross-origin";frame.sandbox="allow-scripts allow-same-origin allow-forms allow-popups";item.append(frame);}
-      else if(layer.type==="text"){const text=document.createElement("span");text.textContent=layer.text||"";text.style.color=layer.color||"#fff";text.style.fontSize=Math.max(8,Math.min(72,stage.clientWidth*(Number(layer.fontSize||56)/2000)))+"px";item.append(text);}
+      else if(layer.type==="text"){const text=document.createElement("span");text.textContent=layer.text||"";text.style.color="#fff";text.style.fontSize=Math.max(8,Math.min(72,stage.clientWidth*56/(scene.orientation==="portrait"?1100:2000)))+"px";text.style.textShadow="0 2px 8px #000";item.append(text);}
       else if(layer.type==="camera"){const camera=document.createElement("div");camera.className="studio-preview-camera";camera.textContent="CÂMERA • FONTE EXTERNA";item.append(camera);}
       stage.append(item);
     });
