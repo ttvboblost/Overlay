@@ -26,7 +26,7 @@ npm start
 O servidor usa a porta definida em `PORT` (padrão 10000).
 
 ## Recursos atuais
-- Quatro cenas predefinidas, com criação, renomeação, exclusão e troca em tempo real (limite de 20).
+- Quatro cenas predefinidas, com criação, duplicação (incluindo camadas), renomeação, exclusão e troca em tempo real (limite de 20).
 - Uma URL de saída por chave de sala, com fundo transparente para composição em camadas.
 - Câmera VDO.Ninja por link.
 - Imagens e GIFs por URL HTTPS.
