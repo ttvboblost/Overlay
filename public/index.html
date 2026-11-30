@@ -163,7 +163,9 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
   const pathParts = location.pathname.split("/").filter(Boolean);
   const mode = pathParts[0] === "audio" ? "audio" : pathParts[0] === "output" ? "output" : "studio";
   const key = pathParts[1] || "boblost-demo";
-  const adminToken = mode==="studio" ? (new URLSearchParams(location.search).get("admin")||"") : "";
+  const adminParam=new URLSearchParams(location.search).get("admin")||"";
+  let adminToken="";
+  if(mode==="studio"){try{if(adminParam)localStorage.setItem("bobLostStudioAdmin",adminParam);adminToken=adminParam||localStorage.getItem("bobLostStudioAdmin")||"";}catch{adminToken=adminParam;}}
   const studio = document.getElementById("studio");
   const output = document.getElementById("output");
   const outputCanvas = document.createElement("div");
@@ -714,6 +716,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
   }
 
   function connect() {
+    if(mode==="studio"&&!adminToken){studio.classList.remove("hidden");const c=document.getElementById("connection");if(c)c.textContent="Acesso administrativo necessário • abra o link seguro do estúdio";return;}
     if (mode === "studio") { studio.classList.remove("hidden"); document.getElementById("connection").textContent = "Conectando ao servidor…"; }
     ws = new WebSocket(wsProtocol + "//" + location.host + "/ws/" + encodeURIComponent(key) + "?type=" + mode + (mode==="studio"?"&admin="+encodeURIComponent(adminToken):""));
     ws.binaryType="arraybuffer";
