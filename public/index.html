@@ -51,6 +51,28 @@
 #previewPanel.editor-workspace-active.preview-clean .editor-toolbar,#previewPanel.editor-workspace-active.preview-clean .editor-help{opacity:.12}
 @media(max-width:420px){#previewPanel.editor-workspace-active .editor-topline{gap:3px}#previewPanel.editor-workspace-active .editor-topline>button{padding:8px 5px;font-size:9px}#previewPanel.editor-workspace-active #editorScenePicker{max-width:78px;padding:7px 3px}#previewPanel.editor-workspace-active .editor-toolbar button{flex-basis:22%;font-size:9px;padding:8px 2px}}
 @media(max-height:520px){#previewPanel.editor-workspace-active .editor-stage{width:min(100%,calc((100dvh - 145px)*16/9));max-height:calc(100dvh - 140px)}#previewPanel.editor-workspace-active .editor-stage.vertical{width:min(calc((100dvh - 145px)*9/16),100%);max-height:calc(100dvh - 140px)}}
+
+/* Scene transition + native camera editor */
+#sceneTransitionOverlay{position:fixed;inset:0;z-index:2147483000;pointer-events:none;display:none;background:#05090d;overflow:hidden}
+#sceneTransitionOverlay.run{display:block}
+#sceneTransitionOverlay .stinger-shape{position:absolute;inset:-15%;background:linear-gradient(115deg,#80f5d2 0 35%,#102b32 35% 62%,#05090d 62%);transform:translateX(-110%);will-change:transform}
+#sceneTransitionOverlay.run.slide .stinger-shape{animation:stingerSlide var(--stinger-duration,800ms) cubic-bezier(.7,0,.2,1) both}
+#sceneTransitionOverlay.run.wipe .stinger-shape{animation:stingerWipe var(--stinger-duration,800ms) ease-in-out both}
+#sceneTransitionOverlay.run.flash .stinger-shape{animation:stingerFlash var(--stinger-duration,800ms) ease-in-out both}
+@keyframes stingerSlide{0%{transform:translateX(-110%)}48%{transform:translateX(0)}52%{transform:translateX(0)}100%{transform:translateX(110%)}}
+@keyframes stingerWipe{0%{clip-path:inset(0 100% 0 0)}48%,52%{clip-path:inset(0 0 0 0)}100%{clip-path:inset(0 0 0 100%)}}
+@keyframes stingerFlash{0%{opacity:0;transform:scale(.3)}42%,58%{opacity:1;transform:scale(1.8)}100%{opacity:0;transform:scale(3)}}
+#transitionSettings{margin-top:12px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--panel2)}
+#transitionSettings .row{display:flex;gap:8px;flex-wrap:wrap;align-items:end}
+#transitionSettings label{display:flex;flex:1;min-width:105px;flex-direction:column;gap:5px;font-size:11px;color:var(--muted)}
+#transitionSettings input,#transitionSettings select{width:100%;min-width:0;padding:8px;border-radius:8px;background:#0b1421;color:white;border:1px solid var(--line)}
+.editor-layer video{width:100%;height:100%;object-fit:cover;pointer-events:none}
+.editor-layer.camera-mirror video{transform:scaleX(-1)}
+.resize-edge{position:absolute;z-index:8;background:#80f5d2;border-radius:5px;touch-action:none}
+.resize-n,.resize-s{height:9px;width:42%;left:29%;cursor:ns-resize}
+.resize-n{top:-5px}.resize-s{bottom:-5px}
+.resize-e,.resize-w{width:9px;height:42%;top:29%;cursor:ew-resize}
+.resize-e{right:-5px}.resize-w{left:-5px}
 </style>
 </head>
 <body>
@@ -70,6 +92,20 @@
       <div id="deckButtons" class="scenes"></div>
       <div class="row" style="margin-top:10px"><button id="addCurrentToDeck" class="secondary">＋ Adicionar cena atual ao Deck</button></div>
       <p id="deckStatus" class="small">Nenhuma cena adicionada ao Deck.</p>
+      <div id="transitionSettings">
+        <strong>Transição de cena • Stinger</strong>
+        <div class="row" style="margin-top:9px">
+          <label>Tipo<select id="stingerType"><option value="slide">Slide lateral</option><option value="wipe">Cortina / Wipe</option><option value="flash">Flash / Zoom</option></select></label>
+          <label>Duração (ms)<input id="stingerDuration" type="number" min="200" max="5000" step="50" value="800"></label>
+          <label>Ponto de corte (%)<input id="stingerCut" type="number" min="10" max="90" value="50"></label>
+          <label>Volume <input id="stingerVolume" type="range" min="0" max="1" step=".05" value=".7"></label>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <label>Áudio MP3 / WAV / OGG<input id="stingerAudio" type="file" accept="audio/mpeg,audio/wav,audio/ogg,.mp3,.wav,.ogg"></label>
+          <button class="secondary" id="testStinger">▶ Testar transição</button>
+        </div>
+        <p class="small" id="stingerStatus">Efeito sintetizado ativo até carregar um áudio.</p>
+      </div>
     </section>
     <section class="panel">
       <h2>Câmera VDO.Ninja</h2>
@@ -832,5 +868,5 @@
   }
 })();
 </script>
-</body>
+<div id="sceneTransitionOverlay" aria-hidden="true"><div class="stinger-shape"></div></div></body>
 </html>
