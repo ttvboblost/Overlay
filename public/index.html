@@ -65,7 +65,7 @@
       <p class="small">As configurações são persistidas no Supabase. O estado é carregado ao abrir o painel ou a URL de saída e salvo automaticamente após cada alteração.</p>
     </section>
   </div>
-  <section id="chatDeckView" class="chatdeck-view" aria-label="Chat e Deck"><div class="chatdeck-pane"><h2>DECK • 40%</h2><div id="chatDeckButtons" class="chatdeck-buttons"></div><section class="audio-control"><h3>ÁUDIO • BM800 / V8</h3><div class="audio-call-mode">MODO LIGAÇÃO • voz em tempo real</div><div class="audio-device"><select id="micDevice" aria-label="Entrada de áudio"><option value="">Selecione a entrada de áudio</option></select><button id="refreshMicDevices" type="button" class="secondary">ATUALIZAR ENTRADAS</button></div><div class="audio-actions"><button id="micStart" type="button">📞 INICIAR LIGAÇÃO</button><button id="micMute" class="secondary" type="button" disabled>MUTAR</button></div><div class="audio-meter"><span id="micMeter"></span></div><p id="micStatus" class="chatdeck-note">A01: conecte a V8 por Bluetooth, toque em ATUALIZAR ENTRADAS e selecione a entrada Bluetooth/V8. O P2 do G42 é independente e não será usado pelo Studio.</p></section></div><div class="chatdeck-pane"><h2>CHAT AO VIVO • 60%</h2><div class="chatdeck-url"><input id="streamlabsChatUrl" type="url" inputmode="url" autocomplete="off" placeholder="Cole aqui o link do chat Streamlabs"><button id="saveStreamlabsChat" type="button">ABRIR</button></div><iframe id="streamlabsChatFrame" title="Chat Streamlabs" allow="autoplay; clipboard-write" referrerpolicy="no-referrer"></iframe><p id="chatDeckStatus" class="chatdeck-note">Cole o link do widget do Streamlabs para exibir o chat aqui.</p></div></section>
+  <section id="chatDeckView" class="chatdeck-view" aria-label="Chat e Deck"><div class="chatdeck-pane"><h2>DECK • 40%</h2><div id="chatDeckButtons" class="chatdeck-buttons"></div><section class="audio-control"><h3>ÁUDIO • BM800 / V8</h3><div class="audio-call-mode">MODO LIGAÇÃO • voz em tempo real</div><div class="audio-device"><select id="micDevice" aria-label="Entrada de áudio"><option value="">Selecione a entrada de áudio</option></select><button id="refreshMicDevices" type="button" class="secondary">ATUALIZAR ENTRADAS</button></div><div class="audio-actions"><button id="micStart" type="button">📞 INICIAR LIGAÇÃO</button><button id="micMute" class="secondary" type="button" disabled>MUTAR</button></div><div class="audio-meter"><span id="micMeter"></span></div><p id="micStatus" class="chatdeck-note">A01: o áudio da V8 entra no Speakerphone por cabo; o BOB LOST STUDIO envia o sinal pelo servidor seguro até o Streamlabs no G42.</p></section></div><div class="chatdeck-pane"><h2>CHAT AO VIVO • 60%</h2><div class="chatdeck-url"><input id="streamlabsChatUrl" type="url" inputmode="url" autocomplete="off" placeholder="Cole aqui o link do chat Streamlabs"><button id="saveStreamlabsChat" type="button">ABRIR</button></div><iframe id="streamlabsChatFrame" title="Chat Streamlabs" allow="autoplay; clipboard-write" referrerpolicy="no-referrer"></iframe><p id="chatDeckStatus" class="chatdeck-note">Cole o link do widget do Streamlabs para exibir o chat aqui.</p></div></section>
 </div>
 <div id="output" class="hidden"></div>
 <script>
@@ -100,17 +100,68 @@
   let cameraFrame = null;
 
   let cameraFrameUrl = "";
-  let micStream=null,audioPeer=null,micAnalyser=null,micAudioContext=null,pendingRtcCandidates=[],micDevices=[],audioPlaybackRequested=false;
-  function sendRtc(signal){if(ws&&ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type:"rtc",signal}));}
-  function closeAudioPeer(){if(audioPeer){try{audioPeer.close();}catch{}audioPeer=null;}}
-  const isExternalAudioInput=device=>/bluetooth|\bbt\b|hands.?free|headset|v8|usb|external|wired|line.?in/i.test(device?.label||"");
+  let micStream=null,micAnalyser=null,micAudioContext=null,micSourceNode=null,micPcmProcessor=null,micSilentGain=null,micDevices=[],audioListenerCount=0,audioBytesSent=0,audioStatsTimer=null;
+  let audioRxContext=null,audioRxGain=null,audioRxNextTime=0,audioRxBytes=0,audioRxPackets=0;
+  const AUDIO_PCM_RATE=24000;
+  const isExternalAudioInput=device=>/bluetooth|\bbt\b|hands.?free|headset|v8|usb|external|wired|line.?in|speakerphone/i.test(device?.label||"");
+  function stopMicPcmTransport(){
+    if(audioStatsTimer){clearInterval(audioStatsTimer);audioStatsTimer=null;}
+    if(micPcmProcessor){micPcmProcessor.onaudioprocess=null;try{micPcmProcessor.disconnect();}catch{}micPcmProcessor=null;}
+    if(micSourceNode){try{micSourceNode.disconnect();}catch{}micSourceNode=null;}
+    if(micAnalyser){try{micAnalyser.disconnect();}catch{}micAnalyser=null;}
+    if(micSilentGain){try{micSilentGain.disconnect();}catch{}micSilentGain=null;}
+    if(micAudioContext){const old=micAudioContext;micAudioContext=null;try{old.close().catch(()=>{});}catch{}}
+  }
+  function pcm16FromFloat(input,inputRate){
+    const ratio=inputRate/AUDIO_PCM_RATE;
+    const length=Math.max(0,Math.floor(input.length/ratio));
+    const pcm=new Int16Array(length);
+    for(let i=0;i<length;i++){
+      const position=i*ratio,index=Math.floor(position),fraction=position-index;
+      const a=input[Math.min(index,input.length-1)]||0;
+      const b=input[Math.min(index+1,input.length-1)]||a;
+      const sample=Math.max(-1,Math.min(1,a+(b-a)*fraction));
+      pcm[i]=sample<0?Math.round(sample*32768):Math.round(sample*32767);
+    }
+    return pcm;
+  }
+  function updateMicAudioStatus(){
+    const status=document.getElementById("micStatus");if(!status||!micStream)return;
+    const track=micStream.getAudioTracks()[0];
+    const actual=micDevices.find(d=>d.deviceId===track?.getSettings?.().deviceId);
+    const name=actual?.label||track?.label||"entrada selecionada";
+    const listenerText=audioListenerCount>0?audioListenerCount+" receptor(es) de áudio conectado(s)":"aguardando o receptor de áudio do Streamlabs";
+    const socketText=ws?.readyState===WebSocket.OPEN?"servidor WSS conectado":"servidor reconectando";
+    const muteText=track?.enabled===false?" • MUTADO":"";
+    status.textContent=(isExternalAudioInput(actual)? "ENTRADA EXTERNA: ":"ENTRADA V8: ")+name+" • PCM 24 kHz enviado pelo servidor • "+(audioBytesSent/1024).toFixed(1)+" KB enviados • "+listenerText+" • "+socketText+muteText;
+  }
+  function startMicPcmTransport(){
+    if(!micStream)throw new Error("A entrada de áudio não está ativa.");
+    const AudioContextClass=window.AudioContext||window.webkitAudioContext;
+    if(!AudioContextClass)throw new Error("Este navegador não oferece Web Audio para transmitir o áudio.");
+    micAudioContext=new AudioContextClass({latencyHint:"interactive"});
+    const resume=micAudioContext.resume();
+    micSourceNode=micAudioContext.createMediaStreamSource(micStream);
+    micAnalyser=micAudioContext.createAnalyser();micAnalyser.fftSize=256;
+    micSourceNode.connect(micAnalyser);
+    if(typeof micAudioContext.createScriptProcessor!=="function")throw new Error("O navegador não oferece o processador de áudio necessário.");
+    micPcmProcessor=micAudioContext.createScriptProcessor(2048,1,1);
+    micSilentGain=micAudioContext.createGain();micSilentGain.gain.value=0;
+    micSourceNode.connect(micPcmProcessor);
+    micPcmProcessor.connect(micSilentGain);micSilentGain.connect(micAudioContext.destination);
+    micPcmProcessor.onaudioprocess=event=>{
+      if(!micStream||!ws||ws.readyState!==WebSocket.OPEN||ws.bufferedAmount>192*1024)return;
+      const input=event.inputBuffer.getChannelData(0);
+      const pcm=pcm16FromFloat(input,micAudioContext.sampleRate);
+      if(!pcm.length)return;
+      try{ws.send(pcm.buffer);audioBytesSent+=pcm.byteLength;}catch{}
+    };
+    return resume;
+  }
   async function refreshMicrophoneDevices(requestPermission=false){
     const select=document.getElementById("micDevice");if(!select||!navigator.mediaDevices?.enumerateDevices)return;
     const status=document.getElementById("micStatus");
     try{
-      // Android/Chrome costuma ocultar os nomes reais das entradas até conceder
-      // permissão de microfone. O botão de atualizar agora libera os rótulos
-      // antes de montar a lista, sem manter o microfone aberto.
       if(requestPermission){
         status.textContent="Autorizando a identificação das entradas de áudio…";
         const permissionStream=await navigator.mediaDevices.getUserMedia({audio:true,video:false});
@@ -124,8 +175,7 @@
       micDevices.forEach((device,index)=>{
         const option=document.createElement("option");option.value=device.deviceId;
         option.textContent=(isExternalAudioInput(device)?"🎧 ":"")+(device.label||("Entrada de áudio "+(index+1)+" (nome oculto pelo Android)"));
-        option.dataset.external=isExternalAudioInput(device)?"true":"false";
-        select.appendChild(option);
+        option.dataset.external=isExternalAudioInput(device)?"true":"false";select.appendChild(option);
       });
       const preferred=micDevices.find(isExternalAudioInput);
       if(previous&&micDevices.some(d=>d.deviceId===previous))select.value=previous;
@@ -133,85 +183,95 @@
       if(status)status.textContent=preferred
         ? "Entrada externa detectada: "+preferred.label+". Selecione-a e inicie a ligação."
         : micDevices.length
-          ? "O Android listou "+micDevices.length+" entrada(s), mas não identificou Bluetooth/V8 pelo nome. A permissão foi liberada; confira se a V8 está conectada no perfil de chamada (HFP) e veja os nomes exibidos."
-          : "Nenhuma entrada de microfone listada. A V8 precisa aparecer no Android como dispositivo de entrada/perfil de chamada (HFP).";
+          ? "O Android listou "+micDevices.length+" entrada(s). Confira se a entrada da V8/Speakerphone está selecionada."
+          : "Nenhuma entrada de microfone listada. Verifique a conexão da V8/Speakerphone.";
     }catch(error){
       if(status)status.textContent="Não foi possível atualizar as entradas: "+(error.name==="NotAllowedError"?"permissão de microfone negada. Autorize o microfone para este site nas permissões do Chrome.":error.message);
     }
-  }
-  async function connectStudioAudioPeer(){
-    if(!micStream||!ws||ws.readyState!==WebSocket.OPEN)return;
-    closeAudioPeer();pendingRtcCandidates=[];
-    audioPeer=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});
-    micStream.getTracks().forEach(track=>audioPeer.addTrack(track,micStream));
-    audioPeer.onicecandidate=e=>{if(e.candidate)sendRtc({candidate:e.candidate});};
-    audioPeer.onconnectionstatechange=()=>{const status=document.getElementById("micStatus");if(status)status.textContent="Entrada V8: "+(micDevices.find(d=>d.deviceId===micStream.getAudioTracks()[0]?.getSettings?.().deviceId)?.label||"microfone selecionado")+" • transmissão: "+audioPeer.connectionState;};
-    const offer=await audioPeer.createOffer();await audioPeer.setLocalDescription(offer);sendRtc({description:audioPeer.localDescription});
   }
   async function startStudioMicrophone(){
     const status=document.getElementById("micStatus"),start=document.getElementById("micStart"),mute=document.getElementById("micMute"),select=document.getElementById("micDevice");
     if(!navigator.mediaDevices?.getUserMedia){status.textContent="Captura de áudio indisponível. Abra o Studio em HTTPS no Chrome.";return;}
     if(!ws||ws.readyState!==WebSocket.OPEN){status.textContent="Aguardando conexão com o Studio…";return;}
     try{
-      start.disabled=true;status.textContent="Iniciando áudio em modo ligação e procurando a V8…";
+      start.disabled=true;status.textContent="Iniciando captura da entrada selecionada…";
       if(!micDevices.length){const permissionStream=await navigator.mediaDevices.getUserMedia({audio:true,video:false});permissionStream.getTracks().forEach(t=>t.stop());await refreshMicrophoneDevices();}
       const chosen=select?.value||"";
-      if(!chosen)throw new Error("Selecione explicitamente a entrada Bluetooth/V8. O Studio não vai iniciar usando o microfone interno automaticamente.");
+      if(!chosen)throw new Error("Selecione a entrada de áudio que recebe a V8/Speakerphone.");
       const selectedDevice=micDevices.find(d=>d.deviceId===chosen);
       if(!selectedDevice)throw new Error("A entrada selecionada desapareceu. Atualize a lista e escolha novamente.");
-      if(!isExternalAudioInput(selectedDevice)&&!confirm("Esta entrada não foi identificada como Bluetooth/V8. Ela pode ser o microfone interno. Deseja usá-la mesmo assim?"))throw new Error("Entrada não confirmada. Conecte a V8 por Bluetooth e atualize as entradas.");
-      const audio={echoCancellation:false,noiseSuppression:false,autoGainControl:false};
+      if(!isExternalAudioInput(selectedDevice)&&!confirm("Esta entrada não foi identificada como V8/Speakerphone. Ela pode ser o microfone interno. Deseja usá-la mesmo assim?"))throw new Error("Entrada não confirmada. Selecione a entrada da V8/Speakerphone.");
+      const audio={echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1};
       audio.deviceId={exact:chosen};
       micStream=await navigator.mediaDevices.getUserMedia({audio,video:false});
       await refreshMicrophoneDevices();
-      const track=micStream.getAudioTracks()[0],settings=track?.getSettings?.()||{};const actual=micDevices.find(d=>d.deviceId===settings.deviceId)||selectedDevice;
-      await connectStudioAudioPeer();
-      micAudioContext=new (window.AudioContext||window.webkitAudioContext)();await micAudioContext.resume();const source=micAudioContext.createMediaStreamSource(micStream);micAnalyser=micAudioContext.createAnalyser();micAnalyser.fftSize=256;source.connect(micAnalyser);
-      const data=new Uint8Array(micAnalyser.frequencyBinCount);const meter=()=>{if(!micAnalyser)return;micAnalyser.getByteTimeDomainData(data);let sum=0;for(const v of data){const n=(v-128)/128;sum+=n*n;}const rms=Math.sqrt(sum/data.length);const bar=document.getElementById("micMeter");if(bar)bar.style.width=Math.min(100,Math.round(rms*260))+"%";requestAnimationFrame(meter);};meter();
-      start.textContent="📞 LIGAÇÃO ATIVA";mute.disabled=false;mute.textContent="MUTAR";const processing=[settings.echoCancellation?"cancelamento de eco":"sem cancelamento de eco",settings.noiseSuppression?"redução de ruído":"sem redução de ruído",settings.autoGainControl?"ganho automático":"ganho manual"].join(" • ");
-      status.textContent=(isExternalAudioInput(actual)?"BLUETOOTH/V8 CAPTURANDO: ":"ENTRADA CAPTURANDO: ")+(actual?.label||track.label||"entrada selecionada pelo Android")+". Fale ou toque na V8 e observe o medidor. "+processing+".";
-    }catch(error){micStream?.getTracks().forEach(t=>t.stop());micStream=null;start.disabled=false;start.textContent="📞 INICIAR LIGAÇÃO";status.textContent="Falha ao iniciar áudio: "+(error.name==="NotAllowedError"?"permissão negada":error.name==="OverconstrainedError"?"A entrada escolhida não está disponível. Selecione outra.":error.message);}
-  }
-  function toggleStudioMute(){if(!micStream)return;const track=micStream.getAudioTracks()[0];if(!track)return;track.enabled=!track.enabled;const button=document.getElementById("micMute"),status=document.getElementById("micStatus");button.textContent=track.enabled?"MUTAR":"ATIVAR MIC";status.textContent=track.enabled?"Ligação ativa • microfone transmitindo.":"Ligação ativa • microfone mutado."; }
-  async function handleRtcSignal(signal,from){
-    if(!signal)return;
-    try{
-      if(mode==="studio"&&from==="audio"&&signal.ready&&micStream){await connectStudioAudioPeer();return;}
-      if(mode==="audio"&&from==="studio"){
-        if(signal.description){
-          closeAudioPeer();audioPeer=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});
-          audioPeer.onicecandidate=e=>{if(e.candidate)sendRtc({candidate:e.candidate});};
-          audioPeer.onconnectionstatechange=()=>{const status=document.getElementById("audioOutputStatus");if(status)status.textContent="Conexão de áudio: "+audioPeer.connectionState;};
-          audioPeer.ontrack=e=>{
-            let player=document.getElementById("studioAudio");
-            if(!player){player=document.createElement("audio");player.id="studioAudio";player.autoplay=true;player.playsInline=true;player.style.display="none";document.body.appendChild(player);}
-            player.srcObject=e.streams[0];
-            player.autoplay=true;player.muted=false;player.playsInline=true;
-            const status=document.getElementById("audioOutputStatus");
-            if(status)status.textContent="SINAL RECEBIDO DO STUDIO. Tentando iniciar reprodução automática…";
-            player.play().then(()=>{if(status)status.textContent="Áudio ao vivo reproduzindo automaticamente."}).catch(error=>{
-              if(status)status.textContent="SINAL RECEBIDO, mas o navegador bloqueou o áudio automático ("+error.name+"). O Streamlabs precisa permitir reprodução de áudio na fonte do navegador.";
-            });
-          };
-          await audioPeer.setRemoteDescription(signal.description);
-          for(const candidate of pendingRtcCandidates.splice(0))await audioPeer.addIceCandidate(candidate);
-          const answer=await audioPeer.createAnswer();await audioPeer.setLocalDescription(answer);sendRtc({description:audioPeer.localDescription});
-        }else if(signal.candidate){
-          if(audioPeer?.remoteDescription)await audioPeer.addIceCandidate(signal.candidate);else pendingRtcCandidates.push(signal.candidate);
-        }
-      }else if(mode==="studio"&&(from==="output"||from==="audio")&&audioPeer){
-        if(signal.description){
-          await audioPeer.setRemoteDescription(signal.description);
-          for(const candidate of pendingRtcCandidates.splice(0))await audioPeer.addIceCandidate(candidate);
-        }else if(signal.candidate){
-          if(audioPeer.remoteDescription)await audioPeer.addIceCandidate(signal.candidate);else pendingRtcCandidates.push(signal.candidate);
-        }
-      }
+      await startMicPcmTransport();
+      const data=new Uint8Array(micAnalyser.frequencyBinCount);
+      const meter=()=>{
+        if(!micAnalyser)return;
+        micAnalyser.getByteTimeDomainData(data);let sum=0;
+        for(const value of data){const n=(value-128)/128;sum+=n*n;}
+        const rms=Math.sqrt(sum/data.length);
+        const bar=document.getElementById("micMeter");if(bar)bar.style.width=Math.min(100,Math.round(rms*260))+"%";
+        requestAnimationFrame(meter);
+      };
+      meter();
+      start.textContent="📞 LIGAÇÃO ATIVA";mute.disabled=false;mute.textContent="MUTAR";
+      status.textContent="V8 CAPTURADA • iniciando envio de áudio pelo servidor seguro…";
+      audioBytesSent=0;
+      if(audioStatsTimer)clearInterval(audioStatsTimer);
+      audioStatsTimer=setInterval(updateMicAudioStatus,800);
+      updateMicAudioStatus();
     }catch(error){
-      const status=document.getElementById(mode==="audio"?"audioOutputStatus":"micStatus");
-      if(status)status.textContent="Falha na conexão de áudio: "+error.message;
+      micStream?.getTracks().forEach(track=>track.stop());micStream=null;stopMicPcmTransport();
+      start.disabled=false;start.textContent="📞 INICIAR LIGAÇÃO";
+      status.textContent="Falha ao iniciar áudio: "+(error.name==="NotAllowedError"?"permissão negada":error.name==="OverconstrainedError"?"A entrada escolhida não está disponível. Selecione outra.":error.message);
     }
   }
+  function toggleStudioMute(){
+    if(!micStream)return;
+    const track=micStream.getAudioTracks()[0];if(!track)return;
+    track.enabled=!track.enabled;
+    const button=document.getElementById("micMute");
+    button.textContent=track.enabled?"MUTAR":"ATIVAR MIC";
+    updateMicAudioStatus();
+  }
+  async function ensureAudioReceiverRunning(){
+    const AudioContextClass=window.AudioContext||window.webkitAudioContext;
+    if(!AudioContextClass)throw new Error("Este navegador não oferece reprodução Web Audio.");
+    if(!audioRxContext||audioRxContext.state==="closed"){
+      audioRxContext=new AudioContextClass({latencyHint:"interactive"});
+      audioRxGain=audioRxContext.createGain();audioRxGain.gain.value=0.92;audioRxGain.connect(audioRxContext.destination);
+      audioRxNextTime=0;
+    }
+    if(audioRxContext.state==="suspended")await audioRxContext.resume();
+    if(audioRxContext.state!=="running")throw new Error("A reprodução automática está bloqueada. Toque em ATIVAR ÁUDIO na fonte do Streamlabs.");
+    return true;
+  }
+  async function receivePcmAudioFrame(data){
+    let buffer=data;
+    if(typeof Blob!=="undefined"&&data instanceof Blob)buffer=await data.arrayBuffer();
+    if(!(buffer instanceof ArrayBuffer)||buffer.byteLength<2)return;
+    audioRxBytes+=buffer.byteLength;audioRxPackets++;
+    if(!audioRxContext||audioRxContext.state!=="running"||!audioRxGain){
+      const status=document.getElementById("audioOutputStatus");
+      if(status)status.textContent="O áudio chegou do servidor ("+(audioRxBytes/1024).toFixed(1)+" KB), mas a reprodução está bloqueada. Toque em ATIVAR ÁUDIO.";
+      return;
+    }
+    const count=Math.floor(buffer.byteLength/2),view=new DataView(buffer),samples=new Float32Array(count);
+    for(let i=0;i<count;i++)samples[i]=view.getInt16(i*2,true)/32768;
+    const audioBuffer=audioRxContext.createBuffer(1,count,AUDIO_PCM_RATE);
+    audioBuffer.copyToChannel(samples,0);
+    const source=audioRxContext.createBufferSource();source.buffer=audioBuffer;source.connect(audioRxGain);
+    const now=audioRxContext.currentTime;
+    if(!audioRxNextTime||audioRxNextTime<now-0.03||audioRxNextTime>now+0.35)audioRxNextTime=now+0.09;
+    source.start(audioRxNextTime);audioRxNextTime+=audioBuffer.duration;
+    if(audioRxPackets===1||audioRxPackets%12===0){
+      const status=document.getElementById("audioOutputStatus");
+      if(status)status.textContent="ÁUDIO AO VIVO • "+(audioRxBytes/1024).toFixed(1)+" KB recebidos pelo servidor • reprodução ativa.";
+    }
+  }
+
 
   const esc = (value) => String(value).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const validHttps = (value) => { try { const u = new URL(value); return u.protocol === "https:"; } catch { return false; } };
@@ -425,18 +485,28 @@
     output.classList.remove("hidden");
     if(document.getElementById("activateStudioAudio"))return;
     const panel=document.createElement("div");
-    panel.style.cssText="position:fixed;inset:0;display:grid;place-items:center;background:#090d16;color:#f3f6fc;font:700 16px system-ui;text-align:center;padding:24px";
+    panel.style.cssText="position:fixed;inset:0;display:grid;place-items:center;background:#090d16;color:#f3f6fc;font:700 16px system-ui;text-align:center;padding:24px;z-index:10000";
     const content=document.createElement("div");
     const heading=document.createElement("div");
-    heading.innerHTML="BOB LOST STUDIO<br><span style='color:#46d7e8'>ÁUDIO AO VIVO</span>";
+    heading.innerHTML="BOB LOST STUDIO<br><span style='color:#46d7e8'>ÁUDIO AO VIVO • SERVIDOR SEGURO</span>";
     const button=document.createElement("button");
     button.id="activateStudioAudio";button.textContent="ATIVAR ÁUDIO";
     button.style.cssText="margin-top:18px;padding:14px 22px;border:0;border-radius:12px;background:#3388ff;color:white;font-weight:800";
     const status=document.createElement("p");
-    status.id="audioOutputStatus";status.textContent="Aguardando ligação do Studio…";
-    status.style.cssText="font-size:12px;color:#91a2bb";
-    button.onclick=()=>{audioPlaybackRequested=true;sendRtc({ready:true});const player=document.getElementById("studioAudio");if(!player){status.textContent="PEDIDO ENVIADO. Aguardando o sinal do A01…";return;}player.play().then(()=>{status.textContent="Áudio ao vivo reproduzindo."}).catch(()=>{status.textContent="O navegador bloqueou a reprodução. Toque novamente em ATIVAR ÁUDIO."});};
+    status.id="audioOutputStatus";status.textContent="Conectando ao servidor e aguardando o áudio do A01…";
+    status.style.cssText="font-size:12px;color:#91a2bb;line-height:1.5;max-width:330px";
+    button.onclick=async()=>{
+      try{
+        await ensureAudioReceiverRunning();
+        button.textContent="ÁUDIO ATIVO";
+        status.textContent=audioRxPackets?"Reprodução ativa • "+(audioRxBytes/1024).toFixed(1)+" KB recebidos.":"Reprodução liberada. Aguardando o áudio do A01…";
+      }catch(error){status.textContent=error.message;}
+    };
     content.append(heading,button,status);panel.appendChild(content);output.appendChild(panel);
+    ensureAudioReceiverRunning().then(()=>{
+      if(!audioRxPackets)status.textContent="Reprodução automática liberada. Aguardando o áudio do A01…";
+      button.textContent="ÁUDIO ATIVO";
+    }).catch(()=>{status.textContent="Servidor conectado. Toque em ATIVAR ÁUDIO uma vez para liberar a reprodução nesta fonte.";});
   }
 
   function renderOutput() {
@@ -478,12 +548,15 @@
   function connect() {
     if (mode === "studio") { studio.classList.remove("hidden"); document.getElementById("connection").textContent = "Conectando ao servidor…"; }
     ws = new WebSocket(wsProtocol + "//" + location.host + "/ws/" + encodeURIComponent(key) + "?type=" + mode);
-    ws.addEventListener("open", () => { reconnectDelay = 1000; awaitingInitialState = true; const c = document.getElementById("connection"); if (c) c.textContent = pendingSave ? "Reconectado • sincronizando…" : "Conectado"; if(mode==="audio")sendRtc({ready:true}); });
+    ws.binaryType="arraybuffer";
+    ws.addEventListener("open", () => { reconnectDelay = 1000; awaitingInitialState = true; const c = document.getElementById("connection"); if (c) c.textContent = pendingSave ? "Reconectado • sincronizando…" : "Conectado"; const audioStatus=document.getElementById("audioOutputStatus"); if(mode==="audio"&&audioStatus)audioStatus.textContent="Conectado ao servidor seguro. Aguardando o áudio do A01…"; if(mode==="studio")updateMicAudioStatus(); });
     ws.addEventListener("close", () => { const c = document.getElementById("connection"); if (c) c.textContent = "Conexão perdida • reconectando…"; if (mode === "studio" && !state) { const boot = document.getElementById("bootMessage"); boot.classList.remove("hidden"); boot.innerHTML = "<strong>Não foi possível carregar suas cenas.</strong>O painel continua tentando se conectar. Verifique sua internet e aguarde a reconexão automática."; } clearTimeout(reconnectTimer); reconnectTimer = setTimeout(connect, reconnectDelay); reconnectDelay = Math.min(reconnectDelay * 2, 30000); });
     ws.addEventListener("error", () => { const c = document.getElementById("connection"); if (c) c.textContent = "Instabilidade na conexão…"; });
     ws.addEventListener("message", event => {
+      if(event.data instanceof ArrayBuffer || (typeof Blob!=="undefined"&&event.data instanceof Blob)){if(mode==="audio")receivePcmAudioFrame(event.data).catch(error=>{const status=document.getElementById("audioOutputStatus");if(status)status.textContent="Falha ao reproduzir o áudio: "+error.message;});return;}
       try { const message = JSON.parse(event.data);
-        if(message.type==="rtc"){handleRtcSignal(message.signal,message.from);return;}
+        if(message.type==="audio-listeners"&&mode==="studio"){audioListenerCount=Math.max(0,Number(message.count)||0);updateMicAudioStatus();return;}
+        if(message.type==="audio-transport"&&mode==="audio"){const status=document.getElementById("audioOutputStatus");if(status)status.textContent="Servidor seguro conectado • aguardando áudio do A01…";return;}
         if (message.type === "state") { if (pendingSave && mode === "studio") { if (awaitingInitialState) { awaitingInitialState = false; send(); } return; } awaitingInitialState = false; state = message.state; if (mode === "output" || mode === "audio") renderOutput(); else renderStudio(); }
         else if (message.type === "chat" && mode === "studio") {
           if(message.event==="message"){
@@ -573,7 +646,7 @@
     document.getElementById("saveStreamlabsChat").onclick=()=>applyStreamlabsChat(chatInput.value);
     document.getElementById("micStart").onclick=startStudioMicrophone;
     document.getElementById("refreshMicDevices").onclick=async()=>{await refreshMicrophoneDevices(true);};
-    document.getElementById("micDevice").onchange=()=>{if(micStream){micStream.getTracks().forEach(t=>t.stop());micStream=null;closeAudioPeer();document.getElementById("micMute").disabled=true;document.getElementById("micStart").disabled=false;document.getElementById("micStart").textContent="📞 INICIAR LIGAÇÃO";document.getElementById("micStatus").textContent="Entrada alterada. Inicie a ligação novamente para usar este microfone.";}};navigator.mediaDevices?.addEventListener?.("devicechange",refreshMicrophoneDevices);
+    document.getElementById("micDevice").onchange=()=>{if(micStream){micStream.getTracks().forEach(t=>t.stop());micStream=null;stopMicPcmTransport();document.getElementById("micMute").disabled=true;document.getElementById("micStart").disabled=false;document.getElementById("micStart").textContent="📞 INICIAR LIGAÇÃO";document.getElementById("micStatus").textContent="Entrada alterada. Inicie a ligação novamente para usar este microfone.";}};navigator.mediaDevices?.addEventListener?.("devicechange",refreshMicrophoneDevices);
     document.getElementById("micMute").onclick=toggleStudioMute;
     document.getElementById("openChatDeck").onclick=()=>{const opening=!chatDeckView.classList.contains("active");chatDeckView.classList.toggle("active",opening);studioLayout.classList.toggle("hidden",opening);document.getElementById("openChatDeck").textContent=opening?"VOLTAR AO STUDIO":"CHAT / DECK";if(opening)renderChatDeck();};
     document.getElementById("uploadAsset").onclick = uploadAsset;

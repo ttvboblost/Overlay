@@ -11,7 +11,7 @@ const PUBLIC_DIR=path.join(__dirname,"public");
 const SUPABASE_SYNC_URL=process.env.SUPABASE_SYNC_URL||"https://wxhmdvbsktdtdtzeweru.supabase.co/functions/v1/studio-sync";
 app.disable("x-powered-by");
 app.use(express.static(PUBLIC_DIR,{etag:true,maxAge:"1h"}));
-app.get("/health",(_req,res)=>res.json({ok:true,service:"bob-lost-studio",audioRelay:"webrtc"}));
+app.get("/health",(_req,res)=>res.json({ok:true,service:"bob-lost-studio",audioRelay:"pcm16-websocket-24000"}));
 app.get(["/studio/:key","/output/:key","/audio/:key"],(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"index.html")));
 app.get("/",(_req,res)=>res.redirect("/studio/boblost-demo"));
 const defaultState=()=>({currentScene:"cena-1",scenes:[{id:"cena-1",name:"Cena 1"}],deck:[],cameraUrl:"",layers:[],updatedAt:Date.now()});
@@ -76,6 +76,11 @@ function sanitizeState(incoming){
 }
 function send(ws,payload){if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify(payload));}
 function broadcast(key){const state=rooms.get(key);if(state)for(const client of clients.get(key)||[])send(client,{type:"state",state});}
+function broadcastAudioListeners(key){
+ const roomClients=clients.get(key)||[];
+ const count=[...roomClients].filter(client=>client.clientType==="audio"&&client.readyState===WebSocket.OPEN).length;
+ for(const client of roomClients)if(client.clientType==="studio")send(client,{type:"audio-listeners",count});
+}
 
 const heartbeat=setInterval(()=>{
  for(const ws of wss.clients){
@@ -101,7 +106,17 @@ wss.on("connection",ws=>{
  clients.get(key).add(ws);
  const ready=ensureRoomLoaded(key);
  ready.then(state=>send(ws,{type:"state",state})).catch(error=>{console.error("Persistent load error:",error.message);send(ws,{type:"error",error:"persistence_unavailable"});ws.close(1011,"Persistent storage unavailable");});
- ws.on("message",raw=>{
+ if(ws.clientType==="audio")send(ws,{type:"audio-transport",status:"ready",sampleRate:24000});
+ broadcastAudioListeners(key);
+ ws.on("message",(raw,isBinary)=>{
+  if(isBinary){
+   if(ws.clientType!=="studio"||raw.length>64*1024)return;
+   for(const peer of clients.get(key)||[]){
+    if(peer.clientType!=="audio"||peer.readyState!==WebSocket.OPEN||peer.bufferedAmount>128*1024)continue;
+    try{peer.send(raw,{binary:true});}catch{}
+   }
+   return;
+  }
   let message;try{message=JSON.parse(raw.toString());}catch{return;}
   if(!message||typeof message!=="object")return;
   if(message.type==="rtc"&&["studio","output","audio"].includes(ws.clientType)){
@@ -122,6 +137,6 @@ wss.on("connection",ws=>{
   updateQueues.set(key,next);
   next.catch(error=>{console.error("Persistent save error:",error.message);send(ws,{type:"error",error:"save_failed"});}).finally(()=>{if(updateQueues.get(key)===next)updateQueues.delete(key);});
  });
- ws.on("close",()=>{clients.get(key)?.delete(ws);if(clients.get(key)?.size===0)clients.delete(key);});
+ ws.on("close",()=>{clients.get(key)?.delete(ws);if(clients.get(key)?.size===0)clients.delete(key);if(ws.clientType==="audio")broadcastAudioListeners(key);});
 });
 server.listen(PORT,"0.0.0.0",()=>console.log("Bob Lost Studio listening on "+PORT));
