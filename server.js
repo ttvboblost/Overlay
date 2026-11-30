@@ -12,6 +12,24 @@ const SUPABASE_SYNC_URL=process.env.SUPABASE_SYNC_URL||"https://wxhmdvbsktdtdtze
 app.disable("x-powered-by");
 app.use(express.static(PUBLIC_DIR,{etag:true,maxAge:"1h"}));
 app.get("/health",(_req,res)=>res.json({ok:true,service:"bob-lost-studio",audioRelay:"pcm16-websocket-24000"}));
+const CLIP_API_BASE="https://bob-lost-clip.onrender.com/api/clips/create";
+app.get("/api/clip/status",(_req,res)=>res.set("Cache-Control","no-store").json({configured:Boolean(process.env.BOB_LOST_CLIPS_API_KEY)}));
+app.post("/api/clip",async(_req,res)=>{
+ res.set("Cache-Control","no-store");
+ const key=process.env.BOB_LOST_CLIPS_API_KEY;
+ if(!key)return res.status(503).json({ok:false,error:"clip_api_not_configured",message:"Configure a chave da API Bob Lost Clips no ambiente do servidor."});
+ try{
+  const url=new URL(CLIP_API_BASE);url.searchParams.set("key",key);
+  const response=await fetch(url,{method:"GET",headers:{"Accept":"text/plain"},signal:AbortSignal.timeout(20000),cache:"no-store"});
+  const message=(await response.text()).slice(0,2000);
+  const match=message.match(/https?:\/\/clips\.twitch\.tv\/[A-Za-z0-9_-]+/i);
+  const ok=response.ok&&Boolean(match);
+  return res.status(ok?200:502).json({ok,clipUrl:match?.[0]||null,message:message||"A API não retornou uma resposta."});
+ }catch(error){
+  console.error("Bob Lost Clips integration error:",error instanceof Error?error.message:"unknown");
+  return res.status(502).json({ok:false,error:"clip_api_unavailable",message:"Não foi possível alcançar o Bob Lost Clips. Tente novamente."});
+ }
+});
 app.get(["/studio/:key","/output/:key","/audio/:key"],(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"index.html")));
 app.get("/",(_req,res)=>res.redirect("/studio/boblost-demo"));
 const defaultState=()=>({currentScene:null,scenes:[],deck:[],cameraUrl:"",layers:[],updatedAt:Date.now()});
