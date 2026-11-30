@@ -12,7 +12,7 @@ const SUPABASE_SYNC_URL=process.env.SUPABASE_SYNC_URL||"https://wxhmdvbsktdtdtze
 app.disable("x-powered-by");
 app.use(express.static(PUBLIC_DIR,{etag:true,maxAge:"1h"}));
 app.get("/health",(_req,res)=>res.json({ok:true,service:"bob-lost-studio",audioRelay:"webrtc"}));
-app.get(["/studio/:key","/output/:key"],(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"index.html")));
+app.get(["/studio/:key","/output/:key","/audio/:key"],(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"index.html")));
 app.get("/",(_req,res)=>res.redirect("/studio/boblost-demo"));
 const defaultState=()=>({currentScene:"cena-1",scenes:[{id:"cena-1",name:"Cena 1"}],deck:[],cameraUrl:"",layers:[],updatedAt:Date.now()});
 const rooms=new Map(),clients=new Map(),roomLoads=new Map(),updateQueues=new Map();
