@@ -15,8 +15,7 @@
 const $=id=>document.getElementById(id),clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),copy=x=>JSON.parse(JSON.stringify(x));
 const params=new URLSearchParams(location.search);let room=params.get("room");
 if(!room){try{const u=new URL(document.referrer);room=u.pathname.split("/").filter(Boolean)[1]||"boblost-demo"}catch{room="boblost-demo"}}
-const adminToken=params.get("admin")||(()=>{try{return new URL(document.referrer).searchParams.get("admin")||""}catch{return ""}})();
-const wsUrl=(location.protocol==="https:"?"wss://":"ws://")+location.host+"/ws/"+encodeURIComponent(room)+"?type=studio&admin="+encodeURIComponent(adminToken);
+const wsUrl=(location.protocol==="https:"?"wss://":"ws://")+location.host+"/ws/"+encodeURIComponent(room)+"?type=studio";
 let ws=null,state=null,selected=null,tab="sources",preview=false,aspectLock=false,drag=null,historyStack=[],futureStack=[],lastSig="",nativeStream=null;
 const isMobile=()=>innerWidth<=760;const activeScene=()=>state?.scenes?.find(s=>s.id===state.currentScene);const layers=()=>state?.layers?.filter(l=>l.sceneId===state.currentScene)||[];const getLayer=()=>layers().find(l=>l.id===selected);
 function toast(msg){const t=$("toast");t.textContent=msg;t.hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.hidden=true,1900)}
