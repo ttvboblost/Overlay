@@ -723,7 +723,7 @@
     }
     window.addEventListener("load", async () => {
       try {
-        const registration = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+        const registration = await navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" });
         if (registration.waiting && navigator.serviceWorker.controller) {
           waitingWorker = registration.waiting;
           showPwaUpdate();
@@ -739,7 +739,8 @@
           });
         });
         const checkForUpdate = () => registration.update().catch(() => {});
-        setInterval(checkForUpdate, 30 * 60 * 1000);
+        checkForUpdate();
+        setInterval(checkForUpdate, 5 * 60 * 1000);
         document.addEventListener("visibilitychange", () => {
           if (document.visibilityState === "visible") checkForUpdate();
         });
