@@ -632,6 +632,7 @@
     }).catch(()=>{status.textContent="Servidor conectado. Toque em ATIVAR ÁUDIO uma vez para liberar a reprodução nesta fonte.";});
   }
 
+  const outputCameraStreams=new Map();
   function renderOutput() {
     output.classList.remove("hidden");
     if(mode==="audio"){renderAudioOutput();return;}
@@ -656,11 +657,12 @@
       cameraFrameUrl = "";
     }
     sceneLayers.forEach(layer => {
-      const el = layer.type === "iframe" ? document.createElement("iframe") : layer.type === "text" ? document.createElement("div") : document.createElement("img");
+      const el = layer.type === "camera" ? document.createElement("video") : layer.type === "iframe" ? document.createElement("iframe") : layer.type === "text" ? document.createElement("div") : document.createElement("img");
       el.className = "layer-out" + (layer.type === "text" ? " text-out" : "");
       el.style.left = layer.x + "%"; el.style.top = layer.y + "%";
       el.style.width = layer.width + "%"; el.style.height = layer.height + "%";
       if (layer.type === "text") el.textContent = layer.text;
+      else if(layer.type==="camera"){el.autoplay=true;el.muted=true;el.playsInline=true;el.style.objectFit="cover";if(layer.mirror)el.style.transform="scaleX(-1)";let stream=outputCameraStreams.get(layer.id);if(stream)el.srcObject=stream;else if(navigator.mediaDevices?.getUserMedia){navigator.mediaDevices.getUserMedia({video:layer.cameraDeviceId?{deviceId:{exact:layer.cameraDeviceId}}:{facingMode:"user"},audio:false}).then(st=>{outputCameraStreams.set(layer.id,st);if(el.isConnected){el.srcObject=st;el.play().catch(()=>{});}}).catch(err=>console.warn("Native camera unavailable in output:",err));}}
       else if (validHttps(layer.src)) { el.src = layer.src; if (layer.type === "iframe") { el.allow = "autoplay; fullscreen; picture-in-picture"; el.allowFullscreen = true; } }
       else return;
       outputCanvas.appendChild(el);
