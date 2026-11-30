@@ -732,6 +732,33 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
       } catch {}
     });
   }
+  // Resgate HTTP independente do WebSocket: evita saída preta quando o Browser Source perde um broadcast.
+  let outputStatePollBusy=false;
+  async function refreshOutputState(){
+    if(mode!=="output"||outputStatePollBusy||document.visibilityState==="hidden")return;
+    outputStatePollBusy=true;
+    try{
+      const response=await fetch("/api/state/"+encodeURIComponent(key),{cache:"no-store",headers:{Accept:"application/json"}});
+      if(!response.ok)throw new Error("HTTP "+response.status);
+      const payload=await response.json();
+      const next=payload?.state;
+      if(!next||!Array.isArray(next.scenes)||!Array.isArray(next.layers))return;
+      const currentSignature=state?JSON.stringify(state):"";
+      const nextSignature=JSON.stringify(next);
+      if(nextSignature!==currentSignature){
+        state=next;
+        lastOutputSignature="";
+        preloadOutputAssets(state);
+        renderOutput();
+      }
+    }catch(error){console.warn("Falha ao atualizar cenas do output:",error);}
+    finally{outputStatePollBusy=false;}
+  }
+  if(mode==="output"){
+    refreshOutputState();
+    setInterval(refreshOutputState,2000);
+    document.addEventListener("visibilitychange",()=>{if(!document.hidden)refreshOutputState();});
+  }
   connect();
 
   // Atualização do PWA: avisa antes de trocar a versão e preserva os dados do usuário.
