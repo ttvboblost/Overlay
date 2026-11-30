@@ -7,7 +7,7 @@
 <title>BOB LOST STUDIO</title>
 <style>
 :root{color-scheme:dark;--bg:#090d16;--panel:#111a29;--panel2:#172338;--line:#26364e;--text:#f3f6fc;--muted:#91a2bb;--blue:#3388ff;--cyan:#46d7e8}
-*{box-sizing:border-box}html,body{margin:0;min-height:100%;font-family:Inter,system-ui,Arial,sans-serif;background:var(--bg);color:var(--text)}button,input,select{font:inherit}button{border:0;border-radius:12px;padding:12px 14px;background:var(--blue);color:white;font-weight:700;cursor:pointer}button.secondary{background:var(--panel2);border:1px solid var(--line)}button.danger{background:#54232d}.app{max-width:1100px;margin:auto;padding:18px}.top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}.brand{font-weight:900;letter-spacing:.08em}.brand span{color:var(--cyan)}.status{font-size:12px;color:var(--muted)}.layout{display:grid;grid-template-columns:1fr 1fr;gap:14px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px;min-width:0}.panel h2{font-size:16px;margin:0 0 12px}.scenes{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}.scene{background:var(--panel2);border:1px solid var(--line);padding:15px 10px;text-align:left}.scene.active{border-color:var(--cyan);box-shadow:inset 0 0 0 1px var(--cyan)}.field{display:flex;flex-direction:column;gap:6px;margin:10px 0}.field label{font-size:12px;color:var(--muted)}input,select{width:100%;background:#0b1220;border:1px solid var(--line);border-radius:10px;padding:12px;color:var(--text);min-width:0}.row{display:flex;gap:8px}.row>*{flex:1;min-width:0}.small{font-size:12px;color:var(--muted);line-height:1.5}.layer{border:1px solid var(--line);border-radius:12px;padding:10px;margin-top:8px;display:flex;justify-content:space-between;gap:8px;align-items:center}.layer strong{font-size:13px}.preview{position:relative;width:100%;aspect-ratio:16/9;border:1px dashed #48617e;border-radius:12px;overflow:hidden;background:linear-gradient(45deg,#111a29 25%,transparent 25%,transparent 75%,#111a29 75%),linear-gradient(45deg,#111a29 25%,#0c1422 25%,#0c1422 75%,#111a29 75%);background-size:24px 24px;background-position:0 0,12px 12px}.preview .preview-label{position:absolute;inset:0;display:grid;place-items:center;color:#91a2bb;font-size:12px}.url{overflow-wrap:anywhere;background:#0b1220;border:1px solid var(--line);border-radius:10px;padding:10px;font-size:12px}.hidden{display:none!important}#output{position:fixed;inset:0;width:100vw;height:100vh;overflow:hidden;background:transparent}#output .layer-out{position:absolute;object-fit:contain;transform:translate(-50%,-50%);max-width:none;max-height:none}#output .text-out{color:white;font-size:clamp(18px,4vw,56px);font-weight:800;text-shadow:0 2px 8px #000;white-space:pre-wrap}#output iframe{border:0;background:transparent}#output .camera{position:absolute;inset:0;width:100%;height:100%;border:0}#output .empty{display:none}
+*{box-sizing:border-box}html,body{margin:0;min-height:100%;font-family:Inter,system-ui,Arial,sans-serif;background:var(--bg);color:var(--text)}button,input,select{font:inherit}button{border:0;border-radius:12px;padding:12px 14px;background:var(--blue);color:white;font-weight:700;cursor:pointer}button.secondary{background:var(--panel2);border:1px solid var(--line)}button.danger{background:#54232d}.app{max-width:1100px;margin:auto;padding:18px}.top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}.brand{font-weight:900;letter-spacing:.08em}.brand span{color:var(--cyan)}.status{font-size:12px;color:var(--muted)}.layout{display:grid;grid-template-columns:1fr 1fr;gap:14px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px;min-width:0}.panel h2{font-size:16px;margin:0 0 12px}.scenes{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}.scene{background:var(--panel2);border:1px solid var(--line);padding:15px 10px;text-align:left}.scene.active{border-color:var(--cyan);box-shadow:inset 0 0 0 1px var(--cyan)}.field{display:flex;flex-direction:column;gap:6px;margin:10px 0}.field label{font-size:12px;color:var(--muted)}input,select{width:100%;background:#0b1220;border:1px solid var(--line);border-radius:10px;padding:12px;color:var(--text);min-width:0}.row{display:flex;gap:8px}.row>*{flex:1;min-width:0}.small{font-size:12px;color:var(--muted);line-height:1.5}.layer{border:1px solid var(--line);border-radius:12px;padding:10px;margin-top:8px;display:flex;justify-content:space-between;gap:8px;align-items:center}.layer strong{font-size:13px}.preview{position:relative;width:100%;aspect-ratio:16/9;border:1px dashed #48617e;border-radius:12px;overflow:hidden;background:linear-gradient(45deg,#111a29 25%,transparent 25%,transparent 75%,#111a29 75%),linear-gradient(45deg,#111a29 25%,#0c1422 25%,#0c1422 75%,#111a29 75%);background-size:24px 24px;background-position:0 0,12px 12px}.preview .preview-label{position:absolute;inset:0;display:grid;place-items:center;color:#91a2bb;font-size:12px}.editor-stage{position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;border:1px solid var(--line);border-radius:12px;background-color:#090d16;background-image:linear-gradient(45deg,#182337 25%,transparent 25%,transparent 75%,#182337 75%),linear-gradient(45deg,#182337 25%,#090d16 25%,#090d16 75%,#182337 75%);background-size:24px 24px;background-position:0 0,12px 12px;touch-action:none}.editor-layer{position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;overflow:hidden;border:1px solid #46d7e8;background:#17304a99;color:#fff;font-size:clamp(10px,2vw,18px);font-weight:800;text-align:center;overflow-wrap:anywhere;user-select:none;touch-action:none}.editor-layer.selected{outline:2px solid #ffcf4a;outline-offset:2px;z-index:5}.editor-layer img{width:100%;height:100%;object-fit:contain;pointer-events:none}.editor-layer .placeholder{padding:4px;font-size:10px}.url{overflow-wrap:anywhere;background:#0b1220;border:1px solid var(--line);border-radius:10px;padding:10px;font-size:12px}.hidden{display:none!important}#output{position:fixed;inset:0;width:100vw;height:100vh;overflow:hidden;background:transparent}#output .layer-out{position:absolute;object-fit:contain;transform:translate(-50%,-50%);max-width:none;max-height:none}#output .text-out{color:white;font-size:clamp(18px,4vw,56px);font-weight:800;text-shadow:0 2px 8px #000;white-space:pre-wrap}#output iframe{border:0;background:transparent}#output .camera{position:absolute;inset:0;width:100%;height:100%;border:0}#output .empty{display:none}
 @media(max-width:720px){.app{padding:12px}.layout{grid-template-columns:1fr}.top{align-items:flex-start}.panel{padding:13px}.scenes{grid-template-columns:repeat(2,1fr)}}
 </style>
 </head>
@@ -37,6 +37,9 @@
       <button id="addLayer">Adicionar elemento</button>
     </section>
     <section class="panel">
+      <h2>Pré-visualização da cena</h2><div id="editorStage" class="editor-stage"><div class="preview-label">Selecione ou arraste um elemento</div></div><p class="small">Toque em um elemento para selecioná-lo e arraste para reposicionar. Para ajustar tamanho e conteúdo, use o botão Editar na lista.</p>
+    </section>
+    <section class="panel">
       <h2>Elementos cadastrados</h2><div id="layers"></div>
       <p class="small">As configurações são persistidas no Supabase. O estado é carregado ao abrir o painel ou a URL de saída e salvo automaticamente após cada alteração. O envio de arquivos da galeria será adicionado em uma etapa posterior.</p>
     </section>
@@ -58,6 +61,7 @@
   let reconnectTimer = null;
   let pendingSave = false;
   let awaitingInitialState = false;
+  let lastOutputSignature = "";
 
   const esc = (value) => String(value).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const validHttps = (value) => { try { const u = new URL(value); return u.protocol === "https:"; } catch { return false; } };
@@ -81,6 +85,7 @@
     sceneSelect.innerHTML = state.scenes.map(s => '<option value="' + esc(s.id) + '">' + esc(s.name) + '</option>').join("");
     if (state.scenes.some(s => s.id === previous)) sceneSelect.value = previous;
     document.getElementById("cameraUrl").value = state.cameraUrl || "";
+    renderEditorStage();
     const layers = document.getElementById("layers");
     layers.innerHTML = "";
     state.layers.forEach(layer => {
@@ -97,11 +102,78 @@
     });
   }
 
+  function renderEditorStage() {
+    const stage = document.getElementById("editorStage");
+    if (!stage || !state) return;
+    stage.innerHTML = "";
+    const visible = state.layers.filter(layer => layer.sceneId === state.currentScene);
+    if (!visible.length) {
+      const empty = document.createElement("div");
+      empty.className = "preview-label";
+      empty.textContent = "Adicione elementos para montar esta cena";
+      stage.appendChild(empty);
+      return;
+    }
+    visible.forEach(layer => {
+      const item = document.createElement("div");
+      item.className = "editor-layer" + (selectedLayerId === layer.id ? " selected" : "");
+      item.style.left = layer.x + "%";
+      item.style.top = layer.y + "%";
+      item.style.width = layer.width + "%";
+      item.style.height = layer.height + "%";
+      if (layer.type === "image" && validHttps(layer.src)) {
+        const img = document.createElement("img");
+        img.src = layer.src;
+        img.alt = "Prévia do elemento";
+        item.appendChild(img);
+      } else {
+        const label = document.createElement("span");
+        label.className = "placeholder";
+        label.textContent = layer.type === "text" ? layer.text : "WIDGET";
+        item.appendChild(label);
+      }
+      item.addEventListener("pointerdown", event => {
+        event.preventDefault();
+        selectedLayerId = layer.id;
+        const rect = stage.getBoundingClientRect();
+        const startX = event.clientX, startY = event.clientY;
+        const initialX = Number(layer.x), initialY = Number(layer.y);
+        item.classList.add("selected");
+        item.setPointerCapture(event.pointerId);
+        const move = moveEvent => {
+          const dx = (moveEvent.clientX - startX) / rect.width * 100;
+          const dy = (moveEvent.clientY - startY) / rect.height * 100;
+          item.style.left = Math.max(0, Math.min(100, initialX + dx)) + "%";
+          item.style.top = Math.max(0, Math.min(100, initialY + dy)) + "%";
+        };
+        const finish = finishEvent => {
+          item.removeEventListener("pointermove", move);
+          item.removeEventListener("pointerup", finish);
+          item.removeEventListener("pointercancel", finish);
+          const dx = (finishEvent.clientX - startX) / rect.width * 100;
+          const dy = (finishEvent.clientY - startY) / rect.height * 100;
+          layer.x = Math.max(0, Math.min(100, Math.round(initialX + dx)));
+          layer.y = Math.max(0, Math.min(100, Math.round(initialY + dy)));
+          renderEditorStage();
+          if (dx !== 0 || dy !== 0) send();
+        };
+        item.addEventListener("pointermove", move);
+        item.addEventListener("pointerup", finish);
+        item.addEventListener("pointercancel", finish);
+      });
+      item.addEventListener("click", () => { selectedLayerId = layer.id; renderEditorStage(); });
+      stage.appendChild(item);
+    });
+  }
+
   function renderOutput() {
     output.classList.remove("hidden");
-    output.innerHTML = "";
     const scene = state.scenes.find(s => s.id === state.currentScene);
     const sceneLayers = state.layers.filter(l => l.sceneId === state.currentScene);
+    const signature = JSON.stringify({cameraUrl:state.cameraUrl,currentScene:state.currentScene,layers:sceneLayers});
+    if (signature === lastOutputSignature) return;
+    lastOutputSignature = signature;
+    output.innerHTML = "";
     if (state.cameraUrl && validHttps(state.cameraUrl)) {
       const camera = document.createElement("iframe");
       camera.className = "camera";
