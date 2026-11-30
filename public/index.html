@@ -846,11 +846,18 @@ input::placeholder{color:#73849c;opacity:1}
   let outputTransitionCleanup=null;
   const transitionAudioBuffers=new Map();
   async function playTransitionOnAudioOutput(url,volume){
-    if(!url)return;
     try{
       if(!audioRxContext||audioRxContext.state!=="running"||!audioRxGain){
         const status=document.getElementById("audioOutputStatus");
         if(status)status.textContent="Transição recebida. Ative o áudio nesta fonte para ouvir o som na live.";
+        return;
+      }
+      const transitionVolume=Math.max(0,Math.min(1,Number(volume??0.7)));
+      if(!url){
+        const ctx=audioRxContext,osc=ctx.createOscillator(),gain=ctx.createGain();
+        osc.type="sawtooth";osc.frequency.setValueAtTime(620,ctx.currentTime);osc.frequency.exponentialRampToValueAtTime(95,ctx.currentTime+.42);
+        gain.gain.setValueAtTime(.0001,ctx.currentTime);gain.gain.linearRampToValueAtTime(.22*transitionVolume,ctx.currentTime+.025);gain.gain.exponentialRampToValueAtTime(.0001,ctx.currentTime+.48);
+        osc.connect(gain);gain.connect(audioRxGain);osc.start();osc.stop(ctx.currentTime+.5);osc.onended=()=>{try{osc.disconnect();gain.disconnect();}catch{}};
         return;
       }
       let decoded=transitionAudioBuffers.get(url);
@@ -863,7 +870,7 @@ input::placeholder{color:#73849c;opacity:1}
       if(audioRxContext.state!=="running")await audioRxContext.resume();
       const source=audioRxContext.createBufferSource();
       const gain=audioRxContext.createGain();
-      gain.gain.value=Math.max(0,Math.min(1,Number(volume??0.7)));
+      gain.gain.value=transitionVolume;
       source.buffer=decoded;source.connect(gain);gain.connect(audioRxGain);source.start(0);
     }catch(error){
       const status=document.getElementById("audioOutputStatus");
