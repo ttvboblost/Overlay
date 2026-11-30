@@ -79,14 +79,14 @@ function sanitizeState(incoming){
   let id=String(layer?.id||"layer-"+index).slice(0,50);
   if(seenLayers.has(id))id=(id.slice(0,38)+"-"+index).slice(0,50);
   seenLayers.add(id);
-  const type=["image","iframe","text"].includes(layer?.type)?layer.type:"image";
+  const type=["image","iframe","text","camera"].includes(layer?.type)?layer.type:"image";
   const sceneId=String(layer?.sceneId||"");
   if(!sceneIds.has(sceneId))return null;
-  const src=type==="text"?"":safeHttps(layer?.src);
+  const src=(type==="text"||type==="camera")?"":safeHttps(layer?.src);
   const text=typeof layer?.text==="string"?layer.text.slice(0,500):"";
-  if(type!=="text"&&!src)return null;
+  if(type!=="text"&&type!=="camera"&&!src)return null;
   if(type==="text"&&!text.trim())return null;
-  return {id,type,sceneId,src,text,x:Math.max(0,Math.min(100,Number(layer?.x)||0)),y:Math.max(0,Math.min(100,Number(layer?.y)||0)),width:Math.max(5,Math.min(100,Number(layer?.width)||30)),height:Math.max(5,Math.min(100,Number(layer?.height)||20))};
+  return {id,type,sceneId,src,text,cameraDeviceId:type==="camera"?String(layer?.cameraDeviceId||"").slice(0,256):"",mirror:type==="camera"&&layer?.mirror===true,x:Math.max(0,Math.min(100,Number(layer?.x)||0)),y:Math.max(0,Math.min(100,Number(layer?.y)||0)),width:Math.max(5,Math.min(100,Number(layer?.width)||30)),height:Math.max(5,Math.min(100,Number(layer?.height)||20))};
  }).filter(Boolean);
  const rawDeck=Array.isArray(incoming.deck)?incoming.deck:[];
  const deck=[...new Set(rawDeck.map(id=>String(id)).filter(id=>sceneIds.has(id)))].slice(0,20);
