@@ -101,6 +101,15 @@
     const select=document.getElementById("micDevice");if(!select||!navigator.mediaDevices?.enumerateDevices)return;
     try{const devices=await navigator.mediaDevices.enumerateDevices();micDevices=devices.filter(d=>d.kind==="audioinput");const previous=select.value;select.innerHTML="";micDevices.forEach((device,index)=>{const option=document.createElement("option");option.value=device.deviceId;option.textContent=device.label||("Entrada de áudio "+(index+1));select.appendChild(option);});if(previous&&micDevices.some(d=>d.deviceId===previous))select.value=previous;if(!micDevices.length){const option=document.createElement("option");option.value="";option.textContent="Nenhuma entrada detectada";select.appendChild(option);}}catch{}
   }
+  async function connectStudioAudioPeer(){
+    if(!micStream||!ws||ws.readyState!==WebSocket.OPEN)return;
+    closeAudioPeer();pendingRtcCandidates=[];
+    audioPeer=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});
+    micStream.getTracks().forEach(track=>audioPeer.addTrack(track,micStream));
+    audioPeer.onicecandidate=e=>{if(e.candidate)sendRtc({candidate:e.candidate});};
+    audioPeer.onconnectionstatechange=()=>{const status=document.getElementById("micStatus");if(status)status.textContent="Entrada V8: "+(micDevices.find(d=>d.deviceId===micStream.getAudioTracks()[0]?.getSettings?.().deviceId)?.label||"microfone selecionado")+" • transmissão: "+audioPeer.connectionState;};
+    const offer=await audioPeer.createOffer();await audioPeer.setLocalDescription(offer);sendRtc({description:audioPeer.localDescription});
+  }
   async function startStudioMicrophone(){
     const status=document.getElementById("micStatus"),start=document.getElementById("micStart"),mute=document.getElementById("micMute"),select=document.getElementById("micDevice");
     if(!navigator.mediaDevices?.getUserMedia){status.textContent="Captura de áudio indisponível. Abra o Studio em HTTPS no Chrome.";return;}
@@ -111,19 +120,18 @@
       const chosen=select?.value||"";const audio={echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1};if(chosen)audio.deviceId={exact:chosen};
       micStream=await navigator.mediaDevices.getUserMedia({audio,video:false});await refreshMicrophoneDevices();
       const track=micStream.getAudioTracks()[0],settings=track?.getSettings?.()||{};const actual=micDevices.find(d=>d.deviceId===settings.deviceId);
-      closeAudioPeer();audioPeer=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});micStream.getTracks().forEach(track=>audioPeer.addTrack(track,micStream));
-      audioPeer.onicecandidate=e=>{if(e.candidate)sendRtc({candidate:e.candidate});};audioPeer.onconnectionstatechange=()=>{if(status)status.textContent="Ligação de áudio: "+audioPeer.connectionState;};
-      const offer=await audioPeer.createOffer();await audioPeer.setLocalDescription(offer);sendRtc({description:audioPeer.localDescription});
+      await connectStudioAudioPeer();
       micAudioContext=new (window.AudioContext||window.webkitAudioContext)();await micAudioContext.resume();const source=micAudioContext.createMediaStreamSource(micStream);micAnalyser=micAudioContext.createAnalyser();micAnalyser.fftSize=256;source.connect(micAnalyser);
       const data=new Uint8Array(micAnalyser.frequencyBinCount);const meter=()=>{if(!micAnalyser)return;micAnalyser.getByteTimeDomainData(data);let sum=0;for(const v of data){const n=(v-128)/128;sum+=n*n;}const rms=Math.sqrt(sum/data.length);const bar=document.getElementById("micMeter");if(bar)bar.style.width=Math.min(100,Math.round(rms*260))+"%";requestAnimationFrame(meter);};meter();
       start.textContent="📞 LIGAÇÃO ATIVA";mute.disabled=false;mute.textContent="MUTAR";const processing=[settings.echoCancellation?"cancelamento de eco":"sem cancelamento de eco",settings.noiseSuppression?"redução de ruído":"sem redução de ruído",settings.autoGainControl?"ganho automático":"ganho manual"].join(" • ");
-      status.textContent="Entrada usada: "+(actual?.label||track.label||"entrada selecionada pelo Android")+". "+processing+".";
+      status.textContent="MIC CAPTURANDO: "+(actual?.label||track.label||"entrada selecionada pelo Android")+". Fale ou toque na V8 e observe o medidor. "+processing+".";
     }catch(error){micStream?.getTracks().forEach(t=>t.stop());micStream=null;start.disabled=false;start.textContent="📞 INICIAR LIGAÇÃO";status.textContent="Falha ao iniciar áudio: "+(error.name==="NotAllowedError"?"permissão negada":error.name==="OverconstrainedError"?"A entrada escolhida não está disponível. Selecione outra.":error.message);}
   }
   function toggleStudioMute(){if(!micStream)return;const track=micStream.getAudioTracks()[0];if(!track)return;track.enabled=!track.enabled;const button=document.getElementById("micMute"),status=document.getElementById("micStatus");button.textContent=track.enabled?"MUTAR":"ATIVAR MIC";status.textContent=track.enabled?"Ligação ativa • microfone transmitindo.":"Ligação ativa • microfone mutado."; }
   async function handleRtcSignal(signal,from){
     if(!signal)return;
     try{
+      if(mode==="studio"&&from==="audio"&&signal.ready&&micStream){await connectStudioAudioPeer();return;}
       if(mode==="audio"&&from==="studio"){
         if(signal.description){
           closeAudioPeer();audioPeer=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});
@@ -134,7 +142,7 @@
             if(!player){player=document.createElement("audio");player.id="studioAudio";player.autoplay=true;player.playsInline=true;player.style.display="none";document.body.appendChild(player);}
             player.srcObject=e.streams[0];
             const status=document.getElementById("audioOutputStatus");
-            if(status)status.textContent=audioPlaybackRequested?"Áudio recebido. Ativando reprodução…":"Áudio recebido. Toque em ATIVAR ÁUDIO para liberar a reprodução.";
+            if(status)status.textContent="SINAL RECEBIDO DO STUDIO. "+(audioPlaybackRequested?"Ativando reprodução…":"Toque em ATIVAR ÁUDIO para ouvir.");
             if(audioPlaybackRequested)player.play().then(()=>{if(status)status.textContent="Áudio ao vivo reproduzindo."}).catch(()=>{if(status)status.textContent="Toque novamente em ATIVAR ÁUDIO para liberar o som."});
           };
           await audioPeer.setRemoteDescription(signal.description);
@@ -379,7 +387,7 @@
     const status=document.createElement("p");
     status.id="audioOutputStatus";status.textContent="Aguardando ligação do Studio…";
     status.style.cssText="font-size:12px;color:#91a2bb";
-    button.onclick=()=>{audioPlaybackRequested=true;const player=document.getElementById("studioAudio");if(!player){status.textContent="Áudio ainda não chegou. Aguardando ligação do Studio…";return;}player.play().then(()=>{status.textContent="Áudio ao vivo reproduzindo."}).catch(()=>{status.textContent="O navegador bloqueou a reprodução. Toque novamente em ATIVAR ÁUDIO."});};
+    button.onclick=()=>{audioPlaybackRequested=true;sendRtc({ready:true});const player=document.getElementById("studioAudio");if(!player){status.textContent="PEDIDO ENVIADO. Aguardando o sinal do A01…";return;}player.play().then(()=>{status.textContent="Áudio ao vivo reproduzindo."}).catch(()=>{status.textContent="O navegador bloqueou a reprodução. Toque novamente em ATIVAR ÁUDIO."});};
     content.append(heading,button,status);panel.appendChild(content);output.appendChild(panel);
   }
 
@@ -422,7 +430,7 @@
   function connect() {
     if (mode === "studio") { studio.classList.remove("hidden"); document.getElementById("connection").textContent = "Conectando ao servidor…"; }
     ws = new WebSocket(wsProtocol + "//" + location.host + "/ws/" + encodeURIComponent(key) + "?type=" + mode);
-    ws.addEventListener("open", () => { reconnectDelay = 1000; awaitingInitialState = true; const c = document.getElementById("connection"); if (c) c.textContent = pendingSave ? "Reconectado • sincronizando…" : "Conectado"; });
+    ws.addEventListener("open", () => { reconnectDelay = 1000; awaitingInitialState = true; const c = document.getElementById("connection"); if (c) c.textContent = pendingSave ? "Reconectado • sincronizando…" : "Conectado"; if(mode==="audio")sendRtc({ready:true}); });
     ws.addEventListener("close", () => { const c = document.getElementById("connection"); if (c) c.textContent = "Conexão perdida • reconectando…"; if (mode === "studio" && !state) { const boot = document.getElementById("bootMessage"); boot.classList.remove("hidden"); boot.innerHTML = "<strong>Não foi possível carregar suas cenas.</strong>O painel continua tentando se conectar. Verifique sua internet e aguarde a reconexão automática."; } clearTimeout(reconnectTimer); reconnectTimer = setTimeout(connect, reconnectDelay); reconnectDelay = Math.min(reconnectDelay * 2, 30000); });
     ws.addEventListener("error", () => { const c = document.getElementById("connection"); if (c) c.textContent = "Instabilidade na conexão…"; });
     ws.addEventListener("message", event => {
