@@ -567,9 +567,9 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
 
 
   let nativeCameraStream=null,nativeCameraDeviceList=[];
-  async function refreshNativeCameraDevices(){const sel=document.getElementById("nativeCameraDevice");if(!sel||!navigator.mediaDevices?.enumerateDevices)return;try{const devices=await navigator.mediaDevices.enumerateDevices();nativeCameraDeviceList=devices.filter(d=>d.kind==="videoinput");sel.replaceChildren(new Option("Câmera padrão",""));nativeCameraDeviceList.forEach((d,i)=>sel.add(new Option(d.label||("Câmera "+(i+1)),d.deviceId)));}catch(e){document.getElementById("nativeCameraStatus").textContent="Não foi possível listar as câmeras: "+e.message;}}
+  async function refreshNativeCameraDevices(requestPermission=false){const sel=document.getElementById("nativeCameraDevice"),status=document.getElementById("nativeCameraStatus");if(!sel||!navigator.mediaDevices?.enumerateDevices){if(status)status.textContent="Câmera indisponível. Abra o Studio pelo endereço HTTPS no Chrome.";return;}try{if(requestPermission){if(!navigator.mediaDevices.getUserMedia)throw new Error("Este navegador não oferece acesso à câmera.");status.textContent="Solicitando autorização da câmera…";const permissionStream=await navigator.mediaDevices.getUserMedia({video:true,audio:false});permissionStream.getTracks().forEach(track=>track.stop());}const devices=await navigator.mediaDevices.enumerateDevices();nativeCameraDeviceList=devices.filter(d=>d.kind==="videoinput");const previous=sel.value;sel.replaceChildren(new Option("Câmera padrão",""));nativeCameraDeviceList.forEach((d,i)=>sel.add(new Option(d.label||("Câmera "+(i+1)),d.deviceId)));if(previous&&nativeCameraDeviceList.some(d=>d.deviceId===previous))sel.value=previous;if(status)status.textContent=nativeCameraDeviceList.length?"Permissão da câmera disponível • "+nativeCameraDeviceList.length+" câmera(s) encontrada(s).":"Nenhuma câmera encontrada. Verifique as permissões do Android/Chrome."; }catch(e){if(status)status.textContent="Falha na autorização da câmera: "+(e.name==="NotAllowedError"?"acesso negado. No Android, permita Câmera para o Chrome e para o site.":e.name==="NotFoundError"?"nenhuma câmera disponível.":e.message);}}
   async function addNativeCameraLayer(){if(!navigator.mediaDevices?.getUserMedia)return alert("Este navegador não oferece captura de câmera.");try{const deviceId=document.getElementById("nativeCameraDevice").value;const stream=await navigator.mediaDevices.getUserMedia({video:deviceId?{deviceId:{exact:deviceId}}:{facingMode:"user"},audio:false});if(nativeCameraStream)nativeCameraStream.getTracks().forEach(t=>t.stop());nativeCameraStream=stream;const track=stream.getVideoTracks()[0];const layer={id:(crypto.randomUUID?crypto.randomUUID():String(Date.now())),type:"camera",sceneId:state.currentScene,src:"",cameraDeviceId:track.getSettings().deviceId||deviceId||"",mirror:document.getElementById("nativeCameraMirror").checked,x:68,y:65,width:28,height:30,visible:true};state.layers.push(layer);selectedLayerId=layer.id;document.getElementById("nativeCameraStatus").textContent="Câmera ativa: "+(track.label||"dispositivo conectado");renderStudio();send();}catch(e){document.getElementById("nativeCameraStatus").textContent="Falha ao abrir a câmera: "+e.message;}}
-  document.getElementById("refreshNativeCameras")?.addEventListener("click",refreshNativeCameraDevices);
+  document.getElementById("refreshNativeCameras")?.addEventListener("click",()=>refreshNativeCameraDevices(true));
   document.getElementById("addNativeCamera")?.addEventListener("click",addNativeCameraLayer);
   refreshNativeCameraDevices();
   function renderEditorStage(){
@@ -955,7 +955,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
       if(action==="camera"){
         await addNativeCameraLayer();return;
       }
-      const prompts={image:"Cole o link HTTPS da imagem ou GIF:",iframe:"Cole o link HTTPS do widget externo:",text:"Digite o texto que deseja colocar na cena:"};
+      const prompts={image:"Cole o link HTTPS da imagem ou GIF:",iframe:"Cole o link HTTPS do widget externo (ex.: Streamlabs Chat Box):",text:"Digite o texto que deseja colocar na cena:"};
       const value=prompt(prompts[action]||"Informe o conteúdo da camada:");
       if(value===null||!value.trim())return;
       createLayerDirect(action,value.trim());
@@ -987,12 +987,15 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
     const layerValueInput=document.getElementById("layerValue");
     const layerTypeSelect=document.getElementById("layerType");
     const isMidfielderAlert=value=>{try{const u=new URL(value);return u.protocol==="https:"&&u.hostname==="midfielder.tv.br"&&u.pathname.startsWith("/alertbox/");}catch{return false;}};
-    // Links do AlertBox MidFielder são páginas de widget, nunca imagens. Detecta automaticamente ao colar.
-    layerValueInput.addEventListener("input",()=>{if(isMidfielderAlert(layerValueInput.value.trim())){layerTypeSelect.value="iframe";layerValueInput.placeholder="Widget MidFielder detectado • página incorporada";if(+document.getElementById("layerW").value===30&&+document.getElementById("layerH").value===20){document.getElementById("layerW").value=100;document.getElementById("layerH").value=100;}}});
+    const isStreamlabsChatWidget=value=>{try{const u=new URL(String(value||"").trim());return u.protocol==="https:"&&(u.hostname==="streamlabs.com"||u.hostname.endsWith(".streamlabs.com"))&&/^\/widgets\/chat-box\/v1\//i.test(u.pathname);}catch{return false;}};
+    const isExternalWidget=value=>isMidfielderAlert(value)||isStreamlabsChatWidget(value);
+    // URLs reconhecidas como widgets são automaticamente tratadas como iframe, nunca como imagem.
+    const detectWidgetUrl=()=>{const value=layerValueInput.value.trim();if(isExternalWidget(value)){layerTypeSelect.value="iframe";layerValueInput.placeholder=isStreamlabsChatWidget(value)?"Chat Box Streamlabs detectado • widget incorporado":"Widget MidFielder detectado • página incorporada";if(+document.getElementById("layerW").value===30&&+document.getElementById("layerH").value===20){document.getElementById("layerW").value=100;document.getElementById("layerH").value=100;}}};
+    layerValueInput.addEventListener("input",detectWidgetUrl);layerValueInput.addEventListener("change",detectWidgetUrl);layerValueInput.addEventListener("paste",()=>setTimeout(detectWidgetUrl,0));
     document.getElementById("addLayer").onclick = () => {
       if(!state.currentScene||!state.scenes.some(scene=>scene.id===state.currentScene))return alert("Crie uma cena antes de adicionar camadas.");
       const value = document.getElementById("layerValue").value.trim();
-      const type = isMidfielderAlert(value)?"iframe":document.getElementById("layerType").value;
+      const type = isExternalWidget(value)?"iframe":document.getElementById("layerType").value;
       if (!value) return alert("Informe um link ou texto.");
       if (type !== "text" && !validHttps(value)) return alert("Por segurança, use links HTTPS.");
       if (!selectedLayerId && state.layers.length >= 80) return alert("O limite é de 80 elementos. Exclua algum antes de adicionar outro.");
