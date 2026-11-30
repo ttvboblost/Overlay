@@ -665,7 +665,7 @@
 
     // Organiza os painéis existentes em uma dashboard por áreas, sem recriar os controles.
     const directPanels=Array.from(studioLayout.children).filter(node=>node.classList.contains("panel"));
-    const [scenePanel,deckPanel,cameraPanel,addLayerPanel,libraryPanel,previewPanel,layersPanel]=directPanels;
+    const [scenePanel,deckPanel,cameraPanel,addLayerPanel,libraryPanel,previewCardPanel,layersPanel]=directPanels;
     const dashboardNav=document.createElement("nav");dashboardNav.className="dashboard-nav";dashboardNav.setAttribute("aria-label","Seções do estúdio");
     const pageRoot=document.createElement("div");pageRoot.id="dashboardPages";
     const makePage=(id,title,description)=>{const page=document.createElement("section");page.className="dashboard-page"+(id==="overview"?"":" hidden");page.id="page-"+id;const heading=document.createElement("div");heading.className="dashboard-heading";heading.innerHTML="<h2>"+title+"</h2><p>"+description+"</p>";page.appendChild(heading);pageRoot.appendChild(page);return page;};
@@ -688,7 +688,7 @@
     const linkFields=Array.from(scenePanel.querySelectorAll(".field")).filter(field=>/LINK GERAL|LINK EXCLUSIVO/.test(field.querySelector("label")?.textContent||""));
     linkFields.forEach(field=>pages.links.appendChild(field));
     const linkHelp=scenePanel.querySelector("p.small");if(linkHelp)pages.links.appendChild(linkHelp);
-    pages.scenes.appendChild(scenePanel);pages.scenes.appendChild(previewPanel);
+    pages.scenes.appendChild(scenePanel);pages.scenes.appendChild(previewCardPanel);
     pages.overlays.append(cameraPanel,addLayerPanel,libraryPanel,layersPanel);
     pages.deck.appendChild(deckPanel);
     const audioControl=document.querySelector("#chatDeckView .audio-control");if(audioControl)pages.audio.appendChild(audioControl);
