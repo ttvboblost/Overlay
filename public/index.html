@@ -359,7 +359,8 @@
 
 
   const esc = (value) => String(value).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-  const validHttps = (value) => { try { const u = new URL(value); return u.protocol === "https:"; } catch { return false; } };\n  const validImageSource = value => validHttps(value) || (typeof value === "string" && /^data:image\\/(?:gif|png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(value) && value.length <= 245000);
+  const validHttps = (value) => { try { const u = new URL(value); return u.protocol === "https:"; } catch { return false; } };
+  const validImageSource = value => validHttps(value) || (typeof value === "string" && /^data:image\/(?:gif|png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(value) && value.length <= 245000);
   const send = () => { if (!state) return; pendingSave = true; const c = document.getElementById("connection"); if (c) c.textContent = ws && ws.readyState === WebSocket.OPEN ? "Enviando alterações…" : "Alterações aguardando conexão…"; if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({type:"update",state})); };
   const outputUrl = location.origin + "/output/" + key;
   const audioUrl = location.origin + "/audio/" + key;
