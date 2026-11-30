@@ -166,6 +166,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
   if (!("serviceWorker" in navigator) || location.protocol !== "https:" || /^\/(output|audio)\//.test(location.pathname)) return;
   let waitingWorker = null;
   let reloadingForUpdate = false;
+  let userRequestedUpdate = false;
   function showPwaUpdate() {
     let banner = document.getElementById("pwaUpdateNotice");
     if (!banner) {
@@ -178,6 +179,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
       banner.querySelector("#pwaUpdateNow").addEventListener("click", () => {
         if (!waitingWorker) return;
         const button = banner.querySelector("#pwaUpdateNow");
+        userRequestedUpdate = true;
         button.textContent = "INSTALANDO ATUALIZAÇÃO…";
         button.disabled = true;
         button.style.opacity = ".8";
@@ -217,7 +219,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
     }
   });
   navigator.serviceWorker.addEventListener("controllerchange", () => {
-    if (reloadingForUpdate) return;
+    if (!userRequestedUpdate || reloadingForUpdate) return;
     reloadingForUpdate = true;
     window.location.reload();
   });
