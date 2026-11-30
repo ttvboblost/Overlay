@@ -872,7 +872,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
     linkFields.forEach(field=>pages.links.appendChild(field));
     const linkHelp=scenePanel.querySelector("p.small");if(linkHelp)pages.links.appendChild(linkHelp);
     pages.scenes.appendChild(scenePanel);pages.scenes.appendChild(previewCardPanel);pages.scenes.appendChild(addLayerPanel);
-    pages.overlays.append(cameraPanel,nativeCameraPanel,libraryPanel,layersPanel);
+    pages.overlays.append(nativeCameraPanel,libraryPanel,layersPanel);
     const audioControl=document.querySelector("#chatDeckView .audio-control");
     const chatConfigRow=document.querySelector("#chatDeckView .chatdeck-url");
     const chatConfigStatus=document.getElementById("chatDeckStatus");
