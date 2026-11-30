@@ -42,7 +42,8 @@ O servidor usa a porta definida em `PORT` (padrão 10000).
 - Persistência do estado no Supabase.
 
 ## Limitações e segurança pendentes
-- O painel exige uma credencial administrativa separada; a saída continua somente leitura.
-- A URL administrativa contém um token secreto. Não compartilhe esse link; a URL de saída do Streamlabs não contém o token.
+- **Controle de acesso:** a versão atual do código não contém login nem validação de token administrativo no servidor ou na Edge Function. Quem conhece a chave da sala na URL pode abrir o painel e alterar a sala. A chave da URL funciona como identificador da sala, não como autenticação robusta. Não compartilhe a URL `/studio/:key`.
+- A saída `/output/:key` é somente leitura na interface, mas carrega o estado da sala e os arquivos necessários à composição.
 - Os arquivos enviados ficam em um bucket público para que a URL de saída do Streamlabs consiga carregá-los; qualquer pessoa que tenha a URL de um arquivo pode visualizá-lo.
-- A saída foi preparada para Streamlabs Mobile como item personalizado com URL e Streamlabs Desktop como Browser Source. O Streamlabs Mobile também documenta itens personalizados com links de sites. A transparência real, a câmera VDO.Ninja, áudio e iframes ainda precisam de validação prática dentro do app em Android/iOS e no Desktop; sites de terceiros podem bloquear incorporação.
+- Para restaurar autenticação sem expor segredos, é necessário definir o provedor/fluxo de login ou a política de token no servidor e configurar os segredos exclusivamente no ambiente do backend. Nenhuma credencial foi alterada nesta revisão.
+- A saída foi preparada para Streamlabs Mobile como item personalizado com URL e Streamlabs Desktop como Browser Source. A transparência real, VDO.Ninja, áudio e iframes ainda precisam de validação prática dentro do app em Android/iOS e no Desktop; sites de terceiros podem bloquear incorporação.
