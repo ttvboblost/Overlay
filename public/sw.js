@@ -1,4 +1,4 @@
-const CACHE_NAME = "bob-lost-studio-pwa-v16";
+const CACHE_NAME = "bob-lost-studio-pwa-v17";
 const APP_SHELL = ["/", "/manifest.webmanifest", "/icon.svg", "/scene-editor.html"];
 
 // O usuário escolhe quando aplicar uma atualização já baixada.
@@ -7,10 +7,15 @@ self.addEventListener("message", event => {
 });
 
 self.addEventListener("install", event => {
-  event.waitUntil(
-    caches.open(CACHE_NAME)
-      .then(cache => cache.addAll(APP_SHELL))
-  );
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    // Baixa novamente o app e o editor novo, sem reutilizar respostas antigas do cache HTTP.
+    await Promise.all(APP_SHELL.map(async url => {
+      const response = await fetch(new Request(url, { cache: "reload" }));
+      if (!response.ok) throw new Error("Falha ao atualizar " + url);
+      await cache.put(url, response);
+    }));
+  })());
 });
 
 self.addEventListener("activate", event => {
@@ -26,18 +31,24 @@ self.addEventListener("fetch", event => {
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== self.location.origin || url.pathname.startsWith("/ws/")) return;
 
-  // Navegações sempre tentam a versão atual do servidor primeiro.
+  // Navegações tentam sempre a versão atual do servidor primeiro.
   if (request.mode === "navigate") {
     event.respondWith(
       fetch(request).then(response => {
-        if (response.ok) caches.open(CACHE_NAME).then(cache => cache.put("/", response.clone()));
+        if (response.ok) caches.open(CACHE_NAME).then(cache => {
+          cache.put(request, response.clone());
+          if (url.pathname === "/") cache.put("/", response.clone());
+        });
         return response;
-      }).catch(async () => (await caches.match(request)) || (await caches.match("/")) || Response.error())
+      }).catch(async () => (await caches.match(request)) || (await caches.match(url.pathname)) || (await caches.match("/")) || Response.error())
     );
     return;
   }
 
-  if (["/manifest.webmanifest", "/icon.svg"].includes(url.pathname)) {
-    event.respondWith(fetch(request).catch(() => caches.match(request)));
+  if (["/manifest.webmanifest", "/icon.svg", "/scene-editor.html"].includes(url.pathname)) {
+    event.respondWith(fetch(request).then(response => {
+      if (response.ok) caches.open(CACHE_NAME).then(cache => cache.put(request, response.clone()));
+      return response;
+    }).catch(() => caches.match(request)));
   }
 });
