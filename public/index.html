@@ -1014,7 +1014,7 @@ button,input,select{min-height:40px}
       const url=String(value||"").trim();
       if(!url){chatStatus.textContent="Cole o link do widget do Streamlabs para exibir o chat aqui.";return;}
       let parsed;
-      try{parsed=new URL(url);if(parsed.protocol!=="https:"||!(parsed.hostname==="streamlabs.com"||parsed.hostname.endsWith(".streamlabs.com"))||!/^\\/widgets\\/chat-box\\/(?:v1\\/)?[^/]+\\/?$/i.test(parsed.pathname))throw new Error("Link inválido");}
+      try{parsed=new URL(url);if(parsed.protocol!=="https:"||!(parsed.hostname==="streamlabs.com"||parsed.hostname.endsWith(".streamlabs.com"))||!/^\/widgets\/chat-box\/(?:v1\/)?[^/]+\/?$/i.test(parsed.pathname))throw new Error("Link inválido");}
       catch{chatStatus.textContent="Link inválido. Cole a URL HTTPS completa do widget do Streamlabs.";return;}
       const normalized=parsed.href;
       chatInput.value=normalized;
