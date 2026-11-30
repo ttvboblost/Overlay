@@ -94,7 +94,7 @@
   let cameraFrame = null;
 
   let cameraFrameUrl = "";
-  let micStream=null,audioPeer=null,micAnalyser=null,micAudioContext=null,pendingRtcCandidates=[],micDevices=[];
+  let micStream=null,audioPeer=null,micAnalyser=null,micAudioContext=null,pendingRtcCandidates=[],micDevices=[],audioPlaybackRequested=false;
   function sendRtc(signal){if(ws&&ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type:"rtc",signal}));}
   function closeAudioPeer(){if(audioPeer){try{audioPeer.close();}catch{}audioPeer=null;}}
   async function refreshMicrophoneDevices(){
@@ -128,13 +128,33 @@
         if(signal.description){
           closeAudioPeer();audioPeer=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});
           audioPeer.onicecandidate=e=>{if(e.candidate)sendRtc({candidate:e.candidate});};
-          audioPeer.ontrack=e=>{let player=document.getElementById("studioAudio");if(!player){player=document.createElement("audio");player.id="studioAudio";player.autoplay=true;player.playsInline=true;player.style.display="none";document.body.appendChild(player);}player.srcObject=e.streams[0];player.play().catch(()=>{});};
-          await audioPeer.setRemoteDescription(signal.description);for(const candidate of pendingRtcCandidates.splice(0))await audioPeer.addIceCandidate(candidate);const answer=await audioPeer.createAnswer();await audioPeer.setLocalDescription(answer);sendRtc({description:audioPeer.localDescription});
-        }else if(signal.candidate&&audioPeer)await audioPeer.addIceCandidate(signal.candidate);
+          audioPeer.onconnectionstatechange=()=>{const status=document.getElementById("audioOutputStatus");if(status)status.textContent="Conexão de áudio: "+audioPeer.connectionState;};
+          audioPeer.ontrack=e=>{
+            let player=document.getElementById("studioAudio");
+            if(!player){player=document.createElement("audio");player.id="studioAudio";player.autoplay=true;player.playsInline=true;player.style.display="none";document.body.appendChild(player);}
+            player.srcObject=e.streams[0];
+            const status=document.getElementById("audioOutputStatus");
+            if(status)status.textContent=audioPlaybackRequested?"Áudio recebido. Ativando reprodução…":"Áudio recebido. Toque em ATIVAR ÁUDIO para liberar a reprodução.";
+            if(audioPlaybackRequested)player.play().then(()=>{if(status)status.textContent="Áudio ao vivo reproduzindo."}).catch(()=>{if(status)status.textContent="Toque novamente em ATIVAR ÁUDIO para liberar o som."});
+          };
+          await audioPeer.setRemoteDescription(signal.description);
+          for(const candidate of pendingRtcCandidates.splice(0))await audioPeer.addIceCandidate(candidate);
+          const answer=await audioPeer.createAnswer();await audioPeer.setLocalDescription(answer);sendRtc({description:audioPeer.localDescription});
+        }else if(signal.candidate){
+          if(audioPeer?.remoteDescription)await audioPeer.addIceCandidate(signal.candidate);else pendingRtcCandidates.push(signal.candidate);
+        }
       }else if(mode==="studio"&&(from==="output"||from==="audio")&&audioPeer){
-        if(signal.description)await audioPeer.setRemoteDescription(signal.description);else if(signal.candidate)await audioPeer.addIceCandidate(signal.candidate);
+        if(signal.description){
+          await audioPeer.setRemoteDescription(signal.description);
+          for(const candidate of pendingRtcCandidates.splice(0))await audioPeer.addIceCandidate(candidate);
+        }else if(signal.candidate){
+          if(audioPeer.remoteDescription)await audioPeer.addIceCandidate(signal.candidate);else pendingRtcCandidates.push(signal.candidate);
+        }
       }
-    }catch(error){const status=document.getElementById("micStatus");if(status)status.textContent="Falha na conexão de áudio: "+error.message;}
+    }catch(error){
+      const status=document.getElementById(mode==="audio"?"audioOutputStatus":"micStatus");
+      if(status)status.textContent="Falha na conexão de áudio: "+error.message;
+    }
   }
 
   const esc = (value) => String(value).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -359,7 +379,7 @@
     const status=document.createElement("p");
     status.id="audioOutputStatus";status.textContent="Aguardando ligação do Studio…";
     status.style.cssText="font-size:12px;color:#91a2bb";
-    button.onclick=()=>{const player=document.getElementById("studioAudio");if(!player){status.textContent="Aguardando o áudio do Studio…";return;}player.play().then(()=>{status.textContent="Áudio ativado."}).catch(()=>{status.textContent="Não foi possível iniciar o áudio."});};
+    button.onclick=()=>{audioPlaybackRequested=true;const player=document.getElementById("studioAudio");if(!player){status.textContent="Áudio ainda não chegou. Aguardando ligação do Studio…";return;}player.play().then(()=>{status.textContent="Áudio ao vivo reproduzindo."}).catch(()=>{status.textContent="O navegador bloqueou a reprodução. Toque novamente em ATIVAR ÁUDIO."});};
     content.append(heading,button,status);panel.appendChild(content);output.appendChild(panel);
   }
 
