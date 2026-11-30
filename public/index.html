@@ -754,26 +754,46 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
   function renderOutput() {
     output.classList.remove("hidden");
     if(mode==="audio"){renderAudioOutput();return;}
-    preloadOutputAssets(state);const scene = state.scenes.find(s => s.id === state.currentScene);
-    const sceneLayers = state.layers.filter(l => l.sceneId === state.currentScene && l.visible !== false);
-    const portrait=scene?.orientation==="portrait";outputCanvas.style.width=(portrait?1100:2000)+"px";outputCanvas.style.height=(portrait?2000:1100)+"px";fitOutputCanvas();const signature=JSON.stringify({currentScene:state.currentScene,orientation:scene?.orientation,layers:sceneLayers});
-    if (signature === lastOutputSignature) return;
-    lastOutputSignature = signature;
-    Array.from(outputCanvas.children).forEach(child => { if (child !== cameraFrame) child.remove(); });
-    if (cameraFrame) { cameraFrame.remove(); cameraFrame = null; cameraFrameUrl = ""; }
-    sceneLayers.forEach(layer => {
-      const el = layer.type === "camera" ? document.createElement("video") : layer.type === "iframe" ? document.createElement("iframe") : layer.type === "text" ? document.createElement("div") : document.createElement("img");
-      el.className = "layer-out" + (layer.type === "text" ? " text-out" : "");
-      el.style.left = layer.x + "%"; el.style.top = layer.y + "%";
-      el.style.width = layer.width + "%"; el.style.height = layer.height + "%";
-      if (layer.type === "text") el.textContent = layer.text;
-      else if(layer.type==="camera"){el.autoplay=true;el.muted=true;el.playsInline=true;el.style.objectFit="cover";if(layer.mirror)el.style.transform="scaleX(-1)";let stream=outputCameraStreams.get(layer.id);if(stream)el.srcObject=stream;else if(navigator.mediaDevices?.getUserMedia){const preferred=layer.cameraDeviceId?{video:{deviceId:{exact:layer.cameraDeviceId}},audio:false}:{video:{facingMode:"user"},audio:false};navigator.mediaDevices.getUserMedia(preferred).catch(()=>navigator.mediaDevices.getUserMedia({video:{facingMode:"user"},audio:false})).then(st=>{outputCameraStreams.set(layer.id,st);if(el.isConnected){el.srcObject=st;el.play().catch(()=>{});}}).catch(err=>console.warn("Native camera unavailable in output:",err));}}
-      else if (layer.type === "image" && validImageSource(layer.src)) { const animated=isAnimatedGifSource(layer.src);el.alt = layer.name || "Imagem/GIF"; el.loading = "eager"; el.decoding = animated?"sync":"async"; el.draggable = false; el.style.imageRendering="auto";el.style.visibility="hidden";el.onload=()=>{el.style.visibility="visible";};el.onerror=()=>{el.style.visibility="visible";};el.src=layer.src;const cached=outputImageCache.get(layer.src);if(cached?.complete&&cached.naturalWidth)el.style.visibility="visible"; }
-      else if (layer.type === "iframe" && validHttps(layer.src)) { el.title = "Widget externo"; el.loading = "eager"; el.referrerPolicy = "strict-origin-when-cross-origin"; el.allow = "autoplay; fullscreen; picture-in-picture; clipboard-read; clipboard-write"; el.allowFullscreen = true; el.src = layer.src; }
+    if(!state||!Array.isArray(state.scenes)||!Array.isArray(state.layers))return;
+    preloadOutputAssets(state);
+    const scene=state.scenes.find(item=>String(item.id)===String(state.currentScene))||null;
+    const sceneId=scene?String(scene.id):"";
+    const sceneLayers=sceneId?state.layers.filter(layer=>String(layer.sceneId)===sceneId&&layer.visible!==false&&layer.type!=="camera"):[];
+    const portrait=scene?.orientation==="portrait";
+    outputCanvas.style.width=(portrait?1100:2000)+"px";
+    outputCanvas.style.height=(portrait?2000:1100)+"px";
+    fitOutputCanvas();
+    const signature=JSON.stringify({currentScene:sceneId,orientation:scene?.orientation,layers:sceneLayers});
+    if(signature===lastOutputSignature)return;
+    lastOutputSignature=signature;
+    outputCanvas.replaceChildren();
+    sceneLayers.forEach(layer=>{
+      let el;
+      if(layer.type==="text")el=document.createElement("div");
+      else if(layer.type==="iframe")el=document.createElement("iframe");
+      else if(layer.type==="image")el=document.createElement("img");
       else return;
+      el.className="layer-out"+(layer.type==="text"?" text-out":"");
+      el.style.left=Number(layer.x||0)+"%";
+      el.style.top=Number(layer.y||0)+"%";
+      el.style.width=Number(layer.width||0)+"%";
+      el.style.height=Number(layer.height||0)+"%";
+      if(layer.type==="text")el.textContent=layer.text||"";
+      else if(layer.type==="image"&&validImageSource(layer.src)){
+        const animated=isAnimatedGifSource(layer.src);
+        el.alt=layer.name||"Imagem/GIF";
+        el.loading="eager";el.decoding=animated?"sync":"async";el.draggable=false;
+        el.style.imageRendering="auto";
+        el.src=layer.src;
+      }else if(layer.type==="iframe"&&validHttps(layer.src)){
+        el.title="Widget externo";el.loading="eager";
+        el.referrerPolicy="strict-origin-when-cross-origin";
+        el.allow="autoplay; fullscreen; picture-in-picture; clipboard-read; clipboard-write";
+        el.allowFullscreen=true;el.src=layer.src;
+      }else return;
       outputCanvas.appendChild(el);
     });
-    output.setAttribute("aria-label", scene ? scene.name : "Overlay");
+    output.setAttribute("aria-label",scene?.name||"Overlay");
   }
 
   async function connect() {
@@ -910,21 +930,27 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
     const chatFrame=document.getElementById("streamlabsChatFrame");
     const chatStorageKey="bob-lost-studio-chat-"+key;
     async function applyStreamlabsChat(value,persist=true){
-      const url=String(value||"").trim();if(!url){chatStatus.textContent="Cole o link do widget do Streamlabs para exibir o chat aqui.";return;}
-      let parsed;try{parsed=new URL(url);if(parsed.protocol!=="https:")throw new Error("Link inválido");}catch{chatStatus.textContent="Link inválido. Cole a URL HTTPS completa do widget do Streamlabs.";return;}
+      const url=String(value||"").trim();
+      if(!url){chatStatus.textContent="Cole o link do widget do Streamlabs para exibir o chat aqui.";return;}
+      let parsed;
+      try{parsed=new URL(url);if(parsed.protocol!=="https:")throw new Error("Link inválido");}
+      catch{chatStatus.textContent="Link inválido. Cole a URL HTTPS completa do widget do Streamlabs.";return;}
       const normalized=parsed.href;
+      chatInput.value=normalized;
+      chatFrame.src=normalized;
+      try{localStorage.setItem(chatStorageKey,normalized);}catch{}
+      state.settings=state.settings||{};
+      state.settings.chatUrl=normalized;
+      chatStatus.textContent=persist?"Chat carregando. Salvando o link na nuvem…":"Chat carregando…";
+      if(!persist){chatStatus.textContent="Chat carregando. Link restaurado neste aparelho.";return;}
       try{
-        if(persist){
-          chatStatus.textContent="Salvando link do chat permanentemente…";
-          const response=await fetch("/api/studio-sync",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"save-chat-url",roomKey:key,chatUrl:normalized})});
-          const data=await response.json().catch(()=>({}));
-          if(!response.ok||data.ok!==true)throw new Error(data.error||"Não foi possível salvar o link na nuvem.");
-        }
-        try{localStorage.setItem(chatStorageKey,normalized);}catch{}
-        chatFrame.src=normalized;chatInput.value=normalized;
-        state.settings=state.settings||{};state.settings.chatUrl=normalized;
-        chatStatus.textContent="Link salvo permanentemente. O chat será restaurado ao reabrir o app.";
-      }catch(error){chatStatus.textContent="Falha ao salvar o link: "+(error.message||"tente novamente.");}
+        const response=await fetch("/api/studio-sync",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"save-chat-url",roomKey:key,chatUrl:normalized})});
+        const data=await response.json().catch(()=>({}));
+        if(!response.ok||data.ok!==true)throw new Error(data.error||"Não foi possível salvar o link na nuvem.");
+        chatStatus.textContent="Chat carregando. Link salvo na nuvem e neste aparelho.";
+      }catch(error){
+        chatStatus.textContent="O chat foi aberto neste painel, mas o salvamento na nuvem falhou: "+(error.message||"tente novamente.")+" O link ficou salvo neste aparelho.";
+      }
     }
     const sharedChat=state?.settings?.chatUrl||(()=>{try{return localStorage.getItem(chatStorageKey)||"";}catch{return "";}})();
     if(sharedChat)applyStreamlabsChat(sharedChat,!state?.settings?.chatUrl);
