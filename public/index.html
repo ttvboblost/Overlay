@@ -336,7 +336,13 @@
       try { const message = JSON.parse(event.data);
         if (message.type === "state") { if (pendingSave && mode === "studio") { if (awaitingInitialState) { awaitingInitialState = false; send(); } return; } awaitingInitialState = false; state = message.state; if (mode === "output") renderOutput(); else renderStudio(); }
         else if (message.type === "chat" && mode === "studio") {
-          if(message.event==="message")addChatMessage(message.message);
+          if(message.event==="message"){
+            const box=document.getElementById("chatDeckMessages"),row=document.createElement("div");row.className="chat-message";
+            const name=document.createElement("strong");name.textContent=message.message?.user||"usuário";
+            if(message.message?.color&&/^#[0-9a-f]{6}$/i.test(message.message.color))name.style.color=message.message.color;
+            const body=document.createElement("span");body.textContent=message.message?.text||"";row.append(name,body);box?.appendChild(row);
+            while(box&&box.children.length>150)box.firstElementChild.remove();if(box)box.scrollTop=box.scrollHeight;
+          }
           else if(message.event==="status"){const label={connecting:"Conectando ao chat…",connected:"Chat Twitch conectado • #"+(message.channel||""),disconnected:"Chat desconectado",error:message.message||"Erro na conexão com a Twitch"};const status=document.getElementById("chatDeckStatus");if(status)status.textContent=label[message.status]||message.message||"Status atualizado";}
         }
         else if (message.type === "saved") { pendingSave = false; const c = document.getElementById("connection"); if (c) c.textContent = "Conectado • alterações salvas"; }
