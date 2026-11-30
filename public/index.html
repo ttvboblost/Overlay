@@ -177,7 +177,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
   if (mode === "output" || mode === "audio") { document.documentElement.style.background = "transparent"; document.body.style.background = "transparent"; output.appendChild(outputCanvas); }
   function fitOutputCanvas() {
     if ((mode !== "output" && mode !== "audio") || !outputCanvas) return;
-    const portrait=state?.scenes?.find(s=>s.id===state.currentScene)?.orientation==="portrait";const cw=portrait?1080:1920,ch=portrait?1920:1080;outputCanvas.style.width=cw+"px";outputCanvas.style.height=ch+"px";const scale=Math.max(window.innerWidth/cw,window.innerHeight/ch);
+    const portrait=state?.scenes?.find(s=>s.id===state.currentScene)?.orientation==="portrait";const cw=portrait?1080:1920,ch=portrait?1920:1080;outputCanvas.style.width=cw+"px";outputCanvas.style.height=ch+"px";const scale=Math.min(window.innerWidth/cw,window.innerHeight/ch);
     outputCanvas.style.setProperty("--canvas-scale", String(Number.isFinite(scale) && scale > 0 ? scale : 1));
   }
   if (mode === "output" || mode === "audio") {
