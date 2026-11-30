@@ -9,7 +9,7 @@
 :root{color-scheme:dark;--bg:#090d16;--panel:#111a29;--panel2:#172338;--line:#26364e;--text:#f3f6fc;--muted:#91a2bb;--blue:#3388ff;--cyan:#46d7e8}
 *{box-sizing:border-box}html,body{margin:0;min-height:100%;font-family:Inter,system-ui,Arial,sans-serif;background:var(--bg);color:var(--text)}button,input,select{font:inherit}button{border:0;border-radius:12px;padding:12px 14px;background:var(--blue);color:white;font-weight:700;cursor:pointer}button.secondary{background:var(--panel2);border:1px solid var(--line)}button.danger{background:#54232d}.app{max-width:1100px;margin:auto;padding:18px}.top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}.top-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.chatdeck-view{display:none;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:8px;height:calc(100dvh - 92px);min-height:0;max-height:calc(100dvh - 92px)}.chatdeck-view.active{display:grid}.chatdeck-pane{min-width:0;min-height:0;background:#0d1522;border:1px solid var(--line);border-radius:12px;padding:8px;display:flex;flex-direction:column;overflow:hidden}.chatdeck-pane h2{font-size:14px;margin:0 0 7px;line-height:1.2}.chatdeck-buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;overflow:auto;align-content:start}.chatdeck-key{min-height:58px;padding:7px 4px;border-radius:10px;background:linear-gradient(145deg,#245b83,#14263d);border:1px solid #47769b;box-shadow:inset 0 1px 0 #ffffff20,0 3px 8px #0005;font-size:12px;line-height:1.2;white-space:normal;overflow-wrap:anywhere}.chatdeck-key.active{outline:2px solid var(--cyan);background:linear-gradient(145deg,#17657b,#14354c)}.chatdeck-key.clip{background:linear-gradient(145deg,#7a3cbd,#38235e);border-color:#a77be0}.chatdeck-chat{flex:1;min-height:0;display:flex;flex-direction:column;gap:4px}.chatdeck-chat iframe{display:block;width:100%;height:100%;min-height:0;flex:1;border:0;border-radius:8px;background:#080b12;color-scheme:dark}.chatdeck-url{display:flex;flex-direction:row;gap:5px;margin:0 0 5px;flex-shrink:0}.chatdeck-url input{flex:1;min-width:0;padding:8px;font-size:12px;height:36px}.chatdeck-url button{flex:0 0 auto;padding:7px 10px;font-size:12px;border-radius:9px}.chatdeck-messages{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:5px;padding:5px;background:#080d16;border-radius:8px}.chat-message{padding:5px 7px;border-radius:7px;background:#121e30;font-size:12px;line-height:1.35;overflow-wrap:anywhere}.chat-message strong{margin-right:5px}.chatdeck-note{font-size:10px;color:var(--muted);margin:4px 0 0;line-height:1.25}.chatdeck-pane:first-child .chatdeck-note{font-size:9px}.chatdeck-back{margin-left:auto}@media(max-width:720px){.app{padding:6px}.top{gap:5px;margin-bottom:6px}.top .brand{font-size:13px}.top .status{font-size:9px}.top-actions{gap:4px}.top-actions button{padding:8px 9px;font-size:11px}.chatdeck-view{grid-template-columns:minmax(0,2fr) minmax(0,3fr);height:calc(100dvh - 66px);max-height:calc(100dvh - 66px);gap:5px}.chatdeck-pane{padding:5px;border-radius:9px}.chatdeck-pane h2{font-size:11px;margin-bottom:5px}.chatdeck-buttons{gap:4px}.chatdeck-key{min-height:48px;font-size:10px;padding:5px 2px;border-radius:8px}.chatdeck-url{flex-direction:row;gap:4px;margin-bottom:4px}.chatdeck-url input{font-size:10px;padding:6px;height:32px}.chatdeck-url button{width:auto;padding:5px 7px;font-size:10px}.chatdeck-note{display:none}.chat-message{font-size:11px;padding:4px 6px}}@media(max-height:480px) and (orientation:landscape){.app{padding:4px}.top{margin-bottom:4px}.chatdeck-view{height:calc(100dvh - 52px);max-height:calc(100dvh - 52px);gap:4px}.chatdeck-pane{padding:4px}.chatdeck-pane h2{font-size:10px;margin-bottom:3px}.chatdeck-key{min-height:40px;font-size:9px;padding:3px 2px}.chatdeck-url input{height:28px;padding:4px;font-size:9px}.chatdeck-url button{font-size:9px;padding:4px 6px}}.brand{font-weight:900;letter-spacing:.08em}.brand span{color:var(--cyan)}.status{font-size:12px;color:var(--muted)}.layout{display:flex;flex-direction:column;gap:14px}.layout>.panel:has(#editorStage){order:-1}.editor-toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}.editor-toolbar button{flex:1;min-width:100px}.editor-stage{touch-action:none}.editor-stage.focus-mode{position:fixed;z-index:9999;inset:0;width:min(100vw,177.7778vh);height:auto;aspect-ratio:16/9;margin:auto;border-radius:0;background-color:#090d16}.editor-stage.focus-mode:before{content:"";position:fixed;inset:0;background:#05080e;z-index:-1}.editor-stage.focus-mode .editor-layer{font-size:clamp(12px,2.5vw,32px)}.editor-layer .resize-handle{position:absolute;width:22px;height:22px;background:#76f0d0;border:2px solid #07131a;border-radius:6px;z-index:8;touch-action:none}.editor-layer .resize-nw{left:-2px;top:-2px}.editor-layer .resize-ne{right:-2px;top:-2px}.editor-layer .resize-sw{left:-2px;bottom:-2px}.editor-layer .resize-se{right:-2px;bottom:-2px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px;min-width:0}.panel h2{font-size:16px;margin:0 0 12px}.scenes{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}.scene{background:var(--panel2);border:1px solid var(--line);padding:15px 10px;text-align:left}.scene.active{border-color:var(--cyan);box-shadow:inset 0 0 0 1px var(--cyan)}.deck-button{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.deck-button .deck-main{flex:1;min-width:100px;text-align:left}.deck-button .deck-action{padding:8px 10px;min-width:38px}.deck-button.active .deck-main{background:#13536a;border:1px solid var(--cyan)}.field{display:flex;flex-direction:column;gap:6px;margin:10px 0}.field label{font-size:12px;color:var(--muted)}input,select{width:100%;background:#0b1220;border:1px solid var(--line);border-radius:10px;padding:12px;color:var(--text);min-width:0}.row{display:flex;gap:8px}.row>*{flex:1;min-width:0}.small{font-size:12px;color:var(--muted);line-height:1.5}.asset{display:flex;align-items:center;gap:10px;padding:9px;border:1px solid var(--line);border-radius:12px;margin-top:8px}.asset img{width:76px;height:56px;object-fit:contain;background:#080d16;border-radius:8px}.asset .asset-info{flex:1;min-width:0;overflow-wrap:anywhere}.asset .asset-actions{display:flex;gap:6px;flex-wrap:wrap}.asset button{padding:8px 10px;font-size:12px}.layer{border:1px solid var(--line);border-radius:12px;padding:10px;margin-top:8px;display:flex;justify-content:space-between;gap:8px;align-items:center}.layer strong{font-size:13px}.preview{position:relative;width:100%;aspect-ratio:16/9;border:1px dashed #48617e;border-radius:12px;overflow:hidden;background:linear-gradient(45deg,#111a29 25%,transparent 25%,transparent 75%,#111a29 75%),linear-gradient(45deg,#111a29 25%,#0c1422 25%,#0c1422 75%,#111a29 75%);background-size:24px 24px;background-position:0 0,12px 12px}.preview .preview-label{position:absolute;inset:0;display:grid;place-items:center;color:#91a2bb;font-size:12px}.editor-stage{position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;border:1px solid var(--line);border-radius:12px;background-color:#090d16;background-image:linear-gradient(45deg,#182337 25%,transparent 25%,transparent 75%,#182337 75%),linear-gradient(45deg,#182337 25%,#090d16 25%,#090d16 75%,#182337 75%);background-size:24px 24px;background-position:0 0,12px 12px;touch-action:none}.editor-layer{position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;overflow:hidden;border:1px solid #46d7e8;background:#17304a99;color:#fff;font-size:clamp(10px,2vw,18px);font-weight:800;text-align:center;overflow-wrap:anywhere;user-select:none;touch-action:none}.editor-layer.selected{outline:2px solid #ffcf4a;outline-offset:2px;z-index:5}.editor-layer img{width:100%;height:100%;object-fit:contain;pointer-events:none}.editor-layer .placeholder{padding:4px;font-size:10px}.url{overflow-wrap:anywhere;background:#0b1220;border:1px solid var(--line);border-radius:10px;padding:10px;font-size:12px}.hidden{display:none!important}.boot-message{margin:12px 0;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--muted);line-height:1.5}.boot-message strong{display:block;color:var(--text);margin-bottom:5px}#output{position:fixed;inset:0;width:100vw;height:100vh;overflow:hidden;background:transparent}#output .output-canvas{position:absolute;left:50%;top:50%;width:1920px;height:1080px;overflow:hidden;transform:translate(-50%,-50%) scale(var(--canvas-scale,1));transform-origin:center center;background:transparent}#output .layer-out{position:absolute;object-fit:contain;transform:translate(-50%,-50%);max-width:none;max-height:none}#output .text-out{color:white;font-size:56px;font-weight:800;text-shadow:0 2px 8px #000;white-space:pre-wrap}#output iframe{border:0;background:transparent}#output .camera{position:absolute;inset:0;width:100%;height:100%;border:0}#output .empty{display:none}
 @media(max-width:720px){.app{padding:12px}.layout{grid-template-columns:1fr}.top{align-items:flex-start}.panel{padding:13px}.scenes{grid-template-columns:repeat(2,1fr)}}
-</style>
+.audio-control{margin-top:8px;padding:8px;border:1px solid var(--line);border-radius:10px;background:#101b2b}.audio-control h3{font-size:11px;margin:0 0 6px}.audio-actions{display:grid;grid-template-columns:1fr 1fr;gap:5px}.audio-actions button{padding:8px 4px;font-size:10px;min-height:34px}.audio-meter{height:7px;background:#26364e;border-radius:20px;overflow:hidden;margin-top:7px}.audio-meter span{display:block;width:0;height:100%;background:linear-gradient(90deg,#25c77a,#d6e84a,#ff8a42);transition:width .08s}.chatdeck-pane iframe{display:block;width:100%;height:100%;min-height:0;flex:1;border:0;border-radius:8px;background:#080b12}.audio-control .chatdeck-note{display:block;margin-top:6px}</style>
 </head>
 <body>
 <div id="studio" class="app hidden">
@@ -59,7 +59,7 @@
       <p class="small">As configurações são persistidas no Supabase. O estado é carregado ao abrir o painel ou a URL de saída e salvo automaticamente após cada alteração.</p>
     </section>
   </div>
-  <section id="chatDeckView" class="chatdeck-view" aria-label="Chat e Deck"><div class="chatdeck-pane"><h2>DECK • 40%</h2><div id="chatDeckButtons" class="chatdeck-buttons"></div><p class="chatdeck-note">As teclas de cenas seguem a ordem que você configurou no Deck principal.</p></div><div class="chatdeck-pane"><h2>CHAT AO VIVO • 60%</h2><div class="chatdeck-url"><input id="twitchChannel" type="text" autocomplete="off" placeholder="Canal da Twitch (ex.: ttv_boblost_)"><button id="connectTwitch" type="button">Conectar Twitch</button></div><div id="chatDeckMessages" class="chatdeck-messages" aria-live="polite"><p class="chatdeck-note">Conecte sua conta Twitch para carregar as mensagens aqui.</p></div><p id="chatDeckStatus" class="chatdeck-note">A conexão usa autorização oficial da Twitch. Seu token não fica exposto no navegador.</p></div></section>
+  <section id="chatDeckView" class="chatdeck-view" aria-label="Chat e Deck"><div class="chatdeck-pane"><h2>DECK • 40%</h2><div id="chatDeckButtons" class="chatdeck-buttons"></div><section class="audio-control"><h3>ÁUDIO • BM800 / V8</h3><div class="audio-actions"><button id="micStart" type="button">🎙 LIGAR MIC</button><button id="micMute" class="secondary" type="button" disabled>MUTAR</button></div><div class="audio-meter"><span id="micMeter"></span></div><p id="micStatus" class="chatdeck-note">Conecte a V8 por Bluetooth ao A01 e ligue o microfone.</p></section></div><div class="chatdeck-pane"><h2>CHAT AO VIVO • 60%</h2><div class="chatdeck-url"><input id="streamlabsChatUrl" type="url" inputmode="url" autocomplete="off" placeholder="Cole aqui o link do chat Streamlabs"><button id="saveStreamlabsChat" type="button">ABRIR</button></div><iframe id="streamlabsChatFrame" title="Chat Streamlabs" allow="autoplay; clipboard-write" referrerpolicy="no-referrer"></iframe><p id="chatDeckStatus" class="chatdeck-note">Cole o link do widget do Streamlabs para exibir o chat aqui.</p></div></section>
 </div>
 <div id="output" class="hidden"></div>
 <script>
@@ -92,7 +92,46 @@
   let awaitingInitialState = false;
   let lastOutputSignature = "";
   let cameraFrame = null;
+
   let cameraFrameUrl = "";
+  let micStream=null,audioPeer=null,micAnalyser=null,micAudioContext=null;
+  function sendRtc(signal){if(ws&&ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type:"rtc",signal}));}
+  function closeAudioPeer(){if(audioPeer){try{audioPeer.close();}catch{}audioPeer=null;}}
+  async function startStudioMicrophone(){
+    const status=document.getElementById("micStatus"),start=document.getElementById("micStart"),mute=document.getElementById("micMute");
+    if(!navigator.mediaDevices?.getUserMedia){status.textContent="Captura de microfone indisponível. Abra o Studio em HTTPS no Chrome.";return;}
+    if(!ws||ws.readyState!==WebSocket.OPEN){status.textContent="Aguardando conexão com o Studio…";return;}
+    try{
+      start.disabled=true;status.textContent="Solicitando acesso ao microfone…";
+      micStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false},video:false});
+      closeAudioPeer();audioPeer=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});
+      micStream.getTracks().forEach(track=>audioPeer.addTrack(track,micStream));
+      audioPeer.onicecandidate=e=>{if(e.candidate)sendRtc({candidate:e.candidate});};
+      audioPeer.onconnectionstatechange=()=>{if(status)status.textContent="Conexão de áudio: "+audioPeer.connectionState;};
+      const offer=await audioPeer.createOffer();await audioPeer.setLocalDescription(offer);sendRtc({description:audioPeer.localDescription});
+      micAudioContext=new (window.AudioContext||window.webkitAudioContext)();
+      const source=micAudioContext.createMediaStreamSource(micStream);micAnalyser=micAudioContext.createAnalyser();micAnalyser.fftSize=256;source.connect(micAnalyser);
+      const data=new Uint8Array(micAnalyser.frequencyBinCount);
+      const meter=()=>{if(!micAnalyser)return;micAnalyser.getByteTimeDomainData(data);let sum=0;for(const v of data){const n=(v-128)/128;sum+=n*n;}const rms=Math.sqrt(sum/data.length);const bar=document.getElementById("micMeter");if(bar)bar.style.width=Math.min(100,Math.round(rms*260))+"%";requestAnimationFrame(meter);};meter();
+      start.textContent="🎙 MIC LIGADO";mute.disabled=false;mute.textContent="MUTAR";status.textContent="Microfone capturando. Verifique o medidor de áudio.";
+    }catch(error){micStream?.getTracks().forEach(t=>t.stop());micStream=null;start.disabled=false;status.textContent="Não foi possível acessar o microfone: "+(error.name==="NotAllowedError"?"permissão negada":error.message);}
+  }
+  function toggleStudioMute(){if(!micStream)return;const track=micStream.getAudioTracks()[0];if(!track)return;track.enabled=!track.enabled;const button=document.getElementById("micMute"),status=document.getElementById("micStatus");button.textContent=track.enabled?"MUTAR":"DESMUTADO";status.textContent=track.enabled?"Microfone transmitindo.":"Microfone mutado.";}
+  async function handleRtcSignal(signal,from){
+    if(!signal)return;
+    try{
+      if(mode==="output"&&from==="studio"){
+        if(signal.description){
+          closeAudioPeer();audioPeer=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});
+          audioPeer.onicecandidate=e=>{if(e.candidate)sendRtc({candidate:e.candidate});};
+          audioPeer.ontrack=e=>{let player=document.getElementById("studioAudio");if(!player){player=document.createElement("audio");player.id="studioAudio";player.autoplay=true;player.playsInline=true;player.style.display="none";document.body.appendChild(player);}player.srcObject=e.streams[0];player.play().catch(()=>{});};
+          await audioPeer.setRemoteDescription(signal.description);const answer=await audioPeer.createAnswer();await audioPeer.setLocalDescription(answer);sendRtc({description:audioPeer.localDescription});
+        }else if(signal.candidate&&audioPeer)await audioPeer.addIceCandidate(signal.candidate);
+      }else if(mode==="studio"&&from==="output"&&audioPeer){
+        if(signal.description)await audioPeer.setRemoteDescription(signal.description);else if(signal.candidate)await audioPeer.addIceCandidate(signal.candidate);
+      }
+    }catch(error){const status=document.getElementById("micStatus");if(status)status.textContent="Falha na conexão de áudio: "+error.message;}
+  }
 
   const esc = (value) => String(value).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const validHttps = (value) => { try { const u = new URL(value); return u.protocol === "https:"; } catch { return false; } };
@@ -334,6 +373,7 @@
     ws.addEventListener("error", () => { const c = document.getElementById("connection"); if (c) c.textContent = "Instabilidade na conexão…"; });
     ws.addEventListener("message", event => {
       try { const message = JSON.parse(event.data);
+        if(message.type==="rtc"){handleRtcSignal(message.signal,message.from);return;}
         if (message.type === "state") { if (pendingSave && mode === "studio") { if (awaitingInitialState) { awaitingInitialState = false; send(); } return; } awaitingInitialState = false; state = message.state; if (mode === "output") renderOutput(); else renderStudio(); }
         else if (message.type === "chat" && mode === "studio") {
           if(message.event==="message"){
@@ -355,34 +395,20 @@
   if (mode === "studio") {
     const chatDeckView=document.getElementById("chatDeckView");
     const studioLayout=document.getElementById("studioLayout");
-    const channelInput=document.getElementById("twitchChannel");
-    const messagesBox=document.getElementById("chatDeckMessages");
+
     const chatStatus=document.getElementById("chatDeckStatus");
-    channelInput.value="ttv_boblost_";
-    function addChatMessage(message){
-      const row=document.createElement("div");row.className="chat-message";
-      const name=document.createElement("strong");name.textContent=message.user||"usuário";if(message.color&&/^#[0-9a-f]{6}$/i.test(message.color))name.style.color=message.color;
-      const body=document.createElement("span");body.textContent=message.text||"";row.append(name,body);messagesBox.appendChild(row);
-      while(messagesBox.children.length>150)messagesBox.firstElementChild.remove();
-      messagesBox.scrollTop=messagesBox.scrollHeight;
+    const chatInput=document.getElementById("streamlabsChatUrl");
+    const chatFrame=document.getElementById("streamlabsChatFrame");
+    const chatStorageKey="bob-lost-studio-chat-"+key;
+    function applyStreamlabsChat(value){
+      const url=String(value||"").trim();if(!url){chatStatus.textContent="Cole o link do widget do Streamlabs para exibir o chat aqui.";return;}
+      try{const parsed=new URL(url);if(!["https:","http:"].includes(parsed.protocol))throw new Error("Link inválido");chatFrame.src=parsed.href;chatInput.value=parsed.href;localStorage.setItem(chatStorageKey,parsed.href);chatStatus.textContent="Chat Streamlabs carregado. Link salvo nesta sala.";}
+      catch{chatStatus.textContent="Link inválido. Cole a URL completa do widget do Streamlabs.";}
     }
-    async function loadTwitchStatus(){
-      try{const response=await fetch("/twitch/status?room="+encodeURIComponent(key));const data=await response.json();
-        if(data.connected){channelInput.value=data.channel;chatStatus.textContent="Conectado à Twitch como "+data.login+" • canal #"+data.channel;}
-        else if(!data.configured)chatStatus.textContent="Falta configurar TWITCH_CLIENT_ID e TWITCH_CLIENT_SECRET no Render.";
-      }catch{}
-    }
-    document.getElementById("connectTwitch").onclick=()=>{
-      const channel=channelInput.value.trim().replace(/^#/,"").toLowerCase();
-      if(!/^[a-z0-9_]{1,25}$/.test(channel)){alert("Informe um nome de canal Twitch válido.");return;}
-      chatStatus.textContent="Abrindo autorização segura da Twitch…";
-      location.href="/twitch/connect?room="+encodeURIComponent(key)+"&channel="+encodeURIComponent(channel);
-    };
-    const twitchResult=new URLSearchParams(location.search).get("twitch");
-    if(twitchResult==="connected")chatStatus.textContent="Conta autorizada. Conectando ao chat da Twitch…";
-    if(twitchResult==="denied")chatStatus.textContent="Autorização cancelada.";
-    if(twitchResult==="error")chatStatus.textContent="Falha na autorização Twitch. Tente novamente.";
-    loadTwitchStatus();
+    const savedChat=localStorage.getItem(chatStorageKey);if(savedChat)applyStreamlabsChat(savedChat);
+    document.getElementById("saveStreamlabsChat").onclick=()=>applyStreamlabsChat(chatInput.value);
+    document.getElementById("micStart").onclick=startStudioMicrophone;
+    document.getElementById("micMute").onclick=toggleStudioMute;
     document.getElementById("openChatDeck").onclick=()=>{const opening=!chatDeckView.classList.contains("active");chatDeckView.classList.toggle("active",opening);studioLayout.classList.toggle("hidden",opening);document.getElementById("openChatDeck").textContent=opening?"VOLTAR AO STUDIO":"CHAT / DECK";if(opening)renderChatDeck();};
     document.getElementById("uploadAsset").onclick = uploadAsset;
     document.getElementById("refreshAssets").onclick = refreshAssets;
