@@ -1018,7 +1018,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
     const layerValueInput=document.getElementById("layerValue");
     const layerTypeSelect=document.getElementById("layerType");
     const isMidfielderAlert=value=>{try{const u=new URL(value);return u.protocol==="https:"&&u.hostname==="midfielder.tv.br"&&u.pathname.startsWith("/alertbox/");}catch{return false;}};
-    const isStreamlabsChatWidget=value=>{try{const u=new URL(String(value||"").trim());return u.protocol==="https:"&&(u.hostname==="streamlabs.com"||u.hostname.endsWith(".streamlabs.com"))&&/^\/widgets\/chat-box\/v1\//i.test(u.pathname);}catch{return false;}};
+    const isStreamlabsChatWidget=value=>{try{const u=new URL(String(value||"").trim());return u.protocol==="https:"&&(u.hostname==="streamlabs.com"||u.hostname.endsWith(".streamlabs.com"))&&/^\/widgets\/chat-box\/(?:v1\/)?[^/]+\/?$/i.test(u.pathname);}catch{return false;}};
     const isExternalWidget=value=>isMidfielderAlert(value)||isStreamlabsChatWidget(value);
     // URLs reconhecidas como widgets são automaticamente tratadas como iframe, nunca como imagem.
     const detectWidgetUrl=()=>{const value=layerValueInput.value.trim();if(isExternalWidget(value)){layerTypeSelect.value="iframe";layerValueInput.placeholder=isStreamlabsChatWidget(value)?"Chat Box Streamlabs detectado • widget incorporado":"Widget MidFielder detectado • página incorporada";if(+document.getElementById("layerW").value===30&&+document.getElementById("layerH").value===20){document.getElementById("layerW").value=100;document.getElementById("layerH").value=100;}}};
