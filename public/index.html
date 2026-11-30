@@ -301,8 +301,8 @@
       const safePath = signed.path.split("/").map(encodeURIComponent).join("/");
       const uploadUrl = signed.projectUrl + "/storage/v1/object/upload/sign/" + encodeURIComponent(signed.bucket) + "/" + safePath + "?token=" + encodeURIComponent(signed.token);
       status.textContent = "Enviando " + file.name + "…";
-      const response = await fetch(uploadUrl,{method:"POST",headers:{"Content-Type":file.type,"x-upsert":"false"},body:file});
-      if (!response.ok) throw new Error("O armazenamento recusou o arquivo (HTTP " + response.status + ").");
+      const response = await fetch(uploadUrl,{method:"PUT",headers:{"Content-Type":file.type,"x-upsert":"false"},body:file});
+      if (!response.ok) { let detail = ""; try { const payload = await response.json(); detail = payload.message || payload.error || payload.code || ""; } catch {} throw new Error("O armazenamento recusou o arquivo (HTTP " + response.status + ")" + (detail ? ": " + detail : ".")); }
       input.value = "";
       status.textContent = "Arquivo enviado com sucesso.";
       await refreshAssets();
