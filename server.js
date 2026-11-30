@@ -5,7 +5,7 @@ const WebSocket=require("ws");
 const {WebSocketServer}=WebSocket;
 const app=express();
 const server=http.createServer(app);
-const wss=new WebSocketServer({noServer:true});
+const wss=new WebSocketServer({noServer:true,maxPayload:512*1024});
 const PORT=process.env.PORT||10000;
 const PUBLIC_DIR=path.join(__dirname,"public");
 const SUPABASE_SYNC_URL=process.env.SUPABASE_SYNC_URL||"https://wxhmdvbsktdtdtzeweru.supabase.co/functions/v1/studio-sync";
@@ -74,6 +74,19 @@ function sanitizeState(incoming){
 }
 function send(ws,payload){if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify(payload));}
 function broadcast(key){const state=rooms.get(key);if(state)for(const client of clients.get(key)||[])send(client,{type:"state",state});}
+
+const heartbeat=setInterval(()=>{
+ for(const ws of wss.clients){
+  if(ws.isAlive===false){ws.terminate();continue;}
+  ws.isAlive=false;
+  ws.ping();
+ }
+},30000);
+wss.on("close",()=>clearInterval(heartbeat));
+wss.on("connection",ws=>{
+ ws.isAlive=true;
+ ws.on("pong",()=>{ws.isAlive=true;});
+});
 server.on("upgrade",(request,socket,head)=>{
  const url=new URL(request.url,"http://localhost"),match=url.pathname.match(/^\/ws\/([a-zA-Z0-9_-]{4,80})$/);
  if(!match)return socket.destroy();
