@@ -952,7 +952,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
         chatStatus.textContent="O chat foi aberto neste painel, mas o salvamento na nuvem falhou: "+(error.message||"tente novamente.")+" O link ficou salvo neste aparelho.";
       }
     }
-    const sharedChat=state?.settings?.chatUrl||(()=>{try{return localStorage.getItem(chatStorageKey)||"";}catch{return "";}})();
+    const localChat=(()=>{try{return localStorage.getItem(chatStorageKey)||"";}catch{return "";}})();const sharedChat=localChat||state?.settings?.chatUrl||"";
     if(sharedChat)applyStreamlabsChat(sharedChat,!state?.settings?.chatUrl);
     document.getElementById("saveStreamlabsChat").onclick=()=>applyStreamlabsChat(chatInput.value,true);
     document.getElementById("micStart").onclick=startStudioMicrophone;
