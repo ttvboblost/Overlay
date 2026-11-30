@@ -51,13 +51,16 @@
   const studio = document.getElementById("studio");
   const output = document.getElementById("output");
   const wsProtocol = location.protocol === "https:" ? "wss:" : "ws:";
-  const ws = new WebSocket(wsProtocol + "//" + location.host + "/ws/" + encodeURIComponent(key) + "?type=" + mode);
+  let ws = null;
   let state = null;
   let selectedLayerId = null;
+  let reconnectDelay = 1000;
+  let reconnectTimer = null;
+  let pendingSave = false;
 
   const esc = (value) => String(value).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const validHttps = (value) => { try { const u = new URL(value); return u.protocol === "https:"; } catch { return false; } };
-  const send = () => { if (ws.readyState === WebSocket.OPEN && state) ws.send(JSON.stringify({type:"update",state})); };
+  const send = () => { if (!state) return; pendingSave = true; const c = document.getElementById("connection"); if (c) c.textContent = ws && ws.readyState === WebSocket.OPEN ? "Enviando alterações…" : "Alterações aguardando conexão…"; if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({type:"update",state})); };
   const outputUrl = location.origin + "/output/" + key;
 
   function renderStudio() {
@@ -119,15 +122,20 @@
     output.setAttribute("aria-label", scene ? scene.name : "Overlay");
   }
 
-  ws.addEventListener("open", () => { const c = document.getElementById("connection"); if (c) c.textContent = "Conectado"; });
-  ws.addEventListener("close", () => { const c = document.getElementById("connection"); if (c) c.textContent = "Desconectado"; });
-  ws.addEventListener("message", event => {
-    try { const message = JSON.parse(event.data);
-      if (message.type === "state") { state = message.state; if (mode === "output") renderOutput(); else renderStudio(); }
-      else if (message.type === "saved") { const c = document.getElementById("connection"); if (c) c.textContent = "Conectado • alterações salvas"; }
-      else if (message.type === "error") { const c = document.getElementById("connection"); if (c) c.textContent = "Erro ao salvar • tente novamente"; }
-    } catch {}
-  });
+  function connect() {
+    ws = new WebSocket(wsProtocol + "//" + location.host + "/ws/" + encodeURIComponent(key) + "?type=" + mode);
+    ws.addEventListener("open", () => { reconnectDelay = 1000; const c = document.getElementById("connection"); if (c) c.textContent = pendingSave ? "Reconectado • sincronizando…" : "Conectado"; });
+    ws.addEventListener("close", () => { const c = document.getElementById("connection"); if (c) c.textContent = "Conexão perdida • reconectando…"; clearTimeout(reconnectTimer); reconnectTimer = setTimeout(connect, reconnectDelay); reconnectDelay = Math.min(reconnectDelay * 2, 30000); });
+    ws.addEventListener("error", () => { const c = document.getElementById("connection"); if (c) c.textContent = "Instabilidade na conexão…"; });
+    ws.addEventListener("message", event => {
+      try { const message = JSON.parse(event.data);
+        if (message.type === "state") { if (pendingSave && mode === "studio") { send(); return; } state = message.state; if (mode === "output") renderOutput(); else renderStudio(); }
+        else if (message.type === "saved") { pendingSave = false; const c = document.getElementById("connection"); if (c) c.textContent = "Conectado • alterações salvas"; }
+        else if (message.type === "error") { const c = document.getElementById("connection"); if (c) c.textContent = "Falha ao sincronizar • tentando novamente"; if (mode === "studio" && state) { pendingSave = true; setTimeout(() => { if (ws && ws.readyState === WebSocket.OPEN) send(); }, 1800); } }
+      } catch {}
+    });
+  }
+  connect();
 
   if (mode === "studio") {
     document.getElementById("newScene").onclick = () => { const name = prompt("Nome da nova cena:"); if (!name || !name.trim()) return; const id = "scene-" + (crypto.randomUUID ? crypto.randomUUID() : Date.now()); state.scenes.push({id,name:name.trim().slice(0,40)}); state.currentScene = id; send(); renderStudio(); };
