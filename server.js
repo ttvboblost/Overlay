@@ -1,7 +1,6 @@
 const express=require("express");
 const http=require("http");
 const path=require("path");
-const crypto=require("crypto");
 const WebSocket=require("ws");
 const {WebSocketServer}=WebSocket;
 const app=express();
@@ -10,33 +9,9 @@ const wss=new WebSocketServer({noServer:true,maxPayload:512*1024});
 const PORT=process.env.PORT||10000;
 const PUBLIC_DIR=path.join(__dirname,"public");
 const SUPABASE_SYNC_URL=process.env.SUPABASE_SYNC_URL||"https://wxhmdvbsktdtdtzeweru.supabase.co/functions/v1/studio-sync";
-const TWITCH_CLIENT_ID=process.env.TWITCH_CLIENT_ID||"";
-const TWITCH_REDIRECT_URI=process.env.TWITCH_REDIRECT_URI||"https://bob-lost-studio.onrender.com/twitch/callback";
-const twitchOAuthStates=new Map(),twitchSessions=new Map(),twitchSockets=new Map();
-function broadcastChat(roomKey,payload){for(const client of clients.get(roomKey)||[])send(client,{type:"chat",...payload});}
-function closeTwitchChat(roomKey){const socket=twitchSockets.get(roomKey);if(socket){try{socket.close();}catch{}twitchSockets.delete(roomKey);}}
-function connectTwitchChat(roomKey,accessToken,login,channel){
- closeTwitchChat(roomKey);
- const socket=new WebSocket("wss://irc-ws.chat.twitch.tv:443");
- twitchSockets.set(roomKey,socket);
- socket.on("open",()=>{socket.send("PASS oauth:"+accessToken);socket.send("NICK "+login);socket.send("CAP REQ :twitch.tv/tags twitch.tv/commands");socket.send("JOIN #"+channel);broadcastChat(roomKey,{event:"status",status:"connecting",channel});});
- socket.on("message",raw=>{
-  const data=raw.toString();
-  for(const line of data.split(/\r?\n/)){
-   if(!line)continue;
-   if(line.startsWith("PING")){socket.send("PONG :"+line.slice(5));continue;}
-   const match=line.match(/^@([^ ]+) :([^! ]+)!.* PRIVMSG #[^ ]+ :(.*)$/);
-   if(match){const tags=Object.fromEntries(match[1].split(";").map(part=>{const i=part.indexOf("=");return i<0?[part,""]:[part.slice(0,i),part.slice(i+1).replace(/\\s/g," ")];}));broadcastChat(roomKey,{event:"message",message:{id:tags["id"]||crypto.randomUUID(),user:tags["display-name"]||match[2],text:match[3],color:tags["color"]||"",badges:tags["badges"]||"",timestamp:Date.now()}});}
-   if(line.includes(" 001 "))broadcastChat(roomKey,{event:"status",status:"connected",channel});
-   if(line.includes("Login authentication failed")||line.includes("  NOTICE "))broadcastChat(roomKey,{event:"status",status:"error",message:"A Twitch recusou a autenticação. Reconecte a conta."});
-  }
- });
- socket.on("close",()=>{if(twitchSockets.get(roomKey)===socket)twitchSockets.delete(roomKey);broadcastChat(roomKey,{event:"status",status:"disconnected"});});
- socket.on("error",()=>broadcastChat(roomKey,{event:"status",status:"error",message:"Não foi possível abrir a conexão com o chat da Twitch."}));
-}
 app.disable("x-powered-by");
 app.use(express.static(PUBLIC_DIR,{etag:true,maxAge:"1h"}));
-app.get("/health",(_req,res)=>res.json({ok:true,service:"bob-lost-studio",twitchConfigured:Boolean(TWITCH_CLIENT_ID)}));
+app.get("/health",(_req,res)=>res.json({ok:true,service:"bob-lost-studio",audioRelay:"webrtc"}));
 app.get("/twitch/connect",(req,res)=>{
  const room=String(req.query.room||""),channel=String(req.query.channel||"").trim().toLowerCase().replace(/^#/,"");
  if(!/^[a-zA-Z0-9_-]{4,80}$/.test(room)||!/^[a-z0-9_]{1,25}$/.test(channel))return res.status(400).send("Sala ou canal Twitch inválido.");
