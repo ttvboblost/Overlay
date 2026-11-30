@@ -214,7 +214,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
     }
   });
   navigator.serviceWorker.addEventListener("controllerchange", () => {
-    if (!waitingWorker || reloadingForUpdate) return;
+    if (reloadingForUpdate) return;
     reloadingForUpdate = true;
     window.location.reload();
   });
