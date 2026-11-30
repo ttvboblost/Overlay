@@ -31,7 +31,7 @@ O servidor usa a porta definida em `PORT` (padrão 10000).
 - Câmera VDO.Ninja por link.
 - Imagens e GIFs por URL HTTPS.
 - Widgets externos por iframe, quando o provedor permitir incorporação.
-- Texto simples.\n- Pré-visualização da cena no painel, com reposicionamento por toque/arraste.\n- Edição, exclusão e ordenação das camadas (frente/trás), com limite de 80 elementos.\n- Reconexão automática e retorno visual do estado de salvamento.\n- Validação no servidor de cenas, referências e URLs HTTPS.
+- Texto simples.\n- Pré-visualização da cena no painel, com reposicionamento e redimensionamento por toque/arraste.\n- Edição, exclusão e ordenação das camadas (frente/trás), com limite de 80 elementos.\n- Reconexão automática e retorno visual do estado de salvamento.\n- Câmera VDO.Ninja preservada ao trocar de cena, evitando reiniciar o vídeo desnecessariamente.\n- Heartbeat WebSocket e limite de tamanho de mensagens para conexões mais resilientes.\n- Validação no servidor de cenas, referências e URLs HTTPS.
 - Persistência do estado no Supabase.
 
 ## Limitações e segurança pendentes
