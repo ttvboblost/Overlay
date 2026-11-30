@@ -88,6 +88,12 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
 </style>
 </head>
 <body>
+
+<style>
+#loginScreen{position:fixed;inset:0;z-index:20000;display:grid;place-items:center;padding:22px;background:radial-gradient(ellipse at 50% 0%,#163453 0%,#090d16 58%);font-family:Inter,system-ui,Arial,sans-serif}#loginScreen[hidden]{display:none!important}.login-card{width:min(100%,390px);padding:28px 22px;border:1px solid #2b405b;border-radius:22px;background:#101a29;box-shadow:0 24px 70px #0009}.login-brand{text-align:center;font-size:22px;font-weight:950;letter-spacing:.08em}.login-brand span{color:#46d7e8}.login-sub{text-align:center;color:#91a2bb;font-size:12px;margin:8px 0 24px}.login-card label{display:block;color:#b9c8dc;font-size:12px;margin:13px 0 6px}.login-card input{width:100%;padding:13px;background:#080f1b;border:1px solid #30435e;border-radius:11px;color:#fff;font-size:16px}.login-card button{width:100%;margin-top:16px;padding:13px;border-radius:11px;background:#287de8;color:#fff;font-weight:800}.login-card button.secondary{margin-top:9px;background:#17263a;border:1px solid #30435e}#loginStatus{min-height:36px;margin-top:12px;color:#ffcf79;font-size:12px;line-height:1.45;text-align:center}.login-lock{text-align:center;color:#7488a3;font-size:10px;margin-top:14px}
+</style>
+<section id="loginScreen"><form class="login-card" id="loginForm"><div class="login-brand">BOB LOST <span>STUDIO</span></div><div class="login-sub">Área privada • acesso autorizado</div><label for="loginEmail">E-mail autorizado</label><input id="loginEmail" type="email" autocomplete="username" value="itzbuxa@gmail.com" readonly required><label for="loginPassword">Senha</label><input id="loginPassword" type="password" autocomplete="current-password" placeholder="Digite sua senha" minlength="8" required><button id="loginSubmit" type="submit">ENTRAR</button><button id="loginCreate" class="secondary" type="button">CRIAR MINHA SENHA</button><div id="loginStatus" role="status" aria-live="polite"></div><div class="login-lock">Somente itzbuxa@gmail.com tem permissão para entrar.</div></form></section>
+
 <div id="studio" class="app hidden">
   <header class="top"><div><div class="brand">BOB LOST <span>STUDIO</span></div><div class="status">Central de produção • uma única URL de saída</div></div><div class="top-actions"><div id="connection" class="status">Conectando…</div><button id="openChatDeck" class="secondary" type="button">CHAT / DECK</button></div></header>
   <div id="bootMessage" class="boot-message"><strong>Carregando o BOB LOST STUDIO…</strong>Conectando ao servidor e recuperando suas cenas. O painel aparecerá assim que a sincronização inicial terminar.</div>
@@ -159,13 +165,18 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
 <button id="focusEditor" class="hidden" type="button" aria-hidden="true"></button>
 <div id="output" class="hidden"></div>
 <script>
-(() => {
+(async () => {
   const pathParts = location.pathname.split("/").filter(Boolean);
   const mode = pathParts[0] === "audio" ? "audio" : pathParts[0] === "output" ? "output" : "studio";
   const key = pathParts[1] || "boblost-demo";
-  const adminParam=new URLSearchParams(location.search).get("admin")||"";
   let adminToken="";
-  if(mode==="studio"){try{if(adminParam)localStorage.setItem("bobLostStudioAdmin",adminParam);adminToken=adminParam||localStorage.getItem("bobLostStudioAdmin")||"";}catch{adminToken=adminParam;}}
+  if(mode==="studio"){
+    const loginScreen=document.getElementById("loginScreen"),loginForm=document.getElementById("loginForm"),loginPassword=document.getElementById("loginPassword"),loginStatus=document.getElementById("loginStatus"),loginSubmit=document.getElementById("loginSubmit"),loginCreate=document.getElementById("loginCreate");
+    let createMode=false;
+    loginCreate.onclick=()=>{createMode=!createMode;loginSubmit.textContent=createMode?"CRIAR CONTA":"ENTRAR";loginCreate.textContent=createMode?"VOLTAR AO LOGIN":"CRIAR MINHA SENHA";loginPassword.value="";loginPassword.autocomplete=createMode?"new-password":"current-password";loginStatus.textContent=createMode?"Crie uma senha com pelo menos 8 caracteres.":"Digite sua senha para entrar.";};
+    loginForm.onsubmit=async event=>{event.preventDefault();const password=loginPassword.value;loginSubmit.disabled=true;loginStatus.textContent=createMode?"Criando acesso…":"Verificando acesso…";try{const response=await fetch(createMode?"/api/auth/signup":"/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},credentials:"same-origin",body:JSON.stringify({email:"itzbuxa@gmail.com",password})});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.message||"Não foi possível autenticar.");if(createMode&&data.confirmationRequired){loginStatus.textContent=data.message;return;}if(data.ok){location.replace(location.pathname);return;}throw new Error("Não foi possível concluir o acesso.");}catch(error){loginStatus.textContent=error.message||"Falha de conexão. Tente novamente.";}finally{loginSubmit.disabled=false;}};
+    try{const response=await fetch("/api/auth/session",{cache:"no-store",credentials:"same-origin"});const session=await response.json();if(!response.ok||!session.authenticated){loginScreen.hidden=false;return;}loginScreen.hidden=true;}catch{loginScreen.hidden=false;loginStatus.textContent="Sem conexão com a autenticação. Atualize a página e tente novamente.";return;}
+  }
   const studio = document.getElementById("studio");
   const output = document.getElementById("output");
   const outputCanvas = document.createElement("div");
@@ -549,7 +560,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
   }
 
   async function assetApi(action, extra = {}) {
-    const response = await fetch(syncUrl, { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({action,roomKey:key,adminToken,...extra}) });
+    const response = await fetch("/api/studio-sync", { method:"POST", credentials:"same-origin", headers:{"Content-Type":"application/json"}, body:JSON.stringify({action,roomKey:key,...extra}) });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
       const messages = { asset_limit_reached:"Você atingiu o limite de 100 arquivos nesta sala.", invalid_file:"Formato ou tamanho inválido. Use PNG, JPG, WEBP ou GIF de até 10 MB.", invalid_asset_path:"Este arquivo não pertence a esta sala.", room_not_found:"A sala ainda não foi inicializada. Atualize a biblioteca em instantes." };
@@ -718,7 +729,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
   function connect() {
     if(mode==="studio"&&!adminToken){studio.classList.remove("hidden");const c=document.getElementById("connection");if(c)c.textContent="Acesso administrativo necessário • abra o link seguro do estúdio";return;}
     if (mode === "studio") { studio.classList.remove("hidden"); document.getElementById("connection").textContent = "Conectando ao servidor…"; }
-    ws = new WebSocket(wsProtocol + "//" + location.host + "/ws/" + encodeURIComponent(key) + "?type=" + mode + (mode==="studio"?"&admin="+encodeURIComponent(adminToken):""));
+    ws = new WebSocket(wsProtocol + "//" + location.host + "/ws/" + encodeURIComponent(key) + "?type=" + mode);
     ws.binaryType="arraybuffer";
     ws.addEventListener("open", () => { reconnectDelay = 1000; awaitingInitialState = true; const c = document.getElementById("connection"); if (c) c.textContent = pendingSave ? "Reconectado • sincronizando…" : "Conectado"; const audioStatus=document.getElementById("audioOutputStatus"); if(mode==="audio"&&audioStatus)audioStatus.textContent="Conectado ao servidor seguro. Aguardando o áudio do A01…"; if(mode==="studio")updateMicAudioStatus(); });
     ws.addEventListener("close", () => { const c = document.getElementById("connection"); if (c) c.textContent = "Conexão perdida • reconectando…"; if (mode === "studio" && !state) { const boot = document.getElementById("bootMessage"); boot.classList.remove("hidden"); boot.innerHTML = "<strong>Não foi possível carregar suas cenas.</strong>O painel continua tentando se conectar. Verifique sua internet e aguarde a reconexão automática."; } clearTimeout(reconnectTimer); reconnectTimer = setTimeout(connect, reconnectDelay); reconnectDelay = Math.min(reconnectDelay * 2, 30000); });
@@ -894,7 +905,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
       try{
         if(persist){
           chatStatus.textContent="Salvando link do chat permanentemente…";
-          const response=await fetch(syncUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"save-chat-url",roomKey:key,adminToken,chatUrl:normalized})});
+          const response=await fetch("/api/studio-sync",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"save-chat-url",roomKey:key,chatUrl:normalized})});
           const data=await response.json().catch(()=>({}));
           if(!response.ok||data.ok!==true)throw new Error(data.error||"Não foi possível salvar o link na nuvem.");
         }
