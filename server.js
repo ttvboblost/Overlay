@@ -53,6 +53,19 @@ async function ensureRoomLoaded(key){
  }
  return roomLoads.get(key);
 }
+app.get("/api/state/:key",async(req,res)=>{
+ const key=String(req.params.key||"");
+ res.set("Cache-Control","no-store, no-cache, must-revalidate");
+ res.set("Pragma","no-cache");
+ if(!/^[a-zA-Z0-9_-]{4,80}$/.test(key))return res.status(400).json({error:"invalid_room_key"});
+ try{
+  const state=await ensureRoomLoaded(key);
+  return res.json({state});
+ }catch(error){
+  console.error("Output state endpoint error:",error instanceof Error?error.message:"unknown");
+  return res.status(503).json({error:"state_unavailable"});
+ }
+});
 async function savePersistentState(key,state){
  const data=await callSyncFunction({action:"save",roomKey:key,state});
  if(data.ok!==true)throw new Error("Supabase did not confirm the save");
