@@ -9,6 +9,8 @@ const server = http.createServer(app);
 const wss = new WebSocketServer({ noServer: true });
 const PORT = process.env.PORT || 10000;
 const PUBLIC_DIR = path.join(__dirname, "public");
+const SUPABASE_SYNC_URL = process.env.SUPABASE_SYNC_URL || "https://wxhmdvbsktdtdtzeweru.supabase.co/functions/v1/studio-sync";
+const saveQueues = new Map();
 
 app.disable("x-powered-by");
 app.use(express.static(PUBLIC_DIR, { etag: true, maxAge: "1h" }));
@@ -32,6 +34,34 @@ const defaultState = () => ({
 });
 const rooms = new Map();
 const clients = new Map();
+
+async function loadPersistentState(key) {
+  const response = await fetch(SUPABASE_SYNC_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "load", roomKey: key }),
+    signal: AbortSignal.timeout(8000)
+  });
+  if (!response.ok) throw new Error("Supabase load failed: HTTP " + response.status);
+  const data = await response.json();
+  if (!data.state) throw new Error("Supabase returned no room state");
+  return data.state;
+}
+
+function savePersistentState(key, state) {
+  const previous = saveQueues.get(key) || Promise.resolve();
+  const next = previous.catch(() => {}).then(async () => {
+    const response = await fetch(SUPABASE_SYNC_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "save", roomKey: key, state }),
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!response.ok) throw new Error("Supabase save failed: HTTP " + response.status);
+  }).catch(error => console.error("Persistent save error:", error.message));
+  saveQueues.set(key, next);
+  return next;
+}
 
 function roomFor(key) {
   if (!rooms.has(key)) rooms.set(key, defaultState());
