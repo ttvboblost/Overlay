@@ -85,6 +85,49 @@ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane h2,body.deck-chat-fullscr
 body.deck-chat-fullscreen #chatDeckView #chatDeckButtons{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;align-content:start!important;flex:1 1 auto!important;width:100%!important;height:100%!important;min-height:0!important;gap:6px!important;overflow:auto!important;padding:0!important}
 body.deck-chat-fullscreen #chatDeckView #chatDeckButtons .chatdeck-key{min-height:54px!important;font-size:12px!important}
 body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!important;flex:1 1 auto!important;align-self:stretch!important;width:100%!important;height:100%!important;min-height:0!important;border:0!important;border-radius:6px!important;background:#080b12!important}
+
+/* Workspace principal: chat e prévia sem alterar os mecanismos de saída. */
+.studio-home-workspace{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1.5fr);gap:12px;align-items:stretch}
+.studio-home-workspace>.panel{min-width:0;min-height:0}
+.studio-card-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.studio-card-heading h2{margin:0;font-size:14px;letter-spacing:.04em}
+.studio-card-heading p{margin:3px 0 0;color:var(--muted);font-size:11px}
+.studio-live-dot{font-size:9px;letter-spacing:.08em;color:#4ade80;border:1px solid #236c4b;border-radius:20px;padding:5px 8px}
+.studio-live-preview{position:relative;width:100%;aspect-ratio:20/11;max-height:42dvh;overflow:hidden;border:1px solid var(--line);border-radius:10px;background-color:#05080d;background-image:linear-gradient(45deg,#ffffff0b 25%,transparent 25%),linear-gradient(-45deg,#ffffff0b 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#ffffff0b 75%),linear-gradient(-45deg,transparent 75%,#ffffff0b 75%);background-size:18px 18px;background-position:0 0,0 9px,9px -9px,-9px 0}
+.studio-live-preview.portrait{width:min(100%,220px);aspect-ratio:11/20;margin-inline:auto;max-height:42dvh}
+.studio-preview-layer{position:absolute;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.studio-preview-layer img,.studio-preview-layer iframe{width:100%;height:100%;object-fit:contain;border:0}
+.studio-preview-layer iframe{pointer-events:none}
+.studio-preview-layer>span{display:flex;width:100%;height:100%;align-items:center;justify-content:center;text-align:center;white-space:pre-wrap;overflow:hidden;font-weight:800}
+.studio-preview-camera,.studio-preview-empty{width:100%;height:100%;display:grid;place-items:center;color:#91a2bb;font-size:clamp(9px,1.5vw,14px);text-align:center;background:#101a29}
+.studio-main-chat-pane{width:100%;height:100%;min-height:260px;display:flex;flex-direction:column;gap:7px}
+.studio-main-chat-pane .chatdeck-url{display:flex;flex-wrap:wrap}
+.studio-main-chat-pane .chatdeck-url[hidden]{display:none!important}
+.studio-main-chat-pane .chatdeck-url input{flex:1 1 180px;min-width:0}
+.studio-main-chat-pane iframe{display:block;width:100%;height:100%;min-height:260px;flex:1;border:0;border-radius:9px;background:#080b12}
+.studio-chat-toolbar{display:flex;flex-wrap:wrap;gap:6px}
+.studio-chat-toolbar button{padding:8px 10px;font-size:11px}
+.studio-chat-hint{font-size:10px;line-height:1.35;color:var(--muted);margin:0}
+body.deck-chat-fullscreen #chatDeckView{grid-template-columns:minmax(0,1fr)!important}
+body.deck-chat-fullscreen #chatDeckView .chatdeck-pane{max-width:none}
+body.deck-chat-fullscreen #chatDeckView .deck-mic-control{display:none!important}
+.dashboard-page{min-width:0}
+.panel,.chatdeck-pane{min-width:0}
+button,input,select{min-height:40px}
+@media(max-width:760px){
+ .studio-home-workspace{grid-template-columns:minmax(0,1fr);gap:9px}
+ .studio-main-chat-pane{min-height:44dvh}
+ .studio-main-chat-pane iframe{min-height:38dvh}
+ .studio-live-preview{max-height:32dvh}
+ .studio-live-preview.portrait{max-height:32dvh}
+}
+@media(orientation:landscape) and (max-height:560px){
+ .studio-home-workspace{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr)}
+ .studio-main-chat-pane{min-height:0;height:calc(100dvh - 250px)}
+ .studio-main-chat-pane iframe{min-height:0}
+ .studio-live-preview{max-height:calc(100dvh - 290px)}
+}
+@supports(height:100dvh){html,body{min-height:100dvh}}
 </style>
 </head>
 <body>
@@ -451,7 +494,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
   ["stingerType","stingerDuration","stingerCut","stingerVolume"].forEach(id=>{const el=document.getElementById(id);el?.addEventListener("change",persistSharedSettings);el?.addEventListener("input",()=>{if(id==="stingerVolume")persistSharedSettings();});});
   function playStingerSound(){const cfg=stingerConfig();if(stingerAudioUrl){const a=new Audio(stingerAudioUrl);a.volume=cfg.volume;a.play().catch(()=>{});return;}try{const C=window.AudioContext||window.webkitAudioContext;if(!C)return;const ctx=new C(),osc=ctx.createOscillator(),gain=ctx.createGain();osc.type="sawtooth";osc.frequency.setValueAtTime(620,ctx.currentTime);osc.frequency.exponentialRampToValueAtTime(95,ctx.currentTime+.42);gain.gain.setValueAtTime(.0001,ctx.currentTime);gain.gain.linearRampToValueAtTime(.22*cfg.volume,ctx.currentTime+.025);gain.gain.exponentialRampToValueAtTime(.0001,ctx.currentTime+.48);osc.connect(gain);gain.connect(ctx.destination);osc.start();osc.stop(ctx.currentTime+.5);osc.onended=()=>ctx.close();}catch(e){console.warn("Stinger audio unavailable",e);}}
   function animateStingerOverlay(cfg,imageUrl){const overlay=document.getElementById("sceneTransitionOverlay");if(!overlay)return;overlay.className="";overlay.classList.add("run",cfg.type||"slide");overlay.style.setProperty("--stinger-duration",Math.max(250,Math.min(15000,Number(cfg.duration)||5000))+"ms");const shape=overlay.querySelector(".stinger-shape");if(shape)shape.style.backgroundImage=imageUrl?"url("+JSON.stringify(imageUrl)+")":"";let dyn=document.getElementById("stingerDynamicKeyframes");if(!dyn){dyn=document.createElement("style");dyn.id="stingerDynamicKeyframes";document.head.append(dyn);}const c=Math.max(10,Math.min(90,Number(cfg.cut)||50));dyn.textContent="@keyframes stingerSlide{0%{transform:translateX(-110%)}"+c+"%{transform:translateX(0)}"+(c+2)+"%{transform:translateX(0)}100%{transform:translateX(110%)}}@keyframes stingerWipe{0%{clip-path:inset(0 100% 0 0)}"+c+"%{clip-path:inset(0)}"+(c+2)+"%{clip-path:inset(0)}100%{clip-path:inset(0 0 0 100%)}}"}
-  function runStinger(nextSceneId,commitScene=true){if(sceneTransitionBusy||!nextSceneId||(commitScene&&nextSceneId===state.currentScene))return;sceneTransitionBusy=true;const cfg=stingerConfig();if(commitScene){state.currentScene=nextSceneId;send();renderStudio();}animateStingerOverlay(cfg,cfg.imageUrl);if(commitScene&&ws&&ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type:"transition",nextSceneId,config:cfg,imageUrl:cfg.imageUrl,audioUrl:cfg.audioUrl}));playStingerSound();setTimeout(()=>{const overlay=document.getElementById("sceneTransitionOverlay");if(overlay)overlay.className="";sceneTransitionBusy=false;},cfg.duration+40);}
+  function runStinger(nextSceneId,commitScene=true){if(sceneTransitionBusy||!nextSceneId||(commitScene&&nextSceneId===state.currentScene))return;sceneTransitionBusy=true;const cfg=stingerConfig();if(commitScene){state.currentScene=nextSceneId;send();renderStudio();}if(ws&&ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type:"transition",nextSceneId,config:cfg,imageUrl:cfg.imageUrl,audioUrl:cfg.audioUrl}));/* A transição visual e o áudio são reproduzidos somente nas rotas /output e /audio. O Studio nunca cobre sua própria interface. */setTimeout(()=>{sceneTransitionBusy=false;},650);}
   function switchSceneWithTransition(id){if(sceneTransitionBusy||!state.scenes.some(x=>x.id===id))return;runStinger(id,true);}
   document.getElementById("stingerAudio")?.addEventListener("change",async e=>{const file=e.target.files?.[0];if(!file)return;const status=document.getElementById("stingerStatus"),input=e.target;try{if(!["audio/mpeg","audio/wav","audio/ogg","audio/mp4","audio/x-wav","audio/x-m4a","audio/aac","audio/webm"].includes(file.type)&&!/\.(mp3|wav|ogg|m4a|aac|webm)$/i.test(file.name))throw new Error("Use MP3, WAV, OGG, M4A, AAC ou WEBM.");if(file.size>10*1024*1024)throw new Error("O áudio deve ter até 10 MB.");status.textContent="Enviando áudio para a nuvem…";input.disabled=true;stingerAudioUrl=await uploadStingerAsset(file);persistSharedSettings();status.textContent="Áudio salvo na nuvem e sincronizado: "+file.name;}catch(err){status.textContent="Falha ao enviar áudio: "+err.message;alert(err.message);}finally{input.disabled=false;input.value="";}});
   document.getElementById("stingerImage")?.addEventListener("change",async e=>{
@@ -462,6 +505,26 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
     finally{input.disabled=false;input.value="";}
   });
   document.getElementById("testStinger")?.addEventListener("click",()=>runStinger(state.currentScene,false));
+  function renderStudioPreview(){
+    const stage=document.getElementById("studioLivePreview"),label=document.getElementById("studioPreviewLabel");
+    if(!stage||!state)return;
+    const scene=state.scenes.find(item=>String(item.id)===String(state.currentScene));
+    stage.replaceChildren();
+    if(!scene){if(label)label.textContent="Crie ou selecione uma cena para visualizar.";return;}
+    if(label)label.textContent="PRÉVIA • "+scene.name+" • "+(scene.orientation==="portrait"?"VERTICAL":"HORIZONTAL");
+    stage.classList.toggle("portrait",scene.orientation==="portrait");
+    const layers=state.layers.filter(layer=>String(layer.sceneId)===String(scene.id)&&layer.visible!==false);
+    if(!layers.length){const empty=document.createElement("div");empty.className="studio-preview-empty";empty.textContent="Esta cena ainda não tem elementos.";stage.append(empty);return;}
+    layers.forEach(layer=>{
+      const item=document.createElement("div");item.className="studio-preview-layer";item.style.left=Number(layer.x||0)+"%";item.style.top=Number(layer.y||0)+"%";item.style.width=Number(layer.width||30)+"%";item.style.height=Number(layer.height||20)+"%";
+      if(layer.type==="image"&&validImageSource(layer.src)){const img=document.createElement("img");img.src=layer.src;img.alt="";img.loading="lazy";img.decoding="async";item.append(img);}
+      else if(layer.type==="iframe"&&validHttps(layer.src)){const frame=document.createElement("iframe");frame.src=layer.src;frame.title="Prévia do widget";frame.loading="lazy";frame.referrerPolicy="strict-origin-when-cross-origin";frame.sandbox="allow-scripts allow-same-origin allow-forms allow-popups";item.append(frame);}
+      else if(layer.type==="text"){const text=document.createElement("span");text.textContent=layer.text||"";text.style.color=layer.color||"#fff";text.style.fontSize="clamp(8px,2.5vw,28px)";item.append(text);}
+      else if(layer.type==="camera"){const camera=document.createElement("div");camera.className="studio-preview-camera";camera.textContent="CÂMERA • FONTE EXTERNA";item.append(camera);}
+      stage.append(item);
+    });
+  }
+
   function renderStudio() {
     if(state.scenes.length&&!state.scenes.some(scene=>scene.id===state.currentScene)){state.currentScene=state.scenes[0].id;send();}
     applySharedSettings();
@@ -539,6 +602,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
       remove.onclick = () => { state.layers = state.layers.filter(x => x.id !== layer.id); if (selectedLayerId === layer.id) selectedLayerId = null; send(); renderStudio(); };
       actions.append(up,down,edit,remove); item.appendChild(actions); layers.appendChild(item);
     });
+    renderStudioPreview();
   }
 
   async function createLiveClip(){
@@ -891,6 +955,16 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
     const overviewGrid=document.createElement("div");overviewGrid.className="dashboard-overview";
     [["scenes","🎬 Cenas","Criar, renomear, duplicar e editar cenas."],["overlays","▧ Overlays","Gerenciar imagens, GIFs, widgets, textos e câmera."],["audio","🎙 Áudio","Configurar a entrada e acompanhar a captura."],["links","🔗 Links","Copiar os links de vídeo e áudio."],["deck","▦ Deck + Chat","Abrir atalhos e chat ao vivo."],["settings","⚙ Configurações","Ver conexão e sincronização."]].forEach(([id,title,desc])=>{const b=document.createElement("button");b.className="dashboard-shortcut";b.innerHTML="<strong>"+title+"</strong><span>"+desc+"</span>";b.addEventListener("click",()=>navigateDashboard(id));overviewGrid.appendChild(b);});
     pages.overview.appendChild(overviewGrid);
+    const homeWorkspace=document.createElement("div");homeWorkspace.className="studio-home-workspace";
+    const previewPanel=document.createElement("section");previewPanel.className="panel studio-live-preview-card";previewPanel.innerHTML='<div class="studio-card-heading"><div><h2>PRÉVIA DA CENA ATIVA</h2><p id="studioPreviewLabel">Aguardando cenas…</p></div><span class="studio-live-dot">AO VIVO</span></div><div id="studioLivePreview" class="studio-live-preview"></div>';
+    const mainChatPane=chatDeckView.querySelectorAll(".chatdeck-pane")[1];
+    const chatCard=document.createElement("section");chatCard.className="panel studio-main-chat-card";const chatHeading=document.createElement("div");chatHeading.className="studio-card-heading";chatHeading.innerHTML='<div><h2>CHAT AO VIVO</h2><p>Leitura do chat da transmissão</p></div>';
+    if(mainChatPane){mainChatPane.classList.add("studio-main-chat-pane");const chatTitle=mainChatPane.querySelector("h2");if(chatTitle)chatTitle.remove();chatHeading.appendChild(mainChatPane.querySelector("#chatDeckStatus")||document.createElement("span"));chatCard.append(chatHeading,mainChatPane);}
+    homeWorkspace.append(previewPanel,chatCard);pages.overview.appendChild(homeWorkspace);
+    if(mainChatPane){
+      const chatUrlRow=mainChatPane.querySelector(".chatdeck-url");if(chatUrlRow){chatUrlRow.hidden=true;const controls=document.createElement("div");controls.className="studio-chat-toolbar";controls.innerHTML='<button type="button" class="secondary" data-chat-action="edit">Editar URL</button><button type="button" class="secondary" data-chat-action="reload">Recarregar</button><button type="button" class="secondary" data-chat-action="open">Abrir externamente</button>';chatUrlRow.insertAdjacentElement("beforebegin",controls);controls.addEventListener("click",event=>{const action=event.target.closest("button")?.dataset.chatAction;if(action==="edit"){chatUrlRow.hidden=!chatUrlRow.hidden;chatUrlRow.querySelector("input")?.focus();}if(action==="reload"){const frame=mainChatPane.querySelector("iframe");if(frame&&frame.src)frame.src=frame.src;}if(action==="open"){const value=mainChatPane.querySelector("input")?.value||mainChatPane.querySelector("iframe")?.src;if(value)window.open(value,"_blank","noopener,noreferrer");}});}
+      const chatHint=document.createElement("p");chatHint.className="studio-chat-hint";chatHint.textContent="Se o widget não aparecer, confirme a URL no Streamlabs. Por segurança, o navegador não permite verificar o HTTP ou o conteúdo interno do iframe.";mainChatPane.appendChild(chatHint);
+    }
     const navItems=[["overview","⌂ Início"],["scenes","🎬 Cenas"],["overlays","▧ Overlays"],["audio","🎙 Áudio"],["links","🔗 Links"],["deck","▦ Deck + Chat"],["settings","⚙ Ajustes"]];
     function navigateDashboard(id){if(!pages[id])return;const wasDeck=chatDeckView.classList.contains("active");if(id==="deck"&&!wasDeck)history.pushState({bobLostDeckGuard:true},"",location.href);if(id!=="deck"&&wasDeck)deckBackPressedAt=0;Object.entries(pages).forEach(([key,page])=>page.classList.toggle("hidden",key!==id));dashboardNav.querySelectorAll("button").forEach(button=>button.classList.toggle("active",button.dataset.page===id));chatDeckView.classList.toggle("active",id==="deck");document.body.classList.toggle("deck-chat-fullscreen",id==="deck");document.getElementById("openChatDeck").textContent=id==="deck"?"VOLTAR AO STUDIO":"CHAT / DECK";if(id==="deck")renderChatDeck();if(id==="audio")refreshMicrophoneDevices();}
     navItems.forEach(([id,label])=>{const b=document.createElement("button");b.type="button";b.textContent=label;b.dataset.page=id;b.className=id==="overview"?"active":"";b.addEventListener("click",()=>navigateDashboard(id));dashboardNav.appendChild(b);});
@@ -901,14 +975,14 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
     pages.scenes.appendChild(scenePanel);pages.scenes.appendChild(previewCardPanel);pages.scenes.appendChild(addLayerPanel);
     pages.overlays.append(nativeCameraPanel,libraryPanel,layersPanel);
     const audioControl=document.querySelector("#chatDeckView .audio-control");
-    const chatConfigRow=document.querySelector("#chatDeckView .chatdeck-url");
+    const chatConfigRow=document.querySelector(".studio-main-chat-pane .chatdeck-url");
     const chatConfigStatus=document.getElementById("chatDeckStatus");
     pages.settings.appendChild(deckPanel);
     if(audioControl){pages.audio.appendChild(audioControl);const gain=document.createElement("div");gain.className="audio-device";gain.innerHTML='<label for="micGain" style="font-size:10px;color:#91a2bb">GANHO DO MICROFONE <span id="micGainValue">100%</span></label><input id="micGain" type="range" min="50" max="200" step="5" value="100" style="padding:0;height:20px"><p class="small">Ajuste o nível enviado ao Streamlabs. Mantenha o medidor na faixa NÍVEL BOM e evite PICO / CLIP.</p>';audioControl.appendChild(gain);const slider=gain.querySelector("#micGain");slider.value=String(Math.round(micInputGain*100));slider.oninput=()=>{micInputGain=Number(slider.value)/100;localStorage.setItem("bobLostMicGain",String(micInputGain));document.getElementById("micGainValue").textContent=slider.value+"%";const deck=document.getElementById("deckMicGain");if(deck)deck.value=slider.value;const deckValue=document.getElementById("deckMicGainValue");if(deckValue)deckValue.textContent=slider.value+"%";};}
     const deckPane=document.querySelector("#chatDeckView .chatdeck-pane");
     const deckMicPanel=document.createElement("section");deckMicPanel.className="deck-mic-control";deckMicPanel.style.cssText="flex:0 0 auto;display:grid;gap:5px;padding:7px;border:1px solid #26364e;border-radius:9px;background:#101b2b";
     deckMicPanel.innerHTML='<strong style="font-size:10px;color:#9eb3cc">MICROFONE • V8 / BM800</strong><select id="deckMicDevice" aria-label="Conexão do microfone" style="padding:7px;font-size:10px"></select><div style="display:grid;grid-template-columns:1fr 1fr;gap:5px"><button id="deckMicRefresh" class="secondary" type="button" style="padding:7px 3px;font-size:10px">ATUALIZAR</button><button id="deckMicConnect" type="button" style="padding:7px 3px;font-size:10px">CONECTAR MIC</button><button id="deckMicMute" class="secondary" type="button" style="grid-column:1/-1;padding:8px;font-size:10px" disabled>MUTAR MIC</button></div><label style="font-size:9px;color:#91a2bb" for="deckMicGain">GANHO DO MICROFONE <span id="deckMicGainValue">100%</span></label><input id="deckMicGain" type="range" min="50" max="200" step="5" value="100" style="padding:0;height:18px"><div class="audio-meter"><span id="deckMicMeter"></span></div><p id="deckMicLevelText" style="margin:0;font-size:9px;color:#91a2bb">SEM SINAL • conecte o microfone</p><p id="deckMicStatus" style="margin:0;font-size:9px;color:#91a2bb;line-height:1.3">Microfone desconectado.</p><button id="deckBackDashboard" class="secondary" type="button" style="padding:8px;font-size:10px">⌂ VOLTAR AO DASHBOARD</button>';
-    if(deckPane)deckPane.appendChild(deckMicPanel);
+    if(deckPane)pages.audio.appendChild(deckMicPanel);
     const deckMicDevice=document.getElementById("deckMicDevice"),mainMicDevice=document.getElementById("micDevice"),mainMicStart=document.getElementById("micStart"),mainMicMute=document.getElementById("micMute");const deckMicGain=document.getElementById("deckMicGain");if(deckMicGain){deckMicGain.value=String(Math.round(micInputGain*100));deckMicGain.oninput=()=>{micInputGain=Number(deckMicGain.value)/100;localStorage.setItem("bobLostMicGain",String(micInputGain));const v=document.getElementById("deckMicGainValue");if(v)v.textContent=deckMicGain.value+"%";const main=document.getElementById("micGain");if(main)main.value=deckMicGain.value;const mainV=document.getElementById("micGainValue");if(mainV)mainV.textContent=deckMicGain.value+"%";};}
     function syncDeckMicDevices(){if(!deckMicDevice||!mainMicDevice)return;deckMicDevice.replaceChildren(...Array.from(mainMicDevice.options).map(option=>new Option(option.textContent,option.value)));deckMicDevice.value=mainMicDevice.value;}
     function syncDeckMicStatus(){const status=document.getElementById("deckMicStatus"),mute=document.getElementById("deckMicMute"),connect=document.getElementById("deckMicConnect");if(status)status.textContent=document.getElementById("micStatus")?.textContent||"Microfone desconectado.";if(mute){mute.disabled=mainMicMute?.disabled??true;mute.textContent=mainMicMute?.textContent==="ATIVAR MIC"?"ATIVAR MIC":"MUTAR MIC";}if(connect)connect.textContent=mainMicStart?.textContent?.includes("ATIVA")?"LIGAÇÃO ATIVA":"CONECTAR MIC";}
