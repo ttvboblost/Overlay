@@ -14,7 +14,8 @@ self.addEventListener("install", event => {
       if (!response.ok) throw new Error("Falha ao atualizar " + url);
       await cache.put(url, response);
     }));
-    // Na primeira instalação ativa imediatamente; nas atualizações aguarda o usuário tocar em ATUALIZAR.\n    if (!self.registration.active) await self.skipWaiting();
+    // Na primeira instalação ativa imediatamente; nas atualizações aguarda o usuário tocar em ATUALIZAR.
+    if (!self.registration.active) await self.skipWaiting();
   })());
 });
 
