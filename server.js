@@ -40,13 +40,37 @@ async function savePersistentState(key,state){
  if(data.ok!==true)throw new Error("Supabase did not confirm the save");
 }
 function sanitizeState(incoming){
- return {
-  currentScene:String(incoming.currentScene||"inicio").slice(0,40),
-  scenes:incoming.scenes.slice(0,20).map((s,i)=>({id:String(s?.id||"scene-"+i).slice(0,40),name:String(s?.name||"Cena").slice(0,40)})),
-  cameraUrl:typeof incoming.cameraUrl==="string"?incoming.cameraUrl.slice(0,2048):"",
-  layers:incoming.layers.slice(0,80).map((l,i)=>({id:String(l?.id||"layer-"+i).slice(0,50),type:["image","iframe","text"].includes(l?.type)?l.type:"image",sceneId:String(l?.sceneId||"inicio").slice(0,40),src:typeof l?.src==="string"?l.src.slice(0,2048):"",text:typeof l?.text==="string"?l.text.slice(0,500):"",x:Math.max(0,Math.min(100,Number(l?.x)||0)),y:Math.max(0,Math.min(100,Number(l?.y)||0)),width:Math.max(5,Math.min(100,Number(l?.width)||30)),height:Math.max(5,Math.min(100,Number(l?.height)||20))})),
-  updatedAt:Date.now()
+ const rawScenes=Array.isArray(incoming.scenes)?incoming.scenes.slice(0,20):[];
+ const seenScenes=new Set();
+ const scenes=rawScenes.map((scene,index)=>{
+  let id=String(scene?.id||"scene-"+index).slice(0,40);
+  if(seenScenes.has(id))id=(id.slice(0,30)+"-"+index).slice(0,40);
+  seenScenes.add(id);
+  return {id,name:String(scene?.name||"Cena").trim().slice(0,40)||"Cena"};
+ });
+ if(scenes.length===0)scenes.push({id:"inicio",name:"Início"});
+ const sceneIds=new Set(scenes.map(scene=>scene.id));
+ const requestedScene=String(incoming.currentScene||"");
+ const currentScene=sceneIds.has(requestedScene)?requestedScene:scenes[0].id;
+ const safeHttps=value=>{
+  if(typeof value!=="string"||!value.trim())return "";
+  try{const url=new URL(value);return url.protocol==="https:"?value.slice(0,2048):"";}catch{return "";}
  };
+ const cameraUrl=safeHttps(incoming.cameraUrl);
+ const seenLayers=new Set();
+ const layers=(Array.isArray(incoming.layers)?incoming.layers.slice(0,80):[]).map((layer,index)=>{
+  let id=String(layer?.id||"layer-"+index).slice(0,50);
+  if(seenLayers.has(id))id=(id.slice(0,38)+"-"+index).slice(0,50);
+  seenLayers.add(id);
+  const type=["image","iframe","text"].includes(layer?.type)?layer.type:"image";
+  const sceneId=sceneIds.has(String(layer?.sceneId||""))?String(layer.sceneId):currentScene;
+  const src=type==="text"?"":safeHttps(layer?.src);
+  const text=typeof layer?.text==="string"?layer.text.slice(0,500):"";
+  if(type!=="text"&&!src)return null;
+  if(type==="text"&&!text.trim())return null;
+  return {id,type,sceneId,src,text,x:Math.max(0,Math.min(100,Number(layer?.x)||0)),y:Math.max(0,Math.min(100,Number(layer?.y)||0)),width:Math.max(5,Math.min(100,Number(layer?.width)||30)),height:Math.max(5,Math.min(100,Number(layer?.height)||20))};
+ }).filter(Boolean);
+ return {currentScene,scenes,cameraUrl,layers,updatedAt:Date.now()};
 }
 function send(ws,payload){if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify(payload));}
 function broadcast(key){const state=rooms.get(key);if(state)for(const client of clients.get(key)||[])send(client,{type:"state",state});}
