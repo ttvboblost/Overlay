@@ -12,7 +12,7 @@ const SUPABASE_SYNC_URL=process.env.SUPABASE_SYNC_URL||"https://wxhmdvbsktdtdtze
 app.disable("x-powered-by");
 app.use(express.static(PUBLIC_DIR,{etag:true,maxAge:"1h"}));
 app.get("/health",(_req,res)=>res.json({ok:true,service:"bob-lost-studio",audioRelay:"pcm16-websocket-24000"}));
-const CLIP_API_BASE="https://bob-lost-clip.onrender.com/api/clips/create";
+const CLIP_API_BASE="https://bob-lost-clip.onrender.com/api/clips/streamelements";
 app.get("/api/clip/status",(_req,res)=>res.set("Cache-Control","no-store").json({configured:Boolean(process.env.BOB_LOST_CLIPS_API_KEY)}));
 app.post("/api/clip",async(_req,res)=>{
  res.set("Cache-Control","no-store");
@@ -23,7 +23,7 @@ app.post("/api/clip",async(_req,res)=>{
   const response=await fetch(url,{method:"GET",headers:{"Accept":"text/plain"},signal:AbortSignal.timeout(20000),cache:"no-store"});
   const message=(await response.text()).slice(0,2000);
   const match=message.match(/https?:\/\/clips\.twitch\.tv\/[A-Za-z0-9_-]+/i);
-  const ok=response.ok&&Boolean(match);
+  const ok=response.ok&&Boolean(match)&&/clip criado com sucesso/i.test(message);
   return res.status(ok?200:502).json({ok,clipUrl:match?.[0]||null,message:message||"A API não retornou uma resposta."});
  }catch(error){
   console.error("Bob Lost Clips integration error:",error instanceof Error?error.message:"unknown");
