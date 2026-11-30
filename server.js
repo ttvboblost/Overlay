@@ -86,8 +86,8 @@ function sanitizeState(incoming){
  const rawScenes=Array.isArray(incoming.scenes)?incoming.scenes.slice(0,20):[];
  const seenScenes=new Set();
  const scenes=rawScenes.map((scene,index)=>{
-  let id=String(scene?.id||"scene-"+index).slice(0,40);
-  if(seenScenes.has(id))id=(id.slice(0,30)+"-"+index).slice(0,40);
+  let id=String(scene?.id||"scene-"+index).slice(0,64);
+  if(seenScenes.has(id))id=(id.slice(0,54)+"-"+index).slice(0,64);
   seenScenes.add(id);
   return {id,name:String(scene?.name||"Cena").trim().slice(0,40)||"Cena",orientation:scene?.orientation==="portrait"?"portrait":"landscape",defaultLayers:Array.isArray(scene?.defaultLayers)?scene.defaultLayers.slice(0,80):undefined};
  });
