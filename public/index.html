@@ -935,7 +935,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
     const closeLayerDrawer=()=>document.getElementById("layerDrawer").classList.add("hidden");
     document.getElementById("closeLayerDrawer").onclick=closeLayerDrawer;
     document.getElementById("dismissLayerDrawer").onclick=closeLayerDrawer;
-    document.querySelectorAll("[data-layer-action]").forEach(button=>button.addEventListener("click",()=>{
+    document.querySelectorAll("[data-layer-action]").forEach(button=>button.addEventListener("click",async()=>{
       const action=button.dataset.layerAction;closeLayerDrawer();
       if(action==="asset"){document.getElementById("assetFile").click();return;}
       if(action==="camera"){
