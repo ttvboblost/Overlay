@@ -14,7 +14,7 @@ app.use(express.static(PUBLIC_DIR,{etag:true,maxAge:"1h"}));
 app.get("/health",(_req,res)=>res.json({ok:true,service:"bob-lost-studio"}));
 app.get(["/studio/:key","/output/:key"],(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"index.html")));
 app.get("/",(_req,res)=>res.redirect("/studio/boblost-demo"));
-const defaultState=()=>({currentScene:"inicio",scenes:[{id:"inicio",name:"Início"},{id:"chat",name:"Chat"},{id:"gameplay",name:"Gameplay"},{id:"fim",name:"Encerramento"}],cameraUrl:"",layers:[],updatedAt:Date.now()});
+const defaultState=()=>({currentScene:"cena-1",scenes:[{id:"cena-1",name:"Cena 1"}],deck:[],cameraUrl:"",layers:[],updatedAt:Date.now()});
 const rooms=new Map(),clients=new Map(),roomLoads=new Map(),updateQueues=new Map();
 async function callSyncFunction(payload){
  const response=await fetch(SUPABASE_SYNC_URL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),signal:AbortSignal.timeout(10000)});
@@ -70,7 +70,9 @@ function sanitizeState(incoming){
   if(type==="text"&&!text.trim())return null;
   return {id,type,sceneId,src,text,x:Math.max(0,Math.min(100,Number(layer?.x)||0)),y:Math.max(0,Math.min(100,Number(layer?.y)||0)),width:Math.max(5,Math.min(100,Number(layer?.width)||30)),height:Math.max(5,Math.min(100,Number(layer?.height)||20))};
  }).filter(Boolean);
- return {currentScene,scenes,cameraUrl,layers,updatedAt:Date.now()};
+ const rawDeck=Array.isArray(incoming.deck)?incoming.deck:[];
+ const deck=[...new Set(rawDeck.map(id=>String(id)).filter(id=>sceneIds.has(id)))].slice(0,20);
+ return {currentScene,scenes,deck,cameraUrl,layers,updatedAt:Date.now()};
 }
 function send(ws,payload){if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify(payload));}
 function broadcast(key){const state=rooms.get(key);if(state)for(const client of clients.get(key)||[])send(client,{type:"state",state});}
