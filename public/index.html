@@ -53,6 +53,7 @@
   const key = pathParts[1] || "boblost-demo";
   const studio = document.getElementById("studio");
   const output = document.getElementById("output");
+  if (mode === "output") { document.documentElement.style.background = "transparent"; document.body.style.background = "transparent"; }
   const wsProtocol = location.protocol === "https:" ? "wss:" : "ws:";
   let ws = null;
   let state = null;
