@@ -1186,7 +1186,7 @@ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2)>h2{
     outputCanvas.style.height=(portrait?2000:1100)+"px";
     fitOutputCanvas();
     const signature=JSON.stringify({currentScene:sceneId,orientation:scene?.orientation,layers:sceneLayers});
-    if(signature===lastOutputSignature)return;
+    if(signature===lastOutputSignature&&outputCanvas.childElementCount===sceneLayers.length)return;
     lastOutputSignature=signature;
     outputCanvas.replaceChildren();
     sceneLayers.forEach(layer=>{
@@ -1273,7 +1273,10 @@ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2)>h2{
       if(!next||!Array.isArray(next.scenes)||!Array.isArray(next.layers))return;
       const currentSignature=state?JSON.stringify(state):"";
       const nextSignature=JSON.stringify(next);
-      if(nextSignature!==currentSignature){
+      const active=next.scenes.find(item=>String(item.id)===String(next.currentScene));
+      const expectedLayers=active?(next.layers||[]).filter(layer=>String(layer.sceneId)===String(active.id)&&layer.visible!==false&&layer.type!=="camera").length:0;
+      const canvasIncomplete=outputCanvas.childElementCount!==expectedLayers;
+      if(nextSignature!==currentSignature||canvasIncomplete){
         state=next;
         lastOutputSignature="";
         preloadOutputAssets(state);
