@@ -408,6 +408,44 @@ body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane #deckBackDashboard{di
  body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .mixer-level-text{grid-column:2!important;grid-row:4!important;align-self:end!important}
  body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .mixer-status-text{grid-column:1/-1!important;grid-row:5!important}
 }
+
+/* Compactação de títulos e cabeçalho para telas pequenas (Galaxy A01 / Moto G42) */
+body.deck-chat-fullscreen #chatDeckView .studio-workspace-topbar{
+  height:28px!important;min-height:28px!important;max-height:28px!important;
+  padding:0 7px!important;margin:0!important;border-radius:5px!important;
+}
+body.deck-chat-fullscreen #chatDeckView .workspace-brand{
+  font-size:14px!important;line-height:1!important;gap:5px!important;
+}
+body.deck-chat-fullscreen #chatDeckView .workspace-crown{font-size:17px!important;line-height:1!important}
+body.deck-chat-fullscreen #chatDeckView .chatdeck-pane{
+  padding:4px!important;gap:2px!important;border-radius:6px!important;
+}
+body.deck-chat-fullscreen #chatDeckView .chatdeck-pane>h2{
+  display:block!important;flex:0 0 14px!important;height:14px!important;
+  min-height:14px!important;max-height:14px!important;
+  margin:0 0 2px!important;padding:0 2px!important;
+  font-size:10px!important;line-height:14px!important;font-weight:750!important;
+  letter-spacing:0!important;white-space:nowrap!important;overflow:hidden!important;
+}
+body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane>h2,
+body.deck-chat-fullscreen #chatDeckView .studio-preview-pane>h2,
+body.deck-chat-fullscreen #chatDeckView .studio-main-chat-pane>h2,
+body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2)>h2{
+  flex-basis:14px!important;height:14px!important;line-height:14px!important;
+}
+@media(max-width:900px){
+ body.deck-chat-fullscreen #chatDeckView .studio-workspace-topbar{height:25px!important;min-height:25px!important;max-height:25px!important}
+ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane>h2{font-size:9px!important;flex-basis:12px!important;height:12px!important;min-height:12px!important;max-height:12px!important;line-height:12px!important;margin-bottom:1px!important}
+}
+@media(max-height:520px) and (orientation:landscape){
+ body.deck-chat-fullscreen #chatDeckView{grid-template-rows:25px minmax(0,1fr) minmax(0,.82fr)!important}
+ body.deck-chat-fullscreen #chatDeckView .studio-workspace-topbar{height:25px!important;min-height:25px!important;max-height:25px!important}
+}
+@media(orientation:portrait){
+ body.deck-chat-fullscreen #chatDeckView{grid-template-rows:25px minmax(240px,43dvh) minmax(170px,34dvh) minmax(170px,32dvh)!important}
+ body.deck-chat-fullscreen #chatDeckView .studio-workspace-topbar{height:25px!important;min-height:25px!important;max-height:25px!important}
+}
 </style>
 </head>
 <body>
@@ -479,7 +517,7 @@ body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane #deckBackDashboard{di
       <p class="small">As configurações são persistidas no Supabase. O estado é carregado ao abrir o painel ou a URL de saída e salvo automaticamente após cada alteração.</p>
     </section>
   </div>
-  <section id="chatDeckView" class="chatdeck-view" aria-label="Chat e Deck"><div class="chatdeck-pane"><h2>DECK • 40%</h2><div id="chatDeckButtons" class="chatdeck-buttons"></div><section class="audio-control"><h3>ÁUDIO • BM800 / V8</h3><div class="audio-call-mode">MODO LIGAÇÃO • voz em tempo real</div><div class="audio-device"><select id="micDevice" aria-label="Entrada de áudio"><option value="">Selecione a entrada de áudio</option></select><button id="refreshMicDevices" type="button" class="secondary">ATUALIZAR ENTRADAS</button></div><div class="audio-actions"><button id="micStart" type="button">📞 INICIAR LIGAÇÃO</button><button id="micMute" class="secondary" type="button" disabled>MUTAR</button><button id="micStop" class="secondary" type="button" disabled>DESCONECTAR</button></div><div class="audio-meter"><span id="micMeter"></span></div><p id="micStatus" class="chatdeck-note">A01: o áudio da V8 entra no Speakerphone por cabo; o BOB LOST STUDIO envia o sinal pelo servidor seguro até o Streamlabs no G42.</p></section></div><div class="chatdeck-pane"><h2>CHAT AO VIVO • 60%</h2><div class="chatdeck-url"><input id="streamlabsChatUrl" type="url" inputmode="url" autocomplete="off" placeholder="Cole aqui o link do chat Streamlabs"><button id="saveStreamlabsChat" type="button">ABRIR</button></div><iframe id="streamlabsChatFrame" title="Chat Streamlabs" loading="eager" allow="autoplay; fullscreen; clipboard-write" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe><p id="chatDeckStatus" class="chatdeck-note">Cole o link do widget do Streamlabs para exibir o chat aqui.</p></div></section>
+  <section id="chatDeckView" class="chatdeck-view" aria-label="Chat e Deck"><div class="chatdeck-pane"><h2>DECK • 40%</h2><div id="chatDeckButtons" class="chatdeck-buttons"></div><section class="audio-control"><h3>ÁUDIO • BM800 / V8</h3><div class="audio-call-mode">MODO LIGAÇÃO • voz em tempo real</div><div class="audio-device"><select id="micDevice" aria-label="Entrada de áudio"><option value="">Selecione a entrada de áudio</option></select><button id="refreshMicDevices" type="button" class="secondary">ATUALIZAR ENTRADAS</button></div><div class="audio-actions"><button id="micStart" type="button">📞 INICIAR LIGAÇÃO</button><button id="micMute" class="secondary" type="button" disabled>MUTAR</button><button id="micStop" class="secondary" type="button" disabled>DESCONECTAR</button></div><div class="audio-meter"><span id="micMeter"></span></div><p id="micStatus" class="chatdeck-note">A01: o áudio da V8 entra no Speakerphone por cabo; o BOB LOST STUDIO envia o sinal pelo servidor seguro até o Streamlabs no G42.</p></section></div><div class="chatdeck-pane"><h2>CHAT AO VIVO</h2><div class="chatdeck-url"><input id="streamlabsChatUrl" type="url" inputmode="url" autocomplete="off" placeholder="Cole aqui o link do chat Streamlabs"><button id="saveStreamlabsChat" type="button">ABRIR</button></div><iframe id="streamlabsChatFrame" title="Chat Streamlabs" loading="eager" allow="autoplay; fullscreen; clipboard-write" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe><p id="chatDeckStatus" class="chatdeck-note">Cole o link do widget do Streamlabs para exibir o chat aqui.</p></div></section>
 </div>
 <button id="focusEditor" class="hidden" type="button" aria-hidden="true"></button>
 <div id="output" class="hidden"></div>
