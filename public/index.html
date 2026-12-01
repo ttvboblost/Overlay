@@ -604,18 +604,18 @@ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2)>h2{
   if (mode === "output" || mode === "audio") { document.documentElement.classList.add("output-mode"); document.body.classList.add("output-mode"); document.documentElement.style.cssText += ";background:transparent!important"; document.body.style.cssText += ";background:transparent!important;margin:0;padding:0;overflow:hidden"; output.style.cssText += ";display:block!important;visibility:visible!important;background:transparent!important"; output.appendChild(outputCanvas); }
   function fitOutputCanvas() {
     if ((mode !== "output" && mode !== "audio") || !outputCanvas) return;
-    const width = Math.max(1, Math.round(window.innerWidth || document.documentElement.clientWidth || 1));
-    const height = Math.max(1, Math.round(window.innerHeight || document.documentElement.clientHeight || 1));
+    // Mede a área efetiva do elemento de saída, não apenas a janela do navegador.
+    // Em Browser Sources móveis, o viewport interno pode mudar sem window.innerWidth
+    // refletir imediatamente o novo tamanho.
+    const bounds = output.getBoundingClientRect();
+    const width = Math.max(1, Math.round(bounds.width || document.documentElement.clientWidth || window.innerWidth || 1));
+    const height = Math.max(1, Math.round(bounds.height || document.documentElement.clientHeight || window.innerHeight || 1));
     const scene = mode === "output" && state?.scenes?.find(item => String(item.id) === String(state.currentScene));
     const portrait = scene?.orientation === "portrait";
     const baseWidth = portrait ? 1080 : 1920;
     const baseHeight = portrait ? 1920 : 1080;
-    // Encaixa a cena inteira no viewport real da Browser Source. O max() anterior
-    // ampliava quando o viewport era mais largo que 16:9 e cortava topo/rodapé.
-    // Mantém a largura preenchida e amplia a altura para cobrir a área vertical.
+    // Mantém a proporção original e dimensiona a composição para cobrir a área real.
     const scale = Math.max(width / baseWidth, height / baseHeight);
-    output.style.width = width + "px";
-    output.style.height = height + "px";
     outputCanvas.style.width = baseWidth + "px";
     outputCanvas.style.height = baseHeight + "px";
     outputCanvas.style.left = "50%";
@@ -628,6 +628,11 @@ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2)>h2{
     fitOutputCanvas();
     window.addEventListener("resize", fitOutputCanvas, {passive:true});
     window.addEventListener("orientationchange", fitOutputCanvas, {passive:true});
+    if (window.visualViewport) window.visualViewport.addEventListener("resize", fitOutputCanvas, {passive:true});
+    if ("ResizeObserver" in window) {
+      const outputSizeObserver = new ResizeObserver(() => fitOutputCanvas());
+      outputSizeObserver.observe(output);
+    }
   }
   const wsProtocol = location.protocol === "https:" ? "wss:" : "ws:";
   let ws = null;
