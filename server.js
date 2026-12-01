@@ -42,7 +42,7 @@ app.post("/api/clip",async(req,res)=>{
  }finally{clipInFlight.delete(ip);}
 });
 app.get("/studio/:key",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"index.html")));
-app.get(["/output/:key","/audio/:key"],(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"index.html")));
+app.get(["/output/:key","/audio/:key"],(req,res)=>{console.log("[OUTPUT] page requested",req.path);res.set("Cache-Control","no-store");res.sendFile(path.join(PUBLIC_DIR,"index.html"));});
 app.get("/",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"index.html")));
 const defaultState=()=>({currentScene:null,scenes:[],deck:[],cameraUrl:"",layers:[],settings:{stinger:{type:"slide",duration:5000,cut:50,volume:.7,imageUrl:"",audioUrl:""},chatUrl:""},updatedAt:Date.now()});
 const rooms=new Map(),clients=new Map(),roomLoads=new Map(),updateQueues=new Map();
@@ -140,7 +140,7 @@ wss.on("connection",ws=>{
 server.on("upgrade",async(request,socket,head)=>{
  const url=new URL(request.url,"http://localhost"),match=url.pathname.match(/^\/ws\/([a-zA-Z0-9_-]{4,80})$/);
  if(!match)return socket.destroy();
- const key=match[1],clientType=["output","audio"].includes(url.searchParams.get("type"))?url.searchParams.get("type"):"studio";
+ const key=match[1],clientType=["output","audio"].includes(url.searchParams.get("type"))?url.searchParams.get("type"):"studio";if(clientType==="output"||clientType==="audio")console.log("[OUTPUT] websocket upgrade requested",clientType, key);
  const roomClients=clients.get(key)||new Set();if(roomClients.size>=8)return socket.destroy();
  wss.handleUpgrade(request,socket,head,ws=>{ws.roomKey=key;ws.clientType=clientType;console.log("[WS] connected",clientType);wss.emit("connection",ws);});
 });
