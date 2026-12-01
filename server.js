@@ -142,7 +142,7 @@ server.on("upgrade",async(request,socket,head)=>{
  if(!match)return socket.destroy();
  const key=match[1],clientType=["output","audio"].includes(url.searchParams.get("type"))?url.searchParams.get("type"):"studio";
  const roomClients=clients.get(key)||new Set();if(roomClients.size>=8)return socket.destroy();
- wss.handleUpgrade(request,socket,head,ws=>{ws.roomKey=key;ws.clientType=clientType;wss.emit("connection",ws);});
+ wss.handleUpgrade(request,socket,head,ws=>{ws.roomKey=key;ws.clientType=clientType;console.log("[WS] connected",clientType);wss.emit("connection",ws);});
 });
 wss.on("connection",ws=>{
  const key=ws.roomKey;
@@ -170,6 +170,7 @@ wss.on("connection",ws=>{
   }
   if(ws.clientType==="studio"&&message.type==="scene-switch"){
    const incoming=message.state,nextSceneId=String(message.nextSceneId||"");
+   console.log("[SCENE] switch received",Boolean(incoming),nextSceneId);
    const cfg=message.config&&typeof message.config==="object"?message.config:{};
    const safeImage=typeof message.imageUrl==="string"&&/^https:\/\//i.test(message.imageUrl)?message.imageUrl.slice(0,2048):"";
    const safeAudio=typeof message.audioUrl==="string"&&/^https:\/\//i.test(message.audioUrl)?message.audioUrl.slice(0,2048):"";
@@ -181,13 +182,14 @@ wss.on("connection",ws=>{
     if(state.currentScene!==nextSceneId||!state.scenes.some(scene=>scene.id===nextSceneId))throw new Error("Invalid target scene");
     await savePersistentState(key,state);
     rooms.set(key,state);
+    console.log("[SCENE] switch saved",nextSceneId,"outputClients",[...(clients.get(key)||[])].filter(client=>client.clientType==="output"&&client.readyState===WebSocket.OPEN).length);
     broadcast(key);
     send(ws,{type:"saved",updatedAt:state.updatedAt});
     const transition={type:"transition",nextSceneId,config:{type:["slide","wipe","flash"].includes(cfg.type)?cfg.type:"slide",duration:Math.max(250,Math.min(15000,Number(cfg.duration)||5000)),cut:Math.max(10,Math.min(90,Number(cfg.cut)||50)),volume:Math.max(0,Math.min(1,Number(cfg.volume)||0))},imageUrl:safeImage,audioUrl:safeAudio};
     for(const peer of clients.get(key)||[])if((peer.clientType==="output"||peer.clientType==="audio")&&peer.readyState===WebSocket.OPEN)send(peer,transition);
    });
    updateQueues.set(key,next);
-   next.catch(error=>{console.error("Scene switch failed:",error.message);send(ws,{type:"error",error:"scene_switch_failed"});if(rooms.has(key))send(ws,{type:"state",state:rooms.get(key)});}).finally(()=>{if(updateQueues.get(key)===next)updateQueues.delete(key);});
+   next.catch(error=>{console.error("[SCENE] switch failed:",error.message);send(ws,{type:"error",error:"scene_switch_failed"});if(rooms.has(key))send(ws,{type:"state",state:rooms.get(key)});}).finally(()=>{if(updateQueues.get(key)===next)updateQueues.delete(key);});
    return;
   }
   if(ws.clientType==="studio"&&message.type==="transition"){const nextSceneId=String(message.nextSceneId||"");const cfg=message.config&&typeof message.config==="object"?message.config:{};const safeImage=typeof message.imageUrl==="string"&&/^https:\/\//i.test(message.imageUrl)?message.imageUrl.slice(0,2048):"";const safeAudio=typeof message.audioUrl==="string"&&/^https:\/\//i.test(message.audioUrl)?message.audioUrl.slice(0,2048):"";if((rooms.get(key)?.scenes||[]).some(scene=>scene.id===nextSceneId)){for(const peer of clients.get(key)||[])if((peer.clientType==="output"||peer.clientType==="audio")&&peer.readyState===WebSocket.OPEN)send(peer,{type:"transition",nextSceneId,config:{type:["slide","wipe","flash"].includes(cfg.type)?cfg.type:"slide",duration:5000,cut:Math.max(10,Math.min(90,Number(cfg.cut)||50)),volume:Math.max(0,Math.min(1,Number(cfg.volume)||0))},imageUrl:safeImage,audioUrl:safeAudio});}return;}
@@ -207,6 +209,6 @@ wss.on("connection",ws=>{
   updateQueues.set(key,next);
   next.catch(error=>{console.error("Persistent save error:",error.message);send(ws,{type:"error",error:"save_failed"});if(rooms.has(key))send(ws,{type:"state",state:rooms.get(key)});}).finally(()=>{if(updateQueues.get(key)===next)updateQueues.delete(key);});
  });
- ws.on("close",()=>{clients.get(key)?.delete(ws);if(clients.get(key)?.size===0)clients.delete(key);if(ws.clientType==="audio")broadcastAudioListeners(key);});
+ ws.on("close",()=>{console.log("[WS] disconnected",ws.clientType);clients.get(key)?.delete(ws);if(clients.get(key)?.size===0)clients.delete(key);if(ws.clientType==="audio")broadcastAudioListeners(key);});
 });
 server.listen(PORT,"0.0.0.0",()=>console.log("Bob Lost Studio listening on "+PORT));
