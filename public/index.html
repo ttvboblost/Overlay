@@ -1512,7 +1512,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
     const getChatSceneLayers=()=>{
       const scene=getChatScene();
       if(!scene)return [];
-      return (state.layers||[]).filter(layer=>String(layer.sceneId)===String(scene.id)&&layer.type==="iframe"&&(layer.name==="Chat Unificado"||String(layer.src||"").includes("/chat-view/")));
+      return (state.layers||[]).filter(layer=>String(layer.sceneId)===String(scene.id)&&layer.type==="iframe");
     };
     const updateChatScene=url=>{
       const scene=getChatScene();
@@ -1522,7 +1522,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
         const layer={id:crypto.randomUUID?crypto.randomUUID():"chat-"+Date.now(),type:"iframe",sceneId:scene.id,src:url,text:"",name:"Chat Unificado",color:"#ffffff",fontSize:56,cameraDeviceId:"",mirror:false,visible:true,locked:false,x:50,y:50,width:100,height:100};
         state.layers.push(layer);layers=[layer];
       }
-      layers.forEach(layer=>{layer.src=url;layer.name="Chat Unificado";layer.x=0;layer.y=0;layer.width=100;layer.height=100;layer.visible=true;});
+      layers.forEach((layer,index)=>{layer.src=url;layer.name="Chat Unificado";layer.x=0;layer.y=0;layer.width=100;layer.height=100;layer.visible=index===0;});
       if(layers.length){send();renderStudio();}
       return layers.length;
     };
