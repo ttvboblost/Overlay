@@ -517,7 +517,7 @@ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2)>h2{
       <p class="small">As configurações são persistidas no Supabase. O estado é carregado ao abrir o painel ou a URL de saída e salvo automaticamente após cada alteração.</p>
     </section>
   </div>
-  <section id="chatDeckView" class="chatdeck-view" aria-label="Chat e Deck"><div class="chatdeck-pane"><h2>DECK • 40%</h2><div id="chatDeckButtons" class="chatdeck-buttons"></div><section class="audio-control"><h3>ÁUDIO • BM800 / V8</h3><div class="audio-call-mode">MODO LIGAÇÃO • voz em tempo real</div><div class="audio-device"><select id="micDevice" aria-label="Entrada de áudio"><option value="">Selecione a entrada de áudio</option></select><button id="refreshMicDevices" type="button" class="secondary">ATUALIZAR ENTRADAS</button></div><div class="audio-actions"><button id="micStart" type="button">📞 INICIAR LIGAÇÃO</button><button id="micMute" class="secondary" type="button" disabled>MUTAR</button><button id="micStop" class="secondary" type="button" disabled>DESCONECTAR</button></div><div class="audio-meter"><span id="micMeter"></span></div><p id="micStatus" class="chatdeck-note">A01: o áudio da V8 entra no Speakerphone por cabo; o BOB LOST STUDIO envia o sinal pelo servidor seguro até o Streamlabs no G42.</p></section></div><div class="chatdeck-pane"><h2>CHAT AO VIVO</h2><div class="chatdeck-url"><textarea id="streamlabsChatUrl" rows="2" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Cole a URL HTTPS do chat (Restream, Streamlabs ou outro) ou o código HTML do iframe"></textarea><button id="saveStreamlabsChat" type="button">ABRIR</button></div><iframe id="streamlabsChatFrame" title="Chat ao vivo" loading="eager" allow="autoplay; fullscreen; clipboard-write" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe><p id="chatDeckStatus" class="chatdeck-note">Cole o link do seu chat e toque em ABRIR.</p></div></section>
+  <section id="chatDeckView" class="chatdeck-view" aria-label="Chat e Deck"><div class="chatdeck-pane"><h2>DECK • 40%</h2><div id="chatDeckButtons" class="chatdeck-buttons"></div><section class="audio-control"><h3>ÁUDIO • BM800 / V8</h3><div class="audio-call-mode">MODO LIGAÇÃO • voz em tempo real</div><div class="audio-device"><select id="micDevice" aria-label="Entrada de áudio"><option value="">Selecione a entrada de áudio</option></select><button id="refreshMicDevices" type="button" class="secondary">ATUALIZAR ENTRADAS</button></div><div class="audio-actions"><button id="micStart" type="button">📞 INICIAR LIGAÇÃO</button><button id="micMute" class="secondary" type="button" disabled>MUTAR</button><button id="micStop" class="secondary" type="button" disabled>DESCONECTAR</button></div><div class="audio-meter"><span id="micMeter"></span></div><p id="micStatus" class="chatdeck-note">A01: o áudio da V8 entra no Speakerphone por cabo; o BOB LOST STUDIO envia o sinal pelo servidor seguro até o Streamlabs no G42.</p></section></div><div class="chatdeck-pane"><h2>CHAT AO VIVO</h2><div class="chatdeck-url"><textarea id="streamlabsChatUrl" rows="2" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Cole a URL HTTPS do chat (Restream, Streamlabs ou outro) ou o código HTML do iframe"></textarea><button id="saveStreamlabsChat" type="button">ABRIR</button></div><button id="openChatExternal" type="button" class="secondary" style="width:100%;flex:0 0 auto;margin:0 0 5px;padding:7px;font-size:11px">ABRIR CHAT EM NOVA ABA</button><iframe id="streamlabsChatFrame" title="Chat ao vivo" loading="eager" allow="autoplay; fullscreen; clipboard-write" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe><p id="chatDeckStatus" class="chatdeck-note">Cole o link do seu chat e toque em ABRIR.</p></div></section>
 </div>
 <button id="focusEditor" class="hidden" type="button" aria-hidden="true"></button>
 <div id="output" class="hidden"></div>
@@ -1497,8 +1497,19 @@ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2)>h2{
     const chatStatus=document.getElementById("chatDeckStatus");
     const chatInput=document.getElementById("streamlabsChatUrl");
     const chatFrame=document.getElementById("streamlabsChatFrame");
-    const chatStorageKey="bob-lost-studio-chat-"+key;
-    chatFrame.addEventListener("load",()=>{if(chatFrame.src&&chatFrame.src!=="about:blank")chatStatus.textContent="O navegador terminou de abrir o endereço no painel. Se aparecer Page not found, confira se o link do widget ainda está ativo no Streamlabs.";});
+    let chatLastUrl="";
+    let chatLoadTimer=null;
+    chatFrame.addEventListener("load",()=>{
+      if(chatFrame.src&&chatFrame.src!=="about:blank"){
+        if(chatLoadTimer)clearTimeout(chatLoadTimer);
+        chatStatus.textContent="A página respondeu ao navegador. Se o chat não aparecer ou mostrar Page not found, use ABRIR CHAT EM NOVA ABA para testar o endereço diretamente.";
+      }
+    });
+    document.getElementById("openChatExternal").onclick=()=>{
+      if(!chatLastUrl){chatStatus.textContent="Primeiro cole e abra o endereço do chat.";return;}
+      const opened=window.open(chatLastUrl,"_blank","noopener,noreferrer");
+      if(!opened)chatStatus.textContent="O navegador bloqueou a nova aba. Permita pop-ups para este site e tente novamente.";
+    };
     async function applyStreamlabsChat(value,persist=true){
       const raw=String(value||"").trim();
       if(!raw){chatStatus.textContent="Cole a URL do widget ou o código HTML de incorporação do Streamlabs.";return;}
@@ -1523,11 +1534,15 @@ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2)>h2{
          chatStatus.textContent="Link inválido. Cole uma URL HTTPS do chat ou o código HTML de incorporação com um iframe.";return;
       }
       const normalized=parsed.href;
+      chatLastUrl=normalized;
       chatInput.value=normalized;
-      chatFrame.removeAttribute("src");
-      chatFrame.src=normalized;
-      chatStatus.textContent="Conectando ao widget Streamlabs…";
-       chatStatus.textContent="Chat aberto no painel. O endereço fica somente nesta sessão e não é salvo no aparelho nem na nuvem."; 
+      if(chatLoadTimer)clearTimeout(chatLoadTimer);
+      chatFrame.src="about:blank";
+      requestAnimationFrame(()=>{chatFrame.src=normalized;});
+      chatStatus.textContent="Conectando ao chat… O endereço fica somente na memória desta sessão.";
+      chatLoadTimer=setTimeout(()=>{
+        chatStatus.textContent="O chat ainda não confirmou resposta. Tente ABRIR CHAT EM NOVA ABA para verificar se o provedor permite incorporação dentro do Studio.";
+      },10000); 
     }
      chatInput.value="";
      chatFrame.removeAttribute("src");
