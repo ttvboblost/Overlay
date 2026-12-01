@@ -600,7 +600,7 @@ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2)>h2{
   if (mode === "output" || mode === "audio") { document.documentElement.classList.add("output-mode"); document.body.classList.add("output-mode"); document.documentElement.style.cssText += ";background:transparent!important"; document.body.style.cssText += ";background:transparent!important;margin:0;padding:0;overflow:hidden"; output.style.cssText += ";display:block!important;visibility:visible!important;background:transparent!important"; output.appendChild(outputCanvas); }
   function fitOutputCanvas() {
     if ((mode !== "output" && mode !== "audio") || !outputCanvas) return;
-    const portrait=state?.scenes?.find(s=>s.id===state.currentScene)?.orientation==="portrait";const cw=portrait?1100:2000,ch=portrait?2000:1100;outputCanvas.style.width=cw+"px";outputCanvas.style.height=ch+"px";const scale=Math.min(window.innerWidth/cw,window.innerHeight/ch);
+    const portrait=state?.scenes?.find(s=>s.id===state.currentScene)?.orientation==="portrait";const cw=portrait?1100:2000,ch=portrait?2000:1100;outputCanvas.style.width=cw+"px";outputCanvas.style.height=ch+"px";const scale=Math.max(window.innerWidth/cw,window.innerHeight/ch);
     outputCanvas.style.setProperty("--canvas-scale", String(Number.isFinite(scale) && scale > 0 ? scale : 1));
   }
   if (mode === "output" || mode === "audio") {
@@ -1177,7 +1177,7 @@ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2)>h2{
       else if(layer.type==="image"&&validImageSource(layer.src)){
         const animated=isAnimatedGifSource(layer.src);
         el.alt=layer.name||"Imagem/GIF";
-        el.loading="eager";el.decoding="async";el.draggable=false;
+        el.loading="eager";el.decoding=animated?"sync":"async";el.draggable=false;
         el.style.imageRendering="auto";
         el.style.objectFit="contain";
         el.addEventListener("error",()=>console.warn("Falha ao carregar camada de imagem/GIF na saída:",layer.name||layer.id,layer.src),{once:true});
