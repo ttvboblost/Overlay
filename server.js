@@ -114,6 +114,10 @@ function sanitizeState(incoming){
  const currentScene=sceneIds.has(requestedScene)?requestedScene:null;
  const safeHttps=value=>{
   if(typeof value!=="string"||!value.trim())return "";
+  try{const url=new URL(value);return url.protocol==="https:"?value.slice(0,2048):"";}catch{return "";}
+ };
+ const safeChatHttps=value=>{
+  if(typeof value!=="string"||!value.trim())return "";
   try{const url=new URL(value.trim());return url.protocol==="https:"?value:"";}catch{return "";}
  };
  const cameraUrl=safeHttps(incoming.cameraUrl);
@@ -125,7 +129,7 @@ function sanitizeState(incoming){
   const type=["image","iframe","text","camera"].includes(layer?.type)?layer.type:"image";
   const sceneId=String(layer?.sceneId||"");
   if(!sceneIds.has(sceneId))return null;
-  const rawSrc=typeof layer?.src==="string"?layer.src:"";const isImageData=type==="image"&&rawSrc.length<=700000&&/^data:image\/(?:webp|png|jpeg|gif);base64,[A-Za-z0-9+/=]+$/.test(rawSrc);const src=(type==="text"||type==="camera")?"":(isImageData?rawSrc:safeHttps(rawSrc));
+  const rawSrc=typeof layer?.src==="string"?layer.src:"";const isImageData=type==="image"&&rawSrc.length<=700000&&/^data:image\/(?:webp|png|jpeg|gif);base64,[A-Za-z0-9+/=]+$/.test(rawSrc);const src=(type==="text"||type==="camera")?"":(isImageData?rawSrc:(type==="iframe"?safeChatHttps(rawSrc):safeHttps(rawSrc)));
   const text=typeof layer?.text==="string"?layer.text.slice(0,500):"";
   if(type!=="text"&&type!=="camera"&&!src)return null;
   if(type==="text"&&!text.trim())return null;
