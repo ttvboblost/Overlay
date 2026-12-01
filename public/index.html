@@ -501,8 +501,8 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
     </section>
     <section class="panel">
       <h2>Adicionar elementos à cena</h2>
-      <div class="field"><label>Tipo de elemento</label><select id="layerType"><option value="image">Imagem / GIF por link</option><option value="iframe">Widget externo / MidFielder</option><option value="text">Texto</option></select></div>
-      <div class="field"><label>Link HTTPS ou texto</label><input id="layerValue" placeholder="Cole um link de GIF, overlay ou widget"></div>
+      <div class="field"><label>Tipo de elemento</label><select id="layerType"><option value="image">Imagem / GIF por link</option><option value="iframe">Widget externo / MidFielder</option><option value="text">Texto</option><option value="countdown">Cronômetro de pré-live</option></select></div>
+      <div class="field"><label>Link HTTPS, texto ou duração do cronômetro (min)</label><input id="layerValue" placeholder="Cole um link de GIF, overlay ou widget"></div>
       <div class="field"><label>Adicionar à cena</label><select id="layerScene"></select></div>
       <div class="row"><div class="field"><label>Posição X (%)</label><input id="layerX" type="number" min="0" max="100" value="50"></div><div class="field"><label>Posição Y (%)</label><input id="layerY" type="number" min="0" max="100" value="50"></div></div>
       <div class="row"><div class="field"><label>Largura (%)</label><input id="layerW" type="number" min="5" max="100" value="30"></div><div class="field"><label>Altura (%)</label><input id="layerH" type="number" min="5" max="200" value="20"></div></div>
@@ -883,6 +883,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
       if(layer.type==="image"&&validImageSource(layer.src)){const img=document.createElement("img");img.alt="";img.loading="lazy";img.decoding="async";prepareSceneImage(img,layer);item.append(img);}
       else if(layer.type==="iframe"&&validHttps(layer.src)){const frame=document.createElement("iframe");frame.src=layer.src;frame.title="Prévia do widget";frame.loading="eager";frame.referrerPolicy="strict-origin-when-cross-origin";if(!isStreamlabsChatUrl(layer.src))frame.sandbox="allow-scripts allow-same-origin allow-forms allow-popups";item.append(frame);}
       else if(layer.type==="text"){const text=document.createElement("span");text.textContent=layer.text||"";text.style.color="#fff";text.style.fontSize=Math.max(8,Math.min(72,stage.clientWidth*56/(scene.orientation==="portrait"?1080:1920)))+"px";text.style.textShadow="0 2px 8px #000";item.append(text);}
+      else if(layer.type==="countdown"){const timer=document.createElement("div");timer.className="native-countdown";timer.dataset.status=layer.timerStatus||"idle";timer.dataset.endsAt=layer.endsAt||"";timer.dataset.remaining=layer.remainingSeconds??(Number(layer.durationMinutes||5)*60);timer.dataset.finishedAt=layer.finishedAt||"";timer.textContent="05:00";timer.style.cssText="width:100%;height:100%;display:grid;place-items:center;background:rgba(8,12,20,.78);color:white;font-weight:900;font-size:clamp(18px,7vw,64px);border:2px solid rgba(255,255,255,.35);border-radius:14px;text-shadow:0 2px 8px #000";item.append(timer);}
       else if(layer.type==="camera"){const camera=document.createElement("video");camera.className="studio-preview-camera";camera.autoplay=true;camera.muted=true;camera.playsInline=true;camera.style.width="100%";camera.style.height="100%";camera.style.objectFit="cover";camera.srcObject=nativeCameraStream||null;if(layer.mirror)camera.style.transform="scaleX(-1)";item.append(camera);}
       stage.append(item);
     });
@@ -948,7 +949,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
     state.layers.forEach(layer => {
       const item = document.createElement("div");
       item.className = "layer";
-      const title = layer.type === "text" ? layer.text : layer.src;
+      const title = layer.type === "text" ? layer.text : layer.type==="countdown" ? "Cronômetro • "+(layer.durationMinutes||5)+" min" : layer.src;
       item.innerHTML = '<div><strong>' + esc(layer.type.toUpperCase()) + '</strong><div class="small">' + esc(layer.sceneId) + ' • ' + esc(title).slice(0,100) + '</div></div>';
       const actions = document.createElement("div"); actions.className = "row"; actions.style.maxWidth = "150px";
       const up = document.createElement("button"); up.className = "secondary"; up.textContent = "↑"; up.title = "Trazer para frente";
@@ -963,6 +964,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
       edit.onclick = () => { selectedLayerId = layer.id; document.getElementById("layerType").value = layer.type; document.getElementById("layerValue").value = layer.type === "text" ? layer.text : layer.src; document.getElementById("layerScene").value = layer.sceneId; document.getElementById("layerX").value = layer.x; document.getElementById("layerY").value = layer.y; document.getElementById("layerW").value = layer.width; document.getElementById("layerH").value = layer.height; document.getElementById("addLayer").textContent = "Salvar alterações"; document.getElementById("layerValue").focus(); };
       const remove = document.createElement("button"); remove.className = "danger"; remove.textContent = "Excluir";
       remove.onclick = () => { state.layers = state.layers.filter(x => x.id !== layer.id); if (selectedLayerId === layer.id) selectedLayerId = null; send(); renderStudio(); };
+      if(layer.type==="countdown"){const start=document.createElement("button");start.className="secondary";start.textContent=layer.timerStatus==="running"?"Em andamento":"▶ Iniciar";start.onclick=()=>{const seconds=layer.timerStatus==="paused"?Math.max(1,Number(layer.remainingSeconds)||1):Math.max(60,Math.min(10800,Number(layer.durationMinutes||5)*60));layer.timerStatus="running";layer.remainingSeconds=seconds;layer.endsAt=Date.now()+seconds*1000;layer.finishedAt=null;send();renderStudio();};const pause=document.createElement("button");pause.className="secondary";pause.textContent="Ⅱ Pausar";pause.disabled=layer.timerStatus!=="running";pause.onclick=()=>{layer.remainingSeconds=Math.max(0,Math.ceil((Number(layer.endsAt)-Date.now())/1000));layer.timerStatus="paused";layer.endsAt=null;send();renderStudio();};const reset=document.createElement("button");reset.className="secondary";reset.textContent="↺ Reiniciar";reset.onclick=()=>{layer.timerStatus="idle";layer.remainingSeconds=Math.max(60,Number(layer.durationMinutes||5)*60);layer.endsAt=null;layer.finishedAt=null;send();renderStudio();};actions.append(start,pause,reset);}
       actions.append(up,down,edit,remove); item.appendChild(actions); layers.appendChild(item);
     });
     renderStudioPreview();
@@ -1037,7 +1039,8 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
     if(!layers.length){const e=document.createElement("div");e.className="preview-label";e.textContent="Adicione camadas para montar esta cena";stage.append(e);}
     layers.forEach(layer=>{
       const item=document.createElement("div");item.className="editor-layer"+(selectedLayerId===layer.id?" selected":"");item.style.left=layer.x+"%";item.style.top=layer.y+"%";item.style.width=layer.width+"%";item.style.height=layer.height+"%";
-      if(layer.type==="camera"){item.classList.toggle("camera-mirror",!!layer.mirror);if(nativeCameraStream){const video=document.createElement("video");video.autoplay=true;video.muted=true;video.playsInline=true;video.srcObject=nativeCameraStream;item.append(video);}else{const t=document.createElement("span");t.className="placeholder";t.textContent="CÂMERA NATIVA • reabra para autorizar";item.append(t);}}
+      if(layer.type==="countdown"){const t=document.createElement("div");t.className="native-countdown";t.dataset.status=layer.timerStatus||"idle";t.dataset.endsAt=layer.endsAt||"";t.dataset.remaining=layer.remainingSeconds??(Number(layer.durationMinutes||5)*60);t.dataset.finishedAt=layer.finishedAt||"";t.style.cssText="width:100%;height:100%;display:grid;place-items:center;background:rgba(8,12,20,.78);color:white;font-weight:900;font-size:clamp(18px,7vw,64px);border:2px solid rgba(255,255,255,.35);border-radius:14px";t.textContent="05:00";item.append(t);}
+      else if(layer.type==="camera"){item.classList.toggle("camera-mirror",!!layer.mirror);if(nativeCameraStream){const video=document.createElement("video");video.autoplay=true;video.muted=true;video.playsInline=true;video.srcObject=nativeCameraStream;item.append(video);}else{const t=document.createElement("span");t.className="placeholder";t.textContent="CÂMERA NATIVA • reabra para autorizar";item.append(t);}}
       else if(layer.type==="image"&&validImageSource(layer.src)){const img=document.createElement("img");img.alt="Prévia";img.draggable=false;img.decoding="async";prepareSceneImage(img,layer);item.append(img);}
       else if(layer.type==="iframe"&&validHttps(layer.src)){const frame=document.createElement("iframe");frame.src=layer.src;frame.title="Widget externo";frame.loading="eager";frame.referrerPolicy="strict-origin-when-cross-origin";frame.allow="autoplay; fullscreen; picture-in-picture; clipboard-read; clipboard-write";frame.allowFullscreen=true;if(!isStreamlabsChatUrl(layer.src))frame.sandbox="allow-scripts allow-same-origin allow-forms allow-popups";frame.style.cssText="width:100%;height:100%;border:0;pointer-events:none;background:transparent";item.append(frame);}
       else{const t=document.createElement("span");t.className="placeholder";t.textContent=layer.type==="text"?layer.text:"WIDGET";item.append(t);}
@@ -1266,6 +1269,9 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
       }
     }
   }
+  function updateNativeCountdowns(){document.querySelectorAll(".native-countdown").forEach(el=>{const status=el.dataset.status||"idle";let left=Math.max(0,Number(el.dataset.remaining)||300);if(status==="running"){left=Math.max(0,Math.ceil((Number(el.dataset.endsAt)-Date.now())/1000));if(left===0){el.dataset.status="finished";el.dataset.finishedAt=String(Date.now());el.textContent="AGUARDE • A LIVE VAI COMEÇAR";return;}}if(status==="finished"){const elapsed=Date.now()-(Number(el.dataset.finishedAt)||Date.now());if(elapsed>=30000){el.style.display="none";return;}el.textContent="AGUARDE • A LIVE VAI COMEÇAR";return;}el.style.display="grid";el.textContent=String(Math.floor(left/60)).padStart(2,"0")+":"+String(left%60).padStart(2,"0");});}
+  setInterval(updateNativeCountdowns,250);
+
   function renderOutput() {
     output.classList.remove("hidden");
     if(mode==="audio"){renderAudioOutput();return;}
@@ -1284,7 +1290,8 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
     outputCanvas.replaceChildren();
     sceneLayers.forEach(layer=>{
       let el;
-      if(layer.type==="text")el=document.createElement("div");
+      if(layer.type==="countdown")el=document.createElement("div");
+      else if(layer.type==="text")el=document.createElement("div");
       else if(layer.type==="camera")el=document.createElement("video");
       else if(layer.type==="iframe")el=document.createElement("iframe");
       else if(layer.type==="image")el=document.createElement("img");
@@ -1301,7 +1308,8 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
       el.style.top=layerY+"%";
       el.style.width=(layerW*overscan)+"%";
       el.style.height=(layerH*overscan)+"%";
-      if(layer.type==="text")el.textContent=layer.text||"";
+      if(layer.type==="countdown"){el.className="layer-out native-countdown";el.dataset.status=layer.timerStatus||"idle";el.dataset.endsAt=layer.endsAt||"";el.dataset.remaining=layer.remainingSeconds??(Number(layer.durationMinutes||5)*60);el.dataset.finishedAt=layer.finishedAt||"";el.style.cssText="display:grid;place-items:center;background:rgba(8,12,20,.78);color:#fff;font-weight:900;font-size:clamp(32px,5vw,110px);border:3px solid rgba(255,255,255,.35);border-radius:24px;text-shadow:0 3px 12px #000";el.textContent="05:00";}
+      else if(layer.type==="text")el.textContent=layer.text||"";
       else if(layer.type==="camera"){el.autoplay=true;el.muted=true;el.playsInline=true;el.srcObject=outputCameraStreams.get(layer.cameraStreamId||"camera")||null;el.style.objectFit="cover";if(layer.mirror)el.style.transform="translate(-50%,-50%) scaleX(-1)";}
       else if(layer.type==="image"&&validImageSource(layer.src)){
         el.alt=layer.name||"Imagem/GIF";
@@ -1652,19 +1660,19 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
       if(!state.currentScene||!state.scenes.some(scene=>scene.id===state.currentScene))return alert("Crie uma cena antes de adicionar camadas.");
       const value = document.getElementById("layerValue").value.trim();
       const type = isExternalWidget(value)?"iframe":document.getElementById("layerType").value;
-      if (!value) return alert("Informe um link ou texto.");
-      if (type !== "text" && !validHttps(value)) return alert("Por segurança, use links HTTPS.");
+      if(type!=="countdown"&&!value)return alert("Informe um link ou texto.");
+      if(type!=="text"&&type!=="countdown"&&!validHttps(value))return alert("Por segurança, use links HTTPS.");
       if (!selectedLayerId && state.layers.length >= 80) return alert("O limite é de 80 elementos. Exclua algum antes de adicionar outro.");
       const number = id => { const value = Number(document.getElementById(id).value); return Number.isFinite(value) ? value : 50; };
       const requestedScene=document.getElementById("layerScene").value;
       const targetSceneId=state.scenes.some(scene=>scene.id===requestedScene)?requestedScene:state.currentScene;
       if(!state.scenes.some(scene=>scene.id===targetSceneId))return alert("Selecione ou crie uma cena antes de adicionar elementos.");
-      const layerData = { type, sceneId: targetSceneId, src: type === "text" ? "" : value, text: type === "text" ? value : "", x: Math.max(0,Math.min(100,number("layerX"))), y: Math.max(0,Math.min(100,number("layerY"))), width: Math.max(5,Math.min(100,number("layerW"))), height: Math.max(5,Math.min(200,number("layerH"))) };
+      const layerData = { type, sceneId: targetSceneId, src: type === "text"||type==="countdown" ? "" : value, text: type === "text" ? value : "", durationMinutes:type==="countdown"?Math.max(1,Math.min(180,Number(value)||5)):undefined,timerStatus:type==="countdown"?"idle":undefined,remainingSeconds:type==="countdown"?Math.max(1,Math.min(180,Number(value)||5))*60:undefined,endsAt:null,finishedAt:null,x: Math.max(0,Math.min(100,number("layerX"))), y: Math.max(0,Math.min(100,number("layerY"))), width: Math.max(5,Math.min(100,number("layerW"))), height: Math.max(5,Math.min(200,number("layerH"))) };
       if (selectedLayerId) { const existing = state.layers.find(x => x.id === selectedLayerId); if (existing) Object.assign(existing,layerData); selectedLayerId = null; document.getElementById("addLayer").textContent = "Adicionar elemento"; }
       else state.layers.push({id:(crypto.randomUUID ? crypto.randomUUID() : String(Date.now())),...layerData});
       document.getElementById("layerValue").value = ""; send(); renderStudio();
     };
-    document.getElementById("layerType").onchange = event => { document.getElementById("layerValue").placeholder = event.target.value === "text" ? "Digite o texto" : "Cole um link HTTPS"; };
+    document.getElementById("layerType").onchange = event => { document.getElementById("layerValue").placeholder = event.target.value === "text" ? "Digite o texto" : event.target.value==="countdown" ? "Duração em minutos (ex.: 5)" : "Cole um link HTTPS"; };
   }
 })().catch(error=>{
   console.error("[STUDIO STARTUP]",error);
