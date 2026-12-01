@@ -267,7 +267,7 @@ wss.on("connection",ws=>{
    const status=["idle","running","paused","finished"].includes(timer.status)?timer.status:"idle";
    const remainingSeconds=Math.max(0,Math.min(10800,Math.floor(Number(timer.remainingSeconds)||0)));
    const endsAt=status==="running"?Math.max(Date.now(),Math.min(Date.now()+10800000,Number(timer.endsAt)||Date.now())):null;
-   const safeTimer={status,remainingSeconds,endsAt};
+   const finishedAt=status==="finished"?Math.max(0,Math.min(Date.now(),Number(timer.finishedAt)||Date.now())):null;\n   const safeTimer={status,remainingSeconds,endsAt,finishedAt};
    countdownStates.set(key,safeTimer);
    for(const peer of clients.get(key)||[])if(peer!==ws&&peer.readyState===WebSocket.OPEN)send(peer,{type:"countdown-state",timer:safeTimer});
    send(ws,{type:"countdown-state",timer:safeTimer});
