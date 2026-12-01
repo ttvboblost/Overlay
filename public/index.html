@@ -610,7 +610,7 @@ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2)>h2{
     const portrait = scene?.orientation === "portrait";
     const baseWidth = portrait ? 1100 : 2000;
     const baseHeight = portrait ? 2000 : 1100;
-    const scale = Math.max(width / baseWidth, height / baseHeight);
+    const scale = Math.max(width / baseWidth, height / baseHeight) * 1.35;
     output.style.width = width + "px";
     output.style.height = height + "px";
     outputCanvas.style.width = baseWidth + "px";
