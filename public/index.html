@@ -1523,39 +1523,41 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
         location.assign(chatLastUrl);
       }
     };
+    function syncChatSceneWidget(exactUrl){
+      const chatScene=state?.scenes?.find(scene=>String(scene.name||"").trim().toLocaleLowerCase()==="chat");
+      if(!chatScene)return 0;
+      const chatLayers=(state.layers||[]).filter(layer=>String(layer.sceneId)===String(chatScene.id)&&layer.type==="iframe");
+      chatLayers.forEach(layer=>{layer.src=exactUrl;});
+      if(chatLayers.length){send();renderStudio();console.info("[CHAT] URL aplicada à cena Chat:",chatLayers.map(layer=>({id:layer.id,src:layer.src})));}
+      return chatLayers.length;
+    }
     async function applyStreamlabsChat(value,persist=true){
-      const raw=String(value||"").trim();
-      if(!raw){chatStatus.textContent="Cole a URL do widget ou o código HTML de incorporação do Streamlabs.";return;}
+      const raw=String(value??"").trim();
+      if(!raw){chatStatus.textContent="Cole a URL completa do widget Streamlabs.";return;}
       let candidate=raw;
-      // Aceita o código de incorporação oficial, mas extrai somente o src do iframe.
-      // O HTML colado nunca é executado dentro do Studio.
       if(/<iframe\b/i.test(raw)){
-        try{
-          const doc=new DOMParser().parseFromString(raw,"text/html");
-          candidate=doc.querySelector("iframe")?.getAttribute("src")||"";
-        }catch{candidate="";}
-        if(!candidate){
-          const match=raw.match(/<iframe\b[^>]*?src\s*=\s*["']([^"']+)["']/i);
-          candidate=match?.[1]||"";
-        }
+        try{const doc=new DOMParser().parseFromString(raw,"text/html");candidate=doc.querySelector("iframe")?.getAttribute("src")||"";}catch{candidate="";}
+        if(!candidate){const match=raw.match(/<iframe\b[^>]*?src\s*=\s*["']([^"']+)["']/i);candidate=match?.[1]||"";}
       }
-      let parsed;
-      try{
-        parsed=new URL(candidate);
-         if(parsed.protocol!=="https:"||!parsed.hostname)throw new Error("URL inválida");
-      }catch{
-         chatStatus.textContent="Link inválido. Cole uma URL HTTPS do chat ou o código HTML de incorporação com um iframe.";return;
-      }
-      const normalized=parsed.href;
-      chatLastUrl=normalized;
-      chatInput.value=normalized;
+      // A URL é validada, mas nunca reconstruída por URL.href: token, caminho e query ficam intactos.
+      try{const parsed=new URL(candidate);if(parsed.protocol!=="https:"||!parsed.hostname)throw new Error("URL HTTPS inválida");}
+      catch{chatStatus.textContent="URL inválida. Cole o endereço HTTPS completo do widget Streamlabs.";return;}
+      const exactUrl=candidate;
+      chatLastUrl=exactUrl;chatInput.value=exactUrl;
+      if(persist)safeStorageSet("bobLostStudioChatWidgetUrl",exactUrl);
       if(chatLoadTimer)clearTimeout(chatLoadTimer);
-      chatFrame.src="about:blank";
-      requestAnimationFrame(()=>{chatFrame.src=normalized;});
-      chatStatus.textContent="Conectando ao chat… O endereço fica somente na memória desta sessão.";
+      chatFrame.setAttribute("src","about:blank");
+      requestAnimationFrame(()=>{
+        chatFrame.setAttribute("src",exactUrl);
+        const finalSrc=chatFrame.getAttribute("src");
+        console.info("[CHAT] src final do painel:",finalSrc);
+        console.info("[CHAT] src idêntico à URL colada:",finalSrc===exactUrl);
+      });
+      const sceneLayersUpdated=syncChatSceneWidget(exactUrl);
+      chatStatus.textContent="URL enviada sem reescrita ao painel"+(sceneLayersUpdated?" e à cena Chat.":"; não há camada iframe na cena chamada Chat.");
       chatLoadTimer=setTimeout(()=>{
-        chatStatus.textContent="O widget não confirmou a exibição dentro do painel. Pode ser bloqueio de incorporação, rede ou navegador. Use ABRIR CHAT EM NOVA ABA para comparar.";
-      },10000); 
+        chatStatus.textContent="SRC do painel "+(chatFrame.getAttribute("src")===exactUrl?"confirmado":"divergente")+". Se aparecer Page not found, verifique a validade do widget/token no Streamlabs.";
+      },10000);
     }
      const defaultChatWidgetUrl="https://streamlabs.com/widgets/chat-box/v1/0A933B763F68953FF522424E14AAF1EA55A997ED5D0E48BCC90736EA32427DF247782C36E26B628C341DB7C9EF2A305DE037ECACF1B0941D82B29B76A66320AADE70D23E1F8CFE15156DA18B793FB5AD9628C16C73B60F3B131807406908FD717F1281CD36F0BD00954ABA2CBAF0BECC949FAC5A2FCB1950AA316D03B7";
      let initialChatUrl=defaultChatWidgetUrl;
@@ -1563,7 +1565,6 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
      chatInput.value=initialChatUrl;
      chatStatus.textContent="Widget Streamlabs configurado. Abrindo o chat…";
      document.getElementById("saveStreamlabsChat").onclick=()=>{
-       try{localStorage.setItem("bobLostStudioChatWidgetUrl",chatInput.value.trim());}catch{}
        applyStreamlabsChat(chatInput.value,true);
      };
      applyStreamlabsChat(initialChatUrl,false);
