@@ -1005,7 +1005,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
     return pc;
   }
   async function handleCameraSignal(message){
-    if(message.type==="rtc-ready"&&mode==="studio"){createCameraPeer();return;}
+    if(message.type==="rtc-ready"&&mode==="studio"){if(cameraPeer){try{cameraPeer.close();}catch{}cameraPeer=null;cameraPendingCandidates=[];}createCameraPeer();return;}
     if(message.type!=="rtc"||!message.signal)return;
     const pc=createCameraPeer(),signal=message.signal;
     try{
