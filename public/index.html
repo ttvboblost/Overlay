@@ -596,7 +596,7 @@ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2)>h2{
   const output = document.getElementById("output");
   const outputCanvas = document.createElement("div");
   outputCanvas.className = "output-canvas";
-  let state = null;
+  let state = mode==="output"&&window.__BOB_LOST_OUTPUT_BOOT__&&typeof window.__BOB_LOST_OUTPUT_BOOT__==="object"?window.__BOB_LOST_OUTPUT_BOOT__:null;
   if (mode === "output" || mode === "audio") { document.documentElement.classList.add("output-mode"); document.body.classList.add("output-mode"); document.documentElement.style.cssText += ";background:transparent!important"; document.body.style.cssText += ";background:transparent!important;margin:0;padding:0;overflow:hidden"; output.style.cssText += ";display:block!important;visibility:visible!important;background:transparent!important"; output.appendChild(outputCanvas); }
   function fitOutputCanvas() {
     if ((mode !== "output" && mode !== "audio") || !outputCanvas) return;
@@ -1216,7 +1216,6 @@ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2)>h2{
         el.draggable=false;
         el.style.imageRendering="auto";
         el.style.objectFit=animated&&fullFrameImage?"cover":"contain";
-        if(animated&&fullFrameImage)el.style.backgroundColor="#000";
         el.addEventListener("error",()=>console.warn("Falha ao carregar camada de imagem/GIF na saída:",layer.name||layer.id,layer.src),{once:true});
         el.src=layer.src;
       }else if(layer.type==="iframe"&&validHttps(layer.src)){
@@ -1294,6 +1293,7 @@ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2)>h2{
     window.addEventListener("pageshow",()=>refreshOutputState());
     window.addEventListener("focus",()=>refreshOutputState());
   }
+  if(mode==="output"&&state)renderOutput();
   connect();
 
   if (mode === "studio") {
