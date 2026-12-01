@@ -612,7 +612,8 @@ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2)>h2{
     const baseHeight = portrait ? 1920 : 1080;
     // Encaixa a cena inteira no viewport real da Browser Source. O max() anterior
     // ampliava quando o viewport era mais largo que 16:9 e cortava topo/rodapé.
-    const scale = Math.min(width / baseWidth, height / baseHeight);
+    // Mantém a largura preenchida e amplia a altura para cobrir a área vertical.
+    const scale = Math.max(width / baseWidth, height / baseHeight);
     output.style.width = width + "px";
     output.style.height = height + "px";
     outputCanvas.style.width = baseWidth + "px";
