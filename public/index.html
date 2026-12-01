@@ -180,6 +180,100 @@ input::placeholder{color:#73849c;opacity:1}
  .dashboard-nav button{min-height:34px;padding:5px 3px}
  .dashboard-page{gap:7px}
 }
+
+/* BOB LOST STUDIO • redesign visual global */
+:root{--bg:#0a0f18;--panel:#111a27;--panel2:#192536;--line:#29384b;--text:#f2f5fa;--muted:#9aa9bb;--blue:#2878d4;--cyan:#56a9ee;--success:#29bf78;--warning:#e9ad42;--danger:#d94d5c}
+html,body{background:var(--bg);color:var(--text);font-family:Inter,Roboto,system-ui,sans-serif}
+body{background-image:radial-gradient(ellipse at 50% -20%,#1c2c42 0%,transparent 55%)}
+.app{max-width:1240px}
+.top{padding:12px 0 15px;border-bottom:1px solid #263448}
+.brand{font-size:clamp(15px,2vw,21px);letter-spacing:.11em}
+.brand span{color:#69b5fa}
+.status{padding:6px 10px;border:1px solid #2b4054;border-radius:999px;background:#111d2b}
+.dashboard-nav{background:#101925;border:1px solid #2b3a4e;border-radius:13px;backdrop-filter:none;box-shadow:0 5px 18px #0002}
+.dashboard-nav button{background:#182536;border:1px solid #2c3b50;color:#c8d3e0;border-radius:9px;font-size:11px;font-weight:700}
+.dashboard-nav button.active{background:#173e65;border-color:#438fda;color:#fff;box-shadow:inset 0 0 0 1px #438fda}
+.dashboard-heading{padding:7px 3px 5px}
+.dashboard-heading h2{font-size:clamp(18px,2.5vw,23px);letter-spacing:-.02em}
+.dashboard-heading p{font-size:12px;color:#91a2b8}
+.panel,.chatdeck-pane,.studio-preview-card{background:#111a27;border:1px solid #29394e;border-radius:13px;box-shadow:0 5px 18px #0002}
+.panel{padding:15px}
+.panel h2,.chatdeck-pane h2{font-size:14px;font-weight:750;letter-spacing:.025em}
+.dashboard-shortcut{background:#141f2e;border:1px solid #2b3c51;border-radius:12px;box-shadow:none;min-height:78px;padding:14px}
+.dashboard-shortcut strong{font-size:13px;color:#f4f7fb}
+.dashboard-shortcut span{color:#9aabc0}
+button{background:#2678ce;border:1px solid #3988d8;border-radius:9px;min-height:42px;font-weight:700;box-shadow:none}
+button.secondary{background:#1a293b;border:1px solid #34475f;color:#dbe5ef}
+button.danger{background:#562630;border:1px solid #8a414e}
+button:active{filter:brightness(1.14)}
+input,select,textarea{background:#0d1622;border:1px solid #34445a;border-radius:9px;color:#f1f5f9}
+input:focus,select:focus,textarea:focus{outline:2px solid #3b8bd8;outline-offset:1px}
+.scene,.asset,.layer{background:#172435;border:1px solid #2d4058;border-radius:10px}
+.scene.active{border-color:#4c9de8;box-shadow:inset 0 0 0 1px #4c9de8}
+.chatdeck-key{background:#1b3651;border:1px solid #365b7e;border-radius:9px;box-shadow:none}
+.chatdeck-key.active{outline:2px solid #50a4ee;background:#17496a}
+.chatdeck-key.clip{background:#3d2c59;border-color:#70529a}
+.field label,.small{color:#9baabe}
+.url{background:#0d1622;border:1px solid #34445a;border-radius:9px}
+.boot-message{background:#121e2c;border-color:#34445a}
+.studio-audio-summary{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.studio-audio-summary p{margin:5px 0 0;color:#9baabe;font-size:12px}
+.studio-preview-card{padding:9px;display:flex;flex-direction:column;gap:7px;min-height:0}
+.studio-preview-card .studio-card-heading{margin:0}
+.studio-preview-card .studio-card-heading h2{font-size:11px}
+.studio-preview-card .studio-card-heading p{font-size:9px}
+.studio-live-dot{color:#48ce91;border-color:#286849;background:#123325}
+.studio-live-preview{max-height:26dvh;aspect-ratio:20/11;border-radius:8px;background-color:#080d14}
+.studio-live-preview.portrait{max-width:90px;max-height:18dvh}
+.studio-preview-layer{border-radius:2px}
+.studio-preview-camera{background:#172536;color:#a9bbd0}
+.studio-main-chat-pane{background:#0c1420;border:1px solid #2a3a4e;border-radius:11px;padding:8px;gap:7px}
+.studio-main-chat-pane h2{font-size:12px;color:#eaf1f8}
+.studio-main-chat-pane iframe{background:#080d14;border:1px solid #243449;border-radius:7px}
+.studio-chat-toolbar button{min-height:34px;padding:7px 9px;font-size:10px}
+.studio-chat-hint{font-size:9px;color:#8192a8}
+.studio-audio-details{border:1px solid #2d3e53;border-radius:12px;background:#111a27;padding:10px}
+.studio-audio-details summary{color:#dce6f1;font-size:12px;font-weight:700;cursor:pointer}
+.audio-control{background:#111d2b;border-color:#2d4058}
+.audio-meter{background:#29384b}
+.editor-stage,.preview{border-color:#344a63}
+.layer-drawer-sheet{background:#121d2b;border-color:#35465b;box-shadow:0 -8px 25px #0005}
+#pwaUpdateNotice{border-radius:12px}
+@media(min-width:761px){
+ body.deck-chat-fullscreen #chatDeckView{grid-template-columns:minmax(260px,38fr) minmax(0,62fr)!important;grid-template-rows:minmax(0,1fr)!important}
+ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:first-child{display:flex!important;flex-direction:column!important;gap:8px!important}
+ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:first-child #chatDeckButtons{flex:1 1 48%;min-height:0;max-height:58%;overflow:auto}
+ body.deck-chat-fullscreen #chatDeckView .studio-preview-card{flex:0 1 auto;max-height:38%;overflow:hidden}
+ body.deck-chat-fullscreen #chatDeckView .studio-live-preview{max-height:24dvh}
+ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2){display:flex!important;flex-direction:column!important}
+}
+@media(max-width:760px){
+ .studio-audio-summary{align-items:flex-start;flex-direction:column}
+ .studio-audio-summary button{width:100%}
+ body.deck-chat-fullscreen #chatDeckView{grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(0,1.2fr) minmax(0,.85fr)!important;gap:6px!important;padding:calc(env(safe-area-inset-top) + 5px) 5px calc(env(safe-area-inset-bottom) + 5px)!important}
+ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2){order:1!important;min-height:0!important}
+ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:first-child{order:2!important;min-height:0!important;display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;grid-template-rows:minmax(0,1fr)!important;gap:6px!important}
+ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:first-child #chatDeckButtons{grid-column:1;grid-row:1;display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;align-content:start!important;overflow:auto!important;max-height:none!important;height:100%!important;min-height:0!important}
+ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:first-child .studio-preview-card{grid-column:2;grid-row:1;max-height:none!important;overflow:hidden!important;min-height:0!important}
+ body.deck-chat-fullscreen #chatDeckView .studio-live-preview{max-height:19dvh!important}
+ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2) .chatdeck-chat{min-height:0!important;flex:1 1 auto!important}
+ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2) iframe{min-height:0!important}
+ .dashboard-nav{position:relative;top:auto}
+}
+@media(max-width:390px){
+ body.deck-chat-fullscreen #chatDeckView{grid-template-rows:minmax(0,1.12fr) minmax(0,.88fr)!important}
+ body.deck-chat-fullscreen #chatDeckView .chatdeck-key{min-height:40px!important;font-size:10px!important}
+ body.deck-chat-fullscreen #chatDeckView .studio-card-heading h2{font-size:9px}
+}
+@media(orientation:landscape) and (max-height:520px){
+ body.deck-chat-fullscreen #chatDeckView{grid-template-columns:minmax(220px,38fr) minmax(0,62fr)!important;grid-template-rows:minmax(0,1fr)!important}
+ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:first-child{display:flex!important}
+ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:first-child #chatDeckButtons{max-height:48%;grid-template-columns:repeat(3,minmax(0,1fr))!important}
+ body.deck-chat-fullscreen #chatDeckView .studio-preview-card{max-height:47%}
+ body.deck-chat-fullscreen #chatDeckView .studio-live-preview{max-height:17dvh}
+ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2){order:0!important}
+ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:first-child{order:0!important}
+}
 </style>
 </head>
 <body>
@@ -1018,18 +1112,43 @@ input::placeholder{color:#73849c;opacity:1}
     const overviewGrid=document.createElement("div");overviewGrid.className="dashboard-overview";
     [["scenes","🎬 Cenas","Criar, renomear, duplicar e editar cenas."],["overlays","▧ Overlays","Gerenciar imagens, GIFs, widgets, textos e câmera."],["audio","🎙 Áudio","Configurar a entrada e acompanhar a captura."],["links","🔗 Links","Copiar os links de vídeo e áudio."],["deck","▦ Deck + Chat","Abrir atalhos e chat ao vivo."],["settings","⚙ Configurações","Ver conexão e sincronização."]].forEach(([id,title,desc])=>{const b=document.createElement("button");b.className="dashboard-shortcut";b.innerHTML="<strong>"+title+"</strong><span>"+desc+"</span>";b.addEventListener("click",()=>navigateDashboard(id));overviewGrid.appendChild(b);});
     pages.overview.appendChild(overviewGrid);
-    const homeWorkspace=document.createElement("div");homeWorkspace.className="studio-home-workspace";
-    const studioPreviewCard=document.createElement("section");studioPreviewCard.className="panel studio-live-preview-card";studioPreviewCard.innerHTML='<div class="studio-card-heading"><div><h2>PRÉVIA DA CENA ATIVA</h2><p id="studioPreviewLabel">Aguardando cenas…</p></div><span class="studio-live-dot">AO VIVO</span></div><div id="studioLivePreview" class="studio-live-preview"></div>';
+    // O chat e o Deck permanecem juntos exclusivamente na aba Deck + Chat.
+    const deckPane=chatDeckView.querySelector(".chatdeck-pane");
     const mainChatPane=chatDeckView.querySelectorAll(".chatdeck-pane")[1];
-    const chatCard=document.createElement("section");chatCard.className="panel studio-main-chat-card";const chatHeading=document.createElement("div");chatHeading.className="studio-card-heading";chatHeading.innerHTML='<div><h2>CHAT AO VIVO</h2><p>Leitura do chat da transmissão</p></div>';
-    if(mainChatPane){mainChatPane.classList.add("studio-main-chat-pane");const chatTitle=mainChatPane.querySelector("h2");if(chatTitle)chatTitle.remove();chatHeading.appendChild(mainChatPane.querySelector("#chatDeckStatus")||document.createElement("span"));chatCard.append(chatHeading,mainChatPane);}
-    homeWorkspace.append(studioPreviewCard,chatCard);pages.overview.insertBefore(homeWorkspace,overviewGrid);
-    const audioSummary=document.createElement("section");audioSummary.className="panel studio-audio-summary";audioSummary.innerHTML='<div><strong>ÁUDIO • V8 / BM800</strong><p id="studioAudioSummaryStatus">Verificando entrada de áudio…</p></div><button type="button" class="secondary">ABRIR CONFIGURAÇÕES</button>';audioSummary.querySelector("button").addEventListener("click",()=>navigateDashboard("audio"));pages.overview.appendChild(audioSummary);
-    const updateAudioSummary=()=>{const target=document.getElementById("studioAudioSummaryStatus"),source=document.getElementById("micStatus");if(target)target.textContent=source?.textContent||"Entrada de áudio ainda não conectada.";};
+    const studioPreviewCard=document.createElement("section");
+    studioPreviewCard.className="studio-preview-card";
+    studioPreviewCard.innerHTML='<div class="studio-card-heading"><div><h2>PRÉVIA DA CENA</h2><p id="studioPreviewLabel">Aguardando cenas…</p></div><span class="studio-live-dot">CENA ATIVA</span></div><div id="studioLivePreview" class="studio-live-preview"></div>';
+    if(deckPane)deckPane.appendChild(studioPreviewCard);
     if(mainChatPane){
-      const chatUrlRow=mainChatPane.querySelector(".chatdeck-url");if(chatUrlRow){chatUrlRow.hidden=true;const controls=document.createElement("div");controls.className="studio-chat-toolbar";controls.innerHTML='<button type="button" class="secondary" data-chat-action="edit">Editar URL</button><button type="button" class="secondary" data-chat-action="reload">Recarregar</button><button type="button" class="secondary" data-chat-action="open">Abrir externamente</button>';chatUrlRow.insertAdjacentElement("beforebegin",controls);controls.addEventListener("click",event=>{const action=event.target.closest("button")?.dataset.chatAction;if(action==="edit"){chatUrlRow.hidden=!chatUrlRow.hidden;chatUrlRow.querySelector("input")?.focus();}if(action==="reload"){const frame=mainChatPane.querySelector("iframe");if(frame&&frame.src)frame.src=frame.src;}if(action==="open"){const value=mainChatPane.querySelector("input")?.value||mainChatPane.querySelector("iframe")?.src;if(value)window.open(value,"_blank","noopener,noreferrer");}});}
-      const chatHint=document.createElement("p");chatHint.className="studio-chat-hint";chatHint.textContent="Se o widget não aparecer, confirme a URL no Streamlabs. Por segurança, o navegador não permite verificar o HTTP ou o conteúdo interno do iframe.";mainChatPane.appendChild(chatHint);
+      mainChatPane.classList.add("studio-main-chat-pane");
+      const chatUrlRow=mainChatPane.querySelector(".chatdeck-url");
+      if(chatUrlRow){
+        chatUrlRow.hidden=true;
+        const controls=document.createElement("div");
+        controls.className="studio-chat-toolbar";
+        controls.innerHTML='<button type="button" class="secondary" data-chat-action="edit">Editar URL</button><button type="button" class="secondary" data-chat-action="reload">Recarregar</button><button type="button" class="secondary" data-chat-action="open">Abrir externamente</button>';
+        chatUrlRow.insertAdjacentElement("beforebegin",controls);
+        controls.addEventListener("click",event=>{
+          const action=event.target.closest("button")?.dataset.chatAction;
+          if(action==="edit"){chatUrlRow.hidden=!chatUrlRow.hidden;chatUrlRow.querySelector("input")?.focus();}
+          if(action==="reload"){const frame=mainChatPane.querySelector("iframe");if(frame&&frame.src)frame.src=frame.src;}
+          if(action==="open"){const value=mainChatPane.querySelector("input")?.value||mainChatPane.querySelector("iframe")?.src;if(value)window.open(value,"_blank","noopener,noreferrer");}
+        });
+      }
+      const chatHint=document.createElement("p");
+      chatHint.className="studio-chat-hint";
+      chatHint.textContent="Se o widget não aparecer, confirme a URL no Streamlabs. O navegador não permite verificar o conteúdo interno do iframe.";
+      mainChatPane.appendChild(chatHint);
     }
+    const audioSummary=document.createElement("section");
+    audioSummary.className="panel studio-audio-summary";
+    audioSummary.innerHTML='<div><strong>ÁUDIO • V8 / BM800</strong><p id="studioAudioSummaryStatus">Verificando entrada de áudio…</p></div><button type="button" class="secondary">ABRIR CONFIGURAÇÕES</button>';
+    audioSummary.querySelector("button").addEventListener("click",()=>navigateDashboard("audio"));
+    pages.overview.appendChild(audioSummary);
+    const updateAudioSummary=()=>{
+      const target=document.getElementById("studioAudioSummaryStatus"),source=document.getElementById("micStatus");
+      if(target)target.textContent=source?.textContent||"Entrada de áudio ainda não conectada.";
+    };
     const navItems=[["overview","⌂ Início"],["scenes","🎬 Cenas"],["overlays","▧ Overlays"],["audio","🎙 Áudio"],["links","🔗 Links"],["deck","▦ Deck + Chat"],["settings","⚙ Ajustes"]];
     navItems.forEach(([id,label])=>{const b=document.createElement("button");b.type="button";b.textContent=label;b.dataset.page=id;b.className=id==="overview"?"active":"";b.addEventListener("click",()=>navigateDashboard(id));dashboardNav.appendChild(b);});
     studioLayout.prepend(dashboardNav);studioLayout.appendChild(pageRoot);
