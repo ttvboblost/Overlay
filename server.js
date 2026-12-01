@@ -41,6 +41,50 @@ app.post("/api/clip",async(req,res)=>{
   return res.status(502).json({ok:false,error:"clip_api_unavailable",message:"Não foi possível alcançar o Bob Lost Clips. Tente novamente."});
  }finally{clipInFlight.delete(ip);}
 });
+app.get("/chat-view/:channel",(req,res)=>{const channel=String(req.params.channel||"").toLowerCase();if(channel!=="ttv_boblost_")return res.status(400).type("text").send("Canal inválido.");res.set("Cache-Control","no-store, no-cache, must-revalidate");res.set("X-Frame-Options","SAMEORIGIN");return res.sendFile(path.join(PUBLIC_DIR,"chat.html"));});
+const youtubeChatCache=new Map();
+function extractJsonObject(source,marker){
+ const at=source.indexOf(marker);if(at<0)return null;const start=source.indexOf("{",at+marker.length);if(start<0)return null;
+ let depth=0,inString=false,escaped=false;
+ for(let i=start;i<source.length;i++){const c=source[i];if(inString){if(escaped)escaped=false;else if(c==="\\")escaped=true;else if(c==='"')inString=false;continue;}if(c==='"'){inString=true;continue;}if(c==="{")depth++;else if(c==="}"&&--depth===0){try{return JSON.parse(source.slice(start,i+1));}catch{return null;}}}
+ return null;
+}
+function collectYoutubeMessages(actions){
+ const out=[];
+ for(const action of actions||[]){const item=action?.addChatItemAction?.item||action?.addChatItemAction?.replacementItem||action?.replayChatItemAction?.actions?.[0]?.addChatItemAction?.item;
+  const r=item?.liveChatTextMessageRenderer||item?.liveChatPaidMessageRenderer||item?.liveChatMembershipItemRenderer;
+  if(!r)continue;
+  const text=Array.isArray(r.message?.runs)?r.message.runs.map(x=>x.text||x.emoji?.shortcuts?.[0]||"").join(""):(r.message?.simpleText||r.headerSubtext?.simpleText||"");
+  if(text)out.push({user:r.authorName?.simpleText||"usuário",text,color:""});
+ }
+ return out;
+}
+app.get("/api/chat/youtube/:handle",async(req,res)=>{
+ res.set("Cache-Control","no-store");
+ const handle=String(req.params.handle||"").toLowerCase();
+ if(handle!=="ttv_boblost")return res.status(400).json({error:"invalid_channel"});
+ try{
+  let meta=youtubeChatCache.get(handle);
+  if(!meta||Date.now()-meta.at>60000){
+   const page=await fetch("https://www.youtube.com/@"+handle+"/live",{redirect:"follow",headers:{"User-Agent":"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36","Accept-Language":"pt-BR,pt;q=0.9,en;q=0.8"},signal:AbortSignal.timeout(12000)});
+   const pageText=await page.text(),videoId=new URL(page.url).searchParams.get("v")||pageText.match(/"videoId":"([A-Za-z0-9_-]{11})"/)?.[1];
+   if(!page.ok||!videoId||!pageText.includes("liveChatRenderer")){youtubeChatCache.set(handle,{at:Date.now(),live:false});return res.json({live:false,messages:[]});}
+   const key=pageText.match(/"INNERTUBE_API_KEY":"([^"]+)"/)?.[1];
+   const context=extractJsonObject(pageText,'"INNERTUBE_CONTEXT":');
+   const initial=extractJsonObject(pageText,"ytInitialData =");
+   const continuation=JSON.stringify(initial||{}).match(/"liveChatRenderer".{0,2000}?"continuation":"([^"]+)"/)?.[1]||JSON.stringify(initial||{}).match(/"continuation":"([^"]+)"/)?.[1];
+   if(!key||!context||!continuation)throw new Error("Não foi possível localizar o chat da transmissão ativa.");
+   meta={at:Date.now(),live:true,videoId,key,context,continuation};youtubeChatCache.set(handle,meta);
+  }
+  if(!meta.live)return res.json({live:false,messages:[]});
+  const continuation=String(req.query.continuation||meta.continuation).slice(0,5000);
+  const response=await fetch("https://www.youtube.com/youtubei/v1/live_chat/get_live_chat?key="+encodeURIComponent(meta.key),{method:"POST",headers:{"Content-Type":"application/json","User-Agent":"Mozilla/5.0","Origin":"https://www.youtube.com"},body:JSON.stringify({context:meta.context,continuation}),signal:AbortSignal.timeout(12000)});
+  if(!response.ok)throw new Error("YouTube respondeu HTTP "+response.status);
+  const data=await response.json(),live=data.continuationContents?.liveChatContinuation||{};
+  const next=(live.continuations||[]).map(x=>x.invalidationContinuationData?.continuation||x.timedContinuationData?.continuation||x.reloadContinuationData?.continuation).find(Boolean)||continuation;
+  return res.json({live:true,continuation:next,messages:collectYoutubeMessages(live.actions)});
+ }catch(error){console.error("[YOUTUBE CHAT]",error.message);return res.status(502).json({error:"youtube_chat_unavailable",message:error.message||"Chat do YouTube indisponível."});}
+});
 app.get("/studio/:key",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"index.html")));
 
 app.get("/output/:key",async(req,res)=>{
