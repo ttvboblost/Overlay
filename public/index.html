@@ -1410,7 +1410,7 @@ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2)>h2{
         chatUrlRow.insertAdjacentElement("beforebegin",controls);
         controls.addEventListener("click",event=>{
           const action=event.target.closest("button")?.dataset.chatAction;
-          if(action==="edit"){chatUrlRow.hidden=!chatUrlRow.hidden;chatUrlRow.querySelector("input")?.focus();}
+          if(action==="edit"){navigateDashboard("links");chatUrlRow.hidden=false;chatUrlRow.querySelector("input,textarea")?.focus();}
           if(action==="reload"){const frame=mainChatPane.querySelector("iframe");if(frame&&frame.src)frame.src=frame.src;}
           if(action==="open"){const value=mainChatPane.querySelector("input")?.value||mainChatPane.querySelector("iframe")?.src;if(value)window.open(value,"_blank","noopener,noreferrer");}
         });
@@ -1471,7 +1471,7 @@ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2)>h2{
     const audioStatusNode=document.getElementById("micStatus");if(audioStatusNode)new MutationObserver(updateAudioSummary).observe(audioStatusNode,{childList:true,subtree:true,characterData:true});updateAudioSummary();
     // A conexão do chat permanece no painel Deck + Chat, acima do iframe, para configurar e reconectar sem sair da tela.
     // chatDeckView permanece como filho direto de #studio para permitir isolamento total em tela cheia.
-    const linkIntro=document.createElement("p");linkIntro.className="small";linkIntro.textContent="Use o link geral como fonte visual no Streamlabs e o link exclusivo de áudio como uma fonte separada. O áudio não está embutido na saída visual.";pages.links.appendChild(linkIntro);
+    const linkIntro=document.createElement("p");linkIntro.className="small";linkIntro.textContent="Use o link geral como fonte visual no Streamlabs e o link exclusivo de áudio como uma fonte separada. O áudio não está embutido na saída visual.";pages.links.appendChild(linkIntro);\n    // O endereço do chat fica sempre editável na aba Links; o mesmo iframe continua sendo exibido na aba Chat.\n    if(chatConfigRow){chatConfigRow.hidden=false;pages.links.appendChild(chatConfigRow);const chatLinkTitle=document.createElement("h3");chatLinkTitle.textContent="LINK DO CHAT AO VIVO • STREAMLABS";chatLinkTitle.style.cssText="font-size:13px;margin:14px 0 6px;color:#dce8f7";pages.links.appendChild(chatLinkTitle);const chatLinkHelp=document.createElement("p");chatLinkHelp.className="small";chatLinkHelp.textContent="Cole o endereço oficial do widget e toque em ABRIR. O chat será atualizado no painel Chat.";pages.links.appendChild(chatLinkHelp);}
     const settingsPanel=document.createElement("section");settingsPanel.className="panel";settingsPanel.innerHTML='<h2>Estado do estúdio</h2><p class="small">A conexão e a sincronização aparecem no indicador do cabeçalho. As cenas, camadas e configurações desta sala são sincronizadas com o servidor.</p><div class="field"><label>ESTADO DA CONEXÃO</label><div id="dashboardConnection" class="url">Aguardando conexão…</div></div><div class="field"><label>API BOB LOST CLIPS</label><div id="clipApiStatus" class="url">Verificando integração…</div><p class="small">A chave fica protegida no ambiente do servidor; ela não é exibida no PWA nem na saída do Streamlabs.</p></div><div class="field"><label>IDENTIFICADOR DA SALA</label><div class="url" id="dashboardRoomKey"></div></div>';pages.settings.appendChild(settingsPanel);
     fetch("/api/clip/status",{cache:"no-store"}).then(response=>response.json()).then(data=>{const target=document.getElementById("clipApiStatus");if(target)target.textContent=data.configured?"Configurada • pronta para criar clipes":"Pendente • falta cadastrar BOB_LOST_CLIPS_API_KEY no Render";}).catch(()=>{const target=document.getElementById("clipApiStatus");if(target)target.textContent="Não foi possível verificar a integração.";});
     document.getElementById("dashboardRoomKey").textContent=key;
@@ -1481,7 +1481,7 @@ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2)>h2{
     const chatInput=document.getElementById("streamlabsChatUrl");
     const chatFrame=document.getElementById("streamlabsChatFrame");
     const chatStorageKey="bob-lost-studio-chat-"+key;
-    chatFrame.addEventListener("load",()=>{if(chatFrame.src&&chatFrame.src!=="about:blank")chatStatus.textContent="O iframe do widget terminou de carregar. Se estiver vazio, verifique se a URL do widget continua ativa no Streamlabs.";});
+    chatFrame.addEventListener("load",()=>{if(chatFrame.src&&chatFrame.src!=="about:blank")chatStatus.textContent="O navegador terminou de abrir o endereço no painel. Se aparecer Page not found, confira se o link do widget ainda está ativo no Streamlabs.";});
     async function applyStreamlabsChat(value,persist=true){
       const raw=String(value||"").trim();
       if(!raw){chatStatus.textContent="Cole a URL do widget ou o código HTML de incorporação do Streamlabs.";return;}
@@ -1520,7 +1520,7 @@ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2)>h2{
         const response=await fetch("/api/studio-sync",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"save-chat-url",roomKey:key,chatUrl:normalized})});
         const data=await response.json().catch(()=>({}));
         if(!response.ok||data.ok!==true)throw new Error(data.error||"Não foi possível salvar o widget na nuvem.");
-        chatStatus.textContent="Widget Streamlabs conectado ao painel. URL salva na nuvem.";
+        chatStatus.textContent="Endereço do chat salvo na nuvem e aberto no painel. Confira se as mensagens aparecem.";
       }catch(error){
         chatStatus.textContent="Widget aberto neste aparelho, mas não foi possível salvar na nuvem: "+(error.message||"tente novamente.");
       }
