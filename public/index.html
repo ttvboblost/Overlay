@@ -837,7 +837,7 @@ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2)>h2{
   async function uploadStingerAsset(file){if(!file)throw new Error("Arquivo não selecionado.");const signed=await assetApi("create-upload",{name:file.name,mime:file.type,size:file.size});const safePath=signed.path.split("/").map(encodeURIComponent).join("/");const uploadUrl=signed.projectUrl+"/storage/v1/object/upload/sign/"+encodeURIComponent(signed.bucket)+"/"+safePath+"?token="+encodeURIComponent(signed.token);const response=await fetch(uploadUrl,{method:"PUT",headers:{"Content-Type":file.type,"x-upsert":"false"},body:file});if(!response.ok)throw new Error("Falha no envio do arquivo (HTTP "+response.status+").");return assetPublicBase+safePath;}
   async function uploadStingerImage(file){if(!file||!["image/png","image/jpeg","image/webp","image/gif"].includes(file.type))throw new Error("Escolha PNG, JPG, WEBP ou GIF.");if(file.size>10*1024*1024)throw new Error("A imagem/GIF deve ter até 10 MB.");return uploadStingerAsset(file);}
   function stingerConfig(){const saved=state?.settings?.stinger||{};return{type:document.getElementById("stingerType")?.value||saved.type||"slide",duration:5000,cut:Math.max(10,Math.min(90,Number(document.getElementById("stingerCut")?.value)||Number(saved.cut)||50)),volume:Math.max(0,Math.min(1,Number(document.getElementById("stingerVolume")?.value??saved.volume??.7))),imageUrl:stingerImageUrl||saved.imageUrl||"",audioUrl:stingerAudioUrl||saved.audioUrl||""};}
-  function applySharedSettings(){if(!state)return;const cfg=state.settings?.stinger||{};const type=document.getElementById("stingerType"),duration=document.getElementById("stingerDuration"),cut=document.getElementById("stingerCut"),volume=document.getElementById("stingerVolume");if(type)type.value=cfg.type||"slide";if(duration)duration.value="5000";if(cut)cut.value=String(cfg.cut||50);if(volume)volume.value=String(cfg.volume??.7);stingerImageUrl=cfg.imageUrl||"";stingerAudioUrl=cfg.audioUrl||"";const shape=document.querySelector("#sceneTransitionOverlay .stinger-shape");if(shape)shape.style.backgroundImage=stingerImageUrl?"url("+JSON.stringify(stingerImageUrl)+")":"";// O chat usa endereço fixo no código e nunca é restaurado de configurações persistidas.}
+  function applySharedSettings(){if(!state)return;const cfg=state.settings?.stinger||{};const type=document.getElementById("stingerType"),duration=document.getElementById("stingerDuration"),cut=document.getElementById("stingerCut"),volume=document.getElementById("stingerVolume");if(type)type.value=cfg.type||"slide";if(duration)duration.value="5000";if(cut)cut.value=String(cfg.cut||50);if(volume)volume.value=String(cfg.volume??.7);stingerImageUrl=cfg.imageUrl||"";stingerAudioUrl=cfg.audioUrl||"";const shape=document.querySelector("#sceneTransitionOverlay .stinger-shape");if(shape)shape.style.backgroundImage=stingerImageUrl?"url("+JSON.stringify(stingerImageUrl)+")":"";const chat=document.getElementById("streamlabsChatUrl"),frame=document.getElementById("streamlabsChatFrame");if(chat&&cfg===state.settings?.stinger){let localChatUrl="";try{localChatUrl=safeStorageGet("bob-lost-studio-chat-"+key)||"";}catch{}const chatUrl=localChatUrl||state.settings?.chatUrl||"";if(chatUrl){chat.value=chatUrl;if(frame&&frame.src!==chatUrl)frame.src=chatUrl;}}}
   function persistSharedSettings(){if(!state)return;state.settings=state.settings||{};const cfg=stingerConfig();state.settings.stinger={type:cfg.type,duration:cfg.duration,cut:cfg.cut,volume:cfg.volume,imageUrl:stingerImageUrl||"",audioUrl:stingerAudioUrl||""};send();}
   ["stingerType","stingerDuration","stingerCut","stingerVolume"].forEach(id=>{const el=document.getElementById(id);el?.addEventListener("change",persistSharedSettings);el?.addEventListener("input",()=>{if(id==="stingerVolume")persistSharedSettings();});});
   function playStingerSound(){const cfg=stingerConfig();if(stingerAudioUrl){const a=new Audio(stingerAudioUrl);a.volume=cfg.volume;a.play().catch(()=>{});return;}try{const C=window.AudioContext||window.webkitAudioContext;if(!C)return;const ctx=new C(),osc=ctx.createOscillator(),gain=ctx.createGain();osc.type="sawtooth";osc.frequency.setValueAtTime(620,ctx.currentTime);osc.frequency.exponentialRampToValueAtTime(95,ctx.currentTime+.42);gain.gain.setValueAtTime(.0001,ctx.currentTime);gain.gain.linearRampToValueAtTime(.22*cfg.volume,ctx.currentTime+.025);gain.gain.exponentialRampToValueAtTime(.0001,ctx.currentTime+.48);osc.connect(gain);gain.connect(ctx.destination);osc.start();osc.stop(ctx.currentTime+.5);osc.onended=()=>ctx.close();}catch(e){console.warn("Stinger audio unavailable",e);}}
@@ -1473,7 +1473,7 @@ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2)>h2{
     // chatDeckView permanece como filho direto de #studio para permitir isolamento total em tela cheia.
     const linkIntro=document.createElement("p");linkIntro.className="small";linkIntro.textContent="Use o link geral como fonte visual no Streamlabs e o link exclusivo de áudio como uma fonte separada. O áudio não está embutido na saída visual.";pages.links.appendChild(linkIntro);
     // O endereço do chat fica sempre editável na aba Links; o mesmo iframe continua sendo exibido na aba Chat.
-    if(chatConfigRow){chatConfigRow.hidden=false;chatConfigRow.querySelector("textarea")?.setAttribute("readonly","readonly");pages.links.appendChild(chatConfigRow);const chatLinkTitle=document.createElement("h3");chatLinkTitle.textContent="LINK DO CHAT AO VIVO • STREAMLABS";chatLinkTitle.style.cssText="font-size:13px;margin:14px 0 6px;color:#dce8f7";pages.links.appendChild(chatLinkTitle);const chatLinkHelp=document.createElement("p");chatLinkHelp.className="small";chatLinkHelp.textContent="Endereço oficial fixo do Streamlabs. Não é salvo no aparelho nem na nuvem; use ABRIR CHAT para recarregar o painel.";pages.links.appendChild(chatLinkHelp);}
+    if(chatConfigRow){chatConfigRow.hidden=false;pages.links.appendChild(chatConfigRow);const chatLinkTitle=document.createElement("h3");chatLinkTitle.textContent="LINK DO CHAT AO VIVO • STREAMLABS";chatLinkTitle.style.cssText="font-size:13px;margin:14px 0 6px;color:#dce8f7";pages.links.appendChild(chatLinkTitle);const chatLinkHelp=document.createElement("p");chatLinkHelp.className="small";chatLinkHelp.textContent="Cole o endereço oficial do widget e toque em ABRIR. O chat será atualizado no painel Chat.";pages.links.appendChild(chatLinkHelp);}
     const settingsPanel=document.createElement("section");settingsPanel.className="panel";settingsPanel.innerHTML='<h2>Estado do estúdio</h2><p class="small">A conexão e a sincronização aparecem no indicador do cabeçalho. As cenas, camadas e configurações desta sala são sincronizadas com o servidor.</p><div class="field"><label>ESTADO DA CONEXÃO</label><div id="dashboardConnection" class="url">Aguardando conexão…</div></div><div class="field"><label>API BOB LOST CLIPS</label><div id="clipApiStatus" class="url">Verificando integração…</div><p class="small">A chave fica protegida no ambiente do servidor; ela não é exibida no PWA nem na saída do Streamlabs.</p></div><div class="field"><label>IDENTIFICADOR DA SALA</label><div class="url" id="dashboardRoomKey"></div></div>';pages.settings.appendChild(settingsPanel);
     fetch("/api/clip/status",{cache:"no-store"}).then(response=>response.json()).then(data=>{const target=document.getElementById("clipApiStatus");if(target)target.textContent=data.configured?"Configurada • pronta para criar clipes":"Pendente • falta cadastrar BOB_LOST_CLIPS_API_KEY no Render";}).catch(()=>{const target=document.getElementById("clipApiStatus");if(target)target.textContent="Não foi possível verificar a integração.";});
     document.getElementById("dashboardRoomKey").textContent=key;
@@ -1497,20 +1497,56 @@ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2)>h2{
     const chatStatus=document.getElementById("chatDeckStatus");
     const chatInput=document.getElementById("streamlabsChatUrl");
     const chatFrame=document.getElementById("streamlabsChatFrame");
+    const chatStorageKey="bob-lost-studio-chat-"+key;
+    chatFrame.addEventListener("load",()=>{if(chatFrame.src&&chatFrame.src!=="about:blank")chatStatus.textContent="O navegador terminou de abrir o endereço no painel. Se aparecer Page not found, confira se o link do widget ainda está ativo no Streamlabs.";});
+    async function applyStreamlabsChat(value,persist=true){
+      const raw=String(value||"").trim();
+      if(!raw){chatStatus.textContent="Cole a URL do widget ou o código HTML de incorporação do Streamlabs.";return;}
+      let candidate=raw;
+      // Aceita o código de incorporação oficial, mas extrai somente o src do iframe.
+      // O HTML colado nunca é executado dentro do Studio.
+      if(/<iframe\b/i.test(raw)){
+        try{
+          const doc=new DOMParser().parseFromString(raw,"text/html");
+          candidate=doc.querySelector("iframe")?.getAttribute("src")||"";
+        }catch{candidate="";}
+        if(!candidate){
+          const match=raw.match(/<iframe\b[^>]*?src\s*=\s*["']([^"']+)["']/i);
+          candidate=match?.[1]||"";
+        }
+      }
+      let parsed;
+      try{
+        parsed=new URL(candidate);
+        const trustedHost=parsed.hostname==="streamlabs.com"||parsed.hostname.endsWith(".streamlabs.com");
+        if(parsed.protocol!=="https:"||!trustedHost||!/^\/widgets\//i.test(parsed.pathname))throw new Error("Widget inválido");
+      }catch{
+        chatStatus.textContent="Não reconheci o widget. Cole a URL HTTPS do Streamlabs ou o HTML com um iframe cujo src seja um link Streamlabs /widgets/.";return;
+      }
+      const normalized=parsed.href;
+      chatInput.value=normalized;
+      chatFrame.removeAttribute("src");
+      chatFrame.src=normalized;
+      chatStatus.textContent="Conectando ao widget Streamlabs…";
+      try{safeStorageSet(chatStorageKey,normalized);}catch{}
+      state.settings=state.settings||{};
+      state.settings.chatUrl=normalized;
+      if(!persist){chatStatus.textContent="Widget restaurado neste aparelho. Conectando…";return;}
+      chatStatus.textContent="Widget conectando. Salvando a configuração…";
+      try{
+        const response=await fetch("/api/studio-sync",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"save-chat-url",roomKey:key,chatUrl:normalized})});
+        const data=await response.json().catch(()=>({}));
+        if(!response.ok||data.ok!==true)throw new Error(data.error||"Não foi possível salvar o widget na nuvem.");
+        chatStatus.textContent="Endereço do chat salvo na nuvem e aberto no painel. Confira se as mensagens aparecem.";
+      }catch(error){
+        chatStatus.textContent="Widget aberto neste aparelho, mas não foi possível salvar na nuvem: "+(error.message||"tente novamente.");
+      }
+    }
     const canonicalChatUrl="https://streamlabs.com/widgets/chat-box/v1/0A933B763F68953FF522424E14AAF1EA55A997ED5D0E48BCC90736EA32427DF247782C36E26B628C341DB7C9EF2A305DE037ECACF1B0941D82B29B76A66320AADE70D23E1F8CFE15156DA18B793FB5AD9628C16C73B60F3B131807406908FD717F1281CD36F0BD00954ABA2CBAF0BECC949FAC5A2FCB1950AA316D03B7";
     chatInput.value=canonicalChatUrl;
-    chatInput.readOnly=true;
-    chatInput.setAttribute("aria-readonly","true");
-    async function applyStreamlabsChat(){
-      chatInput.value=canonicalChatUrl;
-      chatFrame.removeAttribute("src");
-      chatFrame.src=canonicalChatUrl;
-      chatStatus.textContent="Abrindo o chat oficial do Streamlabs…";
-    }
-    chatFrame.addEventListener("load",()=>{if(chatFrame.src&&chatFrame.src!=="about:blank")chatStatus.textContent="O endereço fixo foi carregado no painel. Se aparecer Page not found, o próprio Streamlabs não está disponibilizando o widget.";});
-    applyStreamlabsChat();
-    document.getElementById("saveStreamlabsChat").textContent="ABRIR CHAT";
-    document.getElementById("saveStreamlabsChat").onclick=applyStreamlabsChat;
+    // Prioriza o endereço confirmado pelo usuário: não reutiliza URLs antigas guardadas no aparelho/nuvem.
+    applyStreamlabsChat(canonicalChatUrl,true);
+    document.getElementById("saveStreamlabsChat").onclick=()=>applyStreamlabsChat(chatInput.value,true);
     document.getElementById("micStart").onclick=startStudioMicrophone;
     document.getElementById("refreshMicDevices").onclick=async()=>{await refreshMicrophoneDevices(true);};
     document.getElementById("micDevice").onchange=()=>{if(micStream)stopStudioMicrophone("Entrada alterada. Inicie a ligação novamente para usar este microfone.");};navigator.mediaDevices?.addEventListener?.("devicechange",refreshMicrophoneDevices);
