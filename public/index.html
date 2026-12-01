@@ -1546,13 +1546,19 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
       requestAnimationFrame(()=>{chatFrame.src=normalized;});
       chatStatus.textContent="Conectando ao chat… O endereço fica somente na memória desta sessão.";
       chatLoadTimer=setTimeout(()=>{
-        chatStatus.textContent="O navegador não confirmou o carregamento do chat dentro do painel. Se o mesmo link abre fora, o provedor pode estar bloqueando iframe (CSP/X-Frame-Options); o Studio não consegue remover esse bloqueio.";
+        chatStatus.textContent="O widget não confirmou a exibição dentro do painel. Pode ser bloqueio de incorporação, rede ou navegador. Use ABRIR CHAT EM NOVA ABA para comparar.";
       },10000); 
     }
-     chatInput.value="";
-     chatFrame.removeAttribute("src");
-     chatStatus.textContent="Cole o link do seu chat (Restream, Streamlabs ou outro) e toque em ABRIR. O endereço não será salvo."; 
-     document.getElementById("saveStreamlabsChat").onclick=()=>applyStreamlabsChat(chatInput.value,false);
+     const defaultChatWidgetUrl="https://streamlabs.com/widgets/chat-box/v1/0A933B763F68953FF522424E14AAF1EA55A997ED5D0E48BCC90736EA32427DF247782C36E26B628C341DB7C9EF2A305DE037ECACF1B0941D82B29B76A66320AADE70D23E1F8CFE15156DA18B793FB5AD9628C16C73B60F3B131807406908FD717F1281CD36F0BD00954ABA2CBAF0BECC949FAC5A2FCB1950AA316D03B7";
+     let initialChatUrl=defaultChatWidgetUrl;
+     try{initialChatUrl=localStorage.getItem("bobLostStudioChatWidgetUrl")||defaultChatWidgetUrl;}catch{}
+     chatInput.value=initialChatUrl;
+     chatStatus.textContent="Widget Streamlabs configurado. Abrindo o chat…";
+     document.getElementById("saveStreamlabsChat").onclick=()=>{
+       try{localStorage.setItem("bobLostStudioChatWidgetUrl",chatInput.value.trim());}catch{}
+       applyStreamlabsChat(chatInput.value,true);
+     };
+     applyStreamlabsChat(initialChatUrl,false);
     document.getElementById("micStart").onclick=startStudioMicrophone;
     document.getElementById("refreshMicDevices").onclick=async()=>{await refreshMicrophoneDevices(true);};
     document.getElementById("micDevice").onchange=()=>{if(micStream)stopStudioMicrophone("Entrada alterada. Inicie a ligação novamente para usar este microfone.");};navigator.mediaDevices?.addEventListener?.("devicechange",refreshMicrophoneDevices);
