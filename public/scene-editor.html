@@ -17,6 +17,20 @@ header,.header,.toolbar,.topbar,.panel,.card,.side,.drawer,.modal{background:#11
 .canvas,.editor-stage{border-color:#344a63!important}
 .tabs button.active,.tab.active{background:#173e65!important;border-color:#438fda!important}
 .side{border-radius:15px 15px 0 0!important}
+
+/* BOB LOST STUDIO • identidade grafite e dourado da interface principal */
+:root{--bg:#08090c;--bar:#101115;--panel:#17191e;--panel2:#202229;--line:#343740;--text:#f4f5f7;--muted:#a7aab2;--accent:#f4bd00;--blue:#f4bd00;--danger:#a33a42}
+html,body{background:#08090c!important;color:#f4f5f7!important;font-family:Inter,Roboto,Arial,sans-serif!important}
+body{background-image:radial-gradient(ellipse at 50% -20%,#1c1b15 0%,transparent 55%)!important}
+.top,.bottom-tools,.side,.tabs{background:#17191e!important;border-color:#343740!important}
+button{background:#252830!important;border:1px solid #41444d!important;border-radius:7px!important;color:#f5f6f8!important;box-shadow:inset 0 1px #ffffff0b!important}
+button.save,.save{background:#f4bd00!important;border-color:#f4bd00!important;color:#17130a!important}
+button.danger,.danger{background:#55252a!important;border-color:#8e3b42!important;color:#fff!important}
+input,select,textarea{background:#101116!important;border:1px solid #3b3e47!important;border-radius:6px!important;color:#f5f5f6!important}
+.stage{border-color:#484b53!important;box-shadow:0 10px 32px #000a!important}
+.layer.selected{outline-color:#f4bd00!important}
+.handle{border-color:#f4bd00!important;background:#fff!important}
+.tabs button.active,.bottom-tools button.active{color:#ffd438!important;border-color:#f4bd00!important;background:#30290f!important}
 </style></head><body><div class="app">
 <header class="top"><button id="back">←</button><div class="brand">BOB LOST STUDIO</div><span class="status" id="connection">Conectando…</span><div class="grow"></div><button id="undo" title="Desfazer">↶</button><button id="redo" title="Refazer">↷</button><button id="preview">◉</button><button class="save" id="save">SALVAR</button></header>
 <main class="main"><section class="work"><div class="canvas-head"><span id="sceneName">CENA</span><span>•</span><span id="aspectLabel">2000 × 1100</span><span>•</span><span id="zoomLabel">100%</span></div><div class="canvas-wrap"><div id="stage" class="stage"><div class="empty" id="empty">Adicione uma fonte para começar</div></div></div><div class="bottom-tools"><button id="add"><span>＋</span>Fontes</button><button id="layers"><span>▤</span>Camadas</button><button id="props"><span>⚙</span>Propriedades</button><button id="fit"><span>⛶</span>Ajustar</button><button id="orientation"><span>▯</span>Formato</button><button id="delete" class="danger"><span>⌫</span>Excluir</button></div></section>
