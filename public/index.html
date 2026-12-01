@@ -517,7 +517,7 @@ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2)>h2{
       <p class="small">As configurações são persistidas no Supabase. O estado é carregado ao abrir o painel ou a URL de saída e salvo automaticamente após cada alteração.</p>
     </section>
   </div>
-  <section id="chatDeckView" class="chatdeck-view" aria-label="Chat e Deck"><div class="chatdeck-pane"><h2>DECK • 40%</h2><div id="chatDeckButtons" class="chatdeck-buttons"></div><section class="audio-control"><h3>ÁUDIO • BM800 / V8</h3><div class="audio-call-mode">MODO LIGAÇÃO • voz em tempo real</div><div class="audio-device"><select id="micDevice" aria-label="Entrada de áudio"><option value="">Selecione a entrada de áudio</option></select><button id="refreshMicDevices" type="button" class="secondary">ATUALIZAR ENTRADAS</button></div><div class="audio-actions"><button id="micStart" type="button">📞 INICIAR LIGAÇÃO</button><button id="micMute" class="secondary" type="button" disabled>MUTAR</button><button id="micStop" class="secondary" type="button" disabled>DESCONECTAR</button></div><div class="audio-meter"><span id="micMeter"></span></div><p id="micStatus" class="chatdeck-note">A01: o áudio da V8 entra no Speakerphone por cabo; o BOB LOST STUDIO envia o sinal pelo servidor seguro até o Streamlabs no G42.</p></section></div><div class="chatdeck-pane"><h2>CHAT AO VIVO</h2><div class="chatdeck-url"><textarea id="streamlabsChatUrl" rows="2" inputmode="text" autocomplete="off" placeholder="Cole a URL do widget ou o código HTML <iframe> do Streamlabs"></textarea><button id="saveStreamlabsChat" type="button">ABRIR</button></div><iframe id="streamlabsChatFrame" title="Chat Streamlabs" loading="eager" allow="autoplay; fullscreen; clipboard-write" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe><p id="chatDeckStatus" class="chatdeck-note">Cole o link do widget do Streamlabs para exibir o chat aqui.</p></div></section>
+  <section id="chatDeckView" class="chatdeck-view" aria-label="Chat e Deck"><div class="chatdeck-pane"><h2>DECK • 40%</h2><div id="chatDeckButtons" class="chatdeck-buttons"></div><section class="audio-control"><h3>ÁUDIO • BM800 / V8</h3><div class="audio-call-mode">MODO LIGAÇÃO • voz em tempo real</div><div class="audio-device"><select id="micDevice" aria-label="Entrada de áudio"><option value="">Selecione a entrada de áudio</option></select><button id="refreshMicDevices" type="button" class="secondary">ATUALIZAR ENTRADAS</button></div><div class="audio-actions"><button id="micStart" type="button">📞 INICIAR LIGAÇÃO</button><button id="micMute" class="secondary" type="button" disabled>MUTAR</button><button id="micStop" class="secondary" type="button" disabled>DESCONECTAR</button></div><div class="audio-meter"><span id="micMeter"></span></div><p id="micStatus" class="chatdeck-note">A01: o áudio da V8 entra no Speakerphone por cabo; o BOB LOST STUDIO envia o sinal pelo servidor seguro até o Streamlabs no G42.</p></section></div><div class="chatdeck-pane"><h2>CHAT AO VIVO</h2><div class="chatdeck-url"><textarea id="streamlabsChatUrl" rows="2" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Cole a URL HTTPS do chat (Restream, Streamlabs ou outro) ou o código HTML do iframe"></textarea><button id="saveStreamlabsChat" type="button">ABRIR</button></div><iframe id="streamlabsChatFrame" title="Chat ao vivo" loading="eager" allow="autoplay; fullscreen; clipboard-write" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe><p id="chatDeckStatus" class="chatdeck-note">Cole o link do seu chat e toque em ABRIR.</p></div></section>
 </div>
 <button id="focusEditor" class="hidden" type="button" aria-hidden="true"></button>
 <div id="output" class="hidden"></div>
@@ -1518,22 +1518,22 @@ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2)>h2{
       let parsed;
       try{
         parsed=new URL(candidate);
-        const trustedHost=parsed.hostname==="streamlabs.com"||parsed.hostname.endsWith(".streamlabs.com");
+         if(parsed.protocol!=="https:"||!parsed.hostname)throw new Error("URL inválida");
         if(parsed.protocol!=="https:"||!trustedHost||!/^\/widgets\//i.test(parsed.pathname))throw new Error("Widget inválido");
       }catch{
-        chatStatus.textContent="Não reconheci o widget. Cole a URL HTTPS do Streamlabs ou o HTML com um iframe cujo src seja um link Streamlabs /widgets/.";return;
+         chatStatus.textContent="Link inválido. Cole uma URL HTTPS do chat ou o código HTML de incorporação com um iframe.";return;
       }
       const normalized=parsed.href;
       chatInput.value=normalized;
       chatFrame.removeAttribute("src");
       chatFrame.src=normalized;
       chatStatus.textContent="Conectando ao widget Streamlabs…";
-      chatStatus.textContent="Link fixo do Streamlabs carregado no painel. A configuração não é salva no aparelho nem na nuvem.";
+       chatStatus.textContent="Chat aberto no painel. O endereço fica somente nesta sessão e não é salvo no aparelho nem na nuvem."; 
     }
-    const canonicalChatUrl="https://streamlabs.com/widgets/chat-box/v1/0A933B763F68953FF522424E14AAF1EA55A997ED5D0E48BCC90736EA32427DF247782C36E26B628C341DB7C9EF2A305DE037ECACF1B0941D82B29B76A66320AADE70D23E1F8CFE15156DA18B793FB5AD9628C16C73B60F3B131807406908FD717F1281CD36F0BD00954ABA2CBAF0BECC949FAC5A2FCB1950AA316D03B7";
-    chatInput.value=canonicalChatUrl;
-    // Prioriza o endereço confirmado pelo usuário: não reutiliza URLs antigas guardadas no aparelho/nuvem.
-    applyStreamlabsChat(canonicalChatUrl,false);
+     chatInput.value="";
+     chatFrame.removeAttribute("src");
+     chatStatus.textContent="Cole o link do seu chat (Restream, Streamlabs ou outro) e toque em ABRIR. O endereço não será salvo."; 
+     document.getElementById("saveStreamlabsChat").onclick=()=>applyStreamlabsChat(chatInput.value,false);
     document.getElementById("saveStreamlabsChat").onclick=()=>applyStreamlabsChat(canonicalChatUrl,false);
     document.getElementById("micStart").onclick=startStudioMicrophone;
     document.getElementById("refreshMicDevices").onclick=async()=>{await refreshMicrophoneDevices(true);};
