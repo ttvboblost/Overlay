@@ -1267,7 +1267,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
       }
     }
   }
-  function updateNativeCountdowns(){document.querySelectorAll(".native-countdown").forEach(el=>{const status=el.dataset.status||"idle";let left=Math.max(0,Number(el.dataset.remaining)||300);if(status==="running"){left=Math.max(0,Math.ceil((Number(el.dataset.endsAt)-Date.now())/1000));if(left===0){el.dataset.status="finished";el.dataset.finishedAt=String(Date.now());el.textContent="AGUARDE • A LIVE VAI COMEÇAR";return;}}if(status==="finished"){const elapsed=Date.now()-(Number(el.dataset.finishedAt)||Date.now());if(elapsed>=30000){el.style.display="none";return;}el.textContent="AGUARDE • A LIVE VAI COMEÇAR";return;}el.style.display="grid";el.textContent=String(Math.floor(left/60)).padStart(2,"0")+":"+String(left%60).padStart(2,"0");});}
+  function updateNativeCountdowns(){document.querySelectorAll(".native-countdown").forEach(el=>{const status=el.dataset.status||"idle";let left=Math.max(0,Number(el.dataset.remaining)||300);if(status==="running"){left=Math.max(0,Math.ceil((Number(el.dataset.endsAt)-Date.now())/1000));if(left===0){el.dataset.status="finished";el.dataset.finishedAt=String(Number(el.dataset.endsAt)||Date.now());el.textContent="AGUARDE • A LIVE VAI COMEÇAR";return;}}if(status==="finished"){const elapsed=Date.now()-(Number(el.dataset.finishedAt)||Date.now());if(elapsed>=30000){el.style.display="none";return;}el.textContent="AGUARDE • A LIVE VAI COMEÇAR";return;}el.style.display="grid";el.textContent=String(Math.floor(left/60)).padStart(2,"0")+":"+String(left%60).padStart(2,"0");});}
   setInterval(updateNativeCountdowns,250);
 
   function renderOutput() {
