@@ -201,10 +201,12 @@ wss.on("connection",ws=>{
     await savePersistentState(key,state);
     rooms.set(key,state);
     console.log("[SCENE] switch saved",nextSceneId,"outputClients",[...(clients.get(key)||[])].filter(client=>client.clientType==="output"&&client.readyState===WebSocket.OPEN).length);
-    broadcast(key);
     send(ws,{type:"saved",updatedAt:state.updatedAt});
     const transition={type:"transition",nextSceneId,config:{type:["slide","wipe","flash"].includes(cfg.type)?cfg.type:"slide",duration:Math.max(250,Math.min(15000,Number(cfg.duration)||5000)),cut:Math.max(10,Math.min(90,Number(cfg.cut)||50)),volume:Math.max(0,Math.min(1,Number(cfg.volume)||0))},imageUrl:safeImage,audioUrl:safeAudio};
+    // Primeiro cobre a cena antiga; troca o conteúdo exatamente no ponto de corte.
     for(const peer of clients.get(key)||[])if((peer.clientType==="output"||peer.clientType==="audio")&&peer.readyState===WebSocket.OPEN)send(peer,transition);
+    const cutDelay=Math.round(transition.config.duration*transition.config.cut/100);
+    setTimeout(()=>broadcast(key),cutDelay);
    });
    updateQueues.set(key,next);
    next.catch(error=>{console.error("[SCENE] switch failed:",error.message);send(ws,{type:"error",error:"scene_switch_failed"});if(rooms.has(key))send(ws,{type:"state",state:rooms.get(key)});}).finally(()=>{if(updateQueues.get(key)===next)updateQueues.delete(key);});
