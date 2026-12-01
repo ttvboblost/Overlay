@@ -42,7 +42,25 @@ app.post("/api/clip",async(req,res)=>{
  }finally{clipInFlight.delete(ip);}
 });
 app.get("/studio/:key",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"index.html")));
-app.get(["/output/:key","/audio/:key"],(req,res)=>{console.log("[OUTPUT] page requested",req.path);res.set("Cache-Control","no-store");res.sendFile(path.join(PUBLIC_DIR,"index.html"));});
+app.get("/output/:key",async(req,res)=>{
+ const key=String(req.params.key||"");
+ console.log("[OUTPUT] page requested",req.path);
+ res.set("Cache-Control","no-store, no-cache, must-revalidate");
+ res.set("Pragma","no-cache");
+ if(!/^[a-zA-Z0-9_-]{4,80}$/.test(key))return res.status(400).send("Invalid output key");
+ try{
+  // Entrega a cena salva no próprio HTML: o Browser Source não precisa esperar WebSocket.
+  const state=await ensureRoomLoaded(key);
+  const html=await require("fs/promises").readFile(path.join(PUBLIC_DIR,"index.html"),"utf8");
+  const safeState=JSON.stringify(state).replace(/</g,"\\u003c");
+  const boot='<script>window.__BOB_LOST_OUTPUT_BOOT__='+safeState+';</script>';
+  return res.type("html").send(html.replace("</head>",boot+"</head>"));
+ }catch(error){
+  console.error("[OUTPUT] initial state load failed:",error instanceof Error?error.message:"unknown");
+  return res.status(503).type("text").send("BOB LOST STUDIO: não foi possível carregar a cena salva. Atualize a fonte após a conexão ser restabelecida.");
+ }
+});
+app.get("/audio/:key",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"index.html")));
 app.get("/",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"index.html")));
 const defaultState=()=>({currentScene:null,scenes:[],deck:[],cameraUrl:"",layers:[],settings:{stinger:{type:"slide",duration:5000,cut:50,volume:.7,imageUrl:"",audioUrl:""},chatUrl:""},updatedAt:Date.now()});
 const rooms=new Map(),clients=new Map(),roomLoads=new Map(),updateQueues=new Map();
