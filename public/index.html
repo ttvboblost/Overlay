@@ -1511,9 +1511,17 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
       }
     });
     document.getElementById("openChatExternal").onclick=()=>{
-      if(!chatLastUrl){chatStatus.textContent="Primeiro cole e abra o endereço do chat.";return;}
-      const opened=window.open(chatLastUrl,"_blank","noopener,noreferrer");
-      if(!opened)chatStatus.textContent="O navegador bloqueou a nova aba. Permita pop-ups para este site e tente novamente.";
+      if(!chatLastUrl){chatStatus.textContent="O endereço do chat ainda não está configurado.";return;}
+      // Tenta nova aba no clique; se o navegador/PWA bloquear, abre na aba atual.
+      let opened=null;
+      try{opened=window.open(chatLastUrl,"_blank");}catch{}
+      if(opened){
+        try{opened.opener=null;}catch{}
+        chatStatus.textContent="Chat aberto em outra aba. Volte para esta aba para continuar no Studio.";
+      }else{
+        chatStatus.textContent="A nova aba foi bloqueada. Abrindo o chat nesta mesma aba; use VOLTAR para retornar ao Studio.";
+        location.assign(chatLastUrl);
+      }
     };
     async function applyStreamlabsChat(value,persist=true){
       const raw=String(value||"").trim();
