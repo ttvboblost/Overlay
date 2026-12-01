@@ -370,6 +370,44 @@ body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .deck-mic-control>div
 body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .deck-mic-control label{grid-column:1/-1!important}
 body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .deck-mic-control input[type=range]{width:100%!important}
 @media(orientation:portrait){body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane{grid-column:1/-1!important;grid-row:4!important}body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .deck-mic-control{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
+
+/* Ajuste solicitado: um único Mixer expandido nos dois espaços inferiores; sem rolagem vertical */
+#studio .studio-workspace-topbar{justify-content:flex-start!important;min-height:40px!important;height:40px!important;padding-inline:12px!important}
+#studio .workspace-brand{flex:0 0 auto!important;margin:0!important}
+#studio .workspace-menu,#studio .workspace-status,#studio .workspace-gear{display:none!important}
+body.deck-chat-fullscreen #chatDeckView{grid-template-rows:40px minmax(0,1fr) minmax(0,.82fr)!important;overflow:hidden!important}
+body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane{grid-column:1/3!important;grid-row:3!important;display:flex!important;flex-direction:column!important;min-width:0!important;min-height:0!important;overflow:hidden!important}
+body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .deck-mic-control{flex:1 1 auto!important;min-width:0!important;min-height:0!important;width:100%!important;max-height:none!important;overflow:hidden!important;display:grid!important;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr) minmax(0,1fr)!important;grid-template-rows:auto auto auto auto!important;align-content:center!important;align-items:center!important;gap:6px 10px!important;padding:8px!important;background:#111318!important;border:1px solid #343740!important;border-radius:6px!important}
+body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .deck-mic-control>strong{grid-column:1/-1!important;grid-row:1!important;font-size:11px!important;line-height:1.2!important}
+body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .mixer-device-label{grid-column:1!important;grid-row:2!important;font-size:9px!important;color:#a7aab2!important}
+body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .mixer-device-select{grid-column:1!important;grid-row:3!important;width:100%!important;min-width:0!important;height:32px!important;padding:5px 7px!important;font-size:10px!important}
+body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .mixer-connection-actions{grid-column:1!important;grid-row:4!important;display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:5px!important;min-width:0!important}
+body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .mixer-connection-actions button{min-width:0!important;width:100%!important;min-height:30px!important;padding:5px 3px!important;font-size:9px!important;white-space:normal!important}
+body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .mixer-gain-label{grid-column:2!important;grid-row:2!important;min-width:0!important;font-size:9px!important;color:#d2d3d8!important}
+body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .mixer-gain-slider{grid-column:2!important;grid-row:3!important;width:100%!important;min-width:0!important;height:20px!important;padding:0!important}
+body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .mixer-level-meter{grid-column:3!important;grid-row:2!important;height:13px!important;margin:0!important}
+body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .mixer-level-text{grid-column:3!important;grid-row:3!important;margin:0!important;font-size:9px!important;line-height:1.25!important;overflow-wrap:anywhere!important}
+body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .mixer-status-text{grid-column:2/4!important;grid-row:4!important;margin:0!important;font-size:9px!important;line-height:1.25!important;overflow-wrap:anywhere!important}
+body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane #deckBackDashboard{display:none!important}
+@media(max-width:900px) and (orientation:landscape){
+ body.deck-chat-fullscreen #chatDeckView{grid-template-columns:minmax(145px,22fr) minmax(200px,31fr) minmax(245px,47fr)!important;grid-template-rows:36px minmax(0,1fr) minmax(0,.78fr)!important;gap:4px!important;padding:4px!important}
+ body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .deck-mic-control{gap:5px 7px!important;padding:6px!important}
+ body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .mixer-connection-actions button{font-size:8px!important;min-height:27px!important}
+}
+@media(orientation:portrait){
+ body.deck-chat-fullscreen #chatDeckView{grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;grid-template-rows:38px minmax(0,32dvh) minmax(0,20dvh) minmax(0,32dvh)!important;gap:5px!important;padding:5px!important}
+ body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane{grid-column:1/-1!important;grid-row:4!important}
+ body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .deck-mic-control{grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;grid-template-rows:auto auto auto auto!important;gap:5px 8px!important;padding:7px!important}
+ body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .deck-mic-control>strong{grid-column:1/-1!important}
+ body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .mixer-device-label{grid-column:1!important;grid-row:2!important}
+ body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .mixer-device-select{grid-column:1!important;grid-row:3!important}
+ body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .mixer-connection-actions{grid-column:1!important;grid-row:4!important}
+ body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .mixer-gain-label{grid-column:2!important;grid-row:2!important}
+ body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .mixer-gain-slider{grid-column:2!important;grid-row:3!important}
+ body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .mixer-level-meter{grid-column:2!important;grid-row:4!important}
+ body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .mixer-level-text{grid-column:2!important;grid-row:4!important;align-self:end!important}
+ body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .mixer-status-text{grid-column:1/-1!important;grid-row:5!important}
+}
 </style>
 </head>
 <body>
@@ -1215,13 +1253,13 @@ body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .deck-mic-control inp
     studioPreviewCard.className="studio-preview-card";
     studioPreviewCard.innerHTML='<div class="studio-card-heading"><div><h2>PRÉVIA DA CENA</h2><p id="studioPreviewLabel">Aguardando cenas…</p></div><span class="studio-live-dot">CENA ATIVA</span></div><div id="studioLivePreview" class="studio-live-preview"></div>';
     const workspaceTopbar=document.createElement("header");workspaceTopbar.className="studio-workspace-topbar";
-    workspaceTopbar.innerHTML='<div class="workspace-brand"><span class="workspace-crown">♛</span><span>BOB LOST <b>STUDIO</b></span></div><nav class="workspace-menu" aria-label="Menu do Studio"><button type="button" data-workspace-page="overview">Arquivo</button><button type="button" data-workspace-page="scenes">Editar</button><button type="button" data-workspace-page="overlays">Visualizar</button><button type="button" data-workspace-page="deck">Painéis (D)</button><button type="button" data-workspace-page="settings">Perfil</button><button type="button" data-workspace-page="scenes">Coleção de cenas</button><button type="button" data-workspace-page="settings">Ferramentas (T)</button><button type="button" data-workspace-page="settings">Ajuda (H)</button></nav><div class="workspace-status"><span class="workspace-live"><i></i> STUDIO ATIVO</span><span id="workspaceConnection">Conectando…</span><button type="button" class="workspace-gear" data-workspace-page="settings" aria-label="Configurações">⚙</button></div>';
+    workspaceTopbar.innerHTML='<div class="workspace-brand"><span class="workspace-crown">♛</span><span>BOB LOST <b>STUDIO</b></span></div>';
     const studioPreviewPane=document.createElement("section");studioPreviewPane.className="chatdeck-pane studio-preview-pane";studioPreviewPane.innerHTML="<h2>PRÉVIA DE VÍDEO</h2>";studioPreviewPane.appendChild(studioPreviewCard);
     const studioMixerPane=document.createElement("section");studioMixerPane.className="chatdeck-pane studio-mixer-pane";studioMixerPane.innerHTML="<h2>MIXER DE ÁUDIO</h2>";
 
     if(deckChatControlPane)deckChatControlPane.querySelector("h2").textContent="STREAM DECK";
     chatDeckView.prepend(workspaceTopbar);chatDeckView.append(studioPreviewPane,studioMixerPane);
-    workspaceTopbar.querySelectorAll("[data-workspace-page]").forEach(button=>button.addEventListener("click",()=>navigateDashboard(button.dataset.workspacePage)));
+
     if(mainChatPane){
       mainChatPane.classList.add("studio-main-chat-pane");
       const chatUrlRow=mainChatPane.querySelector(".chatdeck-url");
@@ -1271,6 +1309,14 @@ body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .deck-mic-control inp
     const deckMicPanel=document.createElement("section");deckMicPanel.className="deck-mic-control";deckMicPanel.style.cssText="flex:0 0 auto;display:grid;gap:5px;padding:7px;border:1px solid #26364e;border-radius:9px;background:#101b2b";
     deckMicPanel.innerHTML='<strong style="font-size:10px;color:#9eb3cc">MICROFONE • V8 / BM800</strong><select id="deckMicDevice" aria-label="Conexão do microfone" style="padding:7px;font-size:10px"></select><div style="display:grid;grid-template-columns:1fr 1fr;gap:5px"><button id="deckMicRefresh" class="secondary" type="button" style="padding:7px 3px;font-size:10px">ATUALIZAR</button><button id="deckMicConnect" type="button" style="padding:7px 3px;font-size:10px">CONECTAR MIC</button><button id="deckMicMute" class="secondary" type="button" style="grid-column:1/-1;padding:8px;font-size:10px" disabled>MUTAR MIC</button><button id="deckMicStop" class="secondary" type="button" style="grid-column:1/-1;padding:8px;font-size:10px" disabled>DESCONECTAR MIC</button></div><label style="font-size:9px;color:#91a2bb" for="deckMicGain">GANHO DO MICROFONE <span id="deckMicGainValue">100%</span></label><input id="deckMicGain" type="range" min="50" max="200" step="5" value="100" style="padding:0;height:18px"><div class="audio-meter"><span id="deckMicMeter"></span></div><p id="deckMicLevelText" style="margin:0;font-size:9px;color:#91a2bb">SEM SINAL • conecte o microfone</p><p id="deckMicStatus" style="margin:0;font-size:9px;color:#91a2bb;line-height:1.3">Microfone desconectado.</p><button id="deckBackDashboard" class="secondary" type="button" style="padding:8px;font-size:10px">⌂ VOLTAR AO DASHBOARD</button>';
     if(deckPane)studioMixerPane.appendChild(deckMicPanel);
+    const mixerDeviceLabel=document.createElement("label");mixerDeviceLabel.className="mixer-device-label";mixerDeviceLabel.textContent="DISPOSITIVO DE ENTRADA";deckMicDevice?.insertAdjacentElement("beforebegin",mixerDeviceLabel);
+    deckMicDevice?.classList.add("mixer-device-select");
+    const mixerActions=deckMicPanel.querySelector("div");if(mixerActions)mixerActions.classList.add("mixer-connection-actions");
+    deckMicPanel.querySelector('label[for="deckMicGain"]')?.classList.add("mixer-gain-label");
+    document.getElementById("deckMicGain")?.classList.add("mixer-gain-slider");
+    document.getElementById("deckMicMeter")?.parentElement.classList.add("mixer-level-meter");
+    document.getElementById("deckMicLevelText")?.classList.add("mixer-level-text");
+    document.getElementById("deckMicStatus")?.classList.add("mixer-status-text");
     const deckMicDevice=document.getElementById("deckMicDevice"),mainMicDevice=document.getElementById("micDevice"),mainMicStart=document.getElementById("micStart"),mainMicMute=document.getElementById("micMute");const deckMicGain=document.getElementById("deckMicGain");if(deckMicGain){deckMicGain.value=String(Math.round(micInputGain*100));deckMicGain.oninput=()=>{micInputGain=Number(deckMicGain.value)/100;localStorage.setItem("bobLostMicGain",String(micInputGain));const v=document.getElementById("deckMicGainValue");if(v)v.textContent=deckMicGain.value+"%";const main=document.getElementById("micGain");if(main)main.value=deckMicGain.value;const mainV=document.getElementById("micGainValue");if(mainV)mainV.textContent=deckMicGain.value+"%";};}
     function syncDeckMicDevices(){if(!deckMicDevice||!mainMicDevice)return;deckMicDevice.replaceChildren(...Array.from(mainMicDevice.options).map(option=>new Option(option.textContent,option.value)));deckMicDevice.value=mainMicDevice.value;}
     function syncDeckMicStatus(){const status=document.getElementById("deckMicStatus"),mute=document.getElementById("deckMicMute"),connect=document.getElementById("deckMicConnect"),stop=document.getElementById("deckMicStop");if(status)status.textContent=document.getElementById("micStatus")?.textContent||"Microfone desconectado.";if(mute){mute.disabled=mainMicMute?.disabled??true;mute.textContent=mainMicMute?.textContent==="ATIVAR MIC"?"ATIVAR MIC":"MUTAR MIC";}if(connect)connect.textContent=mainMicStart?.textContent?.includes("ATIVA")?"LIGAÇÃO ATIVA":"CONECTAR MIC";if(stop)stop.disabled=mainMicMute?.disabled??true;}
