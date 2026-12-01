@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"><meta name="theme-color" content="#0b0e14"><title>Chat Unificado • Bob Lost Studio</title>
+<style>
+:root{color-scheme:dark;font-family:Inter,system-ui,Arial,sans-serif;background:#0b0e14;color:#f4f5f7}
+*{box-sizing:border-box}html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#0b0e14}
+#app{height:100%;display:flex;flex-direction:column;min-height:0}
+header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-bottom:1px solid #252c37;background:#101620}
+.brand{font-size:10px;font-weight:850;letter-spacing:.07em}.brand span{color:#e6bd3b}
+#status{font-size:9px;color:#9eabbc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#messages{flex:1;min-height:0;overflow:auto;padding:8px;display:flex;flex-direction:column;gap:5px;scrollbar-width:thin}
+.message{display:flex;gap:6px;align-items:flex-start;font-size:12px;line-height:1.35;overflow-wrap:anywhere}
+.platform{font-size:8px;font-weight:900;letter-spacing:.04em;padding:2px 4px;border-radius:4px;flex:0 0 auto;margin-top:1px}
+.platform.twitch{background:#6441a5;color:white}.platform.youtube{background:#c52222;color:white}
+.name{font-weight:800;flex:0 0 auto;max-width:34%;overflow:hidden;text-overflow:ellipsis}.body{white-space:pre-wrap;overflow-wrap:anywhere;color:#f0f1f4;min-width:0}
+.system{padding:5px 7px;border:1px solid #303744;border-radius:6px;color:#9eabbc;font-size:10px;line-height:1.35}
+</style></head><body><div id="app"><header><div class="brand">BOB LOST <span>CHAT</span> • TWITCH + YOUTUBE</div><div id="status">Conectando…</div></header><main id="messages" aria-live="polite"><div class="system">Iniciando as conexões dos dois canais…</div></main></div>
+<script>
+(()=> {
+ const twitchChannel="ttv_boblost_",youtubeHandle="ttv_boblost";
+ const status=document.getElementById("status"),box=document.getElementById("messages");
+ let count=0,closed=false,irc=null,ircRetry=1200,ircTimer=null,ytContinuation="",ytTimer=null,ytBusy=false;
+ const addSystem=(text)=>{const el=document.createElement("div");el.className="system";el.textContent=text;box.appendChild(el);trim();};
+ const trim=()=>{while(box.children.length>180)box.firstElementChild.remove();box.scrollTop=box.scrollHeight;};
+ const addMessage=(platform,user,text,color)=>{
+  if(!text)return;
+  const row=document.createElement("div");row.className="message";
+  const badge=document.createElement("span");badge.className="platform "+platform;badge.textContent=platform==="twitch"?"TWITCH":"YOUTUBE";
+  const name=document.createElement("strong");name.className="name";name.textContent=user||"usuário";
+  if(/^#[0-9a-f]{6}$/i.test(color||""))name.style.color=color;
+  const body=document.createElement("span");body.className="body";body.textContent=text;
+  row.append(badge,name,body);box.appendChild(row);count++;trim();
+ };
+ const decodeTag=v=>String(v||"").replace(/\\s/g," ").replace(/\\:/g,";").replace(/\\\\/g,"\\").replace(/\\r/g,"\r").replace(/\\n/g,"\n");
+ const parseLine=line=>{let rest=line,tags={};if(rest.startsWith("@")){const end=rest.indexOf(" ");if(end<0)return null;rest.slice(1,end).split(";").forEach(pair=>{const i=pair.indexOf("=");tags[pair.slice(0,i)]=decodeTag(i<0?"":pair.slice(i+1));});rest=rest.slice(end+1);}let prefix="";if(rest.startsWith(":")){const end=rest.indexOf(" ");if(end<0)return null;prefix=rest.slice(1,end);rest=rest.slice(end+1);}const split=rest.indexOf(" :");const params=split>=0?rest.slice(0,split).split(" "):rest.split(" ");return{prefix,command:params.shift()||"",trailing:split>=0?rest.slice(split+2):"",tags};};
+ const connectTwitch=()=>{
+  if(closed)return;
+  try{status.textContent="Twitch conectando • YouTube buscando live";irc=new WebSocket("wss://irc-ws.chat.twitch.tv:443");
+   irc.addEventListener("open",()=>{ircRetry=1200;irc.send("CAP REQ :twitch.tv/tags twitch.tv/commands\r\n");irc.send("PASS SCHMOOPIIE\r\n");irc.send("NICK justinfan"+Math.floor(10000+Math.random()*89999)+"\r\n");});
+   irc.addEventListener("message",e=>String(e.data||"").split("\r\n").filter(Boolean).forEach(line=>{if(line.startsWith("PING")){irc.send("PONG :tmi.twitch.tv\r\n");return;}const m=parseLine(line);if(!m)return;if(m.command==="001")irc.send("JOIN #"+twitchChannel+"\r\n");else if(m.command==="PRIVMSG")addMessage("twitch",m.tags["display-name"]||m.prefix.split("!")[0],m.trailing,m.tags.color);}));
+   irc.addEventListener("close",()=>{if(!closed&&!ircTimer){ircTimer=setTimeout(()=>{ircTimer=null;connectTwitch();},ircRetry);ircRetry=Math.min(ircRetry*1.7,20000);}});
+   irc.addEventListener("error",()=>{status.textContent="Twitch instável • YouTube segue independente";});
+  }catch{if(!closed)ircTimer=setTimeout(()=>{ircTimer=null;connectTwitch();},ircRetry);}
+ };
+ const ytText=runs=>(runs||[]).map(r=>r.text||r.emoji?.shortcuts?.[0]||"").join("");
+ const pollYoutube=async()=>{
+  if(closed||ytBusy)return;ytBusy=true;
+  try{
+   const url="/api/chat/youtube/"+youtubeHandle+(ytContinuation?"?continuation="+encodeURIComponent(ytContinuation):"");
+   const response=await fetch(url,{cache:"no-store"});
+   const data=await response.json();
+   if(!response.ok)throw new Error(data.message||"YouTube indisponível");
+   if(data.live===false){status.textContent="Twitch ativo • aguardando live no YouTube";ytContinuation="";return;}
+   ytContinuation=data.continuation||ytContinuation;
+   for(const m of data.messages||[])addMessage("youtube",m.user,m.text,m.color);
+   status.textContent="Twitch + YouTube • "+(data.live?"conectados":"aguardando YouTube");
+  }catch(e){status.textContent="Twitch ativo • YouTube: "+String(e.message||"reconectando").slice(0,55);}
+  finally{ytBusy=false;if(!closed)ytTimer=setTimeout(pollYoutube,5000);}
+ };
+ addSystem("Twitch #"+twitchChannel+" e YouTube @"+youtubeHandle+" • mensagens na mesma lista.");
+ connectTwitch();pollYoutube();
+ addEventListener("pagehide",()=>{closed=true;clearTimeout(ircTimer);clearTimeout(ytTimer);try{irc?.close();}catch{}});
+})();
+</script></body></html>
