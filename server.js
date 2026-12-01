@@ -191,14 +191,14 @@ function sanitizeState(incoming){
   let id=String(layer?.id||"layer-"+index).slice(0,50);
   if(seenLayers.has(id))id=(id.slice(0,38)+"-"+index).slice(0,50);
   seenLayers.add(id);
-  const type=["image","iframe","text","camera"].includes(layer?.type)?layer.type:"image";
+  const type=["image","iframe","text","camera","countdown"].includes(layer?.type)?layer.type:"image";
   const sceneId=String(layer?.sceneId||"");
   if(!sceneIds.has(sceneId))return null;
   const rawSrc=typeof layer?.src==="string"?layer.src:"";const isImageData=type==="image"&&rawSrc.length<=700000&&/^data:image\/(?:webp|png|jpeg|gif);base64,[A-Za-z0-9+/=]+$/.test(rawSrc);const src=(type==="text"||type==="camera")?"":(isImageData?rawSrc:(type==="iframe"?safeChatHttps(rawSrc):safeHttps(rawSrc)));
   const text=typeof layer?.text==="string"?layer.text.slice(0,500):"";
-  if(type!=="text"&&type!=="camera"&&!src)return null;
+  if(!["text","camera","countdown"].includes(type)&&!src)return null;
   if(type==="text"&&!text.trim())return null;
-  return {id,type,sceneId,src,text,name:String(layer?.name||"Camada").slice(0,100),color:/^#[0-9a-f]{6}$/i.test(layer?.color||"")?layer.color:"#ffffff",fontSize:Math.max(8,Math.min(240,Number(layer?.fontSize)||56)),cameraDeviceId:type==="camera"?String(layer?.cameraDeviceId||"").slice(0,256):"",mirror:type==="camera"&&layer?.mirror===true,visible:layer?.visible!==false,locked:layer?.locked===true,x:Math.max(0,Math.min(100,Number(layer?.x)||0)),y:Math.max(0,Math.min(100,Number(layer?.y)||0)),width:Math.max(1,Math.min(100,Number(layer?.width)||30)),height:Math.max(1,Math.min(200,Number(layer?.height)||20))};
+  const durationMinutes=type==="countdown"?Math.max(1,Math.min(180,Number(layer?.durationMinutes)||5)):undefined;const timerStatus=type==="countdown"&&["idle","running","paused","finished"].includes(layer?.timerStatus)?layer.timerStatus:"idle";const remainingSeconds=type==="countdown"?Math.max(0,Math.min(10800,Math.floor(Number(layer?.remainingSeconds??(durationMinutes*60))||0))):undefined;const endsAt=type==="countdown"&&timerStatus==="running"&&Number.isFinite(Number(layer?.endsAt))?Math.max(0,Math.min(Date.now()+10800000,Number(layer.endsAt))):null;const finishedAt=type==="countdown"&&timerStatus==="finished"&&Number.isFinite(Number(layer?.finishedAt))?Math.max(0,Math.min(Date.now(),Number(layer.finishedAt))):null;return {id,type,sceneId,src,text,...(type==="countdown"?{durationMinutes,timerStatus,remainingSeconds,endsAt,finishedAt}:{}),name:String(layer?.name||"Camada").slice(0,100),color:/^#[0-9a-f]{6}$/i.test(layer?.color||"")?layer.color:"#ffffff",fontSize:Math.max(8,Math.min(240,Number(layer?.fontSize)||56)),cameraDeviceId:type==="camera"?String(layer?.cameraDeviceId||"").slice(0,256):"",mirror:type==="camera"&&layer?.mirror===true,visible:layer?.visible!==false,locked:layer?.locked===true,x:Math.max(0,Math.min(100,Number(layer?.x)||0)),y:Math.max(0,Math.min(100,Number(layer?.y)||0)),width:Math.max(1,Math.min(100,Number(layer?.width)||30)),height:Math.max(1,Math.min(200,Number(layer?.height)||20))};
  }).filter(Boolean);
  const rawDeck=Array.isArray(incoming.deck)?incoming.deck:[];
  const deck=[...new Set(rawDeck.map(id=>String(id)).filter(id=>sceneIds.has(id)))].slice(0,20);
