@@ -114,7 +114,7 @@ function sanitizeState(incoming){
  const currentScene=sceneIds.has(requestedScene)?requestedScene:null;
  const safeHttps=value=>{
   if(typeof value!=="string"||!value.trim())return "";
-  try{const url=new URL(value);return url.protocol==="https:"?value.slice(0,2048):"";}catch{return "";}
+  try{const url=new URL(value.trim());return url.protocol==="https:"?value:"";}catch{return "";}
  };
  const cameraUrl=safeHttps(incoming.cameraUrl);
  const seenLayers=new Set();
