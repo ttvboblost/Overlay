@@ -1542,7 +1542,7 @@ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2)>h2{
         chatStatus.textContent="Widget aberto neste aparelho, mas não foi possível salvar na nuvem: "+(error.message||"tente novamente.");
       }
     }
-    const localChat=(()=>{try{return safeStorageGet(chatStorageKey)||"";}catch{return "";}})();const sharedChat=localChat||state?.settings?.chatUrl||"";
+    const localChat=(()=>{try{return safeStorageGet(chatStorageKey)||"";}catch{return "";}})();const sharedChat=localChat||state?.settings?.chatUrl||"https://streamlabs.com/widgets/chat-box/v1/0A933B763F68953FF522424E14AAF1EA55A997ED5D0E48BCC90736EA32427DF247782C36E26B628C341DB7C9EF2A305DE037ECACF1B0941D82B29B76A66320AADE70D23E1F8CFE15156DA18B793FB5AD9628C16C73B60F3B131807406908FD717F1281CD36F0BD00954ABA2CBAF0BECC949FAC5A2FCB1950AA316D03B7";
     if(sharedChat)applyStreamlabsChat(sharedChat,!state?.settings?.chatUrl);
     document.getElementById("saveStreamlabsChat").onclick=()=>applyStreamlabsChat(chatInput.value,true);
     document.getElementById("micStart").onclick=startStudioMicrophone;
