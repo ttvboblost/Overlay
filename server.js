@@ -99,7 +99,8 @@ app.get("/api/chat/youtube/:handle",async(req,res)=>{
   return res.json({live:true,continuation:next,messages:collectYoutubeMessages(live.actions)});
  }catch(error){console.error("[YOUTUBE CHAT]",error.message);return res.status(502).json({error:"youtube_chat_unavailable",message:error.message||"Chat do YouTube indisponível."});}
 });
-app.get("/countdown/:key",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"countdown.html")));\napp.get("/studio/:key",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"index.html")));
+app.get("/countdown/:key",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"countdown.html")));
+app.get("/studio/:key",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"index.html")));
 
 app.get("/output/:key",async(req,res)=>{
  const key=String(req.params.key||"");
@@ -124,7 +125,8 @@ app.get("/",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"index.html")));
 const defaultState=()=>({currentScene:null,scenes:[],deck:[],cameraUrl:"",layers:[],settings:{stinger:{type:"slide",duration:5000,cut:50,volume:.7,imageUrl:"",audioUrl:""}},updatedAt:Date.now()});
 const rooms=new Map(),clients=new Map(),roomLoads=new Map(),updateQueues=new Map();
 // Transporte de voz 1:1 por sala: impede sessões/fontes duplicadas de somarem a mesma voz.
-const audioPublishers=new Map(),audioReceivers=new Map();\nconst countdownStates=new Map();
+const audioPublishers=new Map(),audioReceivers=new Map();
+const countdownStates=new Map();
 async function callSyncFunction(payload){
  const response=await fetch(SUPABASE_SYNC_URL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),signal:AbortSignal.timeout(15000)});
  const raw=await response.text();let data={};try{data=raw?JSON.parse(raw):{};}catch{}
@@ -236,6 +238,7 @@ wss.on("connection",ws=>{
  clients.get(key).add(ws);
  const ready=ensureRoomLoaded(key);
  ready.then(state=>send(ws,{type:"state",state})).catch(error=>{console.error("Persistent load error:",error.message);send(ws,{type:"error",error:"persistence_unavailable"});ws.close(1011,"Persistent storage unavailable");});
+ if(ws.clientType==="countdown"||ws.clientType==="studio"){const timer=countdownStates.get(key)||{status:"idle",remainingSeconds:300,endsAt:null};send(ws,{type:"countdown-state",timer});}
  if(ws.clientType==="audio"){
   const previousReceiver=audioReceivers.get(key);
   if(previousReceiver&&previousReceiver!==ws)previousReceiver.audioReceiver=false;
