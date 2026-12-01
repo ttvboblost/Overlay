@@ -656,7 +656,8 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
   let cameraFrame = null;
 
   let cameraFrameUrl = "";
-  let micStream=null,micAnalyser=null,micAudioContext=null,micSourceNode=null,micPcmProcessor=null,micSilentGain=null,micDevices=[],audioListenerCount=0,audioBytesSent=0,audioStatsTimer=null,micMeterRaf=null,micInputGain=Math.max(.5,Math.min(3,Number(safeStorageGet("bobLostMicGain"))||1));
+  let micStream=null,micAnalyser=null,micAudioContext=null,micSourceNode=null,micPcmProcessor=null,micSilentGain=null,micDevices=[],audioListenerCount=0,audioBytesSent=0,audioStatsTimer=null,micMeterRaf=null,micInputGain=3;
+  safeStorageSet("bobLostMicGain","3");
   let audioRxContext=null,audioRxGain=null,audioRxNextTime=0,audioRxBytes=0,audioRxPackets=0;
   const AUDIO_PCM_RATE=24000;
   const isExternalAudioInput=device=>/bluetooth|\bbt\b|hands.?free|headset|v8|usb|external|wired|line.?in|speakerphone/i.test(device?.label||"");
