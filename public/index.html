@@ -1118,12 +1118,12 @@ body.deck-chat-fullscreen #chatDeckView .chatdeck-url[hidden]{display:none!impor
     [["scenes","🎬 Cenas","Criar, renomear, duplicar e editar cenas."],["overlays","▧ Overlays","Gerenciar imagens, GIFs, widgets, textos e câmera."],["audio","🎙 Áudio","Configurar a entrada e acompanhar a captura."],["links","🔗 Links","Copiar os links de vídeo e áudio."],["deck","▦ Deck + Chat","Abrir atalhos e chat ao vivo."],["settings","⚙ Configurações","Ver conexão e sincronização."]].forEach(([id,title,desc])=>{const b=document.createElement("button");b.className="dashboard-shortcut";b.innerHTML="<strong>"+title+"</strong><span>"+desc+"</span>";b.addEventListener("click",()=>navigateDashboard(id));overviewGrid.appendChild(b);});
     pages.overview.appendChild(overviewGrid);
     // O chat e o Deck permanecem juntos exclusivamente na aba Deck + Chat.
-    const deckPane=chatDeckView.querySelector(".chatdeck-pane");
+    const deckChatControlPane=chatDeckView.querySelector(".chatdeck-pane");
     const mainChatPane=chatDeckView.querySelectorAll(".chatdeck-pane")[1];
     const studioPreviewCard=document.createElement("section");
     studioPreviewCard.className="studio-preview-card";
     studioPreviewCard.innerHTML='<div class="studio-card-heading"><div><h2>PRÉVIA DA CENA</h2><p id="studioPreviewLabel">Aguardando cenas…</p></div><span class="studio-live-dot">CENA ATIVA</span></div><div id="studioLivePreview" class="studio-live-preview"></div>';
-    if(deckPane)deckPane.appendChild(studioPreviewCard);
+    if(deckChatControlPane)deckChatControlPane.appendChild(studioPreviewCard);
     if(mainChatPane){
       mainChatPane.classList.add("studio-main-chat-pane");
       const chatUrlRow=mainChatPane.querySelector(".chatdeck-url");
