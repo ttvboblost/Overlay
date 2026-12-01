@@ -279,7 +279,77 @@ input:focus,select:focus,textarea:focus{outline:2px solid #3b8bd8;outline-offset
 body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2)>h2{display:block!important;flex:0 0 auto!important;margin:0 0 5px!important;padding:5px 7px!important;font-size:11px!important;color:#eaf1f8!important}
 body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:first-child>h2{display:none!important}
 body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2) #chatDeckStatus{display:block!important}
-body.deck-chat-fullscreen #chatDeckView .chatdeck-url[hidden]{display:none!important}</style>
+body.deck-chat-fullscreen #chatDeckView .chatdeck-url[hidden]{display:none!important}
+
+/* BOB LOST STUDIO • reprodução visual da referência enviada */
+:root{--studio-bg:#08090c;--studio-panel:#17191e;--studio-panel-2:#202229;--studio-line:#343740;--studio-gold:#f4bd00;--studio-text:#f4f5f7;--studio-muted:#a7aab2}
+#studio{background:var(--studio-bg)!important;color:var(--studio-text)!important;font-family:Inter,Roboto,Arial,sans-serif!important}
+#studio .top,#studio .dashboard-nav,#studio .panel,#studio .dashboard-shortcut,#studio .studio-audio-summary{background:var(--studio-panel)!important;border:1px solid var(--studio-line)!important;border-radius:7px!important;box-shadow:none!important}
+#studio button{background:#252830!important;border:1px solid #41444d!important;border-radius:7px!important;color:#f5f6f8!important;box-shadow:inset 0 1px #ffffff0b!important}
+#studio button.active,#studio button[aria-pressed=true],#studio .scene.active,#studio .chatdeck-key.active{border-color:var(--studio-gold)!important;box-shadow:0 0 0 1px #f4bd0080,inset 0 0 14px #f4bd0015!important}
+#studio button.danger{background:#55252a!important;border-color:#8e3b42!important}
+#studio input,#studio select,#studio textarea{background:#101116!important;border:1px solid #3b3e47!important;border-radius:6px!important;color:#f5f5f6!important}
+#studio .dashboard-nav{border-radius:6px!important;backdrop-filter:none!important}
+#studio .dashboard-nav button.active{background:#3b310c!important;border-color:var(--studio-gold)!important;color:#ffd83d!important}
+#studio .dashboard-heading h2,#studio .panel h2{color:#f5f5f6}
+#studio .dashboard-heading p,#studio .small,#studio .status{color:var(--studio-muted)!important}
+#studio .brand span{color:var(--studio-gold)!important}
+#studio .studio-workspace-topbar{grid-column:1/-1;grid-row:1;min-width:0;display:flex;align-items:center;gap:18px;padding:0 12px;background:linear-gradient(105deg,#101115,#050506 62%,#15120a)!important;border:1px solid #292a2e;border-radius:5px;overflow:hidden}
+#studio .workspace-brand{display:flex;align-items:center;gap:9px;white-space:nowrap;font-size:19px;font-weight:950;letter-spacing:-.6px}
+#studio .workspace-brand b,#studio .workspace-crown{color:var(--studio-gold)}
+#studio .workspace-crown{font-size:25px;text-shadow:0 0 12px #f4bd0060}
+#studio .workspace-menu{display:flex;align-items:center;gap:0;min-width:0;flex:1;overflow-x:auto;scrollbar-width:none}
+#studio .workspace-menu button{min-height:30px;padding:5px 8px;background:transparent!important;border:0!important;border-radius:3px!important;box-shadow:none!important;color:#d2d3d6!important;font-size:11px;font-weight:500;white-space:nowrap}
+#studio .workspace-menu button:hover{color:var(--studio-gold)!important;background:#ffffff0a!important}
+#studio .workspace-status{display:flex;align-items:center;gap:12px;font-size:10px;color:#c3c5c9;white-space:nowrap}
+#studio .workspace-live{display:flex;align-items:center;gap:6px;color:#f3f3f3;font-weight:800}
+#studio .workspace-live i{width:9px;height:9px;border-radius:50%;background:#e31d2b;box-shadow:0 0 8px #e31d2b;display:inline-block}
+#studio .workspace-gear{min-width:32px!important;min-height:32px!important;padding:3px!important;font-size:20px!important;background:transparent!important;border:0!important}
+body.deck-chat-fullscreen{background:#08090c!important}
+body.deck-chat-fullscreen #chatDeckView{position:fixed!important;inset:0!important;z-index:1000!important;width:100vw!important;height:100dvh!important;max-height:100dvh!important;padding:5px!important;display:grid!important;grid-template-columns:minmax(205px,22fr) minmax(280px,31fr) minmax(360px,47fr)!important;grid-template-rows:40px minmax(0,1.02fr) minmax(0,.98fr)!important;gap:6px!important;background:#08090c!important;overflow:hidden!important}
+body.deck-chat-fullscreen #chatDeckView>.chatdeck-pane{min-width:0!important;min-height:0!important;padding:8px!important;background:#17191e!important;border:1px solid #30333b!important;border-radius:6px!important;box-shadow:0 2px 8px #0008!important;overflow:hidden!important}
+body.deck-chat-fullscreen #chatDeckView .chatdeck-pane>h2{display:block!important;flex:0 0 25px!important;margin:0 0 7px!important;padding:0 2px!important;font-size:14px!important;font-weight:750!important;letter-spacing:.01em!important;color:#f0f1f3!important}
+body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:first-of-type{grid-column:1!important;grid-row:2!important}
+body.deck-chat-fullscreen #chatDeckView .studio-preview-pane{grid-column:2!important;grid-row:2!important}
+body.deck-chat-fullscreen #chatDeckView .studio-main-chat-pane{grid-column:3!important;grid-row:2/4!important}
+body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane{grid-column:1!important;grid-row:3!important}
+body.deck-chat-fullscreen #chatDeckView .studio-transition-pane{grid-column:2!important;grid-row:3!important}
+body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:first-of-type .chatdeck-buttons{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:8px!important;overflow:auto!important;align-content:start!important;flex:1!important}
+body.deck-chat-fullscreen #chatDeckView .chatdeck-key{min-height:82px!important;padding:9px 4px!important;border-radius:9px!important;background:linear-gradient(145deg,#24262c,#17191e)!important;border:1px solid #3b3e46!important;box-shadow:inset 0 1px #ffffff12,0 3px 8px #0008!important;color:#f5f5f6!important;font-size:12px!important;font-weight:800!important}
+body.deck-chat-fullscreen #chatDeckView .chatdeck-key.active{background:linear-gradient(145deg,#3d330c,#211d10)!important;border:2px solid var(--studio-gold)!important;color:#ffd32e!important;outline:0!important}
+body.deck-chat-fullscreen #chatDeckView .chatdeck-key.clip{background:linear-gradient(145deg,#39215c,#241633)!important;border-color:#8958c9!important}
+body.deck-chat-fullscreen #chatDeckView .studio-preview-pane{display:flex!important;flex-direction:column!important}
+body.deck-chat-fullscreen #chatDeckView .studio-preview-card{display:flex!important;flex:1!important;min-height:0!important;max-height:none!important;flex-direction:column!important;padding:0!important;border:0!important;background:#090a0d!important;overflow:hidden!important}
+body.deck-chat-fullscreen #chatDeckView .studio-card-heading{flex:0 0 auto!important;display:flex!important;align-items:center!important;justify-content:space-between!important;padding:4px 2px 8px!important}
+body.deck-chat-fullscreen #chatDeckView .studio-card-heading h2{font-size:11px!important;margin:0!important;color:#e8e9eb!important}
+body.deck-chat-fullscreen #chatDeckView .studio-card-heading p{font-size:10px!important;margin:3px 0 0!important;color:#a5a7ad!important}
+body.deck-chat-fullscreen #chatDeckView .studio-live-dot{font-size:9px!important;color:#f6cf36!important}
+body.deck-chat-fullscreen #chatDeckView .studio-live-preview{flex:1!important;min-height:0!important;max-height:none!important;aspect-ratio:auto!important;border:1px solid #494b52!important;border-radius:3px!important;background:#090a0d!important;overflow:hidden!important}
+body.deck-chat-fullscreen #chatDeckView .studio-main-chat-pane{display:flex!important;flex-direction:column!important;gap:6px!important}
+body.deck-chat-fullscreen #chatDeckView .studio-main-chat-pane>h2{flex:0 0 25px!important}
+body.deck-chat-fullscreen #chatDeckView .studio-chat-toolbar{display:none!important}
+body.deck-chat-fullscreen #chatDeckView .studio-main-chat-pane .chatdeck-url{display:none!important}
+body.deck-chat-fullscreen #chatDeckView .studio-main-chat-pane iframe{display:block!important;flex:1!important;width:100%!important;height:100%!important;min-height:0!important;border:0!important;border-radius:6px!important;background:#08090c!important}
+body.deck-chat-fullscreen #chatDeckView #chatDeckStatus,body.deck-chat-fullscreen #chatDeckView .studio-chat-hint{display:none!important}
+body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane,body.deck-chat-fullscreen #chatDeckView .studio-transition-pane{display:flex!important;flex-direction:column!important;gap:7px!important}
+body.deck-chat-fullscreen #chatDeckView .deck-mic-control{flex:1!important;min-height:0!important;display:grid!important;grid-template-columns:minmax(0,1fr)!important;align-content:start!important;gap:7px!important;padding:8px!important;background:#111318!important;border:0!important;overflow:auto!important}
+body.deck-chat-fullscreen #chatDeckView .deck-mic-control>strong{font-size:11px!important;color:#f1f1f2!important}
+body.deck-chat-fullscreen #chatDeckView .deck-mic-control select{height:32px!important;padding:6px!important;font-size:10px!important}
+body.deck-chat-fullscreen #chatDeckView .deck-mic-control button{min-height:32px!important;padding:6px!important;font-size:10px!important}
+body.deck-chat-fullscreen #chatDeckView .deck-mic-control input[type=range]{height:18px!important;padding:0!important}
+body.deck-chat-fullscreen #chatDeckView #deckBackDashboard{display:none!important}
+body.deck-chat-fullscreen #chatDeckView #transitionSettings{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px!important;flex:1!important;min-height:0!important;overflow:auto!important;padding:8px!important;background:#111318!important;border:0!important;border-radius:5px!important}
+body.deck-chat-fullscreen #chatDeckView #transitionSettings>strong,body.deck-chat-fullscreen #chatDeckView #transitionSettings>p{grid-column:1/-1!important}
+body.deck-chat-fullscreen #chatDeckView #transitionSettings .row{display:flex!important;flex-wrap:wrap!important;gap:6px!important;margin:0!important}
+body.deck-chat-fullscreen #chatDeckView #transitionSettings label{display:flex!important;flex:1 1 42%!important;min-width:0!important;flex-direction:column!important;gap:4px!important;font-size:10px!important;color:#b8bac0!important}
+body.deck-chat-fullscreen #chatDeckView #transitionSettings input,body.deck-chat-fullscreen #chatDeckView #transitionSettings select{padding:6px!important;font-size:10px!important;min-height:30px!important}
+body.deck-chat-fullscreen #chatDeckView #transitionSettings input[type=file]{font-size:9px!important}
+body.deck-chat-fullscreen #chatDeckView #transitionSettings button{min-height:30px!important;padding:6px!important;font-size:10px!important}
+body.deck-chat-fullscreen #chatDeckView .chatdeck-note{display:none!important}
+@media(max-width:900px) and (orientation:landscape){body.deck-chat-fullscreen #chatDeckView{grid-template-columns:minmax(145px,22fr) minmax(200px,31fr) minmax(245px,47fr)!important;gap:4px!important;padding:4px!important}body.deck-chat-fullscreen #chatDeckView .chatdeck-pane>h2{font-size:11px!important}body.deck-chat-fullscreen #chatDeckView .chatdeck-key{min-height:54px!important;font-size:10px!important}}
+@media(orientation:portrait){body.deck-chat-fullscreen #chatDeckView{height:100dvh!important;max-height:100dvh!important;overflow-y:auto!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;grid-template-rows:40px minmax(270px,43dvh) minmax(190px,34dvh) minmax(190px,32dvh)!important;grid-auto-flow:row!important}body.deck-chat-fullscreen #chatDeckView .studio-workspace-topbar{position:sticky!important;top:0!important;z-index:5!important;grid-column:1/-1!important;grid-row:1!important;padding:0 6px!important;gap:6px!important}body.deck-chat-fullscreen #chatDeckView .workspace-brand{font-size:13px!important}body.deck-chat-fullscreen #chatDeckView .workspace-crown{font-size:17px!important}body.deck-chat-fullscreen #chatDeckView .workspace-menu{display:none!important}body.deck-chat-fullscreen #chatDeckView .workspace-status{margin-left:auto!important;font-size:9px!important}body.deck-chat-fullscreen #chatDeckView .studio-main-chat-pane{grid-column:1/-1!important;grid-row:2!important}body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:first-of-type{grid-column:1!important;grid-row:3!important}body.deck-chat-fullscreen #chatDeckView .studio-preview-pane{grid-column:2!important;grid-row:3!important}body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane{grid-column:1!important;grid-row:4!important}body.deck-chat-fullscreen #chatDeckView .studio-transition-pane{grid-column:2!important;grid-row:4!important}body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:first-of-type .chatdeck-buttons{grid-template-columns:repeat(2,minmax(0,1fr))!important}body.deck-chat-fullscreen #chatDeckView .chatdeck-key{min-height:54px!important}}
+@media(max-height:520px) and (orientation:landscape){body.deck-chat-fullscreen #chatDeckView{grid-template-rows:34px minmax(0,1fr) minmax(0,.8fr)!important}body.deck-chat-fullscreen #chatDeckView .studio-workspace-topbar{padding:0 7px!important}body.deck-chat-fullscreen #chatDeckView .chatdeck-key{min-height:42px!important}}
+</style>
 </head>
 <body>
 
@@ -1123,7 +1193,14 @@ body.deck-chat-fullscreen #chatDeckView .chatdeck-url[hidden]{display:none!impor
     const studioPreviewCard=document.createElement("section");
     studioPreviewCard.className="studio-preview-card";
     studioPreviewCard.innerHTML='<div class="studio-card-heading"><div><h2>PRÉVIA DA CENA</h2><p id="studioPreviewLabel">Aguardando cenas…</p></div><span class="studio-live-dot">CENA ATIVA</span></div><div id="studioLivePreview" class="studio-live-preview"></div>';
-    if(deckChatControlPane)deckChatControlPane.appendChild(studioPreviewCard);
+    const workspaceTopbar=document.createElement("header");workspaceTopbar.className="studio-workspace-topbar";
+    workspaceTopbar.innerHTML='<div class="workspace-brand"><span class="workspace-crown">♛</span><span>BOB LOST <b>STUDIO</b></span></div><nav class="workspace-menu" aria-label="Menu do Studio"><button type="button" data-workspace-page="overview">Arquivo</button><button type="button" data-workspace-page="scenes">Editar</button><button type="button" data-workspace-page="overlays">Visualizar</button><button type="button" data-workspace-page="deck">Painéis (D)</button><button type="button" data-workspace-page="settings">Perfil</button><button type="button" data-workspace-page="scenes">Coleção de cenas</button><button type="button" data-workspace-page="settings">Ferramentas (T)</button><button type="button" data-workspace-page="settings">Ajuda (H)</button></nav><div class="workspace-status"><span class="workspace-live"><i></i> STUDIO ATIVO</span><span id="workspaceConnection">Conectando…</span><button type="button" class="workspace-gear" data-workspace-page="settings" aria-label="Configurações">⚙</button></div>';
+    const studioPreviewPane=document.createElement("section");studioPreviewPane.className="chatdeck-pane studio-preview-pane";studioPreviewPane.innerHTML="<h2>PRÉVIA DE VÍDEO</h2>";studioPreviewPane.appendChild(studioPreviewCard);
+    const studioMixerPane=document.createElement("section");studioMixerPane.className="chatdeck-pane studio-mixer-pane";studioMixerPane.innerHTML="<h2>MIXER DE ÁUDIO</h2>";
+    const studioTransitionPane=document.createElement("section");studioTransitionPane.className="chatdeck-pane studio-transition-pane";studioTransitionPane.innerHTML="<h2>TRANSIÇÃO DE CENA</h2>";
+    if(deckChatControlPane)deckChatControlPane.querySelector("h2").textContent="STREAM DECK";
+    chatDeckView.prepend(workspaceTopbar);chatDeckView.append(studioPreviewPane,studioMixerPane,studioTransitionPane);
+    workspaceTopbar.querySelectorAll("[data-workspace-page]").forEach(button=>button.addEventListener("click",()=>navigateDashboard(button.dataset.workspacePage)));
     if(mainChatPane){
       mainChatPane.classList.add("studio-main-chat-pane");
       const chatUrlRow=mainChatPane.querySelector(".chatdeck-url");
@@ -1168,9 +1245,11 @@ body.deck-chat-fullscreen #chatDeckView .chatdeck-url[hidden]{display:none!impor
     pages.settings.appendChild(deckPanel);
     const audioDetails=document.createElement("details");audioDetails.className="studio-audio-details";audioDetails.innerHTML="<summary>Configurações completas de áudio • microfone, dispositivo e ganho</summary>";if(audioControl){audioDetails.appendChild(audioControl);pages.audio.appendChild(audioDetails);const gain=document.createElement("div");gain.className="audio-device";gain.innerHTML='<label for="micGain" style="font-size:10px;color:#91a2bb">GANHO DO MICROFONE <span id="micGainValue">100%</span></label><input id="micGain" type="range" min="50" max="200" step="5" value="100" style="padding:0;height:20px"><p class="small">Ajuste o nível enviado ao Streamlabs. Mantenha o medidor na faixa NÍVEL BOM e evite PICO / CLIP.</p>';audioControl.appendChild(gain);const slider=gain.querySelector("#micGain");slider.value=String(Math.round(micInputGain*100));slider.oninput=()=>{micInputGain=Number(slider.value)/100;localStorage.setItem("bobLostMicGain",String(micInputGain));document.getElementById("micGainValue").textContent=slider.value+"%";const deck=document.getElementById("deckMicGain");if(deck)deck.value=slider.value;const deckValue=document.getElementById("deckMicGainValue");if(deckValue)deckValue.textContent=slider.value+"%";};}
     const deckPane=document.querySelector("#chatDeckView .chatdeck-pane");
+    const transitionSettings=document.getElementById("transitionSettings");
+    if(transitionSettings)studioTransitionPane.appendChild(transitionSettings);
     const deckMicPanel=document.createElement("section");deckMicPanel.className="deck-mic-control";deckMicPanel.style.cssText="flex:0 0 auto;display:grid;gap:5px;padding:7px;border:1px solid #26364e;border-radius:9px;background:#101b2b";
     deckMicPanel.innerHTML='<strong style="font-size:10px;color:#9eb3cc">MICROFONE • V8 / BM800</strong><select id="deckMicDevice" aria-label="Conexão do microfone" style="padding:7px;font-size:10px"></select><div style="display:grid;grid-template-columns:1fr 1fr;gap:5px"><button id="deckMicRefresh" class="secondary" type="button" style="padding:7px 3px;font-size:10px">ATUALIZAR</button><button id="deckMicConnect" type="button" style="padding:7px 3px;font-size:10px">CONECTAR MIC</button><button id="deckMicMute" class="secondary" type="button" style="grid-column:1/-1;padding:8px;font-size:10px" disabled>MUTAR MIC</button><button id="deckMicStop" class="secondary" type="button" style="grid-column:1/-1;padding:8px;font-size:10px" disabled>DESCONECTAR MIC</button></div><label style="font-size:9px;color:#91a2bb" for="deckMicGain">GANHO DO MICROFONE <span id="deckMicGainValue">100%</span></label><input id="deckMicGain" type="range" min="50" max="200" step="5" value="100" style="padding:0;height:18px"><div class="audio-meter"><span id="deckMicMeter"></span></div><p id="deckMicLevelText" style="margin:0;font-size:9px;color:#91a2bb">SEM SINAL • conecte o microfone</p><p id="deckMicStatus" style="margin:0;font-size:9px;color:#91a2bb;line-height:1.3">Microfone desconectado.</p><button id="deckBackDashboard" class="secondary" type="button" style="padding:8px;font-size:10px">⌂ VOLTAR AO DASHBOARD</button>';
-    if(deckPane)audioDetails.appendChild(deckMicPanel);
+    if(deckPane)studioMixerPane.appendChild(deckMicPanel);
     const deckMicDevice=document.getElementById("deckMicDevice"),mainMicDevice=document.getElementById("micDevice"),mainMicStart=document.getElementById("micStart"),mainMicMute=document.getElementById("micMute");const deckMicGain=document.getElementById("deckMicGain");if(deckMicGain){deckMicGain.value=String(Math.round(micInputGain*100));deckMicGain.oninput=()=>{micInputGain=Number(deckMicGain.value)/100;localStorage.setItem("bobLostMicGain",String(micInputGain));const v=document.getElementById("deckMicGainValue");if(v)v.textContent=deckMicGain.value+"%";const main=document.getElementById("micGain");if(main)main.value=deckMicGain.value;const mainV=document.getElementById("micGainValue");if(mainV)mainV.textContent=deckMicGain.value+"%";};}
     function syncDeckMicDevices(){if(!deckMicDevice||!mainMicDevice)return;deckMicDevice.replaceChildren(...Array.from(mainMicDevice.options).map(option=>new Option(option.textContent,option.value)));deckMicDevice.value=mainMicDevice.value;}
     function syncDeckMicStatus(){const status=document.getElementById("deckMicStatus"),mute=document.getElementById("deckMicMute"),connect=document.getElementById("deckMicConnect"),stop=document.getElementById("deckMicStop");if(status)status.textContent=document.getElementById("micStatus")?.textContent||"Microfone desconectado.";if(mute){mute.disabled=mainMicMute?.disabled??true;mute.textContent=mainMicMute?.textContent==="ATIVAR MIC"?"ATIVAR MIC":"MUTAR MIC";}if(connect)connect.textContent=mainMicStart?.textContent?.includes("ATIVA")?"LIGAÇÃO ATIVA":"CONECTAR MIC";if(stop)stop.disabled=mainMicMute?.disabled??true;}
