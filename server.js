@@ -118,8 +118,10 @@ function sanitizeState(incoming){
   try{const url=new URL(value);return url.protocol==="https:"?value.slice(0,2048):"";}catch{return "";}
  };
  const safeChatHttps=value=>{
-  if(typeof value!=="string"||!value.trim())return "";
-  try{const url=new URL(value.trim());return url.protocol==="https:"?value:"";}catch{return "";}
+  if(typeof value!=="string")return "";
+  const exact=value.trim();
+  if(!exact)return "";
+  try{const url=new URL(exact);return url.protocol==="https:"?exact:"";}catch{return "";}
  };
  const cameraUrl=safeHttps(incoming.cameraUrl);
  const seenLayers=new Set();
