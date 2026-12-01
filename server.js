@@ -237,9 +237,10 @@ wss.on("connection",ws=>{
  const ready=ensureRoomLoaded(key);
  ready.then(state=>send(ws,{type:"state",state})).catch(error=>{console.error("Persistent load error:",error.message);send(ws,{type:"error",error:"persistence_unavailable"});ws.close(1011,"Persistent storage unavailable");});
  if(ws.clientType==="audio"){
-  const currentReceiver=audioReceivers.get(key);
-  if(!currentReceiver||currentReceiver.readyState!==WebSocket.OPEN){audioReceivers.set(key,ws);ws.audioReceiver=true;send(ws,{type:"audio-transport",status:"ready",sampleRate:24000});}
-  else{ws.audioReceiver=false;send(ws,{type:"audio-transport",status:"duplicate-receiver-blocked",sampleRate:24000});}
+  const previousReceiver=audioReceivers.get(key);
+  if(previousReceiver&&previousReceiver!==ws)previousReceiver.audioReceiver=false;
+  audioReceivers.set(key,ws);ws.audioReceiver=true;
+  send(ws,{type:"audio-transport",status:"ready",sampleRate:24000});
  }
  if(ws.clientType==="studio")for(const peer of clients.get(key)||[])if(peer!==ws&&peer.clientType==="output"&&peer.readyState===WebSocket.OPEN)send(ws,{type:"rtc-ready",from:"output"});
  broadcastAudioListeners(key);
