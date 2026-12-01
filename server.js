@@ -205,7 +205,7 @@ wss.on("connection",ws=>{
     const transition={type:"transition",nextSceneId,config:{type:["slide","wipe","flash"].includes(cfg.type)?cfg.type:"slide",duration:Math.max(250,Math.min(15000,Number(cfg.duration)||5000)),cut:Math.max(10,Math.min(90,Number(cfg.cut)||50)),volume:Math.max(0,Math.min(1,Number(cfg.volume)||0))},imageUrl:safeImage,audioUrl:safeAudio};
     // Primeiro cobre a cena antiga; troca o conteúdo exatamente no ponto de corte.
     for(const peer of clients.get(key)||[])if((peer.clientType==="output"||peer.clientType==="audio")&&peer.readyState===WebSocket.OPEN)send(peer,transition);
-    const cutDelay=Math.round(transition.config.duration*transition.config.cut/100);
+    const cutDelay=Math.round(transition.config.duration*Math.min(100,transition.config.cut+2)/100);
     setTimeout(()=>broadcast(key),cutDelay);
    });
    updateQueues.set(key,next);
