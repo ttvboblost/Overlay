@@ -246,9 +246,12 @@ wss.on("connection",ws=>{
   }
   let message;try{message=JSON.parse(raw.toString());}catch{return;}
   if(!message||typeof message!=="object")return;
-  if(message.type==="rtc"&&["studio","output","audio"].includes(ws.clientType)){
-   const payload=JSON.stringify({type:"rtc",from:ws.clientType,signal:message.signal});
-   for(const peer of clients.get(key)||[])if(peer!==ws&&peer.clientType!==ws.clientType)send(peer,{type:"rtc",from:ws.clientType,signal:message.signal});
+  if(message.type==="rtc"&&["studio","output"].includes(ws.clientType)){
+   for(const peer of clients.get(key)||[])if(peer!==ws&&["studio","output"].includes(peer.clientType)&&peer.readyState===WebSocket.OPEN)send(peer,{type:"rtc",from:ws.clientType,signal:message.signal});
+   return;
+  }
+  if(message.type==="rtc-ready"&&ws.clientType==="output"){
+   for(const peer of clients.get(key)||[])if(peer.clientType==="studio"&&peer.readyState===WebSocket.OPEN)send(peer,{type:"rtc-ready",from:"output"});
    return;
   }
   if(ws.clientType==="studio"&&message.type==="scene-switch"){
