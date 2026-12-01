@@ -857,7 +857,7 @@ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2)>h2{
     if(!layers.length){const empty=document.createElement("div");empty.className="studio-preview-empty";empty.textContent="Esta cena ainda não tem elementos.";stage.append(empty);return;}
     layers.forEach(layer=>{
       const item=document.createElement("div");item.className="studio-preview-layer";item.style.left=Number(layer.x||0)+"%";item.style.top=Number(layer.y||0)+"%";item.style.width=Number(layer.width||30)+"%";item.style.height=Number(layer.height||20)+"%";
-      if(layer.type==="image"&&validImageSource(layer.src)){const img=document.createElement("img");img.src=layer.src;img.alt="";img.loading="lazy";img.decoding="async";item.append(img);}
+      if(layer.type==="image"&&validImageSource(layer.src)){const img=document.createElement("img");img.alt="";img.loading="lazy";img.decoding="async";prepareSceneImage(img,layer);item.append(img);}
       else if(layer.type==="iframe"&&validHttps(layer.src)){const frame=document.createElement("iframe");frame.src=layer.src;frame.title="Prévia do widget";frame.loading="lazy";frame.referrerPolicy="strict-origin-when-cross-origin";frame.sandbox="allow-scripts allow-same-origin allow-forms allow-popups";item.append(frame);}
       else if(layer.type==="text"){const text=document.createElement("span");text.textContent=layer.text||"";text.style.color="#fff";text.style.fontSize=Math.max(8,Math.min(72,stage.clientWidth*56/(scene.orientation==="portrait"?1100:2000)))+"px";text.style.textShadow="0 2px 8px #000";item.append(text);}
       else if(layer.type==="camera"){const camera=document.createElement("div");camera.className="studio-preview-camera";camera.textContent="CÂMERA • FONTE EXTERNA";item.append(camera);}
@@ -991,7 +991,7 @@ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2)>h2{
     layers.forEach(layer=>{
       const item=document.createElement("div");item.className="editor-layer"+(selectedLayerId===layer.id?" selected":"");item.style.left=layer.x+"%";item.style.top=layer.y+"%";item.style.width=layer.width+"%";item.style.height=layer.height+"%";
       if(layer.type==="camera"){item.classList.toggle("camera-mirror",!!layer.mirror);if(nativeCameraStream){const video=document.createElement("video");video.autoplay=true;video.muted=true;video.playsInline=true;video.srcObject=nativeCameraStream;item.append(video);}else{const t=document.createElement("span");t.className="placeholder";t.textContent="CÂMERA NATIVA • reabra para autorizar";item.append(t);}}
-      else if(layer.type==="image"&&validImageSource(layer.src)){const img=document.createElement("img");img.src=layer.src;img.alt="Prévia";img.draggable=false;img.decoding="async";item.append(img);}
+      else if(layer.type==="image"&&validImageSource(layer.src)){const img=document.createElement("img");img.alt="Prévia";img.draggable=false;img.decoding="async";prepareSceneImage(img,layer);item.append(img);}
       else if(layer.type==="iframe"&&validHttps(layer.src)){const frame=document.createElement("iframe");frame.src=layer.src;frame.title="Widget externo";frame.loading="eager";frame.referrerPolicy="strict-origin-when-cross-origin";frame.allow="autoplay; fullscreen; picture-in-picture; clipboard-read; clipboard-write";frame.allowFullscreen=true;frame.style.cssText="width:100%;height:100%;border:0;pointer-events:none;background:transparent";item.append(frame);}
       else{const t=document.createElement("span");t.className="placeholder";t.textContent=layer.type==="text"?layer.text:"WIDGET";item.append(t);}
       item.addEventListener("pointerdown",e=>{if(e.target.classList.contains("resize-handle")||e.target.classList.contains("layer-more"))return;e.preventDefault();selectedLayerId=layer.id;const r=stage.getBoundingClientRect(),sx=e.clientX,sy=e.clientY,ix=+layer.x,iy=+layer.y;item.setPointerCapture(e.pointerId);const move=p=>{item.style.left=Math.max(0,Math.min(100,ix+(p.clientX-sx)/r.width*100))+"%";item.style.top=Math.max(0,Math.min(100,iy+(p.clientY-sy)/r.height*100))+"%";};const finish=p=>{item.removeEventListener("pointermove",move);item.removeEventListener("pointerup",finish);item.removeEventListener("pointercancel",finish);layer.x=Math.max(0,Math.min(100,Math.round(ix+(p.clientX-sx)/r.width*100)));layer.y=Math.max(0,Math.min(100,Math.round(iy+(p.clientY-sy)/r.height*100)));renderEditorStage();if(p.clientX!==sx||p.clientY!==sy)send();};item.addEventListener("pointermove",move);item.addEventListener("pointerup",finish);item.addEventListener("pointercancel",finish);});
@@ -1163,6 +1163,34 @@ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2)>h2{
     }
   }
   function isAnimatedGifSource(url){return /^data:image\/gif(?:;|,)/i.test(url)||/\.gif(?:[?#]|$)/i.test(url);}
+  function trimTransparentImage(img){
+    if(!img||img.dataset.bobTrimmed==="1"||!img.naturalWidth||!img.naturalHeight)return;
+    img.dataset.bobTrimmed="1";
+    try{
+      const w=img.naturalWidth,h=img.naturalHeight;
+      const canvas=document.createElement("canvas");canvas.width=w;canvas.height=h;
+      const ctx=canvas.getContext("2d",{willReadFrequently:true});if(!ctx)return;
+      ctx.drawImage(img,0,0,w,h);
+      const pixels=ctx.getImageData(0,0,w,h).data;
+      let left=w,top=h,right=-1,bottom=-1;
+      for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+        if(pixels[(y*w+x)*4+3]>0){if(x<left)left=x;if(x>right)right=x;if(y<top)top=y;if(y>bottom)bottom=y;}
+      }
+      if(right<left||bottom<top)return;
+      const cw=right-left+1,ch=bottom-top+1;
+      if(cw===w&&ch===h)return;
+      const cropped=document.createElement("canvas");cropped.width=cw;cropped.height=ch;
+      const cctx=cropped.getContext("2d");if(!cctx)return;
+      cctx.drawImage(canvas,left,top,cw,ch,0,0,cw,ch);
+      img.src=cropped.toDataURL("image/png");
+    }catch(error){console.warn("[IMAGE] Não foi possível recortar margens transparentes:",error);}
+  }
+  function prepareSceneImage(img,layer){
+    const fullFrame=Number(layer.width||0)>=95&&Number(layer.height||0)>=95&&Math.abs(Number(layer.x??0)-50)<=2&&Math.abs(Number(layer.y??0)-50)<=2;
+    img.style.objectFit=fullFrame?"fill":"contain";
+    if(!isAnimatedGifSource(layer.src))img.addEventListener("load",()=>trimTransparentImage(img),{once:true});
+    img.src=layer.src;
+  }
   function preloadOutputAssets(nextState){
     if(!nextState)return;
     // Pré-carrega apenas imagens estáticas da cena atual. GIFs de cenas ocultas
@@ -1233,9 +1261,9 @@ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2)>h2{
         el.fetchPriority="high";
         el.draggable=false;
         el.style.imageRendering="auto";
-        el.style.objectFit=animated&&fullFrameImage?"cover":"contain";
+        el.style.objectFit=fullFrameImage?"fill":"contain";
         el.addEventListener("error",()=>console.warn("Falha ao carregar camada de imagem/GIF na saída:",layer.name||layer.id,layer.src),{once:true});
-        el.src=layer.src;
+        prepareSceneImage(el,layer);
       }else if(layer.type==="iframe"&&validHttps(layer.src)){
         el.title="Widget externo";el.loading="eager";
         el.referrerPolicy="strict-origin-when-cross-origin";
