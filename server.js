@@ -42,7 +42,7 @@ app.post("/api/clip",async(req,res)=>{
  }finally{clipInFlight.delete(ip);}
 });
 app.get("/studio/:key",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"index.html")));
-app.get("/chat-view/:channel",(req,res)=>{const channel=String(req.params.channel||"").toLowerCase();if(!/^[a-z0-9_]{1,25}$/.test(channel))return res.status(400).type("text").send("Canal Twitch inválido.");res.set("Cache-Control","no-store, no-cache, must-revalidate");res.set("X-Frame-Options","SAMEORIGIN");return res.sendFile(path.join(PUBLIC_DIR,"chat.html"));});
+
 app.get("/output/:key",async(req,res)=>{
  const key=String(req.params.key||"");
  console.log("[OUTPUT] page requested",req.path);
