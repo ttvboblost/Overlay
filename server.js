@@ -123,6 +123,8 @@ app.get("/audio/:key",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"index.html"
 app.get("/",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"index.html")));
 const defaultState=()=>({currentScene:null,scenes:[],deck:[],cameraUrl:"",layers:[],settings:{stinger:{type:"slide",duration:5000,cut:50,volume:.7,imageUrl:"",audioUrl:""}},updatedAt:Date.now()});
 const rooms=new Map(),clients=new Map(),roomLoads=new Map(),updateQueues=new Map();
+// Transporte de voz 1:1 por sala: impede sessões/fontes duplicadas de somarem a mesma voz.
+const audioPublishers=new Map(),audioReceivers=new Map();
 async function callSyncFunction(payload){
  const response=await fetch(SUPABASE_SYNC_URL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),signal:AbortSignal.timeout(15000)});
  const raw=await response.text();let data={};try{data=raw?JSON.parse(raw):{};}catch{}
@@ -204,7 +206,8 @@ function send(ws,payload){if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringi
 function broadcast(key){const state=rooms.get(key);if(state)for(const client of clients.get(key)||[])send(client,{type:"state",state});}
 function broadcastAudioListeners(key){
  const roomClients=clients.get(key)||[];
- const count=[...roomClients].filter(client=>client.clientType==="audio"&&client.readyState===WebSocket.OPEN).length;
+ const receiver=audioReceivers.get(key);
+ const count=receiver&&receiver.readyState===WebSocket.OPEN?1:0;
  for(const client of roomClients)if(client.clientType==="studio")send(client,{type:"audio-listeners",count});
 }
 
@@ -233,15 +236,23 @@ wss.on("connection",ws=>{
  clients.get(key).add(ws);
  const ready=ensureRoomLoaded(key);
  ready.then(state=>send(ws,{type:"state",state})).catch(error=>{console.error("Persistent load error:",error.message);send(ws,{type:"error",error:"persistence_unavailable"});ws.close(1011,"Persistent storage unavailable");});
- if(ws.clientType==="audio")send(ws,{type:"audio-transport",status:"ready",sampleRate:24000});
+ if(ws.clientType==="audio"){
+  const currentReceiver=audioReceivers.get(key);
+  if(!currentReceiver||currentReceiver.readyState!==WebSocket.OPEN){audioReceivers.set(key,ws);ws.audioReceiver=true;send(ws,{type:"audio-transport",status:"ready",sampleRate:24000});}
+  else{ws.audioReceiver=false;send(ws,{type:"audio-transport",status:"duplicate-receiver-blocked",sampleRate:24000});}
+ }
  if(ws.clientType==="studio")for(const peer of clients.get(key)||[])if(peer!==ws&&peer.clientType==="output"&&peer.readyState===WebSocket.OPEN)send(ws,{type:"rtc-ready",from:"output"});
  broadcastAudioListeners(key);
  ws.on("message",(raw,isBinary)=>{
   if(isBinary){
    if(ws.clientType!=="studio"||raw.length>64*1024)return;
-   for(const peer of clients.get(key)||[]){
-    if(peer.clientType!=="audio"||peer.readyState!==WebSocket.OPEN||peer.bufferedAmount>128*1024)continue;
-    try{peer.send(raw,{binary:true});}catch{}
+   const currentPublisher=audioPublishers.get(key);
+   if(currentPublisher&&currentPublisher!==ws&&currentPublisher.readyState===WebSocket.OPEN&&Date.now()-(currentPublisher.lastAudioPacketAt||0)<5000)return;
+   audioPublishers.set(key,ws);
+   ws.lastAudioPacketAt=Date.now();
+   const receiver=audioReceivers.get(key);
+   if(receiver?.audioReceiver===true&&receiver.readyState===WebSocket.OPEN&&receiver.bufferedAmount<=128*1024){
+    try{receiver.send(raw,{binary:true});}catch{}
    }
    return;
   }
@@ -298,6 +309,6 @@ wss.on("connection",ws=>{
   updateQueues.set(key,next);
   next.catch(error=>{console.error("Persistent save error:",error.message);send(ws,{type:"error",error:"save_failed"});if(rooms.has(key))send(ws,{type:"state",state:rooms.get(key)});}).finally(()=>{if(updateQueues.get(key)===next)updateQueues.delete(key);});
  });
- ws.on("close",()=>{console.log("[WS] disconnected",ws.clientType);clients.get(key)?.delete(ws);if(clients.get(key)?.size===0)clients.delete(key);if(ws.clientType==="audio")broadcastAudioListeners(key);});
+ ws.on("close",()=>{console.log("[WS] disconnected",ws.clientType);clients.get(key)?.delete(ws);if(clients.get(key)?.size===0)clients.delete(key);if(audioPublishers.get(key)===ws)audioPublishers.delete(key);if(audioReceivers.get(key)===ws)audioReceivers.delete(key);if(ws.clientType==="audio")broadcastAudioListeners(key);});
 });
 server.listen(PORT,"0.0.0.0",()=>console.log("Bob Lost Studio listening on "+PORT));
