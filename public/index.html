@@ -517,7 +517,7 @@ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2)>h2{
       <p class="small">As configurações são persistidas no Supabase. O estado é carregado ao abrir o painel ou a URL de saída e salvo automaticamente após cada alteração.</p>
     </section>
   </div>
-  <section id="chatDeckView" class="chatdeck-view" aria-label="Chat e Deck"><div class="chatdeck-pane"><h2>DECK • 40%</h2><div id="chatDeckButtons" class="chatdeck-buttons"></div><section class="audio-control"><h3>ÁUDIO • BM800 / V8</h3><div class="audio-call-mode">MODO LIGAÇÃO • voz em tempo real</div><div class="audio-device"><select id="micDevice" aria-label="Entrada de áudio"><option value="">Selecione a entrada de áudio</option></select><button id="refreshMicDevices" type="button" class="secondary">ATUALIZAR ENTRADAS</button></div><div class="audio-actions"><button id="micStart" type="button">📞 INICIAR LIGAÇÃO</button><button id="micMute" class="secondary" type="button" disabled>MUTAR</button><button id="micStop" class="secondary" type="button" disabled>DESCONECTAR</button></div><div class="audio-meter"><span id="micMeter"></span></div><p id="micStatus" class="chatdeck-note">A01: o áudio da V8 entra no Speakerphone por cabo; o BOB LOST STUDIO envia o sinal pelo servidor seguro até o Streamlabs no G42.</p></section></div><div class="chatdeck-pane"><h2>CHAT AO VIVO</h2><div class="chatdeck-url"><input id="streamlabsChatUrl" type="url" inputmode="url" autocomplete="off" placeholder="Cole aqui o link do chat Streamlabs"><button id="saveStreamlabsChat" type="button">ABRIR</button></div><iframe id="streamlabsChatFrame" title="Chat Streamlabs" loading="eager" allow="autoplay; fullscreen; clipboard-write" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe><p id="chatDeckStatus" class="chatdeck-note">Cole o link do widget do Streamlabs para exibir o chat aqui.</p></div></section>
+  <section id="chatDeckView" class="chatdeck-view" aria-label="Chat e Deck"><div class="chatdeck-pane"><h2>DECK • 40%</h2><div id="chatDeckButtons" class="chatdeck-buttons"></div><section class="audio-control"><h3>ÁUDIO • BM800 / V8</h3><div class="audio-call-mode">MODO LIGAÇÃO • voz em tempo real</div><div class="audio-device"><select id="micDevice" aria-label="Entrada de áudio"><option value="">Selecione a entrada de áudio</option></select><button id="refreshMicDevices" type="button" class="secondary">ATUALIZAR ENTRADAS</button></div><div class="audio-actions"><button id="micStart" type="button">📞 INICIAR LIGAÇÃO</button><button id="micMute" class="secondary" type="button" disabled>MUTAR</button><button id="micStop" class="secondary" type="button" disabled>DESCONECTAR</button></div><div class="audio-meter"><span id="micMeter"></span></div><p id="micStatus" class="chatdeck-note">A01: o áudio da V8 entra no Speakerphone por cabo; o BOB LOST STUDIO envia o sinal pelo servidor seguro até o Streamlabs no G42.</p></section></div><div class="chatdeck-pane"><h2>CHAT AO VIVO</h2><div class="chatdeck-url"><textarea id="streamlabsChatUrl" rows="2" inputmode="text" autocomplete="off" placeholder="Cole a URL do widget ou o código HTML <iframe> do Streamlabs"></textarea><button id="saveStreamlabsChat" type="button">ABRIR</button></div><iframe id="streamlabsChatFrame" title="Chat Streamlabs" loading="eager" allow="autoplay; fullscreen; clipboard-write" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe><p id="chatDeckStatus" class="chatdeck-note">Cole o link do widget do Streamlabs para exibir o chat aqui.</p></div></section>
 </div>
 <button id="focusEditor" class="hidden" type="button" aria-hidden="true"></button>
 <div id="output" class="hidden"></div>
@@ -1445,28 +1445,48 @@ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2)>h2{
     const chatInput=document.getElementById("streamlabsChatUrl");
     const chatFrame=document.getElementById("streamlabsChatFrame");
     const chatStorageKey="bob-lost-studio-chat-"+key;
-    chatFrame.addEventListener("load",()=>{if(chatFrame.src&&chatFrame.src!=="about:blank")chatStatus.textContent="O navegador concluiu a navegação do iframe. Se o painel estiver vazio, o provedor pode bloquear a incorporação.";});
+    chatFrame.addEventListener("load",()=>{if(chatFrame.src&&chatFrame.src!=="about:blank")chatStatus.textContent="O iframe do widget terminou de carregar. Se estiver vazio, verifique se a URL do widget continua ativa no Streamlabs.";});
     async function applyStreamlabsChat(value,persist=true){
-      const url=String(value||"").trim();
-      if(!url){chatStatus.textContent="Cole o link do widget do Streamlabs para exibir o chat aqui.";return;}
+      const raw=String(value||"").trim();
+      if(!raw){chatStatus.textContent="Cole a URL do widget ou o código HTML de incorporação do Streamlabs.";return;}
+      let candidate=raw;
+      // Aceita o código de incorporação oficial, mas extrai somente o src do iframe.
+      // O HTML colado nunca é executado dentro do Studio.
+      if(/<iframe\\b/i.test(raw)){
+        try{
+          const doc=new DOMParser().parseFromString(raw,"text/html");
+          candidate=doc.querySelector("iframe")?.getAttribute("src")||"";
+        }catch{candidate="";}
+        if(!candidate){
+          const match=raw.match(/<iframe\\b[^>]*?src\\s*=\\s*["']([^"']+)["']/i);
+          candidate=match?.[1]||"";
+        }
+      }
       let parsed;
-      try{parsed=new URL(url);if(parsed.protocol!=="https:"||!(parsed.hostname==="streamlabs.com"||parsed.hostname.endsWith(".streamlabs.com"))||!/^\/widgets\/chat-box\/(?:v1\/)?[^/]+\/?$/i.test(parsed.pathname))throw new Error("Link inválido");}
-      catch{chatStatus.textContent="Link inválido. Cole a URL HTTPS completa do widget do Streamlabs.";return;}
+      try{
+        parsed=new URL(candidate);
+        const trustedHost=parsed.hostname==="streamlabs.com"||parsed.hostname.endsWith(".streamlabs.com");
+        if(parsed.protocol!=="https:"||!trustedHost||!/^\\/widgets\\//i.test(parsed.pathname))throw new Error("Widget inválido");
+      }catch{
+        chatStatus.textContent="Não reconheci o widget. Cole a URL HTTPS do Streamlabs ou o HTML com um iframe cujo src seja um link Streamlabs /widgets/.";return;
+      }
       const normalized=parsed.href;
       chatInput.value=normalized;
+      chatFrame.removeAttribute("src");
       chatFrame.src=normalized;
+      chatStatus.textContent="Conectando ao widget Streamlabs…";
       try{safeStorageSet(chatStorageKey,normalized);}catch{}
       state.settings=state.settings||{};
       state.settings.chatUrl=normalized;
-      chatStatus.textContent=persist?"Chat carregando. Salvando o link na nuvem…":"Chat carregando…";
-      if(!persist){chatStatus.textContent="Chat carregando. Link restaurado neste aparelho.";return;}
+      if(!persist){chatStatus.textContent="Widget restaurado neste aparelho. Conectando…";return;}
+      chatStatus.textContent="Widget conectando. Salvando a configuração…";
       try{
         const response=await fetch("/api/studio-sync",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"save-chat-url",roomKey:key,chatUrl:normalized})});
         const data=await response.json().catch(()=>({}));
-        if(!response.ok||data.ok!==true)throw new Error(data.error||"Não foi possível salvar o link na nuvem.");
-        chatStatus.textContent="Chat carregando. Link salvo na nuvem e neste aparelho.";
+        if(!response.ok||data.ok!==true)throw new Error(data.error||"Não foi possível salvar o widget na nuvem.");
+        chatStatus.textContent="Widget Streamlabs conectado ao painel. URL salva na nuvem.";
       }catch(error){
-        chatStatus.textContent="O chat foi aberto neste painel, mas o salvamento na nuvem falhou: "+(error.message||"tente novamente.")+" O link ficou salvo neste aparelho.";
+        chatStatus.textContent="Widget aberto neste aparelho, mas não foi possível salvar na nuvem: "+(error.message||"tente novamente.");
       }
     }
     const localChat=(()=>{try{return safeStorageGet(chatStorageKey)||"";}catch{return "";}})();const sharedChat=localChat||state?.settings?.chatUrl||"";
