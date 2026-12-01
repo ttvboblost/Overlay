@@ -99,7 +99,7 @@ app.get("/api/chat/youtube/:handle",async(req,res)=>{
   return res.json({live:true,continuation:next,messages:collectYoutubeMessages(live.actions)});
  }catch(error){console.error("[YOUTUBE CHAT]",error.message);return res.status(502).json({error:"youtube_chat_unavailable",message:error.message||"Chat do YouTube indisponível."});}
 });
-app.get("/studio/:key",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"index.html")));
+app.get("/countdown/:key",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"countdown.html")));\napp.get("/studio/:key",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"index.html")));
 
 app.get("/output/:key",async(req,res)=>{
  const key=String(req.params.key||"");
@@ -124,7 +124,7 @@ app.get("/",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"index.html")));
 const defaultState=()=>({currentScene:null,scenes:[],deck:[],cameraUrl:"",layers:[],settings:{stinger:{type:"slide",duration:5000,cut:50,volume:.7,imageUrl:"",audioUrl:""}},updatedAt:Date.now()});
 const rooms=new Map(),clients=new Map(),roomLoads=new Map(),updateQueues=new Map();
 // Transporte de voz 1:1 por sala: impede sessões/fontes duplicadas de somarem a mesma voz.
-const audioPublishers=new Map(),audioReceivers=new Map();
+const audioPublishers=new Map(),audioReceivers=new Map();\nconst countdownStates=new Map();
 async function callSyncFunction(payload){
  const response=await fetch(SUPABASE_SYNC_URL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),signal:AbortSignal.timeout(15000)});
  const raw=await response.text();let data={};try{data=raw?JSON.parse(raw):{};}catch{}
@@ -226,7 +226,7 @@ wss.on("connection",ws=>{
 server.on("upgrade",async(request,socket,head)=>{
  const url=new URL(request.url,"http://localhost"),match=url.pathname.match(/^\/ws\/([a-zA-Z0-9_-]{4,80})$/);
  if(!match)return socket.destroy();
- const key=match[1],clientType=["output","audio"].includes(url.searchParams.get("type"))?url.searchParams.get("type"):"studio";if(clientType==="output"||clientType==="audio")console.log("[OUTPUT] websocket upgrade requested",clientType, key);
+ const key=match[1],requestedType=url.searchParams.get("type"),clientType=["output","audio","countdown"].includes(requestedType)?requestedType:"studio";if(clientType==="output"||clientType==="audio")console.log("[OUTPUT] websocket upgrade requested",clientType, key);
  const roomClients=clients.get(key)||new Set();if(roomClients.size>=8)return socket.destroy();
  wss.handleUpgrade(request,socket,head,ws=>{ws.roomKey=key;ws.clientType=clientType;console.log("[WS] connected",clientType);wss.emit("connection",ws);});
 });
@@ -259,6 +259,18 @@ wss.on("connection",ws=>{
   }
   let message;try{message=JSON.parse(raw.toString());}catch{return;}
   if(!message||typeof message!=="object")return;
+  if(ws.clientType==="studio"&&message.type==="countdown-state"){
+   const timer=message.timer&&typeof message.timer==="object"?message.timer:{};
+   const status=["idle","running","paused","finished"].includes(timer.status)?timer.status:"idle";
+   const remainingSeconds=Math.max(0,Math.min(10800,Math.floor(Number(timer.remainingSeconds)||0)));
+   const endsAt=status==="running"?Math.max(Date.now(),Math.min(Date.now()+10800000,Number(timer.endsAt)||Date.now())):null;
+   const safeTimer={status,remainingSeconds,endsAt};
+   countdownStates.set(key,safeTimer);
+   for(const peer of clients.get(key)||[])if(peer!==ws&&peer.readyState===WebSocket.OPEN)send(peer,{type:"countdown-state",timer:safeTimer});
+   send(ws,{type:"countdown-state",timer:safeTimer});
+   return;
+  }
+
   if(message.type==="rtc"&&["studio","output"].includes(ws.clientType)){
    for(const peer of clients.get(key)||[])if(peer!==ws&&["studio","output"].includes(peer.clientType)&&peer.readyState===WebSocket.OPEN)send(peer,{type:"rtc",from:ws.clientType,signal:message.signal});
    return;
