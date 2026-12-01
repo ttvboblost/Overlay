@@ -1,4 +1,4 @@
-const CACHE_NAME = "bob-lost-studio-pwa-v56";
+const CACHE_NAME = "bob-lost-studio-pwa-v57";
 const APP_SHELL = ["/", "/manifest.webmanifest", "/icon.svg", "/scene-editor.html"];
 
 self.addEventListener("message", event => {
