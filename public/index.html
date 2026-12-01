@@ -527,7 +527,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
       <p class="small">As configurações são persistidas no Supabase. O estado é carregado ao abrir o painel ou a URL de saída e salvo automaticamente após cada alteração.</p>
     </section>
   </div>
-  <section id="chatDeckView" class="chatdeck-view" aria-label="Chat e Deck"><div class="chatdeck-pane"><h2>DECK • 40%</h2><div id="chatDeckButtons" class="chatdeck-buttons"></div><section class="audio-control"><h3>ÁUDIO • BM800 / V8</h3><div class="audio-call-mode">MODO LIGAÇÃO • voz em tempo real</div><div class="audio-device"><select id="micDevice" aria-label="Entrada de áudio"><option value="">Selecione a entrada de áudio</option></select><button id="refreshMicDevices" type="button" class="secondary">ATUALIZAR ENTRADAS</button></div><div class="audio-actions"><button id="micStart" type="button">📞 INICIAR LIGAÇÃO</button><button id="micMute" class="secondary" type="button" disabled>MUTAR</button><button id="micStop" class="secondary" type="button" disabled>DESCONECTAR</button></div><div class="audio-meter"><span id="micMeter"></span></div><p id="micStatus" class="chatdeck-note">A01: o áudio da V8 entra no Speakerphone por cabo; o BOB LOST STUDIO envia o sinal pelo servidor seguro até o Streamlabs no G42.</p></section></div><div class="chatdeck-pane"><h2>CHAT AO VIVO</h2><div class="chatdeck-url"><textarea id="streamlabsChatUrl" rows="2" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Cole aqui a URL HTTPS do chat"></textarea><button id="saveStreamlabsChat" type="button">ABRIR</button><button id="resetStreamlabsChat" type="button" class="secondary">LIMPAR / RESETAR CHAT</button></div><button id="openChatExternal" type="button" class="secondary" style="width:100%;flex:0 0 auto;margin:0 0 5px;padding:7px;font-size:11px">ABRIR CHAT EM NOVA ABA</button><iframe id="streamlabsChatFrame" title="Chat ao vivo" loading="eager" allow="autoplay; fullscreen; clipboard-write" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe><p id="chatDeckStatus" class="chatdeck-note">Cole o link do seu chat e toque em ABRIR.</p></div></section>
+  <section id="chatDeckView" class="chatdeck-view" aria-label="Chat e Deck"><div class="chatdeck-pane"><h2>DECK • 40%</h2><div id="chatDeckButtons" class="chatdeck-buttons"></div><section class="audio-control"><h3>ÁUDIO • BM800 / V8</h3><div class="audio-call-mode">MODO LIGAÇÃO • voz em tempo real</div><div class="audio-device"><select id="micDevice" aria-label="Entrada de áudio"><option value="">Selecione a entrada de áudio</option></select><button id="refreshMicDevices" type="button" class="secondary">ATUALIZAR ENTRADAS</button></div><div class="audio-actions"><button id="micStart" type="button">📞 INICIAR LIGAÇÃO</button><button id="micMute" class="secondary" type="button" disabled>MUTAR</button><button id="micStop" class="secondary" type="button" disabled>DESCONECTAR</button></div><div class="audio-meter"><span id="micMeter"></span></div><p id="micStatus" class="chatdeck-note">A01: o áudio da V8 entra no Speakerphone por cabo; o BOB LOST STUDIO envia o sinal pelo servidor seguro até o Streamlabs no G42.</p></section></div><div class="chatdeck-pane"><h2>CHAT AO VIVO</h2><div class="chatdeck-url"><textarea id="streamlabsChatUrl" rows="2" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Canal Twitch (ex.: ttv_boblost_)"></textarea><button id="saveStreamlabsChat" type="button">CONECTAR</button><button id="resetStreamlabsChat" type="button" class="secondary">LIMPAR / RESETAR CHAT</button></div><button id="openChatExternal" type="button" class="secondary" style="width:100%;flex:0 0 auto;margin:0 0 5px;padding:7px;font-size:11px">ABRIR CHAT EM NOVA ABA</button><iframe id="streamlabsChatFrame" title="Chat ao vivo" loading="eager" allow="autoplay; fullscreen; clipboard-write" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe><p id="chatDeckStatus" class="chatdeck-note">Informe o canal da Twitch e toque em CONECTAR.</p></div></section>
 </div>
 <button id="focusEditor" class="hidden" type="button" aria-hidden="true"></button>
 <div id="output" class="hidden"></div>
@@ -876,7 +876,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
     layers.forEach(layer=>{
       const item=document.createElement("div");item.className="studio-preview-layer";item.style.left=Number(layer.x||0)+"%";item.style.top=Number(layer.y||0)+"%";item.style.width=Number(layer.width||30)+"%";item.style.height=Number(layer.height||20)+"%";
       if(layer.type==="image"&&validImageSource(layer.src)){const img=document.createElement("img");img.alt="";img.loading="lazy";img.decoding="async";prepareSceneImage(img,layer);item.append(img);}
-      else if(layer.type==="iframe"&&validHttps(layer.src)){const frame=document.createElement("iframe");frame.src=layer.src;frame.title="Prévia do widget";frame.loading="lazy";frame.referrerPolicy="strict-origin-when-cross-origin";frame.sandbox="allow-scripts allow-same-origin allow-forms allow-popups";item.append(frame);}
+      else if(layer.type==="iframe"&&validHttps(layer.src)){const frame=document.createElement("iframe");frame.src=layer.src;frame.title="Prévia do widget";frame.loading="eager";frame.referrerPolicy="strict-origin-when-cross-origin";if(!layer.src.startsWith(location.origin+"/chat-view/"))frame.sandbox="allow-scripts allow-same-origin allow-forms allow-popups";item.append(frame);}
       else if(layer.type==="text"){const text=document.createElement("span");text.textContent=layer.text||"";text.style.color="#fff";text.style.fontSize=Math.max(8,Math.min(72,stage.clientWidth*56/(scene.orientation==="portrait"?1080:1920)))+"px";text.style.textShadow="0 2px 8px #000";item.append(text);}
       else if(layer.type==="camera"){const camera=document.createElement("div");camera.className="studio-preview-camera";camera.textContent="CÂMERA • FONTE EXTERNA";item.append(camera);}
       stage.append(item);
@@ -1010,7 +1010,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
       const item=document.createElement("div");item.className="editor-layer"+(selectedLayerId===layer.id?" selected":"");item.style.left=layer.x+"%";item.style.top=layer.y+"%";item.style.width=layer.width+"%";item.style.height=layer.height+"%";
       if(layer.type==="camera"){item.classList.toggle("camera-mirror",!!layer.mirror);if(nativeCameraStream){const video=document.createElement("video");video.autoplay=true;video.muted=true;video.playsInline=true;video.srcObject=nativeCameraStream;item.append(video);}else{const t=document.createElement("span");t.className="placeholder";t.textContent="CÂMERA NATIVA • reabra para autorizar";item.append(t);}}
       else if(layer.type==="image"&&validImageSource(layer.src)){const img=document.createElement("img");img.alt="Prévia";img.draggable=false;img.decoding="async";prepareSceneImage(img,layer);item.append(img);}
-      else if(layer.type==="iframe"&&validHttps(layer.src)){const frame=document.createElement("iframe");frame.src=layer.src;frame.title="Widget externo";frame.loading="eager";frame.referrerPolicy="strict-origin-when-cross-origin";frame.allow="autoplay; fullscreen; picture-in-picture; clipboard-read; clipboard-write";frame.allowFullscreen=true;frame.style.cssText="width:100%;height:100%;border:0;pointer-events:none;background:transparent";item.append(frame);}
+      else if(layer.type==="iframe"&&validHttps(layer.src)){const frame=document.createElement("iframe");frame.src=layer.src;frame.title="Widget externo";frame.loading="eager";frame.referrerPolicy="strict-origin-when-cross-origin";frame.allow="autoplay; fullscreen; picture-in-picture; clipboard-read; clipboard-write";frame.allowFullscreen=true;if(!layer.src.startsWith(location.origin+"/chat-view/"))frame.sandbox="allow-scripts allow-same-origin allow-forms allow-popups";frame.style.cssText="width:100%;height:100%;border:0;pointer-events:none;background:transparent";item.append(frame);}
       else{const t=document.createElement("span");t.className="placeholder";t.textContent=layer.type==="text"?layer.text:"WIDGET";item.append(t);}
       item.addEventListener("pointerdown",e=>{if(e.target.classList.contains("resize-handle")||e.target.classList.contains("layer-more"))return;e.preventDefault();selectedLayerId=layer.id;const r=stage.getBoundingClientRect(),sx=e.clientX,sy=e.clientY,ix=+layer.x,iy=+layer.y;item.setPointerCapture(e.pointerId);const move=p=>{item.style.left=Math.max(0,Math.min(100,ix+(p.clientX-sx)/r.width*100))+"%";item.style.top=Math.max(0,Math.min(100,iy+(p.clientY-sy)/r.height*100))+"%";};const finish=p=>{item.removeEventListener("pointermove",move);item.removeEventListener("pointerup",finish);item.removeEventListener("pointercancel",finish);layer.x=Math.max(0,Math.min(100,Math.round(ix+(p.clientX-sx)/r.width*100)));layer.y=Math.max(0,Math.min(100,Math.round(iy+(p.clientY-sy)/r.height*100)));renderEditorStage();if(p.clientX!==sx||p.clientY!==sy)send();};item.addEventListener("pointermove",move);item.addEventListener("pointerup",finish);item.addEventListener("pointercancel",finish);});
       item.addEventListener("click",e=>{if(e.target.classList.contains("layer-more"))return;selectedLayerId=layer.id;renderEditorStage();});
@@ -1504,75 +1504,89 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
       history.pushState({bobLostDeckGuard:true},"",location.href);
       navigator.vibrate?.(35);
     });
-    // MÓDULO CHAT: fluxo isolado de URL, persistência, iframe e cena Chat.
+    // CHAT TWITCH NATIVO: leitura pública via IRC anônimo, sem API, tokens ou credenciais.
     const chatStatus=document.getElementById("chatDeckStatus");
     const chatInput=document.getElementById("streamlabsChatUrl");
     const chatFrame=document.getElementById("streamlabsChatFrame");
-    const chatStorageKeys=["bobLostStudioChatWidgetUrl"];
+    const chatStorageKey="bobLostStudioTwitchChannel";
+    const DEFAULT_TWITCH_CHANNEL="ttv_boblost_";
     let chatLastUrl="";
-    const getChatSceneLayers=()=> {
-      const scene=state?.scenes?.find(item=>String(item.name||"").trim().toLowerCase()==="chat");
+    const normalizeTwitchChannel=rawValue=>{
+      let value=String(rawValue??"").trim();
+      if(!value)return DEFAULT_TWITCH_CHANNEL;
+      if(/^https?:\/\//i.test(value)){
+        try{
+          const parsed=new URL(value);
+          if(/(^|\.)twitch\.tv$/i.test(parsed.hostname)){
+            value=parsed.pathname.split("/").filter(Boolean)[0]||DEFAULT_TWITCH_CHANNEL;
+          }else if(/(^|\.)streamlabs\.com$/i.test(parsed.hostname)){
+            value=DEFAULT_TWITCH_CHANNEL;
+          }else throw new Error("Endereço não reconhecido");
+        }catch(error){if(error.message==="Endereço não reconhecido")throw error;throw new Error("Informe o nome do canal Twitch.");}
+      }
+      value=value.replace(/^[@#]+/,"").trim().toLowerCase();
+      if(!/^[a-z0-9_]{1,25}$/.test(value))throw new Error("Canal Twitch inválido. Use apenas letras, números e _.");
+      return value;
+    };
+    const buildChatViewUrl=channel=>new URL("/chat-view/"+encodeURIComponent(channel),location.origin).href;
+    const getChatScene=()=>state?.scenes?.find(item=>String(item.name||"").trim().toLowerCase()==="chat")||null;
+    const getChatSceneLayers=()=>{
+      const scene=getChatScene();
       if(!scene)return [];
       return (state.layers||[]).filter(layer=>String(layer.sceneId)===String(scene.id)&&layer.type==="iframe");
     };
-    const persistChatUrl=url=>{
-      chatStorageKeys.forEach(key=>{try{localStorage.removeItem(key);}catch{}});
-      if(url){try{localStorage.setItem("bobLostStudioChatWidgetUrl",url);}catch{}}
+    const persistChatChannel=channel=>{
+      try{localStorage.setItem(chatStorageKey,channel);}catch{}
+      try{localStorage.removeItem("bobLostStudioChatWidgetUrl");}catch{}
     };
     const setChatFrameUrl=url=>{
       chatFrame.removeAttribute("src");
       chatFrame.src="about:blank";
-      if(!url)return;
-      requestAnimationFrame(()=>{
-        chatFrame.setAttribute("src",url);
-        console.info("[CHAT] src final do painel:",chatFrame.getAttribute("src"));
-        console.info("[CHAT] src idêntico à URL recebida:",chatFrame.getAttribute("src")===url);
-      });
+      if(url)requestAnimationFrame(()=>chatFrame.setAttribute("src",url));
     };
     const updateChatScene=url=>{
-      const layers=getChatSceneLayers();
+      const scene=getChatScene();
+      if(!scene)return 0;
+      let layers=getChatSceneLayers();
+      if(url&&!layers.length){
+        const layer={id:crypto.randomUUID?crypto.randomUUID():"chat-"+Date.now(),type:"iframe",sceneId:scene.id,src:url,text:"",name:"Chat Twitch",color:"#ffffff",fontSize:56,cameraDeviceId:"",mirror:false,visible:true,locked:false,x:50,y:50,width:100,height:100};
+        state.layers.push(layer);
+        layers=[layer];
+      }
       layers.forEach(layer=>{layer.src=url;});
       if(layers.length){send();renderStudio();}
-      console.info("[CHAT] camadas iframe da cena Chat atualizadas:",layers.map(layer=>({id:layer.id,src:layer.src})));
       return layers.length;
     };
     const openChatUrl=rawValue=>{
-      const exactUrl=String(rawValue??"").trim();
-      if(!exactUrl){chatStatus.textContent="Cole uma URL HTTPS para abrir o chat.";return;}
-      try{
-        const parsed=new URL(exactUrl);
-        if(parsed.protocol!=="https:"||!parsed.hostname)throw new Error("HTTPS obrigatório");
-      }catch{
-        chatStatus.textContent="URL inválida. Use um endereço completo iniciado por https://.";
-        return;
-      }
-      chatLastUrl=exactUrl;
-      chatInput.value=exactUrl;
-      persistChatUrl(exactUrl);
-      setChatFrameUrl(exactUrl);
-      const updated=updateChatScene(exactUrl);
-      chatStatus.textContent="URL HTTPS aplicada sem reescrita ao painel"+(updated?" e à cena Chat.":". Nenhuma camada iframe foi encontrada na cena Chat.");
+      let channel;
+      try{channel=normalizeTwitchChannel(rawValue);}catch(error){chatStatus.textContent=error.message;return;}
+      const chatUrl=buildChatViewUrl(channel);
+      chatInput.value=channel;
+      chatLastUrl=chatUrl;
+      persistChatChannel(channel);
+      setChatFrameUrl(chatUrl);
+      const scene=getChatScene();
+      const updated=updateChatScene(chatUrl);
+      chatStatus.textContent="Conectando ao chat público da Twitch • #"+channel+(scene?(updated?" • painel, prévia e saída sincronizados.":" • camada da cena Chat não encontrada."):" • crie uma cena chamada Chat para incluir a camada.");
     };
     const resetChat=()=>{
       chatLastUrl="";
       chatInput.value="";
-      persistChatUrl("");
+      try{localStorage.removeItem(chatStorageKey);localStorage.removeItem("bobLostStudioChatWidgetUrl");}catch{}
       setChatFrameUrl("");
       const cleared=updateChatScene("");
-      chatStatus.textContent="Chat resetado: URL salva e iframe limpos"+(cleared?"; camadas da cena Chat também limpas.":".");
-      console.info("[CHAT] reset concluído; src do painel:",chatFrame.getAttribute("src"));
+      chatStatus.textContent="Chat desconectado e campo limpo"+(cleared?" • camada da cena Chat limpa.":".");
     };
     document.getElementById("saveStreamlabsChat").onclick=()=>openChatUrl(chatInput.value);
     document.getElementById("resetStreamlabsChat").onclick=resetChat;
     document.getElementById("openChatExternal").onclick=()=>{
-      if(!chatLastUrl){chatStatus.textContent="Nenhuma URL de chat está configurada.";return;}
+      if(!chatLastUrl){chatStatus.textContent="Nenhum canal Twitch configurado.";return;}
       const opened=window.open(chatLastUrl,"_blank","noopener");
-      if(!opened)chatStatus.textContent="O navegador bloqueou a nova aba. Use o link diretamente no navegador.";
+      if(!opened)chatStatus.textContent="O navegador bloqueou a nova aba. O chat continua disponível no painel.";
     };
-    let storedChatUrl="";
-    try{storedChatUrl=localStorage.getItem("bobLostStudioChatWidgetUrl")||"";}catch{}
-    if(storedChatUrl)openChatUrl(storedChatUrl);
-    else{chatInput.value="";setChatFrameUrl("");chatStatus.textContent="Cole uma URL HTTPS e toque em ABRIR.";}
+    let storedChannel="";
+    try{storedChannel=localStorage.getItem(chatStorageKey)||localStorage.getItem("bobLostStudioChatWidgetUrl")||"";}catch{}
+    openChatUrl(storedChannel||DEFAULT_TWITCH_CHANNEL);
     document.getElementById("micStart").onclick=startStudioMicrophone;
     document.getElementById("refreshMicDevices").onclick=async()=>{await refreshMicrophoneDevices(true);};
     document.getElementById("micDevice").onchange=()=>{if(micStream)stopStudioMicrophone("Entrada alterada. Inicie a ligação novamente para usar este microfone.");};navigator.mediaDevices?.addEventListener?.("devicechange",refreshMicrophoneDevices);

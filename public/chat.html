@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta name="theme-color" content="#0b0e14">
+<title>Chat Twitch • Bob Lost Studio</title>
+<style>
+:root{color-scheme:dark;font-family:Inter,system-ui,Arial,sans-serif;background:#0b0e14;color:#f4f5f7}
+*{box-sizing:border-box}html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#0b0e14}
+#app{height:100%;display:flex;flex-direction:column;min-height:0}
+header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 11px;border-bottom:1px solid #282d36;background:#11151d}
+.brand{font-size:11px;font-weight:800;letter-spacing:.08em}.brand span{color:#e6bd3b}
+#status{font-size:10px;color:#aab1bd;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#messages{flex:1;min-height:0;overflow:auto;padding:8px;display:flex;flex-direction:column;gap:5px;scrollbar-width:thin}
+.message{display:flex;gap:6px;align-items:flex-start;font-size:12px;line-height:1.35;overflow-wrap:anywhere}
+.name{font-weight:800;flex:0 0 auto}.body{white-space:pre-wrap;overflow-wrap:anywhere;color:#f0f1f4}
+.system{padding:6px 8px;border:1px solid #303744;border-radius:7px;color:#aab4c4;font-size:11px;line-height:1.4}
+footer{padding:5px 9px;border-top:1px solid #242a34;color:#697486;font-size:9px;display:flex;justify-content:space-between}
+</style>
+</head>
+<body>
+<div id="app">
+<header><div class="brand">BOB LOST <span>CHAT</span> • <span id="channel">TWITCH</span></div><div id="status">Iniciando conexão…</div></header>
+<main id="messages" aria-live="polite"><div class="system">Conectando ao chat público da Twitch…</div></main>
+<footer><span>Leitura pública • sem API ou credenciais</span><span id="count">0 mensagens</span></footer>
+</div>
+<script>
+(()=>{
+ const channel=decodeURIComponent(location.pathname.split("/").filter(Boolean).pop()||"").toLowerCase();
+ const status=document.getElementById("status"),box=document.getElementById("messages"),count=document.getElementById("count");
+ document.getElementById("channel").textContent="#"+channel;
+ if(!/^[a-z0-9_]{1,25}$/.test(channel)){status.textContent="Canal inválido";return;}
+ let socket=null,retry=1500,retryTimer=null,messageCount=0,joined=false,closedByPage=false;
+ const addSystem=text=>{const el=document.createElement("div");el.className="system";el.textContent=text;box.appendChild(el);while(box.children.length>160)box.firstElementChild.remove();box.scrollTop=box.scrollHeight;};
+ const decodeTag=value=>String(value||"").replace(/\\s/g," ").replace(/\\:/g,";").replace(/\\\\/g,"\\").replace(/\\r/g,"\r").replace(/\\n/g,"\n");
+ const parseLine=line=>{
+   let rest=line,tags={};
+   if(rest.startsWith("@")){const end=rest.indexOf(" ");if(end<0)return null;rest.slice(1,end).split(";").forEach(pair=>{const i=pair.indexOf("=");tags[pair.slice(0,i)]=decodeTag(i<0?"":pair.slice(i+1));});rest=rest.slice(end+1);}
+   let prefix="";if(rest.startsWith(":")){const end=rest.indexOf(" ");if(end<0)return null;prefix=rest.slice(1,end);rest=rest.slice(end+1);}
+   const split=rest.indexOf(" :");let params=split>=0?rest.slice(0,split).split(" "):rest.split(" ");let trailing=split>=0?rest.slice(split+2):"";
+   return {prefix,command:params.shift()||"",params,trailing,tags};
+ };
+ const addMessage=(user,text,color)=>{
+   const row=document.createElement("div");row.className="message";
+   const name=document.createElement("span");name.className="name";name.textContent=user||"usuário";if(/^#[0-9a-f]{6}$/i.test(color||""))name.style.color=color;
+   const body=document.createElement("span");body.className="body";body.textContent=text;
+   row.append(name,body);box.appendChild(row);messageCount++;count.textContent=messageCount+" mensagens";
+   while(box.children.length>160)box.firstElementChild.remove();box.scrollTop=box.scrollHeight;
+ };
+ const scheduleReconnect=()=>{
+   if(closedByPage||retryTimer)return;
+   status.textContent="Reconectando em "+Math.ceil(retry/1000)+"s…";
+   retryTimer=setTimeout(()=>{retryTimer=null;connect();},retry);
+   retry=Math.min(retry*1.7,20000);
+ };
+ const connect=()=>{
+   if(closedByPage)return;
+   try{
+     status.textContent="Conectando a Twitch IRC…";joined=false;
+     socket=new WebSocket("wss://irc-ws.chat.twitch.tv:443");
+     socket.addEventListener("open",()=>{
+       retry=1500;
+       socket.send("CAP REQ :twitch.tv/tags twitch.tv/commands\r\n");
+       socket.send("PASS SCHMOOPIIE\r\n");
+       socket.send("NICK justinfan"+Math.floor(10000+Math.random()*89999)+"\r\n");
+       status.textContent="Autenticando conexão pública…";
+     });
+     socket.addEventListener("message",event=>{
+       String(event.data||"").split("\r\n").filter(Boolean).forEach(line=>{
+         if(line.startsWith("PING")){socket.send("PONG :tmi.twitch.tv\r\n");return;}
+         const msg=parseLine(line);if(!msg)return;
+         if(msg.command==="001"&&!joined){joined=true;socket.send("JOIN #"+channel+"\r\n");status.textContent="Conectado • #"+channel;addSystem("Chat conectado ao canal #"+channel);}
+         else if(msg.command==="PRIVMSG"){
+           const user=msg.tags["display-name"]||msg.prefix.split("!")[0]||"usuário";
+           addMessage(user,msg.trailing,msg.tags.color);
+         }else if(msg.command==="NOTICE"){
+           if(/login authentication failed/i.test(msg.trailing)){status.textContent="A Twitch recusou a conexão anônima.";addSystem("A conexão pública anônima foi recusada pela Twitch. Não é possível exibir o chat sem uma sessão autorizada.");}
+           else if(msg.trailing)addSystem(msg.trailing);
+         }else if(msg.command==="RECONNECT"){try{socket.close();}catch{}}
+       });
+     });
+     socket.addEventListener("error",()=>{status.textContent="Falha de conexão com a Twitch";});
+     socket.addEventListener("close",()=>{if(!closedByPage){joined=false;scheduleReconnect();}});
+   }catch(error){status.textContent="Falha: "+error.message;scheduleReconnect();}
+ };
+ addSystem("Canal selecionado: #"+channel+". Aguardando mensagens ao vivo…");
+ connect();
+ window.addEventListener("pagehide",()=>{closedByPage=true;clearTimeout(retryTimer);try{socket?.close();}catch{}});
+})();
+</script>
+</body>
+</html>
