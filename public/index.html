@@ -527,7 +527,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
       <p class="small">As configurações são persistidas no Supabase. O estado é carregado ao abrir o painel ou a URL de saída e salvo automaticamente após cada alteração.</p>
     </section>
   </div>
-  <section id="chatDeckView" class="chatdeck-view" aria-label="Chat e Deck"><div class="chatdeck-pane"><h2>DECK • 40%</h2><div id="chatDeckButtons" class="chatdeck-buttons"></div><section class="audio-control"><h3>ÁUDIO • BM800 / V8</h3><div class="audio-call-mode">MODO LIGAÇÃO • voz em tempo real</div><div class="audio-device"><select id="micDevice" aria-label="Entrada de áudio"><option value="">Selecione a entrada de áudio</option></select><button id="refreshMicDevices" type="button" class="secondary">ATUALIZAR ENTRADAS</button></div><div class="audio-actions"><button id="micStart" type="button">📞 INICIAR LIGAÇÃO</button><button id="micMute" class="secondary" type="button" disabled>MUTAR</button><button id="micStop" class="secondary" type="button" disabled>DESCONECTAR</button></div><div class="audio-meter"><span id="micMeter"></span></div><p id="micStatus" class="chatdeck-note">A01: o áudio da V8 entra no Speakerphone por cabo; o BOB LOST STUDIO envia o sinal pelo servidor seguro até o Streamlabs no G42.</p></section></div><div class="chatdeck-pane"><h2>CHAT AO VIVO</h2><iframe id="streamlabsChatFrame" title="Chat unificado Twitch e YouTube" loading="eager" allow="autoplay; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe><p id="chatDeckStatus" class="chatdeck-note">Conectando Twitch e YouTube em uma única caixa…</p></div></section>
+  <section id="chatDeckView" class="chatdeck-view" aria-label="Chat e Deck"><div class="chatdeck-pane"><h2>DECK • 40%</h2><div id="chatDeckButtons" class="chatdeck-buttons"></div><section class="audio-control"><h3>ÁUDIO • BM800 / V8</h3><div class="audio-call-mode">MODO LIGAÇÃO • voz em tempo real</div><div class="audio-device"><select id="micDevice" aria-label="Entrada de áudio"><option value="">Selecione a entrada de áudio</option></select><button id="refreshMicDevices" type="button" class="secondary">ATUALIZAR ENTRADAS</button></div><label class="audio-call-mode" style="display:flex;align-items:center;gap:7px;margin:8px 0"><input id="micEchoCancellation" type="checkbox" checked style="width:18px;height:18px"> ANTI-ECO DO MICROFONE (recomendado)</label><div class="audio-actions"><button id="micStart" type="button">📞 INICIAR LIGAÇÃO</button><button id="micMute" class="secondary" type="button" disabled>MUTAR</button><button id="micStop" class="secondary" type="button" disabled>DESCONECTAR</button></div><div class="audio-meter"><span id="micMeter"></span></div><p id="micStatus" class="chatdeck-note">A01: o áudio da V8 entra no Speakerphone por cabo; o BOB LOST STUDIO envia o sinal pelo servidor seguro até o Streamlabs no G42.</p></section></div><div class="chatdeck-pane"><h2>CHAT AO VIVO</h2><iframe id="streamlabsChatFrame" title="Chat unificado Twitch e YouTube" loading="eager" allow="autoplay; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe><p id="chatDeckStatus" class="chatdeck-note">Conectando Twitch e YouTube em uma única caixa…</p></div></section>
 </div>
 <button id="focusEditor" class="hidden" type="button" aria-hidden="true"></button>
 <div id="output" class="hidden"></div>
@@ -690,7 +690,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
     const listenerText=audioListenerCount>0?audioListenerCount+" receptor(es) de áudio conectado(s)":"aguardando o receptor de áudio do Streamlabs";
     const socketText=ws?.readyState===WebSocket.OPEN?"servidor WSS conectado":"servidor reconectando";
     const muteText=track?.enabled===false?" • MUTADO":"";
-    status.textContent=(isExternalAudioInput(actual)? "ENTRADA EXTERNA: ":"ENTRADA V8: ")+name+" • PCM 24 kHz enviado pelo servidor • "+(audioBytesSent/1024).toFixed(1)+" KB enviados • "+listenerText+" • "+socketText+muteText;
+    status.textContent=(isExternalAudioInput(actual)? "ENTRADA EXTERNA: ":"ENTRADA V8: ")+name+" • "+(document.getElementById("micEchoCancellation")?.checked?"ANTI-ECO ATIVO":"ANTI-ECO DESATIVADO")+" • PCM 24 kHz enviado pelo servidor • "+(audioBytesSent/1024).toFixed(1)+" KB enviados • "+listenerText+" • "+socketText+muteText;
   }
   function startMicPcmTransport(){
     if(!micStream)throw new Error("A entrada de áudio não está ativa.");
@@ -760,7 +760,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
       const selectedDevice=micDevices.find(d=>d.deviceId===chosen);
       if(!selectedDevice)throw new Error("A entrada selecionada desapareceu. Atualize a lista e escolha novamente.");
       if(!isExternalAudioInput(selectedDevice)&&!confirm("Esta entrada não foi identificada como V8/Speakerphone. Ela pode ser o microfone interno. Deseja usá-la mesmo assim?"))throw new Error("Entrada não confirmada. Selecione a entrada da V8/Speakerphone.");
-      const audio={echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1};
+      const echoControl=document.getElementById("micEchoCancellation");const antiEcho=echoControl?echoControl.checked:true;const audio={echoCancellation:antiEcho,noiseSuppression:false,autoGainControl:false,channelCount:1};
       audio.deviceId={exact:chosen};
       micStream=await navigator.mediaDevices.getUserMedia({audio,video:false});
       await refreshMicrophoneDevices();
@@ -1560,7 +1560,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
     chatStatus.textContent="Twitch #ttv_boblost_ + YouTube @ttv_boblost • mensagens na mesma caixa"+(chatScene?(chatLayerCount?" • saída da cena Chat sincronizada.":" • camada da cena Chat pronta para configurar."):"");
     document.getElementById("micStart").onclick=startStudioMicrophone;
     document.getElementById("refreshMicDevices").onclick=async()=>{await refreshMicrophoneDevices(true);};
-    document.getElementById("micDevice").onchange=()=>{if(micStream)stopStudioMicrophone("Entrada alterada. Inicie a ligação novamente para usar este microfone.");};navigator.mediaDevices?.addEventListener?.("devicechange",refreshMicrophoneDevices);
+    document.getElementById("micDevice").onchange=()=>{if(micStream)stopStudioMicrophone("Entrada alterada. Inicie a ligação novamente para usar este microfone.");};document.getElementById("micEchoCancellation")?.addEventListener("change",()=>{if(micStream)stopStudioMicrophone("Anti-eco alterado. Inicie a ligação novamente para aplicar.");});navigator.mediaDevices?.addEventListener?.("devicechange",refreshMicrophoneDevices);
     document.getElementById("micMute").onclick=toggleStudioMute;
     document.getElementById("openChatDeck").onclick=()=>navigateDashboard(chatDeckView.classList.contains("active")?"overview":"deck");
     document.getElementById("uploadAsset").onclick = uploadAsset;
