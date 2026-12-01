@@ -129,7 +129,7 @@ function sanitizeState(incoming){
   const text=typeof layer?.text==="string"?layer.text.slice(0,500):"";
   if(type!=="text"&&type!=="camera"&&!src)return null;
   if(type==="text"&&!text.trim())return null;
-  return {id,type,sceneId,src,text,name:String(layer?.name||"Camada").slice(0,100),color:/^#[0-9a-f]{6}$/i.test(layer?.color||"")?layer.color:"#ffffff",fontSize:Math.max(8,Math.min(240,Number(layer?.fontSize)||56)),cameraDeviceId:type==="camera"?String(layer?.cameraDeviceId||"").slice(0,256):"",mirror:type==="camera"&&layer?.mirror===true,visible:layer?.visible!==false,locked:layer?.locked===true,x:Math.max(0,Math.min(100,Number(layer?.x)||0)),y:Math.max(0,Math.min(100,Number(layer?.y)||0)),width:Math.max(1,Math.min(100,Number(layer?.width)||30)),height:Math.max(1,Math.min(100,Number(layer?.height)||20))};
+  return {id,type,sceneId,src,text,name:String(layer?.name||"Camada").slice(0,100),color:/^#[0-9a-f]{6}$/i.test(layer?.color||"")?layer.color:"#ffffff",fontSize:Math.max(8,Math.min(240,Number(layer?.fontSize)||56)),cameraDeviceId:type==="camera"?String(layer?.cameraDeviceId||"").slice(0,256):"",mirror:type==="camera"&&layer?.mirror===true,visible:layer?.visible!==false,locked:layer?.locked===true,x:Math.max(0,Math.min(100,Number(layer?.x)||0)),y:Math.max(0,Math.min(100,Number(layer?.y)||0)),width:Math.max(1,Math.min(100,Number(layer?.width)||30)),height:Math.max(1,Math.min(200,Number(layer?.height)||20))};
  }).filter(Boolean);
  const rawDeck=Array.isArray(incoming.deck)?incoming.deck:[];
  const deck=[...new Set(rawDeck.map(id=>String(id)).filter(id=>sceneIds.has(id)))].slice(0,20);
