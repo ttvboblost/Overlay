@@ -863,7 +863,8 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
     finally{input.disabled=false;input.value="";}
   });
   document.getElementById("testStinger")?.addEventListener("click",()=>runStinger(state.currentScene,false));
-  function isStreamlabsChatUrl(value){try{return /(^|\\.)streamlabs\\.com$/i.test(new URL(value,location.href).hostname);}catch{return false;}}\n  function renderStudioPreview(){
+  function isStreamlabsChatUrl(value){try{return /(^|\\.)streamlabs\\.com$/i.test(new URL(value,location.href).hostname);}catch{return false;}}
+  function renderStudioPreview(){
     const stage=document.getElementById("studioLivePreview"),label=document.getElementById("studioPreviewLabel");
     if(!stage||!state)return;
     const scene=state.scenes.find(item=>String(item.id)===String(state.currentScene));
