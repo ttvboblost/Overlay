@@ -1226,7 +1226,7 @@ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2)>h2{
   // Resgate HTTP independente do WebSocket: evita saída preta quando o Browser Source perde um broadcast.
   let outputStatePollBusy=false;
   async function refreshOutputState(){
-    if(mode!=="output"||outputStatePollBusy||document.visibilityState==="hidden")return;
+    if(mode!=="output"||outputStatePollBusy)return;
     outputStatePollBusy=true;
     try{
       const response=await fetch("/api/state/"+encodeURIComponent(key),{cache:"no-store",headers:{Accept:"application/json"}});
@@ -1246,9 +1246,13 @@ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2)>h2{
     finally{outputStatePollBusy=false;}
   }
   if(mode==="output"){
+    // Browser Sources do Streamlabs podem manter a página em estado "hidden";
+    // a sincronização HTTP precisa continuar ativa mesmo sem foco da janela.
     refreshOutputState();
-    setInterval(refreshOutputState,2000);
-    document.addEventListener("visibilitychange",()=>{if(!document.hidden)refreshOutputState();});
+    setInterval(refreshOutputState,1500);
+    document.addEventListener("visibilitychange",()=>refreshOutputState());
+    window.addEventListener("pageshow",()=>refreshOutputState());
+    window.addEventListener("focus",()=>refreshOutputState());
   }
   connect();
 
