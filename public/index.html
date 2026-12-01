@@ -1452,13 +1452,13 @@ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2)>h2{
       let candidate=raw;
       // Aceita o código de incorporação oficial, mas extrai somente o src do iframe.
       // O HTML colado nunca é executado dentro do Studio.
-      if(/<iframe\\b/i.test(raw)){
+      if(/<iframe\b/i.test(raw)){
         try{
           const doc=new DOMParser().parseFromString(raw,"text/html");
           candidate=doc.querySelector("iframe")?.getAttribute("src")||"";
         }catch{candidate="";}
         if(!candidate){
-          const match=raw.match(/<iframe\\b[^>]*?src\\s*=\\s*["']([^"']+)["']/i);
+          const match=raw.match(/<iframe\b[^>]*?src\s*=\s*["']([^"']+)["']/i);
           candidate=match?.[1]||"";
         }
       }
@@ -1466,7 +1466,7 @@ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2)>h2{
       try{
         parsed=new URL(candidate);
         const trustedHost=parsed.hostname==="streamlabs.com"||parsed.hostname.endsWith(".streamlabs.com");
-        if(parsed.protocol!=="https:"||!trustedHost||!/^\\/widgets\\//i.test(parsed.pathname))throw new Error("Widget inválido");
+        if(parsed.protocol!=="https:"||!trustedHost||!/^\/widgets\//i.test(parsed.pathname))throw new Error("Widget inválido");
       }catch{
         chatStatus.textContent="Não reconheci o widget. Cole a URL HTTPS do Streamlabs ou o HTML com um iframe cujo src seja um link Streamlabs /widgets/.";return;
       }
