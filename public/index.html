@@ -1519,7 +1519,6 @@ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2)>h2{
       try{
         parsed=new URL(candidate);
          if(parsed.protocol!=="https:"||!parsed.hostname)throw new Error("URL inválida");
-        if(parsed.protocol!=="https:"||!trustedHost||!/^\/widgets\//i.test(parsed.pathname))throw new Error("Widget inválido");
       }catch{
          chatStatus.textContent="Link inválido. Cole uma URL HTTPS do chat ou o código HTML de incorporação com um iframe.";return;
       }
@@ -1534,7 +1533,6 @@ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2)>h2{
      chatFrame.removeAttribute("src");
      chatStatus.textContent="Cole o link do seu chat (Restream, Streamlabs ou outro) e toque em ABRIR. O endereço não será salvo."; 
      document.getElementById("saveStreamlabsChat").onclick=()=>applyStreamlabsChat(chatInput.value,false);
-    document.getElementById("saveStreamlabsChat").onclick=()=>applyStreamlabsChat(canonicalChatUrl,false);
     document.getElementById("micStart").onclick=startStudioMicrophone;
     document.getElementById("refreshMicDevices").onclick=async()=>{await refreshMicrophoneDevices(true);};
     document.getElementById("micDevice").onchange=()=>{if(micStream)stopStudioMicrophone("Entrada alterada. Inicie a ligação novamente para usar este microfone.");};navigator.mediaDevices?.addEventListener?.("devicechange",refreshMicrophoneDevices);
