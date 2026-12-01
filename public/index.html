@@ -1293,8 +1293,9 @@ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:nth-child(2)>h2{
     window.addEventListener("pageshow",()=>refreshOutputState());
     window.addEventListener("focus",()=>refreshOutputState());
   }
-  if(mode==="output"&&state)renderOutput();
+  // A conexão deve iniciar antes de qualquer renderização: um erro visual não pode impedir o WebSocket.
   connect();
+  if(mode==="output"&&state){try{renderOutput();}catch(error){console.error("[OUTPUT] initial render failed:",error);}}
 
   if (mode === "studio") {
     const chatDeckView=document.getElementById("chatDeckView");
