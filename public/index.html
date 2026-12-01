@@ -507,6 +507,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
       <div class="row"><div class="field"><label>Posição X (%)</label><input id="layerX" type="number" min="0" max="100" value="50"></div><div class="field"><label>Posição Y (%)</label><input id="layerY" type="number" min="0" max="100" value="50"></div></div>
       <div class="row"><div class="field"><label>Largura (%)</label><input id="layerW" type="number" min="5" max="100" value="30"></div><div class="field"><label>Altura (%)</label><input id="layerH" type="number" min="5" max="200" value="20"></div></div>
       <button id="addLayer">Adicionar elemento</button>
+      <button id="addNativeCountdown" class="secondary" type="button">＋ Adicionar cronômetro nativo (5 min)</button>
     </section>
     <section class="panel">
       <h2>Biblioteca de imagens e GIFs</h2>
@@ -1652,6 +1653,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
       else state.layers.push({id:(crypto.randomUUID ? crypto.randomUUID() : String(Date.now())),...layerData});
       document.getElementById("layerValue").value = ""; send(); renderStudio();
     };
+    document.getElementById("addNativeCountdown").onclick=()=>{if(!state.currentScene||!state.scenes.some(scene=>String(scene.id)===String(state.currentScene)))return alert("Crie ou selecione uma cena antes de adicionar o cronômetro.");if(state.layers.length>=80)return alert("O limite é de 80 elementos. Exclua algum antes de adicionar outro.");const targetSceneId=document.getElementById("layerScene").value;const sceneId=state.scenes.some(scene=>String(scene.id)===String(targetSceneId))?targetSceneId:state.currentScene;const layer={id:(crypto.randomUUID?crypto.randomUUID():String(Date.now())),type:"countdown",sceneId,src:"",text:"",durationMinutes:5,timerStatus:"idle",remainingSeconds:300,endsAt:null,finishedAt:null,x:50,y:50,width:35,height:18};state.layers.push(layer);selectedLayerId=layer.id;send();renderStudio();const editor=document.getElementById("previewPanel");if(editor&&!editor.classList.contains("hidden"))renderEditorStage();};
     document.getElementById("layerType").onchange = event => { document.getElementById("layerValue").placeholder = event.target.value === "text" ? "Digite o texto" : event.target.value==="countdown" ? "Duração em minutos (ex.: 5)" : "Cole um link HTTPS"; };
   }
 })().catch(error=>{
