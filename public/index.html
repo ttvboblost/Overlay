@@ -511,7 +511,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
     </section>
     <section class="panel">
       <h2>Biblioteca de imagens e GIFs</h2>
-      <div class="field"><label>Enviar da galeria do celular (PNG, JPG, WEBP ou GIF • até 10 MB)</label><input id="assetFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></div>
+      <div class="field"><label>Enviar da galeria do celular (PNG, JPG, WEBP ou GIF • até 10 MB)</label><input id="assetFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple></div>
       <div class="row"><button id="uploadAsset">Enviar arquivo</button><button id="refreshAssets" class="secondary">Atualizar biblioteca</button></div>
       <p id="assetStatus" class="small">Arquivos ficam guardados no armazenamento do projeto e podem ser usados em qualquer cena (até 100 arquivos por sala).</p>
       <div id="assetList"></div>
@@ -1143,27 +1143,36 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
 
   async function uploadAsset() {
     const input = document.getElementById("assetFile");
-    const file = input.files && input.files[0];
+    const files = Array.from(input.files || []);
     const status = document.getElementById("assetStatus");
     const button = document.getElementById("uploadAsset");
-    if (!file) return alert("Escolha uma imagem ou GIF na galeria.");
+    if (!files.length) return alert("Selecione uma ou mais imagens/GIFs na galeria.");
     const allowed = ["image/png","image/jpeg","image/webp","image/gif"];
-    if (!allowed.includes(file.type)) return alert("Formato não aceito. Use PNG, JPG, WEBP ou GIF.");
-    if (file.size > 10 * 1024 * 1024) return alert("O arquivo ultrapassa o limite de 10 MB.");
-    button.disabled = true; status.textContent = "Preparando envio…";
+    const invalid = files.find(file => !allowed.includes(file.type) || file.size > 10 * 1024 * 1024);
+    if (invalid) return alert(!allowed.includes(invalid.type) ? "Formato não aceito em " + invalid.name + ". Use PNG, JPG, WEBP ou GIF." : invalid.name + " ultrapassa o limite de 10 MB.");
+    button.disabled = true;
+    let uploaded = 0;
+    const failures = [];
     try {
-      const signed = await assetApi("create-upload",{name:file.name,mime:file.type,size:file.size});
-      const safePath = signed.path.split("/").map(encodeURIComponent).join("/");
-      const uploadUrl = signed.projectUrl + "/storage/v1/object/upload/sign/" + encodeURIComponent(signed.bucket) + "/" + safePath + "?token=" + encodeURIComponent(signed.token);
-      status.textContent = "Enviando " + file.name + "…";
-      const response = await fetch(uploadUrl,{method:"PUT",headers:{"Content-Type":file.type,"x-upsert":"false"},body:file});
-      if (!response.ok) { let detail = ""; try { const payload = await response.json(); detail = payload.message || payload.error || payload.code || ""; } catch {} throw new Error("O armazenamento recusou o arquivo (HTTP " + response.status + ")" + (detail ? ": " + detail : ".")); }
+      for (const file of files) {
+        try {
+          status.textContent = "Preparando " + (uploaded + 1) + " de " + files.length + ": " + file.name;
+          const signed = await assetApi("create-upload",{name:file.name,mime:file.type,size:file.size});
+          const safePath = signed.path.split("/").map(encodeURIComponent).join("/");
+          const uploadUrl = signed.projectUrl + "/storage/v1/object/upload/sign/" + encodeURIComponent(signed.bucket) + "/" + safePath + "?token=" + encodeURIComponent(signed.token);
+          status.textContent = "Enviando " + (uploaded + 1) + " de " + files.length + ": " + file.name;
+          const response = await fetch(uploadUrl,{method:"PUT",headers:{"Content-Type":file.type,"x-upsert":"false"},body:file});
+          if (!response.ok) { let detail = ""; try { const payload = await response.json(); detail = payload.message || payload.error || payload.code || ""; } catch {} throw new Error("HTTP " + response.status + (detail ? ": " + detail : "")); }
+          uploaded++;
+        } catch (error) { failures.push(file.name + ": " + error.message); }
+      }
       input.value = "";
-      status.textContent = "Arquivo enviado com sucesso.";
       await refreshAssets();
+      status.textContent = uploaded + " de " + files.length + " arquivo(s) enviado(s)." + (failures.length ? " Falhas: " + failures.join(" • ") : "");
+      if (failures.length) alert("Alguns arquivos não foram enviados:\n" + failures.join("\n"));
     } catch (error) {
-      status.textContent = "Falha no envio: " + error.message;
-      alert("Não foi possível enviar o arquivo: " + error.message);
+      status.textContent = "Falha ao atualizar a biblioteca: " + error.message;
+      alert("Não foi possível concluir o envio: " + error.message);
     } finally { button.disabled = false; }
   }
 
