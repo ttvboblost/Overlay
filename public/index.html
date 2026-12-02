@@ -467,6 +467,48 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
 .chatdeck-url:has(#streamlabsChatUrl){display:none!important}
 #streamlabsChatUrl{grid-column:1/-1;width:100%;min-width:0;min-height:48px;resize:vertical;padding:8px;background:#080d16;border:1px solid var(--line);border-radius:8px;color:var(--text);font:12px/1.35 Inter,system-ui,Arial,sans-serif}
 #saveStreamlabsChat,#resetStreamlabsChat{width:100%;min-width:0;padding:8px 6px;font-size:11px;white-space:normal}
+
+/* Ajuste definitivo do mixer e cronometro no Deck: controles sem textos espremidos */
+body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane{min-height:0!important;overflow:hidden!important}
+body.deck-chat-fullscreen #chatDeckView .studio-mixer-tools{display:grid!important;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr)!important;gap:8px!important;min-height:0!important;height:100%!important;align-items:stretch!important}
+body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .deck-mic-control{
+ display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;
+ grid-template-rows:auto auto auto auto!important;align-content:start!important;align-items:center!important;
+ gap:7px!important;padding:9px!important;min-width:0!important;min-height:0!important;overflow:auto!important
+}
+body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .deck-mic-control>strong{grid-column:1/-1!important;grid-row:1!important}
+body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .mixer-device-label,
+body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .mixer-level-text,
+body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .mixer-status-text{display:none!important}
+body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .mixer-device-select{grid-column:1!important;grid-row:2!important;width:100%!important;min-width:0!important;height:38px!important}
+body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .mixer-gain-label{grid-column:2!important;grid-row:2!important;min-width:0!important;font-size:9px!important}
+body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .mixer-gain-slider{grid-column:2!important;grid-row:3!important;width:100%!important;min-width:0!important}
+body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .mixer-connection-actions{
+ grid-column:1/-1!important;grid-row:3!important;display:grid!important;
+ grid-template-columns:repeat(4,minmax(0,1fr))!important;gap:5px!important;min-width:0!important
+}
+body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .mixer-connection-actions button{
+ grid-column:auto!important;min-width:0!important;width:100%!important;min-height:38px!important;
+ padding:6px 3px!important;font-size:9px!important;white-space:normal!important;overflow-wrap:anywhere!important
+}
+body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .mixer-level-meter{grid-column:1/-1!important;grid-row:4!important;height:9px!important;margin:0!important}
+body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .deck-mic-control #deckBackDashboard{display:none!important}
+body.deck-chat-fullscreen #chatDeckView .deck-timer-control{display:flex!important;flex-direction:column!important;justify-content:flex-start!important;gap:7px!important;padding:9px!important;min-width:0!important;min-height:0!important;overflow:auto!important}
+body.deck-chat-fullscreen #chatDeckView .deck-timer-control>strong{flex:0 0 auto!important}
+body.deck-chat-fullscreen #chatDeckView .deck-timer-control select{height:38px!important;min-height:38px!important;flex:0 0 auto!important}
+body.deck-chat-fullscreen #chatDeckView .deck-timer-display{font-size:clamp(22px,3vw,34px)!important;padding:7px 2px!important;min-height:48px!important;flex:0 0 auto!important}
+body.deck-chat-fullscreen #chatDeckView .deck-timer-status{font-size:9px!important;line-height:1.2!important;flex:0 0 auto!important}
+body.deck-chat-fullscreen #chatDeckView .deck-timer-actions{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:4px!important;flex:0 0 auto!important}
+body.deck-chat-fullscreen #chatDeckView .deck-timer-actions button{min-width:0!important;width:100%!important;min-height:38px!important;padding:6px 2px!important;font-size:clamp(8px,1vw,10px)!important;white-space:normal!important;line-height:1.15!important}
+@media(orientation:portrait){
+ body.deck-chat-fullscreen #chatDeckView .studio-mixer-tools{grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;gap:6px!important}
+ body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .deck-mic-control{padding:7px!important;gap:6px!important}
+ body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .mixer-connection-actions{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+ body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .mixer-connection-actions button{min-height:34px!important;font-size:9px!important}
+ body.deck-chat-fullscreen #chatDeckView .deck-timer-control{padding:7px!important;gap:6px!important}
+ body.deck-chat-fullscreen #chatDeckView .deck-timer-actions button{font-size:8px!important;min-height:34px!important}
+}
+
 </style>
 </head>
 <body>
