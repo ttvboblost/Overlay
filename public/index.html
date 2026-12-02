@@ -810,6 +810,11 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
     return true;
   }
   let audioRxLastArrival=0,audioRxLastFrameMs=0,audioRxJitterMs=0,audioRxTargetMs=100;
+  const audioRxSources=new Set();
+  function resetAudioRxBuffer(stopQueued=true){
+    if(stopQueued){for(const source of audioRxSources){try{source.stop();}catch{}try{source.disconnect();}catch{}}audioRxSources.clear();}
+    audioRxNextTime=0;audioRxLastArrival=0;audioRxLastFrameMs=0;audioRxJitterMs=0;audioRxTargetMs=100;
+  }
   async function receivePcmAudioFrame(data){
     let buffer=data;
     if(typeof Blob!=="undefined"&&data instanceof Blob)buffer=await data.arrayBuffer();
@@ -826,16 +831,23 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
     audioBuffer.copyToChannel(samples,0);
     const source=audioRxContext.createBufferSource();source.buffer=audioBuffer;source.connect(audioRxGain);
     const arrival=performance.now(),frameMs=audioBuffer.duration*1000;
+    const gapMs=audioRxLastArrival?arrival-audioRxLastArrival:0;
     if(audioRxLastArrival){
-      const variation=Math.abs((arrival-audioRxLastArrival)-audioRxLastFrameMs);
-      audioRxJitterMs+=(variation-audioRxJitterMs)/16;
-      audioRxTargetMs=Math.max(100,Math.min(260,100+audioRxJitterMs*4));
+      if(gapMs>Math.max(250,frameMs*2.5))resetAudioRxBuffer(true);
+      else{
+        const variation=Math.abs(gapMs-audioRxLastFrameMs);
+        audioRxJitterMs+=(variation-audioRxJitterMs)/16;
+        audioRxTargetMs=Math.max(100,Math.min(260,100+audioRxJitterMs*4));
+      }
     }
     audioRxLastArrival=arrival;audioRxLastFrameMs=frameMs;
     const now=audioRxContext.currentTime,targetSeconds=audioRxTargetMs/1000;
     if(!audioRxNextTime||audioRxNextTime<now+0.015||audioRxNextTime>now+targetSeconds+0.30){
+      resetAudioRxBuffer(true);
       audioRxNextTime=now+targetSeconds;
     }
+    audioRxSources.add(source);
+    source.addEventListener("ended",()=>{audioRxSources.delete(source);try{source.disconnect();}catch{}},{once:true});
     source.start(audioRxNextTime);audioRxNextTime+=audioBuffer.duration;
     if(audioRxPackets===1||audioRxPackets%12===0){
       const status=document.getElementById("audioOutputStatus");
@@ -1345,7 +1357,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
     if (mode === "studio") { studio.classList.remove("hidden"); document.getElementById("connection").textContent = "Conectando ao servidor…"; }
     ws = new WebSocket(wsProtocol + "//" + location.host + "/ws/" + encodeURIComponent(key) + "?type=" + mode);
     ws.binaryType="arraybuffer";
-    ws.addEventListener("open", () => { reconnectDelay = 1000; awaitingInitialState = true; if(mode==="output")ws.send(JSON.stringify({type:"rtc-ready"})); const c = document.getElementById("connection"); if (c) c.textContent = pendingSave ? "Reconectado • sincronizando…" : "Conectado"; const audioStatus=document.getElementById("audioOutputStatus"); if(mode==="audio"&&audioStatus)audioStatus.textContent="Conectado ao servidor seguro. Aguardando o áudio do A01…"; if(mode==="studio")updateMicAudioStatus(); });
+    ws.addEventListener("open", () => { reconnectDelay = 1000; awaitingInitialState = true; if(mode==="output")ws.send(JSON.stringify({type:"rtc-ready"})); if(mode==="audio")resetAudioRxBuffer(true); if(mode==="studio"&&micAudioContext?.state==="suspended")micAudioContext.resume().catch(()=>{}); const c = document.getElementById("connection"); if (c) c.textContent = pendingSave ? "Reconectado • sincronizando…" : "Conectado"; const audioStatus=document.getElementById("audioOutputStatus"); if(mode==="audio"&&audioStatus)audioStatus.textContent="Conectado ao servidor seguro. Aguardando o áudio do A01…"; if(mode==="studio")updateMicAudioStatus(); });
     ws.addEventListener("close", () => { const c = document.getElementById("connection"); if (c) c.textContent = "Conexão perdida • reconectando…"; if (mode === "studio" && !state) { const boot = document.getElementById("bootMessage"); boot.classList.remove("hidden"); boot.innerHTML = "<strong>Não foi possível carregar suas cenas.</strong>O painel continua tentando se conectar. Verifique sua internet e aguarde a reconexão automática."; } clearTimeout(reconnectTimer); reconnectTimer = setTimeout(connect, reconnectDelay); reconnectDelay = Math.min(reconnectDelay * 2, 30000); });
     ws.addEventListener("error", () => { const c = document.getElementById("connection"); if (c) c.textContent = "Instabilidade na conexão…"; });
     ws.addEventListener("message", event => {
