@@ -916,7 +916,7 @@ body.deck-chat-fullscreen #chatDeckView .studio-mixer-tools{grid-template-column
   const esc = (value) => String(value).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const validHttps = (value) => { try { const u = new URL(value); return u.protocol === "https:"; } catch { return false; } };
   const validImageSource = value => validHttps(value) || (typeof value === "string" && /^data:image\/(?:gif|png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(value) && value.length <= 700000);
-  const send = () => { if (!state) return; pendingSave = true; const c = document.getElementById("connection"); if (c) c.textContent = ws && ws.readyState === WebSocket.OPEN ? "Enviando alterações…" : "Alterações aguardando conexão…"; if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({type:"update",state})); };
+  let stateSaveTimer=null;const send = () => { if (!state) return; pendingSave = true; const c = document.getElementById("connection"); if (c) c.textContent = ws && ws.readyState === WebSocket.OPEN ? "Preparando salvamento…" : "Alterações aguardando conexão…"; clearTimeout(stateSaveTimer); stateSaveTimer=setTimeout(()=>{stateSaveTimer=null;if(ws&&ws.readyState===WebSocket.OPEN){try{ws.send(JSON.stringify({type:"update",state}));}catch(error){if(c)c.textContent="Falha ao enviar • aguardando reconexão";}}},150); };
   const outputUrl = location.origin + "/output/" + key;
 
   const audioUrl = location.origin + "/audio/" + key;
