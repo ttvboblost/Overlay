@@ -709,7 +709,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
     micSourceNode.connect(micPcmProcessor);
     micPcmProcessor.connect(micSilentGain);micSilentGain.connect(micAudioContext.destination);
     micPcmProcessor.onaudioprocess=event=>{
-      if(!micStream||!ws||ws.readyState!==WebSocket.OPEN||ws.bufferedAmount>192*1024)return;
+      if(!micStream||!ws||ws.readyState!==WebSocket.OPEN||ws.bufferedAmount>48*1024)return;
       const input=event.inputBuffer.getChannelData(0);
       const pcm=pcm16FromFloat(input,micAudioContext.sampleRate);
       if(!pcm.length)return;
@@ -809,6 +809,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
     if(audioRxContext.state!=="running")throw new Error("A reprodução automática está bloqueada. Toque em ATIVAR ÁUDIO na fonte do Streamlabs.");
     return true;
   }
+  let audioRxLastArrival=0,audioRxLastFrameMs=0,audioRxJitterMs=0,audioRxTargetMs=100;
   async function receivePcmAudioFrame(data){
     let buffer=data;
     if(typeof Blob!=="undefined"&&data instanceof Blob)buffer=await data.arrayBuffer();
@@ -824,8 +825,17 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:block!impor
     const audioBuffer=audioRxContext.createBuffer(1,count,AUDIO_PCM_RATE);
     audioBuffer.copyToChannel(samples,0);
     const source=audioRxContext.createBufferSource();source.buffer=audioBuffer;source.connect(audioRxGain);
-    const now=audioRxContext.currentTime;
-    if(!audioRxNextTime||audioRxNextTime<now-0.03||audioRxNextTime>now+0.35)audioRxNextTime=now+0.09;
+    const arrival=performance.now(),frameMs=audioBuffer.duration*1000;
+    if(audioRxLastArrival){
+      const variation=Math.abs((arrival-audioRxLastArrival)-audioRxLastFrameMs);
+      audioRxJitterMs+=(variation-audioRxJitterMs)/16;
+      audioRxTargetMs=Math.max(100,Math.min(260,100+audioRxJitterMs*4));
+    }
+    audioRxLastArrival=arrival;audioRxLastFrameMs=frameMs;
+    const now=audioRxContext.currentTime,targetSeconds=audioRxTargetMs/1000;
+    if(!audioRxNextTime||audioRxNextTime<now+0.015||audioRxNextTime>now+targetSeconds+0.30){
+      audioRxNextTime=now+targetSeconds;
+    }
     source.start(audioRxNextTime);audioRxNextTime+=audioBuffer.duration;
     if(audioRxPackets===1||audioRxPackets%12===0){
       const status=document.getElementById("audioOutputStatus");
