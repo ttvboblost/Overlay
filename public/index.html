@@ -56,7 +56,7 @@
 .editor-layer .resize-handle{width:20px;height:20px;border-radius:50%;background:#ffce45;border:2px solid #111827;z-index:11}
 #previewPanel.editor-workspace-active .editor-help{font-size:9px;line-height:1.25;margin:0;flex:0 0 auto;text-align:center}
 .layer-drawer{z-index:10010}.layer-drawer-sheet{gap:8px}
-.editor-layer-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto auto;gap:4px;align-items:center;padding:8px;border:1px solid var(--line);border-radius:10px;background:#0b1422;margin:6px 0}
+.editor-layer-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto auto auto;gap:4px;align-items:center;padding:8px;border:1px solid var(--line);border-radius:10px;background:#0b1422;margin:6px 0}
 .editor-layer-row.active{border-color:#ffce45;background:#17283b}
 .editor-layer-row .layer-select{background:transparent;text-align:left;padding:7px 3px;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .editor-layer-row button{padding:8px 7px;font-size:10px}.editor-layer-row .danger{background:#a52b3b;color:#fff;border-color:#ff7886}
@@ -1134,23 +1134,23 @@ body.deck-chat-fullscreen #chatDeckView .studio-mixer-tools{grid-template-column
   document.getElementById("addNativeCamera")?.addEventListener("click",addNativeCameraLayer);
   refreshNativeCameraDevices();
   function renderEditorStage(){
-    const stage=document.getElementById("editorStage");if(!stage||!state)return;stage.innerHTML="";const deleteButton=document.getElementById("deleteSelectedLayer");if(deleteButton)deleteButton.disabled=!selectedLayerId||!state.layers.some(x=>x.id===selectedLayerId);
+    const stage=document.getElementById("editorStage");if(!stage||!state)return;stage.innerHTML="";const deleteButton=document.getElementById("deleteSelectedLayer");if(deleteButton){const selected=state.layers.find(x=>x.id===selectedLayerId);deleteButton.disabled=!selected||!!selected.locked;}
     const scene=state.scenes.find(x=>x.id===state.currentScene),portrait=scene?.orientation==="portrait";stage.classList.toggle("vertical",portrait);
     const label=document.getElementById("editorAspectLabel");if(label)label.textContent=portrait?"Cena vertical • 11:20":"Cena horizontal • 20:11";
     const toggle=document.getElementById("toggleOrientation");if(toggle)toggle.textContent=portrait?"↕ 11:20 vertical":"↔ 20:11 horizontal";
     if(!scene){const e=document.createElement("div");e.className="preview-label";e.textContent="Crie uma cena para começar";stage.append(e);return;}
     const layers=state.layers.filter(x=>x.sceneId===state.currentScene&&x.visible!==false);
     if(!layers.length){const e=document.createElement("div");e.className="preview-label";e.textContent="Adicione camadas para montar esta cena";stage.append(e);}
-    layers.forEach(layer=>{
-      const item=document.createElement("div");item.className="editor-layer"+(selectedLayerId===layer.id?" selected":"");item.style.left=layer.x+"%";item.style.top=layer.y+"%";item.style.width=layer.width+"%";item.style.height=layer.height+"%";
+    layers.forEach((layer,layerIndex)=>{
+      const item=document.createElement("div");item.className="editor-layer"+(selectedLayerId===layer.id?" selected":"");item.style.zIndex=String(layerIndex+1);item.style.left=layer.x+"%;item.style.top=layer.y+"%";item.style.width=layer.width+"%";item.style.height=layer.height+"%";
       if(layer.type==="countdown"){const t=document.createElement("div");t.className="native-countdown";t.dataset.status=layer.timerStatus||"idle";t.dataset.endsAt=layer.endsAt||"";t.dataset.remaining=layer.remainingSeconds??(Number(layer.durationMinutes||5)*60);t.dataset.finishedAt=layer.finishedAt||"";t.dataset.fontSize=layer.fontSize||110;t.style.cssText="width:100%;height:100%;display:grid;place-items:center;overflow:hidden;box-sizing:border-box;background:rgba(8,12,20,.78);color:white;font-weight:900;font-size:"+Math.max(12,Number(layer.fontSize)||110)*Math.max(.08,stage.clientWidth/1920)+"px;border:2px solid rgba(255,255,255,.35);border-radius:14px;text-shadow:0 2px 8px #000";t.textContent="05:00";item.append(t);}
       else if(layer.type==="camera"){item.classList.toggle("camera-mirror",!!layer.mirror);if(nativeCameraStream){const video=document.createElement("video");video.autoplay=true;video.muted=true;video.playsInline=true;video.srcObject=nativeCameraStream;item.append(video);}else{const t=document.createElement("span");t.className="placeholder";t.textContent="CÂMERA NATIVA • reabra para autorizar";item.append(t);}}
       else if(layer.type==="image"&&validImageSource(layer.src)){const img=document.createElement("img");img.alt="Prévia";img.draggable=false;img.decoding="async";prepareSceneImage(img,layer);item.append(img);}
       else if(layer.type==="iframe"&&validHttps(layer.src)){const frame=document.createElement("iframe");frame.src=layer.src;frame.title="Widget externo";frame.loading="eager";frame.referrerPolicy="strict-origin-when-cross-origin";frame.allow="autoplay; fullscreen; picture-in-picture; clipboard-read; clipboard-write";frame.allowFullscreen=true;if(!isStreamlabsChatUrl(layer.src))frame.sandbox="allow-scripts allow-same-origin allow-forms allow-popups";frame.style.cssText="width:100%;height:100%;border:0;pointer-events:none;background:transparent";item.append(frame);}
       else{const t=document.createElement("span");t.className="placeholder";t.textContent=layer.type==="text"?layer.text:"WIDGET";item.append(t);}
-      item.addEventListener("pointerdown",e=>{if(e.target.classList.contains("resize-handle")||e.target.classList.contains("layer-more"))return;e.preventDefault();selectedLayerId=layer.id;const r=stage.getBoundingClientRect(),sx=e.clientX,sy=e.clientY,ix=+layer.x,iy=+layer.y;item.setPointerCapture(e.pointerId);const move=p=>{item.style.left=Math.max(0,Math.min(100,ix+(p.clientX-sx)/r.width*100))+"%";item.style.top=Math.max(0,Math.min(100,iy+(p.clientY-sy)/r.height*100))+"%";};const finish=p=>{item.removeEventListener("pointermove",move);item.removeEventListener("pointerup",finish);item.removeEventListener("pointercancel",finish);layer.x=Math.max(0,Math.min(100,Math.round(ix+(p.clientX-sx)/r.width*100)));layer.y=Math.max(0,Math.min(100,Math.round(iy+(p.clientY-sy)/r.height*100)));renderEditorStage();if(p.clientX!==sx||p.clientY!==sy)send();};item.addEventListener("pointermove",move);item.addEventListener("pointerup",finish);item.addEventListener("pointercancel",finish);});
+      item.addEventListener("pointerdown",e=>{if(layer.locked||e.target.classList.contains("resize-handle")||e.target.classList.contains("layer-more"))return;e.preventDefault();selectedLayerId=layer.id;const r=stage.getBoundingClientRect(),sx=e.clientX,sy=e.clientY,ix=+layer.x,iy=+layer.y;item.setPointerCapture(e.pointerId);const move=p=>{item.style.left=Math.max(0,Math.min(100,ix+(p.clientX-sx)/r.width*100))+"%";item.style.top=Math.max(0,Math.min(100,iy+(p.clientY-sy)/r.height*100))+"%";};const finish=p=>{item.removeEventListener("pointermove",move);item.removeEventListener("pointerup",finish);item.removeEventListener("pointercancel",finish);layer.x=Math.max(0,Math.min(100,Math.round(ix+(p.clientX-sx)/r.width*100)));layer.y=Math.max(0,Math.min(100,Math.round(iy+(p.clientY-sy)/r.height*100)));renderEditorStage();if(p.clientX!==sx||p.clientY!==sy)send();};item.addEventListener("pointermove",move);item.addEventListener("pointerup",finish);item.addEventListener("pointercancel",finish);});
       item.addEventListener("click",e=>{if(e.target.classList.contains("layer-more"))return;selectedLayerId=layer.id;renderEditorStage();});
-      if(selectedLayerId===layer.id){
+      if(selectedLayerId===layer.id&&!layer.locked){
         const del=document.createElement("button");del.type="button";del.className="layer-delete";del.textContent="✕ Excluir";del.title="Excluir este item";del.addEventListener("pointerdown",e=>e.stopPropagation());del.onclick=e=>{e.stopPropagation();if(!confirm("Excluir este item da cena?"))return;state.layers=state.layers.filter(x=>x.id!==layer.id);selectedLayerId=null;send();renderStudio();};item.append(del);
         const more=document.createElement("button");more.type="button";more.className="layer-more";more.textContent="⋮";more.title="Opções";more.addEventListener("pointerdown",e=>e.stopPropagation());more.onclick=e=>{e.stopPropagation();const a=prompt("Opções:\n1 editar conteúdo\n2 duplicar\n3 excluir","1");if(a==="1"){const v=prompt(layer.type==="text"?"Editar texto:":"Editar URL HTTPS:",layer.type==="text"?layer.text:layer.src);if(v===null||!v.trim())return;if(layer.type!=="text"&&!validHttps(v.trim()))return alert("Use URL HTTPS válida.");if(layer.type==="text")layer.text=v.trim();else layer.src=v.trim();send();renderStudio();}else if(a==="2"){if(state.layers.length>=80)return alert("Limite de 80 camadas.");const c={...layer,id:crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random(),x:Math.min(95,+layer.x+4),y:Math.min(95,+layer.y+4)};state.layers.push(c);selectedLayerId=c.id;send();renderStudio();}else if(a==="3"&&confirm("Excluir camada?")){state.layers=state.layers.filter(x=>x.id!==layer.id);selectedLayerId=null;send();renderStudio();}};item.append(more);
         [["nw",-1,-1],["n",0,-1],["ne",1,-1],["e",1,0],["se",1,1],["s",0,1],["sw",-1,1],["w",-1,0]].forEach(([corner,dx,dy])=>{const h=document.createElement("div");h.className="resize-handle resize-"+corner;h.title="Arraste para redimensionar";h.addEventListener("pointerdown",e=>{e.preventDefault();e.stopPropagation();const r=stage.getBoundingClientRect(),sx=e.clientX,sy=e.clientY,sw=+layer.width,sh=+layer.height,ratio=sw/sh;h.setPointerCapture(e.pointerId);const calc=p=>{let w=Math.max(3,Math.min(100,sw+dx*(p.clientX-sx)/r.width*100)),hh=Math.max(3,Math.min(200,sh+dy*(p.clientY-sy)/r.height*100));if(editorAspectLocked){if(Math.abs(w-sw)>=Math.abs(hh-sh))hh=w/ratio;else w=hh*ratio;}return{w:Math.max(3,Math.min(100,w)),hh:Math.max(3,Math.min(200,hh))};};const move=p=>{const v=calc(p);item.style.width=v.w+"%";item.style.height=v.hh+"%";};const finish=p=>{h.removeEventListener("pointermove",move);h.removeEventListener("pointerup",finish);h.removeEventListener("pointercancel",finish);const v=calc(p);layer.width=Math.round(v.w);layer.height=Math.round(v.hh);if(corner.includes("w"))layer.x=Math.max(0,Math.min(100,Math.round(+layer.x+(sw-layer.width)/2)));if(corner.includes("n"))layer.y=Math.max(0,Math.min(100,Math.round(+layer.y+(sh-layer.height)/2)));renderEditorStage();send();};h.addEventListener("pointermove",move);h.addEventListener("pointerup",finish);h.addEventListener("pointercancel",finish);});item.append(h);});
@@ -1401,7 +1401,7 @@ body.deck-chat-fullscreen #chatDeckView .studio-mixer-tools{grid-template-column
     if(signature===lastOutputSignature&&outputCanvas.childElementCount===sceneLayers.length)return;
     lastOutputSignature=signature;
     outputCanvas.replaceChildren();
-    sceneLayers.forEach(layer=>{
+    sceneLayers.forEach((layer,layerIndex)=>{
       let el;
       if(layer.type==="countdown")el=document.createElement("div");
       else if(layer.type==="text")el=document.createElement("div");
@@ -1417,6 +1417,7 @@ body.deck-chat-fullscreen #chatDeckView .studio-mixer-tools{grid-template-column
       // transparentes revelarem fontes que estejam por baixo no Streamlabs.
       const overscan=1;
       el.className="layer-out"+(layer.type==="text"?" text-out":"")+(layer.type==="camera"?" camera-out":"")+(animated?" gif-out":"");
+      el.style.zIndex=String(layerIndex+1);
       el.style.left=layerX+"%";
       el.style.top=layerY+"%";
       el.style.width=(layerW*overscan)+"%";
@@ -1698,7 +1699,56 @@ body.deck-chat-fullscreen #chatDeckView .studio-mixer-tools{grid-template-column
     function openSceneEditor(){if(!state?.currentScene)return alert("Crie ou selecione uma cena.");const scene=state.scenes.find(x=>x.id===state.currentScene);if(scene&&!Array.isArray(scene.defaultLayers)){scene.defaultLayers=state.layers.filter(x=>x.sceneId===scene.id).map(x=>({...x}));send();}if(!editorEntrySnapshot)editorEntrySnapshot=cloneEditorState();previewPanel.classList.add("editor-workspace-active");document.body.style.overflow="hidden";document.getElementById("focusEditor").textContent="✕ Sair";renderStudio();}
     function cancelSceneEditor(){if(editorEntrySnapshot){state=JSON.parse(JSON.stringify(editorEntrySnapshot));send();editorEntrySnapshot=null;selectedLayerId=null;}exitEditorView();document.getElementById("layersDrawer").classList.add("hidden");editorPreviewClean=false;previewPanel.classList.remove("preview-clean");renderStudio();}
     function resetSceneLayout(){const scene=state?.scenes?.find(x=>x.id===state.currentScene);if(!scene)return;if(!Array.isArray(scene.defaultLayers))scene.defaultLayers=state.layers.filter(x=>x.sceneId===scene.id).map(x=>({...x}));const base=scene.defaultLayers.map(x=>({...x}));state.layers=state.layers.filter(x=>x.sceneId!==scene.id).concat(base);selectedLayerId=null;renderStudio();send();}
-    function renderEditorLayerList(){const host=document.getElementById("editorLayerList");if(!host||!state)return;host.innerHTML="";const list=state.layers.filter(x=>x.sceneId===state.currentScene).reverse();if(!list.length){host.textContent="Esta cena ainda não tem camadas.";return;}list.forEach(layer=>{const row=document.createElement("div");row.className="editor-layer-row"+(selectedLayerId===layer.id?" active":"");const pick=document.createElement("button");pick.className="layer-select";pick.textContent=(layer.type==="text"?layer.text:layer.type==="iframe"?"Widget externo":"Imagem / GIF").slice(0,44)||"Camada";pick.onclick=()=>{selectedLayerId=layer.id;document.getElementById("layersDrawer").classList.add("hidden");renderEditorStage();};const vis=document.createElement("button");vis.className="secondary";vis.textContent=layer.visible===false?"Mostrar":"Ocultar";vis.onclick=()=>{layer.visible=layer.visible===false;send();renderStudio();renderEditorLayerList();};const up=document.createElement("button");up.className="secondary";up.textContent="↑";up.onclick=()=>{const a=state.layers.map((x,i)=>({x,i})).filter(v=>v.x.sceneId===layer.sceneId),p=a.findIndex(v=>v.x.id===layer.id);if(p<a.length-1){const i=a[p].i,j=a[p+1].i;[state.layers[i],state.layers[j]]=[state.layers[j],state.layers[i]];send();renderStudio();renderEditorLayerList();}};const down=document.createElement("button");down.className="secondary";down.textContent="↓";down.onclick=()=>{const a=state.layers.map((x,i)=>({x,i})).filter(v=>v.x.sceneId===layer.sceneId),p=a.findIndex(v=>v.x.id===layer.id);if(p>0){const i=a[p].i,j=a[p-1].i;[state.layers[i],state.layers[j]]=[state.layers[j],state.layers[i]];send();renderStudio();renderEditorLayerList();}};const del=document.createElement("button");del.className="danger";del.textContent="Excluir";del.onclick=()=>{if(!confirm("Excluir este item da cena?"))return;state.layers=state.layers.filter(x=>x.id!==layer.id);if(selectedLayerId===layer.id)selectedLayerId=null;send();renderStudio();renderEditorLayerList();};row.append(pick,vis,up,down,del);host.append(row);});}
+    function renderEditorLayerList(){
+      const host=document.getElementById("editorLayerList");
+      if(!host||!state)return;
+      host.innerHTML="";
+      const list=state.layers.filter(x=>x.sceneId===state.currentScene).reverse();
+      if(!list.length){host.textContent="Esta cena ainda não tem camadas.";return;}
+      list.forEach(layer=>{
+        const row=document.createElement("div");
+        row.className="editor-layer-row"+(selectedLayerId===layer.id?" active":"");
+        const pick=document.createElement("button");
+        pick.className="layer-select";
+        pick.textContent=(layer.name||(layer.type==="text"?layer.text:layer.type==="iframe"?"Widget externo":layer.type==="countdown"?"Cronômetro":layer.type==="camera"?"Câmera":"Imagem / GIF")).slice(0,44)||"Camada";
+        pick.onclick=()=>{selectedLayerId=layer.id;document.getElementById("layersDrawer").classList.add("hidden");renderEditorStage();};
+        const vis=document.createElement("button");
+        vis.className="secondary";
+        vis.textContent=layer.visible===false?"Mostrar":"Ocultar";
+        vis.onclick=()=>{layer.visible=layer.visible===false;send();renderStudio();renderEditorLayerList();};
+        const up=document.createElement("button");
+        up.className="secondary";
+        up.textContent="↑ Frente";
+        up.title="Colocar esta camada acima da próxima";
+        up.disabled=!!layer.locked;
+        up.onclick=()=>{
+          const a=state.layers.map((x,i)=>({x,i})).filter(v=>v.x.sceneId===layer.sceneId),p=a.findIndex(v=>v.x.id===layer.id);
+          if(p<a.length-1){const i=a[p].i,j=a[p+1].i;[state.layers[i],state.layers[j]]=[state.layers[j],state.layers[i]];send();renderStudio();renderEditorLayerList();}
+        };
+        const down=document.createElement("button");
+        down.className="secondary";
+        down.textContent="↓ Fundo";
+        down.title="Colocar esta camada abaixo da anterior";
+        down.disabled=!!layer.locked;
+        down.onclick=()=>{
+          const a=state.layers.map((x,i)=>({x,i})).filter(v=>v.x.sceneId===layer.sceneId),p=a.findIndex(v=>v.x.id===layer.id);
+          if(p>0){const i=a[p].i,j=a[p-1].i;[state.layers[i],state.layers[j]]=[state.layers[j],state.layers[i]];send();renderStudio();renderEditorLayerList();}
+        };
+        const lock=document.createElement("button");
+        lock.className="secondary";
+        lock.textContent=layer.locked?"🔒":"🔓";
+        lock.title=layer.locked?"Desbloquear camada":"Bloquear camada";
+        lock.setAttribute("aria-label",lock.title);
+        lock.onclick=()=>{layer.locked=!layer.locked;send();renderStudio();renderEditorLayerList();};
+        const del=document.createElement("button");
+        del.className="danger";
+        del.textContent="Excluir";
+        del.disabled=!!layer.locked;
+        del.onclick=()=>{if(layer.locked)return;if(!confirm("Excluir este item da cena?"))return;state.layers=state.layers.filter(x=>x.id!==layer.id);if(selectedLayerId===layer.id)selectedLayerId=null;send();renderStudio();renderEditorLayerList();};
+        row.append(pick,vis,up,down,lock,del);
+        host.append(row);
+      });
+    }
 
     document.getElementById("closeEditor").onclick=()=>{if(previewPanel.classList.contains("editor-workspace-active")){cancelSceneEditor();}else{const roomKey=encodeURIComponent(key||"boblost-demo");location.href="/scene-editor.html?room="+roomKey;}};
     document.getElementById("editorScenePicker").onchange=event=>{if(state.scenes.some(scene=>scene.id===event.target.value)){state.currentScene=event.target.value;selectedLayerId=null;send();renderStudio();}};
