@@ -233,6 +233,7 @@ server.on("upgrade",async(request,socket,head)=>{
  wss.handleUpgrade(request,socket,head,ws=>{ws.roomKey=key;ws.clientType=clientType;console.log("[WS] connected",clientType);wss.emit("connection",ws);});
 });
 wss.on("connection",ws=>{
+ ws._socket?.setNoDelay(true);
  const key=ws.roomKey;
  if(!clients.has(key))clients.set(key,new Set());
  clients.get(key).add(ws);
@@ -255,8 +256,8 @@ wss.on("connection",ws=>{
    audioPublishers.set(key,ws);
    ws.lastAudioPacketAt=Date.now();
    const receiver=audioReceivers.get(key);
-   if(receiver?.audioReceiver===true&&receiver.readyState===WebSocket.OPEN&&receiver.bufferedAmount<=128*1024){
-    try{receiver.send(raw,{binary:true});}catch{}
+   if(receiver?.audioReceiver===true&&receiver.readyState===WebSocket.OPEN&&receiver.bufferedAmount<=48*1024){
+    try{receiver.send(raw,{binary:true},error=>{if(error)receiver.terminate();});}catch{receiver.terminate();}
    }
    return;
   }
