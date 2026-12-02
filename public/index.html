@@ -1167,11 +1167,34 @@ body.deck-chat-fullscreen #chatDeckView .studio-mixer-tools{grid-template-column
           colorPicker.addEventListener("click",event=>event.stopPropagation());
           colorPicker.addEventListener("input",event=>{
             layer.color=event.target.value;
+            hexInput.value=layer.color.toUpperCase();
             const timer=item.querySelector(".native-countdown");
             if(timer)timer.style.color=layer.color;
             send();
           });
-          colorTools.append(colorLabel,colorPicker);
+          const hexInput=document.createElement("input");
+          hexInput.type="text";
+          hexInput.value=colorPicker.value.toUpperCase();
+          hexInput.placeholder="#FFFFFF";
+          hexInput.maxLength=7;
+          hexInput.inputMode="text";
+          hexInput.autocomplete="off";
+          hexInput.spellcheck=false;
+          hexInput.setAttribute("aria-label","Código hexadecimal da cor do cronômetro");
+          hexInput.style.cssText="width:86px;height:28px;padding:4px 6px;border:1px solid #566174;border-radius:6px;background:#0b1220;color:#fff;font:600 11px ui-monospace,monospace;text-transform:uppercase";
+          hexInput.addEventListener("pointerdown",event=>event.stopPropagation());
+          hexInput.addEventListener("click",event=>event.stopPropagation());
+          hexInput.addEventListener("input",event=>{
+            const value=event.target.value.trim();
+            if(/^#[0-9a-f]{6}$/i.test(value)){
+              layer.color=value.toUpperCase();
+              colorPicker.value=layer.color;
+              const timer=item.querySelector(".native-countdown");
+              if(timer)timer.style.color=layer.color;
+              send();
+            }
+          });
+          colorTools.append(colorLabel,colorPicker,hexInput);
           item.append(colorTools);
         }
         const del=document.createElement("button");del.type="button";del.className="layer-delete";del.textContent="✕ Excluir";del.title="Excluir este item";del.addEventListener("pointerdown",e=>e.stopPropagation());del.onclick=e=>{e.stopPropagation();if(!confirm("Excluir este item da cena?"))return;state.layers=state.layers.filter(x=>x.id!==layer.id);selectedLayerId=null;send();renderStudio();};item.append(del);
