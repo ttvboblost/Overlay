@@ -1544,8 +1544,50 @@ body.deck-chat-fullscreen #chatDeckView .studio-mixer-tools{grid-template-column
       audio:makePage("audio","Áudio","Entrada de áudio, captura da V8 e envio para o Streamlabs."),
       links:makePage("links","Links","Endereços de saída e links usados na transmissão."),
       deck:makePage("deck","Deck e chat","Atalhos manuais e chat ao vivo."),
-      settings:makePage("settings","Configurações","Estado da conexão e informações de funcionamento.")
+      settings:makePage("settings","Configurações","Estado da conexão e informações de funcionamento."),
+      diagnostics:makePage("diagnostics","Diagnóstico Streamlabs","Inspeção local dos iframes, URLs e recursos de rede observáveis.")
     };
+    // Diagnóstico Streamlabs: somente leitura; não altera URLs, camadas ou iframes.
+    const diagnosticsPanel=document.createElement("section");
+    diagnosticsPanel.className="panel streamlabs-diagnostics";
+    diagnosticsPanel.innerHTML='<h3>INSPEÇÃO DO CHAT BOX</h3><p class="small">Coleta os endereços reais dos iframes do Deck, da prévia da cena e do editor. Tokens são ocultados neste painel.</p><div class="row"><button id="runStreamlabsDiagnostics" type="button">ATUALIZAR DIAGNÓSTICO</button><button id="copyStreamlabsDiagnostics" type="button" class="secondary">COPIAR RELATÓRIO</button></div><p id="streamlabsDiagUpdated" class="small">Aguardando coleta.</p><div id="streamlabsDiagResults" class="streamlabs-diag-results"></div><h3>RECURSOS DE REDE OBSERVÁVEIS</h3><div id="streamlabsDiagNetwork" class="streamlabs-diag-results"></div><p class="small">Limitação do navegador: por segurança, a página não consegue ler o endereço interno nem o corpo HTTP de um iframe Streamlabs. O status HTTP só aparece quando o navegador expõe responseStatus na Performance API.</p>';
+    pages.diagnostics.appendChild(diagnosticsPanel);
+    const redactStreamlabsUrl=value=>{try{const u=new URL(value);const token=u.pathname.split("/").filter(Boolean).pop()||"";return {display:u.origin+u.pathname.replace(token,token?"[TOKEN OCULTO]":"")+u.search, length:String(value).length, prefix:String(value).slice(0,38), suffix:String(value).slice(-12)};}catch{return {display:String(value||""),length:String(value||"").length,prefix:String(value||"").slice(0,38),suffix:String(value||"").slice(-12)};}};
+    let lastStreamlabsDiagnostic="";
+    function refreshStreamlabsDiagnostics(){
+      const results=document.getElementById("streamlabsDiagResults"),network=document.getElementById("streamlabsDiagNetwork"),updated=document.getElementById("streamlabsDiagUpdated");
+      if(!results||!network)return;
+      const candidates=[
+        ["Deck • #streamlabsChatFrame",document.getElementById("streamlabsChatFrame")],
+        ["Prévia da cena • #studioLivePreview",document.querySelector("#studioLivePreview iframe")],
+        ["Editor • #editorStage",document.querySelector("#editorStage iframe")]
+      ];
+      const rows=candidates.map(([label,frame])=>{
+        if(!frame)return {label,present:false};
+        const raw=frame.getAttribute("src")||"",resolved=frame.src||"",safe=redactStreamlabsUrl(resolved);
+        let inner="Bloqueado por origem cruzada";
+        try{inner=frame.contentWindow.location.href;}catch{}
+        const deck=document.getElementById("streamlabsChatFrame");
+        return {label,present:true,rawLength:raw.length,resolvedLength:resolved.length,equalsDeck:frame===deck?"referência":resolved===(deck?.src||""),prefix:safe.prefix,suffix:safe.suffix,contentWindow:inner==="Bloqueado por origem cruzada"?inner:redactStreamlabsUrl(inner).display,readyState:frame.contentDocument?.readyState||"não acessível",width:Math.round(frame.getBoundingClientRect().width),height:Math.round(frame.getBoundingClientRect().height)};
+      });
+      const scene=state?.scenes?.find(item=>String(item.name||"").trim().toLowerCase()==="chat");
+      const sceneLayers=scene?(state.layers||[]).filter(layer=>String(layer.sceneId)===String(scene.id)&&layer.type==="iframe"):[];
+      const resources=performance.getEntriesByType("resource").filter(entry=>/streamlabs\.com/i.test(entry.name)).slice(-30).map(entry=>({name:redactStreamlabsUrl(entry.name),duration:Math.round(entry.duration),responseStatus:entry.responseStatus??"não exposto pelo navegador",transferSize:entry.transferSize??"indisponível"}));
+      const report={capturedAt:new Date().toISOString(),deckUrl:document.getElementById("streamlabsChatFrame")?.src||"",iframes:rows,chatScene:scene?scene.name:"Cena Chat não encontrada",sceneLayers:sceneLayers.map(layer=>({name:layer.name||"",url:redactStreamlabsUrl(layer.src||""),visible:layer.visible!==false})),resources};
+      lastStreamlabsDiagnostic=JSON.stringify(report,null,2);
+      results.replaceChildren();
+      rows.forEach(row=>{const card=document.createElement("div");card.className="streamlabs-diag-card";card.innerHTML="<strong></strong><span></span><span></span><span></span>";card.children[0].textContent=row.label;card.children[1].textContent=row.present?"Iframe encontrado • src length "+row.rawLength+" • URL length "+row.resolvedLength:"Iframe não encontrado na tela atual";card.children[2].textContent=row.present?"Igual ao Deck: "+row.equalsDeck+" • área: "+row.width+" × "+row.height:"";card.children[3].textContent=row.present?"Início: "+row.prefix+" … final: "+row.suffix:"";results.appendChild(card);});
+      const sceneCard=document.createElement("div");sceneCard.className="streamlabs-diag-card";sceneCard.textContent="Camada salva na cena Chat: "+(sceneLayers.length?sceneLayers.map(layer=>layer.name||"Widget").join(", ")+" • "+sceneLayers.map(layer=>"URL "+String(layer.src||"").length+" caracteres").join(" / "):"nenhuma camada iframe encontrada");results.appendChild(sceneCard);
+      network.replaceChildren();
+      if(!resources.length){network.textContent="Nenhum recurso Streamlabs registrado nesta sessão desde a abertura da página.";}
+      else resources.forEach(item=>{const card=document.createElement("div");card.className="streamlabs-diag-card";card.textContent=item.name.display+" • status: "+item.responseStatus+" • "+item.duration+" ms";network.appendChild(card);});
+      if(updated)updated.textContent="Última coleta: "+new Date().toLocaleString()+" • "+resources.length+" recurso(s) Streamlabs observado(s).";
+    }
+    document.getElementById("runStreamlabsDiagnostics")?.addEventListener("click",refreshStreamlabsDiagnostics);
+    document.getElementById("copyStreamlabsDiagnostics")?.addEventListener("click",()=>{if(lastStreamlabsDiagnostic)navigator.clipboard?.writeText(lastStreamlabsDiagnostic).then(()=>{const el=document.getElementById("streamlabsDiagUpdated");if(el)el.textContent+=" • Relatório copiado (URLs e token completos incluídos no conteúdo interno).";}).catch(()=>alert("Não foi possível copiar automaticamente."));});
+    const streamlabsDiagObserver=new MutationObserver(()=>{if(!pages.diagnostics.classList.contains("hidden"))refreshStreamlabsDiagnostics();});
+    streamlabsDiagObserver.observe(document.getElementById("studioLivePreview")||studioLayout,{subtree:true,childList:true,attributes:true,attributeFilter:["src"]});
+    const diagnosticsStyle=document.createElement("style");diagnosticsStyle.textContent=".streamlabs-diagnostics{display:flex;flex-direction:column;gap:10px}.streamlabs-diag-results{display:grid;gap:7px}.streamlabs-diag-card{display:grid;gap:4px;padding:10px;border:1px solid var(--line);border-radius:9px;background:#0c1522;overflow-wrap:anywhere;font-size:11px;color:var(--muted)}.streamlabs-diag-card strong{color:var(--text);font-size:12px}.streamlabs-diagnostics .row{display:flex;flex-wrap:wrap;gap:8px}";document.head.appendChild(diagnosticsStyle);
     const overviewGrid=document.createElement("div");overviewGrid.className="dashboard-overview";
     [["scenes","🎬 Cenas","Criar, renomear, duplicar e editar cenas."],["overlays","▧ Overlays","Gerenciar imagens, GIFs, widgets, textos e câmera."],["audio","🎙 Áudio","Configurar a entrada e acompanhar a captura."],["links","🔗 Links","Copiar os links de vídeo e áudio."],["deck","▦ Deck + Chat","Abrir atalhos e chat ao vivo."],["settings","⚙ Configurações","Ver conexão e sincronização."]].forEach(([id,title,desc])=>{const b=document.createElement("button");b.className="dashboard-shortcut";b.innerHTML="<strong>"+title+"</strong><span>"+desc+"</span>";b.addEventListener("click",()=>navigateDashboard(id));overviewGrid.appendChild(b);});
     pages.overview.appendChild(overviewGrid);
@@ -1593,7 +1635,7 @@ body.deck-chat-fullscreen #chatDeckView .studio-mixer-tools{grid-template-column
       const target=document.getElementById("studioAudioSummaryStatus"),source=document.getElementById("micStatus");
       if(target)target.textContent=source?.textContent||"Entrada de áudio ainda não conectada.";
     };
-    const navItems=[["overview","⌂ Início"],["scenes","🎬 Cenas"],["overlays","▧ Overlays"],["audio","🎙 Áudio"],["links","🔗 Links"],["deck","▦ Deck + Chat"],["settings","⚙ Ajustes"]];
+    const navItems=[["overview","⌂ Início"],["scenes","🎬 Cenas"],["overlays","▧ Overlays"],["audio","🎙 Áudio"],["links","🔗 Links"],["deck","▦ Deck + Chat"],["settings","⚙ Ajustes"],["diagnostics","🧪 Diagnóstico"]];
     navItems.forEach(([id,label])=>{const b=document.createElement("button");b.type="button";b.textContent=label;b.dataset.page=id;b.className=id==="overview"?"active":"";b.addEventListener("click",()=>navigateDashboard(id));dashboardNav.appendChild(b);});
     studioLayout.prepend(dashboardNav);studioLayout.appendChild(pageRoot);
     const linkFields=Array.from(scenePanel.querySelectorAll(".field")).filter(field=>/LINK GERAL|LINK EXCLUSIVO/.test(field.querySelector("label")?.textContent||""));
