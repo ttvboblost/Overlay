@@ -202,7 +202,7 @@ function sanitizeState(incoming){
  }).filter(Boolean);
  const rawDeck=Array.isArray(incoming.deck)?incoming.deck:[];
  const deck=[...new Set(rawDeck.map(id=>String(id)).filter(id=>sceneIds.has(id)))].slice(0,20);
- const rawSettings=incoming.settings&&typeof incoming.settings==="object"?incoming.settings:{};const rawStinger=rawSettings.stinger&&typeof rawSettings.stinger==="object"?rawSettings.stinger:{};const entryMs=Math.max(250,Math.min(3000,Number(rawStinger.entryMs)||850)),holdMs=Math.max(1000,Math.min(10000,Number(rawStinger.holdMs)||2500)),exitMs=Math.max(250,Math.min(3000,Number(rawStinger.exitMs)||850));const stinger={type:["slide","wipe","flash"].includes(rawStinger.type)?rawStinger.type:"slide",duration:entryMs+holdMs+exitMs,entryMs,holdMs,exitMs,cut:Math.max(10,Math.min(90,Number(rawStinger.cut)||50)),volume:Math.max(0,Math.min(1,Number(rawStinger.volume??0.7))),imageUrl:safeHttps(rawStinger.imageUrl),audioUrl:safeHttps(rawStinger.audioUrl)};const chatUrl=safeHttps(rawSettings.chatUrl);return {currentScene,scenes,deck,cameraUrl,layers:scenes.length?layers:[],settings:{stinger},updatedAt:Date.now()};
+ const rawSettings=incoming.settings&&typeof incoming.settings==="object"?incoming.settings:{};const rawStinger=rawSettings.stinger&&typeof rawSettings.stinger==="object"?rawSettings.stinger:{};const rawCountdown=rawSettings.countdown&&typeof rawSettings.countdown==="object"?rawSettings.countdown:{};const entryMs=Math.max(250,Math.min(3000,Number(rawStinger.entryMs)||850)),holdMs=Math.max(1000,Math.min(10000,Number(rawStinger.holdMs)||2500)),exitMs=Math.max(250,Math.min(3000,Number(rawStinger.exitMs)||850));const stinger={type:["slide","wipe","flash"].includes(rawStinger.type)?rawStinger.type:"slide",duration:entryMs+holdMs+exitMs,entryMs,holdMs,exitMs,cut:Math.max(10,Math.min(90,Number(rawStinger.cut)||50)),volume:Math.max(0,Math.min(1,Number(rawStinger.volume??0.7))),imageUrl:safeHttps(rawStinger.imageUrl),audioUrl:safeHttps(rawStinger.audioUrl)};const countdownStatus=["idle","running","paused","finished"].includes(rawCountdown.status)?rawCountdown.status:"idle";const countdown={status:countdownStatus,remainingSeconds:Math.max(0,Math.min(86400,Math.floor(Number(rawCountdown.remainingSeconds??300)||0))),endsAt:countdownStatus==="running"&&Number.isFinite(Number(rawCountdown.endsAt))?Math.max(0,Math.min(Date.now()+86400000,Number(rawCountdown.endsAt))):null,finishedAt:countdownStatus==="finished"&&Number.isFinite(Number(rawCountdown.finishedAt))?Math.max(0,Math.min(Date.now(),Number(rawCountdown.finishedAt))):null};return {currentScene,scenes,deck,cameraUrl,layers:scenes.length?layers:[],settings:{stinger,countdown},updatedAt:Date.now()};
 }
 function send(ws,payload){if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify(payload));}
 function broadcast(key){const state=rooms.get(key);if(state)for(const client of clients.get(key)||[])send(client,{type:"state",state});}
@@ -239,7 +239,7 @@ wss.on("connection",ws=>{
  clients.get(key).add(ws);
  const ready=ensureRoomLoaded(key);
  ready.then(state=>send(ws,{type:"state",state})).catch(error=>{console.error("Persistent load error:",error.message);send(ws,{type:"error",error:"persistence_unavailable"});ws.close(1011,"Persistent storage unavailable");});
- if(ws.clientType==="countdown"||ws.clientType==="studio"){const timer=countdownStates.get(key)||{status:"idle",remainingSeconds:300,endsAt:null};send(ws,{type:"countdown-state",timer});}
+ if(ws.clientType==="countdown"||ws.clientType==="studio"){ready.then(state=>{const timer=state.settings?.countdown||countdownStates.get(key)||{status:"idle",remainingSeconds:300,endsAt:null,finishedAt:null};countdownStates.set(key,timer);send(ws,{type:"countdown-state",timer});}).catch(()=>{});}
  if(ws.clientType==="audio"){
   const previousReceiver=audioReceivers.get(key);
   if(previousReceiver&&previousReceiver!==ws)previousReceiver.audioReceiver=false;
@@ -279,6 +279,10 @@ wss.on("connection",ws=>{
    const finishedAt=status==="finished"?Math.max(0,Math.min(Date.now(),Number(timer.finishedAt)||Date.now())):null;
    const safeTimer={status,remainingSeconds,endsAt,finishedAt};
    countdownStates.set(key,safeTimer);
+   const previous=updateQueues.get(key)||Promise.resolve();
+   const next=previous.catch(()=>{}).then(async()=>{await ready;const current=rooms.get(key)||defaultState();const updated={...current,settings:{...(current.settings||{}),countdown:safeTimer},updatedAt:Date.now()};await savePersistentState(key,updated);rooms.set(key,updated);broadcast(key);});
+   updateQueues.set(key,next);
+   next.catch(error=>console.error("[COUNTDOWN] Persistent save error:",error.message)).finally(()=>{if(updateQueues.get(key)===next)updateQueues.delete(key);});
    for(const peer of clients.get(key)||[])if(peer!==ws&&peer.readyState===WebSocket.OPEN)send(peer,{type:"countdown-state",timer:safeTimer});
    send(ws,{type:"countdown-state",timer:safeTimer});
    return;
