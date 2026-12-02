@@ -564,7 +564,7 @@ body.deck-chat-fullscreen #chatDeckView .studio-mixer-tools{grid-template-column
       <div class="row"><div class="field"><label>Posição X (%)</label><input id="layerX" type="number" min="0" max="100" value="50"></div><div class="field"><label>Posição Y (%)</label><input id="layerY" type="number" min="0" max="100" value="50"></div></div>
       <div class="row"><div class="field"><label>Largura (%)</label><input id="layerW" type="number" min="5" max="100" value="30"></div><div class="field"><label>Altura (%)</label><input id="layerH" type="number" min="5" max="200" value="20"></div></div>
       <button id="addLayer">Adicionar elemento</button>
-      <label class="field" for="nativeCountdownMinutes">Duração do cronômetro (minutos)<input id="nativeCountdownMinutes" type="number" min="1" max="1440" step="1" value="5" inputmode="numeric"></label><button id="addNativeCountdown" class="secondary" type="button">＋ Adicionar cronômetro nativo</button>
+      <label class="field" for="nativeCountdownMinutes">Duração do cronômetro (minutos)<input id="nativeCountdownMinutes" type="number" min="1" max="1440" step="1" value="5" inputmode="numeric"></label><button id="addNativeCountdown" class="secondary" type="button">＋ Adicionar cronômetro nativo</button><section class="panel" id="sceneCountdownControls" style="margin-top:12px"><h3>CONTROLE DO CRONÔMETRO</h3><label class="field">Cronômetro desta cena<select id="sceneCountdownSelect"><option value="">Nenhum cronômetro nesta cena</option></select></label><div id="sceneCountdownDisplay" class="deck-timer-display">--:--</div><p id="sceneCountdownStatus" class="small">Adicione um cronômetro à cena para controlar.</p><div class="row" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px"><button id="sceneCountdownStart" type="button">▶ INICIAR</button><button id="sceneCountdownPause" type="button" class="secondary">Ⅱ PAUSAR</button><button id="sceneCountdownStop" type="button" class="secondary">■ PARAR</button></div></section>
     </section>
     <section class="panel">
       <h2>Biblioteca de imagens e GIFs</h2>
@@ -1042,19 +1042,37 @@ body.deck-chat-fullscreen #chatDeckView .studio-mixer-tools{grid-template-column
       edit.onclick = () => { selectedLayerId = layer.id; document.getElementById("layerType").value = layer.type; document.getElementById("layerValue").value = layer.type === "text" ? layer.text : layer.type==="countdown" ? String(layer.durationMinutes||5) : layer.src; document.getElementById("layerScene").value = layer.sceneId; document.getElementById("layerX").value = layer.x; document.getElementById("layerY").value = layer.y; document.getElementById("layerW").value = layer.width; document.getElementById("layerH").value = layer.height; document.getElementById("addLayer").textContent = "Salvar alterações"; document.getElementById("layerValue").focus(); };
       const remove = document.createElement("button"); remove.className = "danger"; remove.textContent = "Excluir";
       remove.onclick = () => { state.layers = state.layers.filter(x => x.id !== layer.id); if (selectedLayerId === layer.id) selectedLayerId = null; send(); renderStudio(); };
-      if(layer.type==="countdown"){
-        const start=document.createElement("button");start.className="secondary";start.textContent=layer.timerStatus==="paused"?"▶ CONTINUAR":"▶ INICIAR";start.disabled=layer.timerStatus==="running";
-        start.onclick=()=>{const seconds=layer.timerStatus==="paused"?Math.max(1,Number(layer.remainingSeconds)||1):Math.max(60,Math.min(86400,Number(layer.durationMinutes||5)*60));layer.timerStatus="running";layer.remainingSeconds=seconds;layer.endsAt=Date.now()+seconds*1000;layer.finishedAt=null;send();renderStudio();};
-        const pause=document.createElement("button");pause.className="secondary";pause.textContent="Ⅱ PAUSAR";pause.disabled=layer.timerStatus!=="running";
-        pause.onclick=()=>{layer.remainingSeconds=Math.max(0,Math.ceil((Number(layer.endsAt)-Date.now())/1000));layer.timerStatus="paused";layer.endsAt=null;send();renderStudio();};
-        const stop=document.createElement("button");stop.className="secondary";stop.textContent="■ PARAR";stop.disabled=layer.timerStatus==="idle";
-        stop.onclick=()=>{layer.timerStatus="idle";layer.remainingSeconds=Math.max(60,Math.min(86400,Number(layer.durationMinutes||5)*60));layer.endsAt=null;layer.finishedAt=null;send();renderStudio();};
-        actions.append(start,pause,stop);
-      }
       actions.append(up,down,edit,remove); item.appendChild(actions); layers.appendChild(item);
     });
+    updateSceneCountdownControls();
     renderStudioPreview();
   }
+
+  let selectedSceneCountdownId="";
+  function getSceneCountdowns(){return (Array.isArray(state?.layers)?state.layers:[]).filter(layer=>layer.type==="countdown"&&String(layer.sceneId)===String(state?.currentScene||""));}
+  function sceneCountdownRemaining(layer){if(!layer)return 0;if(layer.timerStatus==="running")return Math.max(0,Math.ceil((Number(layer.endsAt)-Date.now())/1000));return Math.max(0,Number(layer.remainingSeconds??(Number(layer.durationMinutes||5)*60))||0);}
+  function updateSceneCountdownControls(){
+    const select=document.getElementById("sceneCountdownSelect"),display=document.getElementById("sceneCountdownDisplay"),status=document.getElementById("sceneCountdownStatus");if(!select||!display||!status)return;
+    const timers=getSceneCountdowns(),previous=selectedSceneCountdownId||select.value;select.replaceChildren();
+    timers.forEach((layer,index)=>select.add(new Option("Cronômetro "+(index+1)+" • "+(Number(layer.durationMinutes)||5)+" min",String(layer.id))));
+    selectedSceneCountdownId=timers.some(layer=>String(layer.id)===String(previous))?String(previous):String(timers[0]?.id||"");select.value=selectedSceneCountdownId;
+    const layer=timers.find(item=>String(item.id)===selectedSceneCountdownId);const start=document.getElementById("sceneCountdownStart"),pause=document.getElementById("sceneCountdownPause"),stop=document.getElementById("sceneCountdownStop");
+    if(!layer){display.textContent="--:--";status.textContent="Adicione um cronômetro à cena para controlar.";start.disabled=true;pause.disabled=true;stop.disabled=true;return;}
+    display.textContent=formatNativeCountdown(sceneCountdownRemaining(layer));status.textContent=layer.timerStatus==="running"?"EM CONTAGEM":layer.timerStatus==="paused"?"PAUSADO":layer.timerStatus==="finished"?"FINALIZADO":"PRONTO • "+(Number(layer.durationMinutes)||5)+" MIN";
+    start.disabled=layer.timerStatus==="running";start.textContent=layer.timerStatus==="paused"?"▶ CONTINUAR":"▶ INICIAR";pause.disabled=layer.timerStatus!=="running";stop.disabled=layer.timerStatus==="idle";
+  }
+  function controlSceneCountdown(action){
+    const layer=getSceneCountdowns().find(item=>String(item.id)===String(selectedSceneCountdownId));if(!layer)return;
+    if(action==="start"){const seconds=layer.timerStatus==="paused"?Math.max(1,sceneCountdownRemaining(layer)):Math.max(60,Math.min(86400,Number(layer.durationMinutes||5)*60));layer.timerStatus="running";layer.remainingSeconds=seconds;layer.endsAt=Date.now()+seconds*1000;layer.finishedAt=null;}
+    else if(action==="pause"){layer.remainingSeconds=sceneCountdownRemaining(layer);layer.timerStatus="paused";layer.endsAt=null;}
+    else if(action==="stop"){layer.timerStatus="idle";layer.remainingSeconds=Math.max(60,Math.min(86400,Number(layer.durationMinutes||5)*60));layer.endsAt=null;layer.finishedAt=null;}
+    send();renderStudio();
+  }
+  document.getElementById("sceneCountdownSelect")?.addEventListener("change",event=>{selectedSceneCountdownId=event.target.value;updateSceneCountdownControls();});
+  document.getElementById("sceneCountdownStart")?.addEventListener("click",()=>controlSceneCountdown("start"));
+  document.getElementById("sceneCountdownPause")?.addEventListener("click",()=>controlSceneCountdown("pause"));
+  document.getElementById("sceneCountdownStop")?.addEventListener("click",()=>controlSceneCountdown("stop"));
+  setInterval(updateSceneCountdownControls,250);
 
   async function createLiveClip(){
     const status=document.getElementById("chatDeckStatus");const button=document.querySelector("#chatDeckButtons .clip");
