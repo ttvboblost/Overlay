@@ -256,8 +256,16 @@ wss.on("connection",ws=>{
    audioPublishers.set(key,ws);
    ws.lastAudioPacketAt=Date.now();
    const receiver=audioReceivers.get(key);
-   if(receiver?.audioReceiver===true&&receiver.readyState===WebSocket.OPEN&&receiver.bufferedAmount<=48*1024){
-    try{receiver.send(raw,{binary:true},error=>{if(error)receiver.terminate();});}catch{receiver.terminate();}
+   if(receiver?.audioReceiver===true&&receiver.readyState===WebSocket.OPEN){
+    if(receiver.bufferedAmount>192*1024){
+     receiver.terminate();
+    }else if(receiver.bufferedAmount>48*1024){
+     if(!receiver.audioBackpressureSince)receiver.audioBackpressureSince=Date.now();
+     if(Date.now()-receiver.audioBackpressureSince>1200)receiver.terminate();
+    }else{
+     receiver.audioBackpressureSince=0;
+     try{receiver.send(raw,{binary:true},error=>{if(error)receiver.terminate();});}catch{receiver.terminate();}
+    }
    }
    return;
   }
