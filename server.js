@@ -122,7 +122,7 @@ app.get("/output/:key",async(req,res)=>{
 });
 app.get("/audio/:key",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"index.html")));
 app.get("/",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"index.html")));
-const defaultState=()=>({currentScene:null,scenes:[],deck:[],cameraUrl:"",layers:[],settings:{stinger:{type:"slide",duration:5000,cut:50,volume:.7,imageUrl:"",audioUrl:""}},updatedAt:Date.now()});
+const defaultState=()=>({currentScene:null,scenes:[],deck:[],cameraUrl:"",layers:[],settings:{stinger:{type:"slide",duration:4200,entryMs:850,holdMs:2500,exitMs:850,cut:50,volume:.7,imageUrl:"",audioUrl:""}},updatedAt:Date.now()});
 const rooms=new Map(),clients=new Map(),roomLoads=new Map(),updateQueues=new Map();
 // Transporte de voz 1:1 por sala: impede sessões/fontes duplicadas de somarem a mesma voz.
 const audioPublishers=new Map(),audioReceivers=new Map();
@@ -202,7 +202,7 @@ function sanitizeState(incoming){
  }).filter(Boolean);
  const rawDeck=Array.isArray(incoming.deck)?incoming.deck:[];
  const deck=[...new Set(rawDeck.map(id=>String(id)).filter(id=>sceneIds.has(id)))].slice(0,20);
- const rawSettings=incoming.settings&&typeof incoming.settings==="object"?incoming.settings:{};const rawStinger=rawSettings.stinger&&typeof rawSettings.stinger==="object"?rawSettings.stinger:{};const stinger={type:["slide","wipe","flash"].includes(rawStinger.type)?rawStinger.type:"slide",duration:5000,cut:Math.max(10,Math.min(90,Number(rawStinger.cut)||50)),volume:Math.max(0,Math.min(1,Number(rawStinger.volume??0.7))),imageUrl:safeHttps(rawStinger.imageUrl),audioUrl:safeHttps(rawStinger.audioUrl)};const chatUrl=safeHttps(rawSettings.chatUrl);return {currentScene,scenes,deck,cameraUrl,layers:scenes.length?layers:[],settings:{stinger},updatedAt:Date.now()};
+ const rawSettings=incoming.settings&&typeof incoming.settings==="object"?incoming.settings:{};const rawStinger=rawSettings.stinger&&typeof rawSettings.stinger==="object"?rawSettings.stinger:{};const entryMs=Math.max(250,Math.min(3000,Number(rawStinger.entryMs)||850)),holdMs=Math.max(1000,Math.min(10000,Number(rawStinger.holdMs)||2500)),exitMs=Math.max(250,Math.min(3000,Number(rawStinger.exitMs)||850));const stinger={type:["slide","wipe","flash"].includes(rawStinger.type)?rawStinger.type:"slide",duration:entryMs+holdMs+exitMs,entryMs,holdMs,exitMs,cut:Math.max(10,Math.min(90,Number(rawStinger.cut)||50)),volume:Math.max(0,Math.min(1,Number(rawStinger.volume??0.7))),imageUrl:safeHttps(rawStinger.imageUrl),audioUrl:safeHttps(rawStinger.audioUrl)};const chatUrl=safeHttps(rawSettings.chatUrl);return {currentScene,scenes,deck,cameraUrl,layers:scenes.length?layers:[],settings:{stinger},updatedAt:Date.now()};
 }
 function send(ws,payload){if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify(payload));}
 function broadcast(key){const state=rooms.get(key);if(state)for(const client of clients.get(key)||[])send(client,{type:"state",state});}
@@ -302,17 +302,22 @@ wss.on("connection",ws=>{
    const previous=updateQueues.get(key)||Promise.resolve();
    const next=previous.catch(()=>{}).then(async()=>{
     await ready;
-    const state=sanitizeState(incoming);
-    if(state.currentScene!==nextSceneId||!state.scenes.some(scene=>scene.id===nextSceneId))throw new Error("Invalid target scene");
-    await savePersistentState(key,state);
-    rooms.set(key,state);
-    console.log("[SCENE] switch saved",nextSceneId,"outputClients",[...(clients.get(key)||[])].filter(client=>client.clientType==="output"&&client.readyState===WebSocket.OPEN).length);
-    send(ws,{type:"saved",updatedAt:state.updatedAt});
-    const transition={type:"transition",nextSceneId,config:{type:["slide","wipe","flash"].includes(cfg.type)?cfg.type:"slide",duration:Math.max(250,Math.min(15000,Number(cfg.duration)||5000)),cut:Math.max(10,Math.min(90,Number(cfg.cut)||50)),volume:Math.max(0,Math.min(1,Number(cfg.volume)||0))},imageUrl:safeImage,audioUrl:safeAudio};
-    // Primeiro cobre a cena antiga; troca o conteúdo exatamente no ponto de corte.
+    const nextState=sanitizeState(incoming);
+    if(nextState.currentScene!==nextSceneId||!nextState.scenes.some(scene=>scene.id===nextSceneId))throw new Error("Invalid target scene");
+    const entryMs=Math.max(250,Math.min(3000,Number(cfg.entryMs)||850));
+    const holdMs=Math.max(1000,Math.min(10000,Number(cfg.holdMs)||2500));
+    const exitMs=Math.max(250,Math.min(3000,Number(cfg.exitMs)||850));
+    const total=entryMs+holdMs+exitMs;
+    const transition={type:"transition",nextSceneId,config:{type:["slide","wipe","flash"].includes(cfg.type)?cfg.type:"slide",duration:total,entryMs,holdMs,exitMs,cut:Math.max(10,Math.min(90,Number(cfg.cut)||50)),volume:Math.max(0,Math.min(1,Number(cfg.volume)||0))},imageUrl:safeImage,audioUrl:safeAudio};
+    // Start the stinger over the old scene; commit the new scene only once it fully covers the output.
     for(const peer of clients.get(key)||[])if((peer.clientType==="output"||peer.clientType==="audio")&&peer.readyState===WebSocket.OPEN)send(peer,transition);
-    const cutDelay=Math.round(transition.config.duration*Math.min(100,transition.config.cut+2)/100);
-    setTimeout(()=>broadcast(key),cutDelay);
+    await new Promise(resolve=>setTimeout(resolve,entryMs));
+    await savePersistentState(key,nextState);
+    rooms.set(key,nextState);
+    console.log("[SCENE] switch saved under transition cover",nextSceneId,"outputClients",[...(clients.get(key)||[])].filter(client=>client.clientType==="output"&&client.readyState===WebSocket.OPEN).length);
+    send(ws,{type:"saved",updatedAt:nextState.updatedAt});
+    broadcast(key);
+    await new Promise(resolve=>setTimeout(resolve,holdMs+exitMs));
    });
    updateQueues.set(key,next);
    next.catch(error=>{console.error("[SCENE] switch failed:",error.message);send(ws,{type:"error",error:"scene_switch_failed"});if(rooms.has(key))send(ws,{type:"state",state:rooms.get(key)});}).finally(()=>{if(updateQueues.get(key)===next)updateQueues.delete(key);});
