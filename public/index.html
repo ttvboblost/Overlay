@@ -1437,7 +1437,7 @@ body.deck-chat-fullscreen #chatDeckView .studio-mixer-tools{grid-template-column
         prepareSceneImage(el,layer);
       }else if(layer.type==="iframe"&&validHttps(layer.src)){
         el.title="Widget externo";el.loading="eager";
-        el.referrerPolicy="no-referrer";
+        el.referrerPolicy="strict-origin-when-cross-origin";
         el.allow="autoplay; fullscreen; picture-in-picture; clipboard-read; clipboard-write";
         el.allowFullscreen=true;el.src=layer.src;
       }else return;
