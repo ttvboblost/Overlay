@@ -183,7 +183,7 @@ function sanitizeState(incoming){
   if(typeof value!=="string")return "";
   const exact=value.trim();
   if(!exact)return "";
-  try{const url=new URL(exact);if(url.protocol!=="https:")return "";return exact.slice(0,4096);}catch{return "";}
+  try{const url=new URL(exact);if(url.protocol!=="https:")return "";if((url.hostname==="streamlabs.com"||url.hostname.endsWith(".streamlabs.com"))&&/^\/widgets\/chat-box\/v1\/[^/]+\/?$/i.test(url.pathname)){const token=url.pathname.split("/").filter(Boolean).pop();url.pathname="/widgets/chat-box/"+token;}return url.toString().slice(0,4096);}catch{return "";}
  };
  const cameraUrl=safeHttps(incoming.cameraUrl);
  const seenLayers=new Set();
