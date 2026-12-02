@@ -1661,7 +1661,7 @@ body.deck-chat-fullscreen #chatDeckView .studio-mixer-tools{grid-template-column
     // CHAT UNIFICADO: Twitch IRC + YouTube Live Chat na mesma lista.
     const chatStatus=document.getElementById("chatDeckStatus");
     const chatFrame=document.getElementById("streamlabsChatFrame");
-    const unifiedChatUrl="/chat-view/ttv_boblost_";
+    const unifiedChatUrl="https://streamlabs.com/widgets/chat-box/v1/0A933B763F68953FF522424E14AAF1EA55A997ED5D0E48BCC90736EA32427DF247782C36E26B628C341DB7C9EF2A305DE037ECACF1B0941D82B29B76A66320AADE70D23E1F8CFE15156DA18B793FB5AD9628C16C73B60F3B131807406908FD717F1281CD36F0BD00954ABA2CBAF0BECC949FAC5A2FCB1950AA316D03B7";
     const getChatScene=()=>state?.scenes?.find(item=>String(item.name||"").trim().toLowerCase()==="chat")||null;
     const getChatSceneLayers=()=>{
       const scene=getChatScene();
@@ -1680,7 +1680,7 @@ body.deck-chat-fullscreen #chatDeckView .studio-mixer-tools{grid-template-column
       if(layers.length){send();renderStudio();}
       return layers.length;
     };
-    chatFrame.src="https://streamlabs.com/widgets/chat-box/v1/0A933B763F68953FF522424E14AAF1EA55A997ED5D0E48BCC90736EA32427DF247782C36E26B628C341DB7C9EF2A305DE037ECACF1B0941D82B29B76A66320AADE70D23E1F8CFE15156DA18B793FB5AD9628C16C73B60F3B131807406908FD717F1281CD36F0BD00954ABA2CBAF0BECC949FAC5A2FCB1950AA316D03B7";
+    chatFrame.src=unifiedChatUrl;
     const chatScene=getChatScene();
     const chatLayerCount=updateChatScene(unifiedChatUrl);
     chatStatus.textContent="Twitch #ttv_boblost_ + YouTube @ttv_boblost • mensagens na mesma caixa"+(chatScene?(chatLayerCount?" • saída da cena Chat sincronizada.":" • camada da cena Chat pronta para configurar."):"");
