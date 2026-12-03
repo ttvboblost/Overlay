@@ -1676,8 +1676,15 @@ body.deck-chat-fullscreen #chatDeckView .studio-mixer-tools{grid-template-column
         let activeChatSource="streamlabs";
         const switchChatSource=source=>{
           activeChatSource=source;
-          if(streamlabsFrame)streamlabsFrame.style.display=source==="streamlabs"?"block":"none";
-          eArenaFrame.style.display=source==="earena"?"block":"none";
+          // Use inline !important because the fullscreen Studio CSS forces Streamlabs to display:block!important.
+          if(streamlabsFrame)streamlabsFrame.style.setProperty("display",source==="streamlabs"?"block":"none","important");
+          eArenaFrame.style.setProperty("display",source==="earena"?"block":"none","important");
+          eArenaFrame.style.setProperty("flex","1 1 0%","important");
+          eArenaFrame.style.setProperty("width","100%","important");
+          eArenaFrame.style.setProperty("height","0","important");
+          eArenaFrame.style.setProperty("min-height","0","important");
+          eArenaFrame.style.setProperty("max-height","none","important");
+          eArenaFrame.style.setProperty("align-self","stretch","important");
           controls.querySelectorAll("[data-chat-action='streamlabs'],[data-chat-action='earena']").forEach(button=>{
             const active=button.dataset.chatAction===source;
             button.classList.toggle("active",active);
