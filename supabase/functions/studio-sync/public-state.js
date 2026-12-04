@@ -62,6 +62,7 @@ export function toPublicState(input) {
       name: String(layer?.name || "Camada").slice(0, 100),
       color: /^#[0-9a-f]{6}$/i.test(layer?.color || "") ? layer.color : "#ffffff",
       fontSize: clamp(layer?.fontSize, 8, 240, 56),
+      cameraDeviceId: type === "camera" ? String(layer?.cameraDeviceId || "").slice(0, 256) : "",
       mirror: type === "camera" && layer?.mirror === true,
       visible: layer?.visible !== false,
       locked: layer?.locked === true,
