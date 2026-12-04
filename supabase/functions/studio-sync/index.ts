@@ -155,7 +155,7 @@ Deno.serve(async (req: Request) => {
       if (!description || description.length > 6000) return json({ error: "invalid_description" }, 400);
       const rawAttachments = Array.isArray(body.attachmentPaths) ? body.attachmentPaths.slice(0, 3) : [];
       const prefix = await hashKey(sessionEmail) + "/";
-      const attachmentPaths = rawAttachments.filter((path: unknown) => typeof path === "string" && path.startsWith(prefix) && !path.includes(".."));
+      const attachmentPaths: string[] = rawAttachments.filter((path: unknown): path is string => typeof path === "string" && path.startsWith(prefix) && !path.includes(".."));
       if (attachmentPaths.length !== rawAttachments.length) return json({ error: "invalid_attachment" }, 400);
       const { data, error } = await db.from("studio_support_tickets").insert({
         user_email: sessionEmail, area, subject, description, steps,
@@ -174,9 +174,9 @@ Deno.serve(async (req: Request) => {
     }
     if (action === "list-my-tickets" || action === "list-tickets") {
       if (action === "list-tickets" && sessionRole !== "owner") return json({ error: "owner_required" }, 403);
-      let query = db.from("studio_support_tickets").select("id,user_email,area,subject,status,created_at,updated_at,last_message_at").order("updated_at", { ascending: false }).limit(100);
+      let query = db.from("studio_support_tickets").select("id,user_email,area,subject,status,created_at,updated_at,last_message_at");
       if (action === "list-my-tickets") query = query.eq("user_email", sessionEmail);
-      const { data, error } = await query;
+      const { data, error } = await query.order("updated_at", { ascending: false }).limit(100);
       if (error) throw error;
       return json({ tickets: data || [] });
     }
@@ -187,7 +187,7 @@ Deno.serve(async (req: Request) => {
       if (!ticket || (sessionRole !== "owner" && ticket.user_email !== sessionEmail)) return json({ error: "ticket_not_found" }, 404);
       const { data: messages, error: messagesError } = await db.from("studio_support_messages").select("id,sender_email,sender_role,body,created_at").eq("ticket_id", ticketId).order("created_at", { ascending: true });
       if (messagesError) throw messagesError;
-      const attachments = [];
+      const attachments: Array<{ path: string; url: string }> = [];
       for (const path of (ticket.attachment_paths || []).slice(0, 3)) {
         const { data: signed, error } = await db.storage.from(SUPPORT_BUCKET).createSignedUrl(path, 3600);
         if (!error && signed?.signedUrl) attachments.push({ path, url: signed.signedUrl });
