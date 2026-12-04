@@ -18,6 +18,10 @@ test("public projection strips arbitrary/private persisted fields", () => {
   assert.equal("apiToken" in result, false);
   assert.equal("privateNotes" in result.scenes[0], false);
   assert.equal("secret" in result.layers[0], false);
+  assert.deepEqual(result.settings.stinger, {
+    type: "wipe", duration: 4200, entryMs: 850, holdMs: 2500, exitMs: 850,
+    cut: 50, volume: 0.7, imageUrl: "", audioUrl: ""
+  });
   assert.deepEqual(Object.keys(result.settings).sort(), ["countdown", "stinger"]);
   assert.equal("chatUrl" in result.settings, false);
   assert.equal("privateKey" in result.settings, false);
@@ -45,10 +49,14 @@ test("public projection bounds collections and preserves supported countdown dat
   const result = toPublicState({
     scenes,
     deck: scenes.map((scene) => scene.id),
-    layers: [{ id: "timer", type: "countdown", sceneId: "s0", timerStatus: "paused", remainingSeconds: 90 }]
+    layers: [
+      { id: "timer", type: "countdown", sceneId: "s0", timerStatus: "paused", remainingSeconds: 90 },
+      { id: "camera", type: "camera", sceneId: "s0", cameraDeviceId: "camera-device-1" }
+    ]
   });
   assert.equal(result.scenes.length, 20);
   assert.equal(result.deck.length, 20);
   assert.equal(result.layers[0].timerStatus, "paused");
   assert.equal(result.layers[0].remainingSeconds, 90);
+  assert.equal(result.layers[1].cameraDeviceId, "camera-device-1");
 });
