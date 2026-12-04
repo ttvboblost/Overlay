@@ -373,15 +373,31 @@ Deno.serve(async (req: Request) => {
       const layers = scenes.length ? state.layers.slice(0, 80).map((l: any, i: number) => {
         const sceneId = String(l?.sceneId || "");
         if (!sceneIds.has(sceneId)) return null;
+        const type = ["image", "iframe", "text", "camera", "countdown"].includes(l?.type) ? l.type : "image";
+        const rawSrc = typeof l?.src === "string" ? l.src : "";
+        const imageData = type === "image" && rawSrc.length <= 700000 && /^data:image\/(?:webp|png|jpeg|gif);base64,[A-Za-z0-9+/=]+$/.test(rawSrc);
+        let src = "";
+        if (type === "image" && imageData) src = rawSrc;
+        else if (type === "image" || type === "iframe") {
+          try { const parsed = new URL(rawSrc); if (parsed.protocol === "https:") src = rawSrc.slice(0, 700000); } catch {}
+        }
+        const text = typeof l?.text === "string" ? l.text.slice(0, 500) : "";
+        if (!["text", "camera", "countdown"].includes(type) && !src) return null;
+        if (type === "text" && !text.trim()) return null;
+        const durationMinutes = type === "countdown" ? Math.max(1, Math.min(1440, Number(l?.durationMinutes) || 5)) : undefined;
+        const timerStatus = type === "countdown" && ["idle", "running", "paused", "finished"].includes(l?.timerStatus) ? l.timerStatus : "idle";
+        const remainingSeconds = type === "countdown" ? Math.max(0, Math.min(86400, Math.floor(Number(l?.remainingSeconds ?? durationMinutes * 60) || 0))) : undefined;
+        const endsAt = type === "countdown" && timerStatus === "running" && Number.isFinite(Number(l?.endsAt)) ? Math.max(0, Math.min(Date.now() + 86400000, Number(l.endsAt))) : null;
+        const finishedAt = type === "countdown" && timerStatus === "finished" && Number.isFinite(Number(l?.finishedAt)) ? Math.max(0, Math.min(Date.now(), Number(l.finishedAt))) : null;
         return {
-          id: String(l?.id || "layer-" + i).slice(0, 50),
-          type: ["image", "iframe", "text", "camera"].includes(l?.type) ? l.type : "image",
-          sceneId,
-          src: typeof l?.src === "string" ? l.src.slice(0, 700000) : "",
-          text: typeof l?.text === "string" ? l.text.slice(0, 500) : "",
-          name: String(l?.name || "Camada").slice(0, 100), color: /^#[0-9a-f]{6}$/i.test(l?.color || "") ? l.color : "#ffffff", fontSize: Math.max(8, Math.min(240, Number(l?.fontSize) || 56)), cameraDeviceId: l?.type === "camera" ? String(l?.cameraDeviceId || "").slice(0, 256) : "", mirror: l?.type === "camera" && l?.mirror === true, visible: l?.visible !== false, locked: l?.locked === true,
+          id: String(l?.id || "layer-" + i).slice(0, 50), type, sceneId, src, text,
+          ...(type === "countdown" ? { durationMinutes, timerStatus, remainingSeconds, endsAt, finishedAt } : {}),
+          name: String(l?.name || "Camada").slice(0, 100), color: /^#[0-9a-f]{6}$/i.test(l?.color || "") ? l.color : "#ffffff",
+          fontSize: Math.max(8, Math.min(240, Number(l?.fontSize) || 56)),
+          cameraDeviceId: type === "camera" ? String(l?.cameraDeviceId || "").slice(0, 256) : "",
+          mirror: type === "camera" && l?.mirror === true, visible: l?.visible !== false, locked: l?.locked === true,
           x: Math.max(0, Math.min(100, Number(l?.x) || 0)), y: Math.max(0, Math.min(100, Number(l?.y) || 0)),
-          width: Math.max(1, Math.min(100, Number(l?.width) || 30)), height: Math.max(1, Math.min(100, Number(l?.height) || 20))
+          width: Math.max(1, Math.min(100, Number(l?.width) || 30)), height: Math.max(1, Math.min(200, Number(l?.height) || 20))
         };
       }).filter(Boolean) : [];
       const deck = [...new Set((Array.isArray(state.deck) ? state.deck : []).map((id: any) => String(id)).filter((id: string) => sceneIds.has(id)))].slice(0, 20);
