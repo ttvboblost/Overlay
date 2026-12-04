@@ -1,5 +1,5 @@
-const CACHE_NAME = "bob-lost-studio-pwa-v68";
-const APP_SHELL = ["/manifest.webmanifest", "/icon.svg", "/scene-editor.html", "/boot.html"];
+const CACHE_NAME = "bob-lost-studio-pwa-v69";
+const APP_SHELL = ["/manifest.webmanifest", "/icon.svg", "/scene-editor.html", "/boot.html", "/pwa-update.js"];
 
 self.addEventListener("message", event => {
   if (event.data && event.data.type === "SKIP_WAITING") self.skipWaiting();
@@ -55,7 +55,7 @@ self.addEventListener("fetch", event => {
     return;
   }
 
-  if (["/manifest.webmanifest", "/icon.svg", "/scene-editor.html"].includes(url.pathname)) {
+  if (["/manifest.webmanifest", "/icon.svg", "/scene-editor.html", "/pwa-update.js"].includes(url.pathname)) {
     event.respondWith(fetch(request).then(response => {
       if (response.ok) caches.open(CACHE_NAME).then(cache => cache.put(request, response.clone()));
       return response;
