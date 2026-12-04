@@ -83,9 +83,13 @@ export function toPublicState(input) {
     endsAt: countdownStatus === "running" ? clamp(rawCountdown.endsAt, 0, Date.now() + 86400000, 0) : null,
     finishedAt: countdownStatus === "finished" ? clamp(rawCountdown.finishedAt, 0, Date.now(), 0) : null
   };
+  const entryMs = clamp(rawStinger.entryMs, 250, 3000, 850);
+  const holdMs = clamp(rawStinger.holdMs, 1000, 10000, 2500);
+  const exitMs = clamp(rawStinger.exitMs, 250, 3000, 850);
   const stinger = {
     type: ["slide", "wipe", "flash"].includes(rawStinger.type) ? rawStinger.type : "slide",
-    duration: clamp(rawStinger.duration, 500, 16000, 5000),
+    duration: entryMs + holdMs + exitMs,
+    entryMs, holdMs, exitMs,
     cut: clamp(rawStinger.cut, 10, 90, 50),
     volume: clamp(rawStinger.volume, 0, 1, 0.7),
     imageUrl: httpsUrl(rawStinger.imageUrl),
