@@ -23,3 +23,15 @@ test("all inline browser scripts in public HTML parse without syntax errors", as
   }
   assert.deepEqual(failures, []);
 });
+
+test("eArena chat controls mount without the removed legacy chat URL row", async () => {
+  const html = await readFile(new URL("index.html", root), "utf8");
+  const panelStart = html.indexOf('if(mainChatPane){');
+  assert.notEqual(panelStart, -1, "main chat pane setup must exist");
+  const panelEnd = html.indexOf('const audioSummary=', panelStart);
+  const panelSetup = html.slice(panelStart, panelEnd);
+  assert.match(panelSetup, /data-chat-action="earena"/);
+  assert.match(panelSetup, /id="eArenaSocialChatFrame"/);
+  assert.match(panelSetup, /https:\/\/earenasocial\.app\/\?chat=8e5d5009-8908-483e-900e-85f067e85545/);
+  assert.doesNotMatch(panelSetup, /if\s*\(chatUrlRow\)\s*\{/);
+});

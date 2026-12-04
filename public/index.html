@@ -1628,61 +1628,64 @@ body.deck-chat-fullscreen #chatDeckView .studio-mixer-tools{grid-template-column
     if(mainChatPane){
       mainChatPane.classList.add("studio-main-chat-pane");
       const chatUrlRow=mainChatPane.querySelector(".chatdeck-url");
-      if(chatUrlRow){
-        chatUrlRow.hidden=true;
-        const controls=document.createElement("div");
-        controls.className="studio-chat-toolbar";
-        controls.innerHTML='<button type="button" class="secondary" data-chat-action="streamlabs">Twitch + YouTube</button><button type="button" class="secondary" data-chat-action="earena">eArena Social</button><button type="button" class="secondary" data-chat-action="edit">Editar URL</button><button type="button" class="secondary" data-chat-action="reload">Recarregar</button><button type="button" class="secondary" data-chat-action="open">Abrir externamente</button>';
-        chatUrlRow.insertAdjacentElement("beforebegin",controls);
-        const streamlabsFrame=mainChatPane.querySelector("#streamlabsChatFrame");
-        const eArenaFrame=document.createElement("iframe");
-        eArenaFrame.id="eArenaSocialChatFrame";
-        eArenaFrame.title="Chat ao vivo do eArena Social";
-        eArenaFrame.loading="lazy";
-        eArenaFrame.referrerPolicy="no-referrer";
-        eArenaFrame.allow="autoplay; fullscreen";
-        eArenaFrame.style.display="none";
-        eArenaFrame.style.minHeight="260px";
-        eArenaFrame.style.flex="1";
-        eArenaFrame.style.width="100%";
-        eArenaFrame.style.border="0";
-        eArenaFrame.style.borderRadius="9px";
-        eArenaFrame.style.background="#080b12";
-        eArenaFrame.src="https://earenasocial.app/?chat=8e5d5009-8908-483e-900e-85f067e85545";
-        mainChatPane.appendChild(eArenaFrame);
-        let activeChatSource="streamlabs";
-        const switchChatSource=source=>{
-          activeChatSource=source;
-          // Use inline !important because the fullscreen Studio CSS forces Streamlabs to display:block!important.
-          if(streamlabsFrame)streamlabsFrame.style.setProperty("display",source==="streamlabs"?"block":"none","important");
-          eArenaFrame.style.setProperty("display",source==="earena"?"block":"none","important");
-          eArenaFrame.style.setProperty("flex","1 1 0%","important");
-          eArenaFrame.style.setProperty("width","100%","important");
-          eArenaFrame.style.setProperty("height","0","important");
-          eArenaFrame.style.setProperty("min-height","0","important");
-          eArenaFrame.style.setProperty("max-height","none","important");
-          eArenaFrame.style.setProperty("align-self","stretch","important");
-          controls.querySelectorAll("[data-chat-action='streamlabs'],[data-chat-action='earena']").forEach(button=>{
-            const active=button.dataset.chatAction===source;
-            button.classList.toggle("active",active);
-            button.setAttribute("aria-pressed",String(active));
-          });
-          const hint=mainChatPane.querySelector(".studio-chat-hint");
-          if(hint)hint.textContent=source==="earena"?"Visualização direta do chat do eArena Social. Se o serviço bloquear incorporação, use Abrir externamente.":"Chat unificado Twitch + YouTube preservado.";
-        };
-        controls.addEventListener("click",event=>{
-          const action=event.target.closest("button")?.dataset.chatAction;
-          if(action==="streamlabs")switchChatSource("streamlabs");
-          if(action==="earena")switchChatSource("earena");
-          if(action==="edit"){navigateDashboard("links");chatUrlRow.hidden=false;chatUrlRow.querySelector("input,textarea")?.focus();}
-          if(action==="reload"){const frame=activeChatSource==="earena"?eArenaFrame:streamlabsFrame;if(frame&&frame.src)frame.src=frame.src;}
-          if(action==="open"){const frame=activeChatSource==="earena"?eArenaFrame:streamlabsFrame;const value=activeChatSource==="streamlabs"?(mainChatPane.querySelector("input")?.value||frame?.src):frame?.src;if(value)window.open(value,"_blank","noopener,noreferrer");}
+      if(chatUrlRow)chatUrlRow.hidden=true;
+
+      // Os controles do chat não podem depender de .chatdeck-url: esse campo
+      // deixou de existir no painel quando as conexões foram movidas para a aba Conexões.
+      const controls=document.createElement("div");
+      controls.className="studio-chat-toolbar";
+      controls.innerHTML='<button type="button" class="secondary" data-chat-action="streamlabs">Twitch + YouTube</button><button type="button" class="secondary" data-chat-action="earena">eArena Social</button><button type="button" class="secondary" data-chat-action="edit">Editar conexão</button><button type="button" class="secondary" data-chat-action="reload">Recarregar</button><button type="button" class="secondary" data-chat-action="open">Abrir externamente</button>';
+      const paneHeading=mainChatPane.querySelector("h2");
+      if(paneHeading)paneHeading.insertAdjacentElement("afterend",controls);
+      else mainChatPane.prepend(controls);
+
+      const streamlabsFrame=mainChatPane.querySelector("#streamlabsChatFrame");
+      const eArenaFrame=document.createElement("iframe");
+      eArenaFrame.id="eArenaSocialChatFrame";
+      eArenaFrame.title="Chat ao vivo do eArena Social";
+      eArenaFrame.loading="eager";
+      eArenaFrame.referrerPolicy="strict-origin-when-cross-origin";
+      eArenaFrame.allow="autoplay; fullscreen; clipboard-read; clipboard-write";
+      eArenaFrame.style.display="none";
+      eArenaFrame.style.minHeight="260px";
+      eArenaFrame.style.flex="1";
+      eArenaFrame.style.width="100%";
+      eArenaFrame.style.border="0";
+      eArenaFrame.style.borderRadius="9px";
+      eArenaFrame.style.background="#080b12";
+      eArenaFrame.src="https://earenasocial.app/?chat=8e5d5009-8908-483e-900e-85f067e85545";
+      mainChatPane.appendChild(eArenaFrame);
+      let activeChatSource="streamlabs";
+      const switchChatSource=source=>{
+        activeChatSource=source;
+        if(streamlabsFrame)streamlabsFrame.style.setProperty("display",source==="streamlabs"?"block":"none","important");
+        eArenaFrame.style.setProperty("display",source==="earena"?"block":"none","important");
+        eArenaFrame.style.setProperty("flex","1 1 0%","important");
+        eArenaFrame.style.setProperty("width","100%","important");
+        eArenaFrame.style.setProperty("height","0","important");
+        eArenaFrame.style.setProperty("min-height","0","important");
+        eArenaFrame.style.setProperty("max-height","none","important");
+        eArenaFrame.style.setProperty("align-self","stretch","important");
+        controls.querySelectorAll("[data-chat-action='streamlabs'],[data-chat-action='earena']").forEach(button=>{
+          const active=button.dataset.chatAction===source;
+          button.classList.toggle("active",active);
+          button.setAttribute("aria-pressed",String(active));
         });
-        switchChatSource("streamlabs");
-      }
+        const hint=mainChatPane.querySelector(".studio-chat-hint");
+        if(hint)hint.textContent=source==="earena"?"Chat eArena Social carregado dentro do painel. Se aparecer uma tela vazia ou bloqueio do próprio serviço, a incorporação precisa ser liberada pelo eArena.":"Chat unificado Twitch + YouTube preservado.";
+      };
+      controls.addEventListener("click",event=>{
+        const action=event.target.closest("button")?.dataset.chatAction;
+        if(action==="streamlabs")switchChatSource("streamlabs");
+        if(action==="earena")switchChatSource("earena");
+        if(action==="edit"){navigateDashboard("links");document.getElementById("externalChatUrl")?.focus();}
+        if(action==="reload"){const frame=activeChatSource==="earena"?eArenaFrame:streamlabsFrame;if(frame&&frame.src)frame.src=frame.src;}
+        if(action==="open"){const frame=activeChatSource==="earena"?eArenaFrame:streamlabsFrame;const value=activeChatSource==="streamlabs"?(mainChatPane.querySelector("input")?.value||frame?.src):frame?.src;if(value)window.open(value,"_blank","noopener,noreferrer");}
+      });
+      switchChatSource("streamlabs");
       const chatHint=document.createElement("p");
       chatHint.className="studio-chat-hint";
-      chatHint.textContent="Se o widget não aparecer, confirme a URL no Streamlabs. O navegador não permite verificar o conteúdo interno do iframe.";
+      chatHint.textContent="Selecione Twitch + YouTube ou eArena Social para trocar a fonte exibida neste painel.";
       mainChatPane.appendChild(chatHint);
     }
     const audioSummary=document.createElement("section");
