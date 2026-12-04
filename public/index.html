@@ -1958,5 +1958,20 @@ body.deck-chat-fullscreen #chatDeckView .studio-mixer-tools{grid-template-column
   panel.textContent="BOB LOST STUDIO — ERRO DE INICIALIZAÇÃO\\n"+String(error?.stack||error?.message||error);
 });
 </script>
-<div id="sceneTransitionOverlay" aria-hidden="true"><div class="stinger-shape"></div></div></body>
+<div id="sceneTransitionOverlay" aria-hidden="true"><div class="stinger-shape"></div></div><script>
+(async()=>{
+ if(/^\/(output|audio|countdown)\//.test(location.pathname))return;
+ try{
+  const response=await fetch("/api/auth/me",{credentials:"same-origin",cache:"no-store"});
+  if(!response.ok)return;
+  const data=await response.json(),actions=document.querySelector(".top-actions");
+  if(!actions)return;
+  if(data.user?.role==="owner"){
+   const admin=document.createElement("button");admin.type="button";admin.className="secondary";admin.textContent="CONTAS";admin.addEventListener("click",()=>location.href="/admin/users");actions.appendChild(admin);
+  }
+  const logout=document.createElement("button");logout.type="button";logout.className="secondary";logout.textContent="SAIR";logout.addEventListener("click",async()=>{try{await fetch("/auth/logout",{method:"POST",credentials:"same-origin"});}finally{location.href="/login?next="+encodeURIComponent(location.pathname);}});actions.appendChild(logout);
+ }catch(error){console.warn("[AUTH UI]",error);}
+})();
+</script>
+</body>
 </html>
