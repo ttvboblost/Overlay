@@ -161,7 +161,7 @@ async function getClipApiCredential(user){
 function safeClipEndpoint(value){
  const url=new URL(value||CLIP_API_BASE);
  const host=url.hostname.toLowerCase();
- const privateHost=host==="localhost"||host.endsWith(".local")||host.endsWith(".internal")||host==="::1"||/^127\./.test(host)||/^10\./.test(host)||/^192\.168\./.test(host)||/^169\.254\./.test(host)||/^172\.(1[6-9]|2[0-9]|3[01])\./.test(host);
+ const privateHost=host==="localhost"||host.endsWith(".local")||host.endsWith(".internal")||host==="::1"||host.includes(":")||/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)||/^127\./.test(host)||/^10\./.test(host)||/^192\.168\./.test(host)||/^169\.254\./.test(host)||/^172\.(1[6-9]|2[0-9]|3[01])\./.test(host);
  if(url.protocol!=="https:"||url.username||url.password||url.hash||privateHost)throw new Error("Endpoint de clipes inválido.");
  return url;
 }
