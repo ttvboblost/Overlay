@@ -18,6 +18,6 @@ jobs:
         with:
           node-version: 22
       - run: node --check server.js
+      - run: npm test
       - uses: denoland/setup-deno@v2
       - run: deno check --config supabase/functions/studio-sync/deno.json supabase/functions/studio-sync/index.ts
-      - run: npm test
