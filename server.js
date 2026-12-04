@@ -112,6 +112,11 @@ app.get("/auth/google/callback",async(req,res)=>{
    }else{
     const stored=await callSyncFunction({action:"get-my-room-key"},account.sessionToken);
     if(stored.ciphertext)roomKey=decryptConnectionSecret(stored.ciphertext);
+    else{
+     // Legacy Studio used the fixed public slug; verify ownership before restoring it.
+     const legacy=await callSyncFunction({action:"authorize-room",roomKey:"boblost-demo"},account.sessionToken);
+     if(legacy.authorized===true)roomKey="boblost-demo";
+    }
    }
    destination=roomKey?"/studio/"+encodeURIComponent(roomKey):"/welcome";
   }
