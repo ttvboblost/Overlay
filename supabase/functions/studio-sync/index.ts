@@ -87,6 +87,49 @@ Deno.serve(async (req: Request) => {
       return json({ ok: true });
     }
 
+    if (action === "list-users") {
+      if (sessionRole !== "owner") return json({ error: "owner_required" }, 403);
+      const { data, error } = await db.from("studio_users").select("email,role,is_active,created_at").order("created_at", { ascending: true });
+      if (error) throw error;
+      return json({ users: data || [] });
+    }
+    if (action === "invite-user") {
+      if (sessionRole !== "owner") return json({ error: "owner_required" }, 403);
+      const email = String(body.email || "").trim().toLowerCase();
+      if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 254) return json({ error: "invalid_email" }, 400);
+      const { error } = await db.from("studio_users").insert({ email, role: "user", is_active: true });
+      if (error?.code === "23505") return json({ error: "user_already_exists" }, 409);
+      if (error) throw error;
+      return json({ ok: true, email });
+    }
+    if (action === "set-user-active") {
+      if (sessionRole !== "owner") return json({ error: "owner_required" }, 403);
+      const email = String(body.email || "").trim().toLowerCase();
+      const isActive = body.isActive === true;
+      if (!email || email === sessionEmail) return json({ error: "invalid_target" }, 400);
+      const { data: target, error: targetError } = await db.from("studio_users").select("role").eq("email", email).maybeSingle();
+      if (targetError) throw targetError;
+      if (!target || target.role === "owner") return json({ error: "target_not_found_or_protected" }, 404);
+      const { error } = await db.from("studio_users").update({ is_active: isActive, updated_at: new Date().toISOString() }).eq("email", email);
+      if (error) throw error;
+      if (!isActive) {
+        const { error: revokeError } = await db.from("studio_sessions").update({ revoked_at: new Date().toISOString() }).eq("email", email).is("revoked_at", null);
+        if (revokeError) throw revokeError;
+      }
+      return json({ ok: true, email, isActive });
+    }
+    if (action === "create-room") {
+      const { data: existingRooms, error: existingError } = await db.from("studio_rooms").select("id").eq("owner_email", sessionEmail).limit(1);
+      if (existingError) throw existingError;
+      if (existingRooms?.length) return json({ error: "room_already_exists" }, 409);
+      const bytes = crypto.getRandomValues(new Uint8Array(24));
+      const roomKey = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+      const room_key_hash = await hashKey(roomKey);
+      const { error } = await db.from("studio_rooms").insert({ room_key_hash, owner_email: sessionEmail, state: defaultState() });
+      if (error) throw error;
+      return json({ ok: true, roomKey });
+    }
+
     const roomKey = typeof body.roomKey === "string" ? body.roomKey : "";
     if (roomKey.length < 4 || roomKey.length > 128 || !/^[a-zA-Z0-9_-]+$/.test(roomKey)) return json({ error: "invalid_room_key" }, 400);
     const room_key_hash = await hashKey(roomKey);
