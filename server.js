@@ -3,6 +3,8 @@ const http=require("http");
 const path=require("path");
 const WebSocket=require("ws");
 const {WebSocketServer}=WebSocket;
+const crypto=require("crypto");
+const {OAuth2Client}=require("google-auth-library");
 const app=express();
 const server=http.createServer(app);
 const wss=new WebSocketServer({noServer:true,maxPayload:5*1024*1024});
@@ -13,6 +15,81 @@ app.disable("x-powered-by");
 app.use(express.json({limit:"1mb"}));
 app.use((req,res,next)=>{res.setHeader("X-Content-Type-Options","nosniff");res.setHeader("Referrer-Policy","strict-origin-when-cross-origin");res.setHeader("Permissions-Policy","camera=(self), microphone=(self), geolocation=()");next();});
 app.use(express.static(PUBLIC_DIR,{etag:true,maxAge:"1h"}));
+
+const GOOGLE_REDIRECT_URI="https://bob-lost-studio.onrender.com/auth/google/callback";
+const GOOGLE_SESSION_COOKIE="bob_studio_session";
+const GOOGLE_STATE_COOKIE="bob_google_oauth_state";
+const googleOAuth=new OAuth2Client(process.env.GOOGLE_CLIENT_ID,process.env.GOOGLE_CLIENT_SECRET,GOOGLE_REDIRECT_URI);
+function cookieValue(req,name){
+ const raw=String(req.headers.cookie||"");
+ for(const part of raw.split(";")){const item=part.trim();const at=item.indexOf("=");if(at>0&&item.slice(0,at)===name)return decodeURIComponent(item.slice(at+1));}
+ return "";
+}
+function safeEqual(a,b){
+ const left=Buffer.from(String(a||"")),right=Buffer.from(String(b||""));
+ return left.length===right.length&&crypto.timingSafeEqual(left,right);
+}
+function createStudioSession(user){
+ const now=Math.floor(Date.now()/1000);
+ const payload={sub:user.sub,email:user.email,name:user.name||"",picture:user.picture||"",iat:now,exp:now+7*24*60*60};
+ const encoded=Buffer.from(JSON.stringify(payload)).toString("base64url");
+ const signature=crypto.createHmac("sha256",process.env.SESSION_SECRET).update(encoded).digest("base64url");
+ return encoded+"."+signature;
+}
+function readStudioSession(req){
+ try{
+  const token=cookieValue(req,GOOGLE_SESSION_COOKIE),parts=token.split(".");
+  if(parts.length!==2||!process.env.SESSION_SECRET)return null;
+  const expected=crypto.createHmac("sha256",process.env.SESSION_SECRET).update(parts[0]).digest("base64url");
+  if(!safeEqual(parts[1],expected))return null;
+  const payload=JSON.parse(Buffer.from(parts[0],"base64url").toString("utf8"));
+  if(!payload.sub||!payload.email||!Number.isFinite(payload.exp)||payload.exp<=Math.floor(Date.now()/1000))return null;
+  return payload;
+ }catch{return null;}
+}
+app.get("/auth/google",(req,res)=>{
+ res.set("Cache-Control","no-store");
+ if(!process.env.GOOGLE_CLIENT_ID||!process.env.GOOGLE_CLIENT_SECRET||!process.env.SESSION_SECRET||process.env.SESSION_SECRET.length<32){
+  return res.status(503).type("text").send("Login Google ainda não configurado no servidor.");
+ }
+ const state=crypto.randomBytes(32).toString("base64url");
+ res.cookie(GOOGLE_STATE_COOKIE,state,{httpOnly:true,secure:true,sameSite:"lax",path:"/auth/google",maxAge:10*60*1000});
+ const params=new URLSearchParams({client_id:process.env.GOOGLE_CLIENT_ID,redirect_uri:GOOGLE_REDIRECT_URI,response_type:"code",scope:"openid email profile",state,prompt:"select_account"});
+ return res.redirect("https://accounts.google.com/o/oauth2/v2/auth?"+params.toString());
+});
+app.get("/auth/google/callback",async(req,res)=>{
+ res.set("Cache-Control","no-store");
+ const clearState=()=>res.clearCookie(GOOGLE_STATE_COOKIE,{httpOnly:true,secure:true,sameSite:"lax",path:"/auth/google"});
+ if(req.query.error){clearState();return res.status(400).type("text").send("A autenticação Google foi cancelada ou recusada.");}
+ const receivedState=String(req.query.state||""),savedState=cookieValue(req,GOOGLE_STATE_COOKIE),code=String(req.query.code||"");
+ clearState();
+ if(!receivedState||!savedState||!safeEqual(receivedState,savedState)||!code)return res.status(400).type("text").send("Não foi possível validar a solicitação de login. Tente novamente.");
+ if(!process.env.GOOGLE_CLIENT_ID||!process.env.GOOGLE_CLIENT_SECRET||!process.env.SESSION_SECRET||process.env.SESSION_SECRET.length<32)return res.status(503).type("text").send("Login Google ainda não configurado no servidor.");
+ try{
+  const {tokens}=await googleOAuth.getToken({code,redirect_uri:GOOGLE_REDIRECT_URI});
+  if(!tokens.id_token)throw new Error("Google não retornou um ID token.");
+  const ticket=await googleOAuth.verifyIdToken({idToken:tokens.id_token,audience:process.env.GOOGLE_CLIENT_ID});
+  const identity=ticket.getPayload();
+  if(!identity?.sub||!identity.email||identity.email_verified!==true)throw new Error("A conta Google não foi verificada.");
+  const session=createStudioSession({sub:identity.sub,email:identity.email,name:identity.name,picture:identity.picture});
+  res.cookie(GOOGLE_SESSION_COOKIE,session,{httpOnly:true,secure:true,sameSite:"lax",path:"/",maxAge:7*24*60*60*1000});
+  return res.redirect("/");
+ }catch(error){
+  console.error("[GOOGLE OAUTH] callback failed:",error instanceof Error?error.message:"unknown");
+  return res.status(401).type("text").send("Não foi possível concluir o login Google. Tente novamente.");
+ }
+});
+app.get("/api/auth/me",(req,res)=>{
+ res.set("Cache-Control","no-store");
+ const user=readStudioSession(req);
+ if(!user)return res.status(401).json({authenticated:false});
+ return res.json({authenticated:true,user:{id:user.sub,email:user.email,name:user.name,picture:user.picture}});
+});
+app.post("/auth/logout",(req,res)=>{
+ res.clearCookie(GOOGLE_SESSION_COOKIE,{httpOnly:true,secure:true,sameSite:"lax",path:"/"});
+ return res.status(204).end();
+});
+
 
 app.post("/api/studio-sync",async(req,res)=>{const payload=req.body&&typeof req.body==="object"?req.body:{};if(!["load","create-upload","list-assets","delete-asset"].includes(payload.action))return res.status(400).json({error:"invalid_action"});try{const data=await callSyncFunction({...payload,roomKey:String(payload.roomKey||"")});return res.json(data);}catch(error){console.error("Studio sync proxy error:",error.message);return res.status(502).json({error:"sync_failed",message:"Falha ao acessar os arquivos do Studio."});}});
 
