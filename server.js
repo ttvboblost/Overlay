@@ -19,7 +19,7 @@ app.use(express.static(PUBLIC_DIR,{etag:true,maxAge:"1h",index:false}));
 app.get("/login",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"login.html")));
 app.get("/welcome",(req,res)=>{if(!readStudioSession(req))return res.redirect(302,"/login?next=/welcome");return res.sendFile(path.join(PUBLIC_DIR,"welcome.html"));});
 
-const GOOGLE_REDIRECT_URI="https://bob-lost-studio.onrender.com/auth/google/callback";
+const GOOGLE_REDIRECT_URI=process.env.GOOGLE_REDIRECT_URI||"https://bob-lost-studio.onrender.com/auth/google/callback";
 const GOOGLE_SESSION_COOKIE="bob_studio_session";
 const GOOGLE_STATE_COOKIE="bob_google_oauth_state";
 const GOOGLE_NEXT_COOKIE="bob_google_oauth_next";
