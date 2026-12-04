@@ -35,7 +35,7 @@ function safeEqual(a,b){
 }
 function createStudioSession(user){
  const now=Math.floor(Date.now()/1000);
- const payload={sub:user.sub,email:user.email,name:user.name||"",picture:user.picture||"",sid:user.sid,roomKey:user.roomKey||"",iat:now,exp:now+7*24*60*60};
+ const payload={sub:user.sub,email:user.email,name:user.name||"",picture:user.picture||"",sid:user.sid,role:user.role||"user",roomKey:user.roomKey||"",iat:now,exp:now+7*24*60*60};
  const encoded=Buffer.from(JSON.stringify(payload)).toString("base64url");
  const signature=crypto.createHmac("sha256",process.env.SESSION_SECRET).update(encoded).digest("base64url");
  return encoded+"."+signature;
@@ -108,7 +108,7 @@ app.get("/auth/google/callback",async(req,res)=>{
    if(!roomStatus.hasRoom){const created=await callSyncFunction({action:"create-room"},account.sessionToken);roomKey=created.roomKey;destination="/studio/"+encodeURIComponent(roomKey);}
    else destination="/welcome";
   }
-  const session=createStudioSession({sub:identity.sub,email:String(identity.email).toLowerCase(),name:identity.name,picture:identity.picture,sid:account.sessionToken,roomKey});
+  const session=createStudioSession({sub:identity.sub,email:String(identity.email).toLowerCase(),name:identity.name,picture:identity.picture,sid:account.sessionToken,role:account.role,roomKey});
   res.cookie(GOOGLE_SESSION_COOKIE,session,{httpOnly:true,secure:true,sameSite:"lax",path:"/",maxAge:7*24*60*60*1000});
   return res.redirect(destination);
  }catch(error){
@@ -149,27 +149,49 @@ app.post("/api/studio/room",async(req,res)=>{const user=readStudioSession(req);i
 const clipRate=new Map(),clipInFlight=new Set();
 app.get("/health",(_req,res)=>res.json({ok:true,service:"bob-lost-studio",audioRelay:"one-way-studio-to-audio-pcm16-24000"}));
 const CLIP_API_BASE="https://bob-lost-clip.onrender.com/api/clips/streamelements";
-app.get("/api/clip/status",(_req,res)=>res.set("Cache-Control","no-store").json({configured:Boolean(process.env.BOB_LOST_CLIPS_API_KEY)}));
+async function getClipApiCredential(user){
+ const data=await callSyncFunction({action:"list-connections"},user.sid);
+ const connection=(data.connections||[]).find(item=>item.kind==="clips");
+ let key=connection?.secret_ciphertext?decryptConnectionSecret(connection.secret_ciphertext):"";
+ let endpoint=connection?.endpoint||CLIP_API_BASE;
+ let source=connection?"personal":"";
+ if(!key&&user.role==="owner"){key=process.env.BOB_LOST_CLIPS_API_KEY||"";if(key){source="owner-legacy";endpoint=CLIP_API_BASE;}}
+ return {key,endpoint,source};
+}
+function safeClipEndpoint(value){
+ const url=new URL(value||CLIP_API_BASE);
+ const host=url.hostname.toLowerCase();
+ const privateHost=host==="localhost"||host.endsWith(".local")||host.endsWith(".internal")||host==="::1"||/^127\\./.test(host)||/^10\\./.test(host)||/^192\\.168\\./.test(host)||/^169\\.254\\./.test(host)||/^172\\.(1[6-9]|2[0-9]|3[01])\\./.test(host);
+ if(url.protocol!=="https:"||url.username||url.password||url.hash||privateHost)throw new Error("Endpoint de clipes inválido.");
+ return url;
+}
+app.get("/api/clip/status",async(req,res)=>{
+ res.set("Cache-Control","no-store");
+ const user=readStudioSession(req);if(!user)return res.status(401).json({configured:false,error:"authentication_required"});
+ try{const credential=await getClipApiCredential(user);return res.json({configured:Boolean(credential.key),source:credential.source||null});}
+ catch(error){console.error("[CLIPS] status failed:",error.message);return res.status(502).json({configured:false,error:"clip_status_unavailable"});}
+});
 app.post("/api/clip",async(req,res)=>{
  res.set("Cache-Control","no-store");
- const ip=String(req.headers["x-forwarded-for"]||req.socket.remoteAddress||"").split(",")[0].trim();
- const now=Date.now(),last=clipRate.get(ip)||0;
+ const user=readStudioSession(req);if(!user)return res.status(401).json({ok:false,error:"authentication_required"});
+ const accountKey=String(user.email||"").toLowerCase();
+ const now=Date.now(),last=clipRate.get(accountKey)||0;
  if(now-last<30000)return res.status(429).json({ok:false,error:"rate_limited",message:"Aguarde 30 segundos antes de criar outro clipe."});
- if(clipInFlight.has(ip))return res.status(429).json({ok:false,error:"clip_in_progress",message:"Já existe uma solicitação de clipe em andamento."});
- clipRate.set(ip,now);clipInFlight.add(ip);
- const key=process.env.BOB_LOST_CLIPS_API_KEY;
- if(!key)return res.status(503).json({ok:false,error:"clip_api_not_configured",message:"Configure a chave da API Bob Lost Clips no ambiente do servidor."});
+ if(clipInFlight.has(accountKey))return res.status(429).json({ok:false,error:"clip_in_progress",message:"Já existe uma solicitação de clipe em andamento."});
+ clipRate.set(accountKey,now);clipInFlight.add(accountKey);
  try{
-  const url=new URL(CLIP_API_BASE);url.searchParams.set("key",key);
+  const credential=await getClipApiCredential(user);
+  if(!credential.key)return res.status(503).json({ok:false,error:"clip_api_not_configured",message:"Cadastre sua chave da API de clips na aba Conexões."});
+  const url=safeClipEndpoint(credential.endpoint);url.searchParams.set("key",credential.key);
   const response=await fetch(url,{method:"GET",headers:{"Accept":"text/plain"},signal:AbortSignal.timeout(45000),cache:"no-store"});
   const message=(await response.text()).slice(0,2000);
-  const match=message.match(/https?:\/\/clips\.twitch\.tv\/[A-Za-z0-9_-]+/i);
+  const match=message.match(/https?:\\/\\/clips\\.twitch\\.tv\\/[A-Za-z0-9_-]+/i);
   const ok=response.ok&&Boolean(match)&&/clip criado com sucesso/i.test(message);
   return res.status(ok?200:502).json({ok,clipUrl:match?.[0]||null,message:message||"A API não retornou uma resposta."});
  }catch(error){
   console.error("Bob Lost Clips integration error:",error instanceof Error?error.message:"unknown");
-  return res.status(502).json({ok:false,error:"clip_api_unavailable",message:"Não foi possível alcançar o Bob Lost Clips. Tente novamente."});
- }finally{clipInFlight.delete(ip);}
+  return res.status(502).json({ok:false,error:"clip_api_unavailable",message:"Não foi possível alcançar a API de clips. Verifique a conexão e tente novamente."});
+ }finally{clipInFlight.delete(accountKey);}
 });
 app.get("/chat-view/:channel",(req,res)=>{const channel=String(req.params.channel||"").toLowerCase();if(channel!=="ttv_boblost_")return res.status(400).type("text").send("Canal inválido.");res.set("Cache-Control","no-store, no-cache, must-revalidate");res.set("X-Frame-Options","SAMEORIGIN");return res.sendFile(path.join(PUBLIC_DIR,"chat.html"));});
 const youtubeChatCache=new Map();
