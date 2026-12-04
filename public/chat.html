@@ -16,7 +16,8 @@ header{display:flex;align-items:center;justify-content:space-between;gap:8px;pad
 </style></head><body><div id="app"><header><div class="brand">BOB LOST <span>CHAT</span> • TWITCH + YOUTUBE</div><div id="status">Conectando…</div></header><main id="messages" aria-live="polite"><div class="system">Iniciando as conexões dos dois canais…</div></main></div>
 <script>
 (()=> {
- const twitchChannel="ttv_boblost_",youtubeHandle="ttv_boblost",youtubeVideoId="2MQJyQAgG3k";
+ const roomKey=location.pathname.startsWith("/chat-view-room/")?location.pathname.split("/").pop():"";
+ let twitchChannel=roomKey?"":"ttv_boblost_",youtubeHandle=roomKey?"":"ttv_boblost",youtubeVideoId=roomKey?"":"2MQJyQAgG3k";
  const status=document.getElementById("status"),box=document.getElementById("messages");
  let count=0,closed=false,irc=null,ircRetry=1200,ircTimer=null,ytContinuation="",ytTimer=null,ytBusy=false;
  const addSystem=(text)=>{const el=document.createElement("div");el.className="system";el.textContent=text;box.appendChild(el);trim();};
@@ -33,7 +34,7 @@ header{display:flex;align-items:center;justify-content:space-between;gap:8px;pad
  const decodeTag=v=>String(v||"").replace(/\\s/g," ").replace(/\\:/g,";").replace(/\\\\/g,"\\").replace(/\\r/g,"\r").replace(/\\n/g,"\n");
  const parseLine=line=>{let rest=line,tags={};if(rest.startsWith("@")){const end=rest.indexOf(" ");if(end<0)return null;rest.slice(1,end).split(";").forEach(pair=>{const i=pair.indexOf("=");tags[pair.slice(0,i)]=decodeTag(i<0?"":pair.slice(i+1));});rest=rest.slice(end+1);}let prefix="";if(rest.startsWith(":")){const end=rest.indexOf(" ");if(end<0)return null;prefix=rest.slice(1,end);rest=rest.slice(end+1);}const split=rest.indexOf(" :");const params=split>=0?rest.slice(0,split).split(" "):rest.split(" ");return{prefix,command:params.shift()||"",trailing:split>=0?rest.slice(split+2):"",tags};};
  const connectTwitch=()=>{
-  if(closed)return;
+  if(closed||!twitchChannel)return;
   try{status.textContent="Twitch conectando • YouTube buscando live";irc=new WebSocket("wss://irc-ws.chat.twitch.tv:443");
    irc.addEventListener("open",()=>{ircRetry=1200;irc.send("CAP REQ :twitch.tv/tags twitch.tv/commands\r\n");irc.send("PASS SCHMOOPIIE\r\n");irc.send("NICK justinfan"+Math.floor(10000+Math.random()*89999)+"\r\n");});
    irc.addEventListener("message",e=>String(e.data||"").split("\r\n").filter(Boolean).forEach(line=>{if(line.startsWith("PING")){irc.send("PONG :tmi.twitch.tv\r\n");return;}const m=parseLine(line);if(!m)return;if(m.command==="001")irc.send("JOIN #"+twitchChannel+"\r\n");else if(m.command==="PRIVMSG")addMessage("twitch",m.tags["display-name"]||m.prefix.split("!")[0],m.trailing,m.tags.color);}));
@@ -43,9 +44,9 @@ header{display:flex;align-items:center;justify-content:space-between;gap:8px;pad
  };
  const ytText=runs=>(runs||[]).map(r=>r.text||r.emoji?.shortcuts?.[0]||"").join("");
  const pollYoutube=async()=>{
-  if(closed||ytBusy)return;ytBusy=true;
+  if(closed||ytBusy||(!youtubeHandle&&!youtubeVideoId))return;ytBusy=true;
   try{
-   const params=new URLSearchParams({videoId:youtubeVideoId});if(ytContinuation)params.set("continuation",ytContinuation);const url="/api/chat/youtube/"+youtubeHandle+"?"+params.toString();
+   const params=new URLSearchParams();if(!roomKey&&youtubeVideoId)params.set("videoId",youtubeVideoId);if(ytContinuation)params.set("continuation",ytContinuation);const base=roomKey?"/api/chat/youtube-room/"+encodeURIComponent(roomKey):"/api/chat/youtube/"+youtubeHandle;const url=base+"?"+params.toString();
    const response=await fetch(url,{cache:"no-store"});
    const data=await response.json();
    if(!response.ok)throw new Error(data.message||"YouTube indisponível");
@@ -56,8 +57,16 @@ header{display:flex;align-items:center;justify-content:space-between;gap:8px;pad
   }catch(e){status.textContent="Twitch ativo • YouTube: "+String(e.message||"reconectando").slice(0,55);}
   finally{ytBusy=false;if(!closed)ytTimer=setTimeout(pollYoutube,5000);}
  };
- addSystem("Twitch #"+twitchChannel+" e YouTube @"+youtubeHandle+" • mensagens na mesma lista.");
- connectTwitch();pollYoutube();
+ const start=async()=>{
+  if(roomKey){
+   try{const response=await fetch("/api/chat/config/"+encodeURIComponent(roomKey),{cache:"no-store"});if(!response.ok)throw new Error("Sala não encontrada");const config=await response.json();twitchChannel=config.twitchChannel||"";youtubeHandle=config.youtubeHandle||"";youtubeVideoId=config.youtubeVideoId||"";}
+   catch(error){addSystem("Não foi possível carregar as conexões desta sala.");status.textContent="Configuração indisponível";return;}
+  }
+  addSystem((twitchChannel?"Twitch #"+twitchChannel:"Twitch não configurado")+" • "+(youtubeHandle?"YouTube @"+youtubeHandle:youtubeVideoId?"YouTube vídeo "+youtubeVideoId:"YouTube não configurado")+" • mensagens na mesma lista.");
+  if(twitchChannel)connectTwitch();else addSystem("Adicione seu canal Twitch na aba Conexões do Studio.");
+  if(youtubeHandle||youtubeVideoId)pollYoutube();else addSystem("Adicione seu canal ou vídeo do YouTube na aba Conexões do Studio.");
+ };
+ start();
  addEventListener("pagehide",()=>{closed=true;clearTimeout(ircTimer);clearTimeout(ytTimer);try{irc?.close();}catch{}});
 })();
 </script></body></html>
