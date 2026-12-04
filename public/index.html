@@ -1984,6 +1984,7 @@ body.deck-chat-fullscreen #chatDeckView .studio-mixer-tools{grid-template-column
   if(!actions)return;
   const support=document.createElement("button");support.type="button";support.className="secondary";support.textContent="BUGS";support.addEventListener("click",()=>location.href="/support");actions.appendChild(support);
   if(data.user?.role==="owner"){
+   const nav=document.querySelector(".dashboard-nav");if(nav&&!nav.querySelector("[data-owner-support]")){const central=document.createElement("button");central.type="button";central.dataset.ownerSupport="true";central.textContent="🎧 Central de Suporte";central.addEventListener("click",()=>location.href="/admin/support");nav.appendChild(central);}
    const adminSupport=document.createElement("button");adminSupport.type="button";adminSupport.className="secondary";adminSupport.textContent="SUPORTE";adminSupport.addEventListener("click",()=>location.href="/admin/support");actions.appendChild(adminSupport);
    const admin=document.createElement("button");admin.type="button";admin.className="secondary";admin.textContent="CONTAS";admin.addEventListener("click",()=>location.href="/admin/users");actions.appendChild(admin);
   }
