@@ -386,7 +386,7 @@ Deno.serve(async (req: Request) => {
         if (type === "text" && !text.trim()) return null;
         const durationMinutes = type === "countdown" ? Math.max(1, Math.min(1440, Number(l?.durationMinutes) || 5)) : undefined;
         const timerStatus = type === "countdown" && ["idle", "running", "paused", "finished"].includes(l?.timerStatus) ? l.timerStatus : "idle";
-        const remainingSeconds = type === "countdown" ? Math.max(0, Math.min(86400, Math.floor(Number(l?.remainingSeconds ?? durationMinutes * 60) || 0))) : undefined;
+        const remainingSeconds = type === "countdown" ? Math.max(0, Math.min(86400, Math.floor(Number(l?.remainingSeconds ?? (durationMinutes ?? 5) * 60) || 0))) : undefined;
         const endsAt = type === "countdown" && timerStatus === "running" && Number.isFinite(Number(l?.endsAt)) ? Math.max(0, Math.min(Date.now() + 86400000, Number(l.endsAt))) : null;
         const finishedAt = type === "countdown" && timerStatus === "finished" && Number.isFinite(Number(l?.finishedAt)) ? Math.max(0, Math.min(Date.now(), Number(l.finishedAt))) : null;
         return {
