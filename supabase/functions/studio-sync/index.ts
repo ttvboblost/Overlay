@@ -8,6 +8,7 @@ const cors = {
   "Content-Type": "application/json",
 };
 const BUCKET = "studio-assets";
+const SUPPORT_BUCKET = "studio-support";
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 const ALLOWED_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif", "audio/mpeg", "audio/wav", "audio/x-wav", "audio/ogg", "audio/mp4", "audio/x-m4a", "audio/aac", "audio/webm"]);
 
@@ -133,6 +134,87 @@ Deno.serve(async (req: Request) => {
       const { error } = await db.from("studio_rooms").insert({ room_key_hash, owner_email: sessionEmail, state: defaultState() });
       if (error) throw error;
       return json({ ok: true, roomKey });
+    }
+
+    if (action === "create-support-upload") {
+      const mime = typeof body.mime === "string" ? body.mime.toLowerCase() : "";
+      const size = Number(body.size);
+      const extensions: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" };
+      if (!extensions[mime] || !Number.isFinite(size) || size <= 0 || size > 5 * 1024 * 1024) return json({ error: "invalid_support_image" }, 400);
+      const prefix = await hashKey(sessionEmail);
+      const path = prefix + "/" + crypto.randomUUID() + "." + extensions[mime];
+      const { data, error } = await db.storage.from(SUPPORT_BUCKET).createSignedUploadUrl(path);
+      if (error) throw error;
+      return json({ path, token: data.token, bucket: SUPPORT_BUCKET, projectUrl: supabaseUrl });
+    }
+    if (action === "create-ticket") {
+      const subject = String(body.subject || "Relato de problema").trim().slice(0, 120);
+      const description = String(body.description || "").trim();
+      const steps = String(body.steps || "").trim().slice(0, 5000);
+      const area = String(body.area || "Geral").trim().slice(0, 80);
+      if (!description || description.length > 6000) return json({ error: "invalid_description" }, 400);
+      const rawAttachments = Array.isArray(body.attachmentPaths) ? body.attachmentPaths.slice(0, 3) : [];
+      const prefix = await hashKey(sessionEmail) + "/";
+      const attachmentPaths = rawAttachments.filter((path: unknown) => typeof path === "string" && path.startsWith(prefix) && !path.includes(".."));
+      if (attachmentPaths.length !== rawAttachments.length) return json({ error: "invalid_attachment" }, 400);
+      const { data, error } = await db.from("studio_support_tickets").insert({
+        user_email: sessionEmail, area, subject, description, steps,
+        device: String(body.device || "").slice(0, 160),
+        browser: String(body.browser || "").slice(0, 160),
+        app_version: String(body.appVersion || "").slice(0, 80),
+        route: String(body.route || "").slice(0, 300),
+        attachment_paths: attachmentPaths
+      }).select("id,status,created_at").single();
+      if (error) throw error;
+      const { error: messageError } = await db.from("studio_support_messages").insert({
+        ticket_id: data.id, sender_email: sessionEmail, sender_role: sessionRole, body: description
+      });
+      if (messageError) throw messageError;
+      return json({ ok: true, ticket: data });
+    }
+    if (action === "list-my-tickets" || action === "list-tickets") {
+      if (action === "list-tickets" && sessionRole !== "owner") return json({ error: "owner_required" }, 403);
+      let query = db.from("studio_support_tickets").select("id,user_email,area,subject,status,created_at,updated_at,last_message_at").order("updated_at", { ascending: false }).limit(100);
+      if (action === "list-my-tickets") query = query.eq("user_email", sessionEmail);
+      const { data, error } = await query;
+      if (error) throw error;
+      return json({ tickets: data || [] });
+    }
+    if (action === "get-ticket") {
+      const ticketId = String(body.ticketId || "");
+      const { data: ticket, error: ticketError } = await db.from("studio_support_tickets").select("*").eq("id", ticketId).maybeSingle();
+      if (ticketError) throw ticketError;
+      if (!ticket || (sessionRole !== "owner" && ticket.user_email !== sessionEmail)) return json({ error: "ticket_not_found" }, 404);
+      const { data: messages, error: messagesError } = await db.from("studio_support_messages").select("id,sender_email,sender_role,body,created_at").eq("ticket_id", ticketId).order("created_at", { ascending: true });
+      if (messagesError) throw messagesError;
+      const attachments = [];
+      for (const path of (ticket.attachment_paths || []).slice(0, 3)) {
+        const { data: signed, error } = await db.storage.from(SUPPORT_BUCKET).createSignedUrl(path, 3600);
+        if (!error && signed?.signedUrl) attachments.push({ path, url: signed.signedUrl });
+      }
+      return json({ ticket, messages: messages || [], attachments });
+    }
+    if (action === "reply-ticket") {
+      const ticketId = String(body.ticketId || "");
+      const messageBody = String(body.body || "").trim();
+      if (!messageBody || messageBody.length > 4000) return json({ error: "invalid_message" }, 400);
+      const { data: ticket, error: ticketError } = await db.from("studio_support_tickets").select("id,user_email").eq("id", ticketId).maybeSingle();
+      if (ticketError) throw ticketError;
+      if (!ticket || (sessionRole !== "owner" && ticket.user_email !== sessionEmail)) return json({ error: "ticket_not_found" }, 404);
+      const { error } = await db.from("studio_support_messages").insert({ ticket_id: ticketId, sender_email: sessionEmail, sender_role: sessionRole, body: messageBody });
+      if (error) throw error;
+      const { error: updateError } = await db.from("studio_support_tickets").update({ updated_at: new Date().toISOString(), last_message_at: new Date().toISOString() }).eq("id", ticketId);
+      if (updateError) throw updateError;
+      return json({ ok: true });
+    }
+    if (action === "update-ticket-status") {
+      if (sessionRole !== "owner") return json({ error: "owner_required" }, 403);
+      const ticketId = String(body.ticketId || "");
+      const status = String(body.status || "");
+      if (!["received", "in_review", "resolved", "closed"].includes(status)) return json({ error: "invalid_status" }, 400);
+      const { error } = await db.from("studio_support_tickets").update({ status, updated_at: new Date().toISOString() }).eq("id", ticketId);
+      if (error) throw error;
+      return json({ ok: true, status });
     }
 
     const roomKey = typeof body.roomKey === "string" ? body.roomKey : "";
