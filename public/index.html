@@ -1966,7 +1966,9 @@ body.deck-chat-fullscreen #chatDeckView .studio-mixer-tools{grid-template-column
   if(!response.ok)return;
   const data=await response.json(),actions=document.querySelector(".top-actions");
   if(!actions)return;
+  const support=document.createElement("button");support.type="button";support.className="secondary";support.textContent="BUGS";support.addEventListener("click",()=>location.href="/support");actions.appendChild(support);
   if(data.user?.role==="owner"){
+   const adminSupport=document.createElement("button");adminSupport.type="button";adminSupport.className="secondary";adminSupport.textContent="SUPORTE";adminSupport.addEventListener("click",()=>location.href="/admin/support");actions.appendChild(adminSupport);
    const admin=document.createElement("button");admin.type="button";admin.className="secondary";admin.textContent="CONTAS";admin.addEventListener("click",()=>location.href="/admin/users");actions.appendChild(admin);
   }
   const logout=document.createElement("button");logout.type="button";logout.className="secondary";logout.textContent="SAIR";logout.addEventListener("click",async()=>{try{await fetch("/auth/logout",{method:"POST",credentials:"same-origin"});}finally{location.href="/login?next="+encodeURIComponent(location.pathname);}});actions.appendChild(logout);
