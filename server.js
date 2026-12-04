@@ -161,7 +161,7 @@ async function getClipApiCredential(user){
 function safeClipEndpoint(value){
  const url=new URL(value||CLIP_API_BASE);
  const host=url.hostname.toLowerCase();
- const privateHost=host==="localhost"||host.endsWith(".local")||host.endsWith(".internal")||host==="::1"||/^127\\./.test(host)||/^10\\./.test(host)||/^192\\.168\\./.test(host)||/^169\\.254\\./.test(host)||/^172\\.(1[6-9]|2[0-9]|3[01])\\./.test(host);
+ const privateHost=host==="localhost"||host.endsWith(".local")||host.endsWith(".internal")||host==="::1"||/^127\./.test(host)||/^10\./.test(host)||/^192\.168\./.test(host)||/^169\.254\./.test(host)||/^172\.(1[6-9]|2[0-9]|3[01])\./.test(host);
  if(url.protocol!=="https:"||url.username||url.password||url.hash||privateHost)throw new Error("Endpoint de clipes inválido.");
  return url;
 }
@@ -185,7 +185,7 @@ app.post("/api/clip",async(req,res)=>{
   const url=safeClipEndpoint(credential.endpoint);url.searchParams.set("key",credential.key);
   const response=await fetch(url,{method:"GET",headers:{"Accept":"text/plain"},signal:AbortSignal.timeout(45000),cache:"no-store"});
   const message=(await response.text()).slice(0,2000);
-  const match=message.match(/https?:\\/\\/clips\\.twitch\\.tv\\/[A-Za-z0-9_-]+/i);
+  const match=message.match(/https?:\/\/clips\.twitch\.tv\/[A-Za-z0-9_-]+/i);
   const ok=response.ok&&Boolean(match)&&/clip criado com sucesso/i.test(message);
   return res.status(ok?200:502).json({ok,clipUrl:match?.[0]||null,message:message||"A API não retornou uma resposta."});
  }catch(error){
