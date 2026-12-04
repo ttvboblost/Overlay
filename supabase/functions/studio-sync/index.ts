@@ -118,6 +118,11 @@ Deno.serve(async (req: Request) => {
       }
       return json({ ok: true, email, isActive });
     }
+    if (action === "get-room-status") {
+      const { data, error } = await db.from("studio_rooms").select("id").eq("owner_email", sessionEmail).limit(1);
+      if (error) throw error;
+      return json({ hasRoom: Boolean(data?.length) });
+    }
     if (action === "create-room") {
       const { data: existingRooms, error: existingError } = await db.from("studio_rooms").select("id").eq("owner_email", sessionEmail).limit(1);
       if (existingError) throw existingError;
