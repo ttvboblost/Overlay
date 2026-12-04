@@ -98,10 +98,12 @@ Deno.serve(async (req: Request) => {
       } catch {}
       const { data: ownerAccount, error: ownerError } = await db.from("studio_users").select("role").eq("email", room.owner_email).maybeSingle();
       if (ownerError) throw ownerError;
-      if (!twitch && !youtube && ownerAccount?.role === "owner") {
-        twitchChannel = "ttv_boblost_";
-        youtubeHandle = "ttv_boblost";
-        youtubeVideoId = "2MQJyQAgG3k";
+      if (ownerAccount?.role === "owner") {
+        if (!twitch) twitchChannel = "ttv_boblost_";
+        if (!youtube) {
+          youtubeHandle = "ttv_boblost";
+          youtubeVideoId = "2MQJyQAgG3k";
+        }
       }
       if (!/^[a-z0-9_]{1,30}$/.test(twitchChannel)) twitchChannel = "";
       if (!/^[A-Za-z0-9._-]{1,100}$/.test(youtubeHandle)) youtubeHandle = "";
