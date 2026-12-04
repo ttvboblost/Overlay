@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { toPublicState } from "./public-state.js";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -356,9 +357,9 @@ Deno.serve(async (req: Request) => {
       if (!room) return json({ error: "room_not_found" }, 404);
       if (sessionToken && String(room.owner_email || "").toLowerCase() !== String(sessionEmail).toLowerCase()) return json({ error: "room_access_denied" }, 403);
       const state = room.state && typeof room.state === "object" ? room.state : defaultState();
-      const settings = state.settings && typeof state.settings === "object" ? state.settings : {};
-      const { chatUrl: _removedChatUrl, ...safeSettings } = settings;
-      return json({ state: { ...state, settings: safeSettings } });
+      // Room keys are intentionally public for OBS/Streamlabs output URLs.
+      // Return only the overlay projection; never serialize arbitrary stored fields.
+      return json({ state: toPublicState(state) });
     }
 
     if (action === "save") {
