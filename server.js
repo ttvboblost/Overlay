@@ -156,12 +156,12 @@ const clipRate=new Map(),clipInFlight=new Set();
 app.get("/health",(_req,res)=>res.json({ok:true,service:"bob-lost-studio",audioRelay:"one-way-studio-to-audio-pcm16-24000"}));
 const CLIP_API_BASE="https://bob-lost-clip.onrender.com/api/clips/streamelements";
 async function getClipApiCredential(user){
- const data=await callSyncFunction({action:"list-connections"},user.sid);
+ const [data,session]=await Promise.all([callSyncFunction({action:"list-connections"},user.sid),callSyncFunction({action:"validate-session"},user.sid)]);
  const connection=(data.connections||[]).find(item=>item.kind==="clips");
  let key=connection?.secret_ciphertext?decryptConnectionSecret(connection.secret_ciphertext):"";
  let endpoint=connection?.endpoint||CLIP_API_BASE;
  let source=connection?"personal":"";
- if(!key&&user.role==="owner"){key=process.env.BOB_LOST_CLIPS_API_KEY||"";if(key){source="owner-legacy";endpoint=CLIP_API_BASE;}}
+ if(!key&&session.role==="owner"){key=process.env.BOB_LOST_CLIPS_API_KEY||"";if(key){source="owner-legacy";endpoint=CLIP_API_BASE;}}
  return {key,endpoint,source};
 }
 function safeClipEndpoint(value){
