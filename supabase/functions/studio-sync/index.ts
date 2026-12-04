@@ -96,7 +96,7 @@ Deno.serve(async (req: Request) => {
     if (action === "invite-user") {
       if (sessionRole !== "owner") return json({ error: "owner_required" }, 403);
       const email = String(body.email || "").trim().toLowerCase();
-      if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 254) return json({ error: "invalid_email" }, 400);
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return json({ error: "invalid_email" }, 400);
       const { error } = await db.from("studio_users").insert({ email, role: "user", is_active: true });
       if (error?.code === "23505") return json({ error: "user_already_exists" }, 409);
       if (error) throw error;
