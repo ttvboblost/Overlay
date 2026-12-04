@@ -8,7 +8,7 @@ test("public projection strips arbitrary/private persisted fields", () => {
     room_key_ciphertext: "secret",
     apiToken: "never-return",
     currentScene: "s1",
-    scenes: [{ id: "s1", name: "Cena", privateNotes: "hidden" }],
+    scenes: [{ id: "s1", name: "Cena", privateNotes: "hidden", defaultLayers: [{ id: "default-text", type: "text", sceneId: "s1", text: "Padrão", secret: "nested-hidden" }] }],
     layers: [{ id: "l1", type: "text", sceneId: "s1", text: "Olá", secret: "hidden" }],
     settings: { chatUrl: "https://private.example/chat", privateKey: "hidden", stinger: { type: "wipe" } },
     deck: ["s1"]
@@ -17,6 +17,8 @@ test("public projection strips arbitrary/private persisted fields", () => {
   assert.equal("room_key_ciphertext" in result, false);
   assert.equal("apiToken" in result, false);
   assert.equal("privateNotes" in result.scenes[0], false);
+  assert.equal(result.scenes[0].defaultLayers[0].text, "Padrão");
+  assert.equal("secret" in result.scenes[0].defaultLayers[0], false);
   assert.equal("secret" in result.layers[0], false);
   assert.deepEqual(result.settings.stinger, {
     type: "wipe", duration: 4200, entryMs: 850, holdMs: 2500, exitMs: 850,
@@ -51,7 +53,7 @@ test("public projection bounds collections and preserves supported countdown dat
     deck: scenes.map((scene) => scene.id),
     layers: [
       { id: "timer", type: "countdown", sceneId: "s0", timerStatus: "paused", remainingSeconds: 90 },
-      { id: "camera", type: "camera", sceneId: "s0", cameraDeviceId: "camera-device-1" }
+      { id: "camera", type: "camera", sceneId: "s0", cameraDeviceId: "camera-device-1", cameraStreamId: "camera-main" }
     ]
   });
   assert.equal(result.scenes.length, 20);
@@ -59,4 +61,5 @@ test("public projection bounds collections and preserves supported countdown dat
   assert.equal(result.layers[0].timerStatus, "paused");
   assert.equal(result.layers[0].remainingSeconds, 90);
   assert.equal(result.layers[1].cameraDeviceId, "camera-device-1");
+  assert.equal(result.layers[1].cameraStreamId, "camera-main");
 });
