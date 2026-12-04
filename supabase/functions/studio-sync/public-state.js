@@ -25,54 +25,60 @@ const layerSource = (value, type) => {
  * output shape. Never spread persisted objects: unknown/private fields must
  * not cross this boundary.
  */
+const projectLayer = (layer, index, sceneIds) => {
+  const type = ["image", "iframe", "text", "camera", "countdown"].includes(layer?.type) ? layer.type : "image";
+  const sceneId = String(layer?.sceneId || "");
+  if (!sceneIds.has(sceneId)) return null;
+  const src = layerSource(layer?.src, type);
+  const text = typeof layer?.text === "string" ? layer.text.slice(0, 500) : "";
+  if (!["text", "camera", "countdown"].includes(type) && !src) return null;
+  if (type === "text" && !text.trim()) return null;
+  const durationMinutes = type === "countdown" ? clamp(layer?.durationMinutes, 1, 1440, 5) : undefined;
+  const timerStatus = type === "countdown" && ["idle", "running", "paused", "finished"].includes(layer?.timerStatus) ? layer.timerStatus : "idle";
+  const remainingSeconds = type === "countdown" ? clamp(layer?.remainingSeconds, 0, 86400, durationMinutes * 60) : undefined;
+  const endsAt = type === "countdown" && timerStatus === "running" ? clamp(layer?.endsAt, 0, Date.now() + 86400000, 0) : null;
+  const finishedAt = type === "countdown" && timerStatus === "finished" ? clamp(layer?.finishedAt, 0, Date.now(), 0) : null;
+  return {
+    id: String(layer?.id || "layer-" + index).slice(0, 50),
+    type, sceneId, src, text,
+    name: String(layer?.name || "Camada").slice(0, 100),
+    color: /^#[0-9a-f]{6}$/i.test(layer?.color || "") ? layer.color : "#ffffff",
+    fontSize: clamp(layer?.fontSize, 8, 240, 56),
+    cameraDeviceId: type === "camera" ? String(layer?.cameraDeviceId || "").slice(0, 256) : "",
+    cameraStreamId: type === "camera" ? String(layer?.cameraStreamId || "camera").slice(0, 64) : "",
+    mirror: type === "camera" && layer?.mirror === true,
+    visible: layer?.visible !== false,
+    locked: layer?.locked === true,
+    x: clamp(layer?.x, 0, 100, 0),
+    y: clamp(layer?.y, 0, 100, 0),
+    width: clamp(layer?.width, 1, 100, 30),
+    height: clamp(layer?.height, 1, 200, 20),
+    ...(type === "countdown" ? { durationMinutes, timerStatus, remainingSeconds, endsAt, finishedAt } : {})
+  };
+};
+
 export function toPublicState(input) {
   const state = input && typeof input === "object" ? input : {};
   const rawScenes = Array.isArray(state.scenes) ? state.scenes.slice(0, 20) : [];
   const seenScenes = new Set();
-  const scenes = rawScenes.map((scene, index) => {
+  let scenes = rawScenes.map((scene, index) => {
     let id = String(scene?.id || "scene-" + index).slice(0, 64);
     if (seenScenes.has(id)) id = (id.slice(0, 54) + "-" + index).slice(0, 64);
     seenScenes.add(id);
     return {
       id,
       name: String(scene?.name || "Cena").trim().slice(0, 40) || "Cena",
-      orientation: scene?.orientation === "portrait" ? "portrait" : "landscape",
-      ...(Array.isArray(scene?.defaultLayers) ? { defaultLayers: scene.defaultLayers.slice(0, 80).map(String) } : {})
+      orientation: scene?.orientation === "portrait" ? "portrait" : "landscape"
     };
   });
   const sceneIds = new Set(scenes.map((scene) => scene.id));
+  scenes = scenes.map((scene, index) => {
+    const defaults = Array.isArray(rawScenes[index]?.defaultLayers) ? rawScenes[index].defaultLayers.slice(0, 80) : [];
+    return { ...scene, ...(defaults.length ? { defaultLayers: defaults.map((layer, i) => projectLayer(layer, index * 80 + i, sceneIds)).filter(Boolean) } : {}) };
+  });
   const requestedScene = String(state.currentScene || "");
   const currentScene = sceneIds.has(requestedScene) ? requestedScene : null;
-  const layers = (Array.isArray(state.layers) ? state.layers.slice(0, 80) : []).map((layer, index) => {
-    const type = ["image", "iframe", "text", "camera", "countdown"].includes(layer?.type) ? layer.type : "image";
-    const sceneId = String(layer?.sceneId || "");
-    if (!sceneIds.has(sceneId)) return null;
-    const src = layerSource(layer?.src, type);
-    const text = typeof layer?.text === "string" ? layer.text.slice(0, 500) : "";
-    if (!["text", "camera", "countdown"].includes(type) && !src) return null;
-    if (type === "text" && !text.trim()) return null;
-    const durationMinutes = type === "countdown" ? clamp(layer?.durationMinutes, 1, 1440, 5) : undefined;
-    const timerStatus = type === "countdown" && ["idle", "running", "paused", "finished"].includes(layer?.timerStatus) ? layer.timerStatus : "idle";
-    const remainingSeconds = type === "countdown" ? clamp(layer?.remainingSeconds, 0, 86400, durationMinutes * 60) : undefined;
-    const endsAt = type === "countdown" && timerStatus === "running" ? clamp(layer?.endsAt, 0, Date.now() + 86400000, 0) : null;
-    const finishedAt = type === "countdown" && timerStatus === "finished" ? clamp(layer?.finishedAt, 0, Date.now(), 0) : null;
-    return {
-      id: String(layer?.id || "layer-" + index).slice(0, 50),
-      type, sceneId, src, text,
-      name: String(layer?.name || "Camada").slice(0, 100),
-      color: /^#[0-9a-f]{6}$/i.test(layer?.color || "") ? layer.color : "#ffffff",
-      fontSize: clamp(layer?.fontSize, 8, 240, 56),
-      cameraDeviceId: type === "camera" ? String(layer?.cameraDeviceId || "").slice(0, 256) : "",
-      mirror: type === "camera" && layer?.mirror === true,
-      visible: layer?.visible !== false,
-      locked: layer?.locked === true,
-      x: clamp(layer?.x, 0, 100, 0),
-      y: clamp(layer?.y, 0, 100, 0),
-      width: clamp(layer?.width, 1, 100, 30),
-      height: clamp(layer?.height, 1, 200, 20),
-      ...(type === "countdown" ? { durationMinutes, timerStatus, remainingSeconds, endsAt, finishedAt } : {})
-    };
-  }).filter(Boolean);
+  const layers = (Array.isArray(state.layers) ? state.layers.slice(0, 80) : []).map((layer, index) => projectLayer(layer, index, sceneIds)).filter(Boolean);
   const deck = [...new Set((Array.isArray(state.deck) ? state.deck : []).map(String).filter((id) => sceneIds.has(id)))].slice(0, 20);
   const rawSettings = state.settings && typeof state.settings === "object" ? state.settings : {};
   const rawStinger = rawSettings.stinger && typeof rawSettings.stinger === "object" ? rawSettings.stinger : {};
