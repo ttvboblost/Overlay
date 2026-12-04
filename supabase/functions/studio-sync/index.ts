@@ -96,6 +96,7 @@ Deno.serve(async (req: Request) => {
           if (parts[0] === "live" && parts[1]) youtubeVideoId = parts[1];
         }
       } catch {}
+      if (!youtubeVideoId && /^[A-Za-z0-9_-]{11}$/.test(youtubeHandle)) { youtubeVideoId = youtubeHandle; youtubeHandle = ""; }
       const { data: ownerAccount, error: ownerError } = await db.from("studio_users").select("role").eq("email", room.owner_email).maybeSingle();
       if (ownerError) throw ownerError;
       if (ownerAccount?.role === "owner") {
