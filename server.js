@@ -109,7 +109,7 @@ app.get("/auth/google/callback",async(req,res)=>{
    if(!roomStatus.hasRoom&&account.role!=="owner"){
     const created=await callSyncFunction({action:"create-room"},account.sessionToken);
     roomKey=created.roomKey;
-    await callSyncFunction({action:"store-room-key",roomKey,ciphertext:encryptConnectionSecret(roomKey)},account.sessionToken);
+    if(process.env.STUDIO_STAGING!=="true")await callSyncFunction({action:"store-room-key",roomKey,ciphertext:encryptConnectionSecret(roomKey)},account.sessionToken);
    }else{
     const stored=await callSyncFunction({action:"get-my-room-key"},account.sessionToken);
     if(stored.ciphertext)roomKey=decryptConnectionSecret(stored.ciphertext);
@@ -117,7 +117,7 @@ app.get("/auth/google/callback",async(req,res)=>{
    destination=roomKey?"/studio/"+encodeURIComponent(roomKey):"/welcome";
   }
   if(roomKey){
-   await callSyncFunction({action:"store-room-key",roomKey,ciphertext:encryptConnectionSecret(roomKey)},account.sessionToken);
+   if(process.env.STUDIO_STAGING!=="true")await callSyncFunction({action:"store-room-key",roomKey,ciphertext:encryptConnectionSecret(roomKey)},account.sessionToken);
   }
   const session=createStudioSession({sub:identity.sub,email:String(identity.email).toLowerCase(),name:identity.name,picture:identity.picture,sid:account.sessionToken,role:account.role,roomKey});
   res.cookie(GOOGLE_SESSION_COOKIE,session,{httpOnly:true,secure:true,sameSite:"lax",path:"/",maxAge:7*24*60*60*1000});
