@@ -1719,6 +1719,7 @@ body.deck-chat-fullscreen #chatDeckView .studio-mixer-tools{grid-template-column
     };
     const navItems=[["overview","⌂ Início"],["scenes","🎬 Cenas"],["overlays","▧ Overlays"],["audio","🎙 Áudio"],["links","🔗 Conexões"],["deck","▦ Deck + Chat"],["settings","⚙ Ajustes"]];
     navItems.forEach(([id,label])=>{const b=document.createElement("button");b.type="button";b.textContent=label;b.dataset.page=id;b.className=id==="overview"?"active":"";b.addEventListener("click",()=>navigateDashboard(id));dashboardNav.appendChild(b);});
+    const reportBugTab=document.createElement("button");reportBugTab.type="button";reportBugTab.textContent="🐞 Reportar Bugs";reportBugTab.addEventListener("click",()=>location.href="/support");dashboardNav.appendChild(reportBugTab);
     studioLayout.prepend(dashboardNav);studioLayout.appendChild(pageRoot);
     const linkFields=Array.from(scenePanel.querySelectorAll(".field")).filter(field=>/LINK GERAL|LINK EXCLUSIVO/.test(field.querySelector("label")?.textContent||""));
     linkFields.forEach(field=>pages.links.appendChild(field));
