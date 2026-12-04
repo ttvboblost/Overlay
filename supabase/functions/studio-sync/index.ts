@@ -293,7 +293,7 @@ Deno.serve(async (req: Request) => {
       if (action === "list-tickets" && sessionRole !== "owner") return json({ error: "owner_required" }, 403);
       let query = db.from("studio_support_tickets").select("id,user_email,area,subject,status,created_at,updated_at,last_message_at");
       if (action === "list-my-tickets") query = query.eq("user_email", sessionEmail);
-      const { data, error } = await query.order("updated_at", { ascending: false }).limit(100);
+      const { data, error } = await query.order("updated_at", { ascending: false }).limit(1000);
       if (error) throw error;
       return json({ tickets: data || [] });
     }
