@@ -76,20 +76,29 @@ Deno.serve(async (req: Request) => {
       if (connectionError) throw connectionError;
       const twitch = (connections || []).find((item: any) => item.kind === "twitch");
       const youtube = (connections || []).find((item: any) => item.kind === "youtube");
-      const channelFrom = (item: any) => {
+      const channelFrom = (item: any, kind: string) => {
         const direct = String(item?.public_value || "").trim().replace(/^@/, "");
         if (direct) return direct;
-        try { return new URL(String(item?.endpoint || "")).pathname.split("/").filter(Boolean).pop()?.replace(/^@/, "") || ""; } catch { return ""; }
+        try {
+          const parts = new URL(String(item?.endpoint || "")).pathname.split("/").filter(Boolean);
+          if (kind === "youtube") return parts.find((part: string) => part.startsWith("@"))?.replace(/^@/, "") || "";
+          return parts[parts.length - 1]?.replace(/^@/, "") || "";
+        } catch { return ""; }
       };
-      let twitchChannel = channelFrom(twitch).toLowerCase();
-      let youtubeHandle = channelFrom(youtube);
+      let twitchChannel = channelFrom(twitch, "twitch").toLowerCase();
+      let youtubeHandle = channelFrom(youtube, "youtube");
       let youtubeVideoId = "";
       try {
         const endpoint = new URL(String(youtube?.endpoint || ""));
-        youtubeVideoId = endpoint.searchParams.get("v") || "";
-        if (!youtubeHandle && endpoint.pathname.startsWith("/@")) youtubeHandle = endpoint.pathname.split("/")[1].replace(/^@/, "");
+        youtubeVideoId = endpoint.searchParams.get("v") || (endpoint.hostname === "youtu.be" ? endpoint.pathname.slice(1) : "");
+        if (!youtubeVideoId) {
+          const parts = endpoint.pathname.split("/").filter(Boolean);
+          if (parts[0] === "live" && parts[1]) youtubeVideoId = parts[1];
+        }
       } catch {}
-      if (!twitch && !youtube && String(room.owner_email).toLowerCase() === "itzbuxa@gmail.com") {
+      const { data: ownerAccount, error: ownerError } = await db.from("studio_users").select("role").eq("email", room.owner_email).maybeSingle();
+      if (ownerError) throw ownerError;
+      if (!twitch && !youtube && ownerAccount?.role === "owner") {
         twitchChannel = "ttv_boblost_";
         youtubeHandle = "ttv_boblost";
         youtubeVideoId = "2MQJyQAgG3k";
