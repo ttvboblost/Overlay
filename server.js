@@ -322,8 +322,8 @@ server.on("upgrade",async(request,socket,head)=>{
  let session=null;
  if(clientType==="studio"){
   session=readStudioSession(request);
-  if(!session){socket.write("HTTP/1.1 401 Unauthorized\\r\\nConnection: close\\r\\n\\r\\n");return socket.destroy();}
-  try{const access=await callSyncFunction({action:"authorize-room",roomKey:key},session.sid);if(access.authorized!==true){socket.write("HTTP/1.1 403 Forbidden\\r\\nConnection: close\\r\\n\\r\\n");return socket.destroy();}}catch{socket.write("HTTP/1.1 503 Service Unavailable\\r\\nConnection: close\\r\\n\\r\\n");return socket.destroy();}
+  if(!session){socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");return socket.destroy();}
+  try{const access=await callSyncFunction({action:"authorize-room",roomKey:key},session.sid);if(access.authorized!==true){socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");return socket.destroy();}}catch{socket.write("HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n");return socket.destroy();}
  }
  const roomClients=clients.get(key)||new Set();if(roomClients.size>=8)return socket.destroy();
  wss.handleUpgrade(request,socket,head,ws=>{ws.roomKey=key;ws.clientType=clientType;ws.sessionToken=session?.sid||"";console.log("[WS] connected",clientType);wss.emit("connection",ws);});
