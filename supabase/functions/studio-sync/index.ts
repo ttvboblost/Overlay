@@ -145,7 +145,7 @@ Deno.serve(async (req: Request) => {
       const path = prefix + "/" + crypto.randomUUID() + "." + extensions[mime];
       const { data, error } = await db.storage.from(SUPPORT_BUCKET).createSignedUploadUrl(path);
       if (error) throw error;
-      return json({ path, token: data.token, bucket: SUPPORT_BUCKET, projectUrl: supabaseUrl });
+      return json({ path, token: data.token, signedUrl: data.signedUrl, bucket: SUPPORT_BUCKET, projectUrl: supabaseUrl });
     }
     if (action === "create-ticket") {
       const subject = String(body.subject || "Relato de problema").trim().slice(0, 120);
