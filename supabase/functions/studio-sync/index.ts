@@ -56,7 +56,7 @@ Deno.serve(async (req: Request) => {
         if (!confirmed || confirmed.is_active !== true || confirmed.google_sub !== googleSub) return json({ error: "google_account_mismatch" }, 403);
       }
       const bytes = crypto.getRandomValues(new Uint8Array(32));
-      const sessionToken = btoa(String.fromCharCode(...bytes)).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+      const sessionToken = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
       const tokenHash = await hashKey(sessionToken);
       const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
       const { error: sessionError } = await db.from("studio_sessions").insert({ token_hash: tokenHash, email, expires_at: expiresAt });
