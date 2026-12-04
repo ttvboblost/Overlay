@@ -395,6 +395,7 @@ Deno.serve(async (req: Request) => {
           name: String(l?.name || "Camada").slice(0, 100), color: /^#[0-9a-f]{6}$/i.test(l?.color || "") ? l.color : "#ffffff",
           fontSize: Math.max(8, Math.min(240, Number(l?.fontSize) || 56)),
           cameraDeviceId: type === "camera" ? String(l?.cameraDeviceId || "").slice(0, 256) : "",
+          cameraStreamId: type === "camera" ? String(l?.cameraStreamId || "camera").slice(0, 64) : "",
           mirror: type === "camera" && l?.mirror === true, visible: l?.visible !== false, locked: l?.locked === true,
           x: Math.max(0, Math.min(100, Number(l?.x) || 0)), y: Math.max(0, Math.min(100, Number(l?.y) || 0)),
           width: Math.max(1, Math.min(100, Number(l?.width) || 30)), height: Math.max(1, Math.min(200, Number(l?.height) || 20))
