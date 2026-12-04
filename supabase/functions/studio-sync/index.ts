@@ -150,13 +150,13 @@ Deno.serve(async (req: Request) => {
       const secretCiphertext = typeof body.secretCiphertext === "string" ? body.secretCiphertext : "";
       const id = String(body.id || "");
       if (!["twitch","youtube","obs","streamlabs","chat","clips","bot","other"].includes(kind) || !label) return json({ error: "invalid_connection" }, 400);
-      if (endpoint && !/^(https?|wss?):\\/\\//i.test(endpoint)) return json({ error: "invalid_endpoint" }, 400);
+      if (endpoint && !/^(https?|wss?):\/\//i.test(endpoint)) return json({ error: "invalid_endpoint" }, 400);
       if (secretCiphertext && (!secretCiphertext.startsWith("v1.") || secretCiphertext.length > 12000)) return json({ error: "invalid_secret" }, 400);
       if (id) {
         const { data: existing, error: existingError } = await db.from("studio_connections").select("id").eq("id", id).eq("owner_email", sessionEmail).maybeSingle();
         if (existingError) throw existingError;
         if (!existing) return json({ error: "connection_not_found" }, 404);
-        const update: Record<string, unknown> = { kind, label, endpoint, public_value: publicValue, notes, updated_at: new Date().toISOString() };
+        const update: { kind: string; label: string; endpoint: string; public_value: string; notes: string; updated_at: string; secret_ciphertext?: string | null } = { kind, label, endpoint, public_value: publicValue, notes, updated_at: new Date().toISOString() };
         if (secretCiphertext) update.secret_ciphertext = secretCiphertext;
         if (body.clearSecret === true) update.secret_ciphertext = null;
         const { error } = await db.from("studio_connections").update(update).eq("id", id).eq("owner_email", sessionEmail);
