@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { toPublicState } from "./public-state.js";
+import { toPublicState } from "./public-state.mjs";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
