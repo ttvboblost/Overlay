@@ -35,7 +35,7 @@ function safeEqual(a,b){
 }
 function createStudioSession(user){
  const now=Math.floor(Date.now()/1000);
- const payload={sub:user.sub,email:user.email,name:user.name||"",picture:user.picture||"",sid:user.sid,iat:now,exp:now+7*24*60*60};
+ const payload={sub:user.sub,email:user.email,name:user.name||"",picture:user.picture||"",sid:user.sid,roomKey:user.roomKey||"",iat:now,exp:now+7*24*60*60};
  const encoded=Buffer.from(JSON.stringify(payload)).toString("base64url");
  const signature=crypto.createHmac("sha256",process.env.SESSION_SECRET).update(encoded).digest("base64url");
  return encoded+"."+signature;
@@ -82,15 +82,16 @@ app.get("/auth/google/callback",async(req,res)=>{
   if(!identity?.sub||!identity.email||identity.email_verified!==true)throw new Error("A conta Google não foi verificada.");
   const account=await callSyncFunction({action:"create-session",idToken:tokens.id_token});
   if(typeof account.sessionToken!=="string"||!account.sessionToken)throw new Error("A conta não foi autorizada para o Studio.");
-  const session=createStudioSession({sub:identity.sub,email:String(identity.email).toLowerCase(),name:identity.name,picture:identity.picture,sid:account.sessionToken});
-  res.cookie(GOOGLE_SESSION_COOKIE,session,{httpOnly:true,secure:true,sameSite:"lax",path:"/",maxAge:7*24*60*60*1000});
   let destination=nextPath.startsWith("/")&&!nextPath.startsWith("//")?nextPath:"/";
+  let roomKey=destination.match(/^\\/studio\\/([a-zA-Z0-9_-]{4,80})(?:[/?#]|$)/)?.[1]||"";
   if(destination==="/"&&account.role==="owner")destination="/welcome";
   if(destination==="/"&&account.role!=="owner"){
    const roomStatus=await callSyncFunction({action:"get-room-status"},account.sessionToken);
-   if(!roomStatus.hasRoom){const created=await callSyncFunction({action:"create-room"},account.sessionToken);destination="/studio/"+encodeURIComponent(created.roomKey);}
+   if(!roomStatus.hasRoom){const created=await callSyncFunction({action:"create-room"},account.sessionToken);roomKey=created.roomKey;destination="/studio/"+encodeURIComponent(roomKey);}
    else destination="/welcome";
   }
+  const session=createStudioSession({sub:identity.sub,email:String(identity.email).toLowerCase(),name:identity.name,picture:identity.picture,sid:account.sessionToken,roomKey});
+  res.cookie(GOOGLE_SESSION_COOKIE,session,{httpOnly:true,secure:true,sameSite:"lax",path:"/",maxAge:7*24*60*60*1000});
   return res.redirect(destination);
  }catch(error){
   console.error("[GOOGLE OAUTH] callback failed:",error instanceof Error?error.message:"unknown");
@@ -203,7 +204,7 @@ app.get("/api/chat/youtube/:handle",async(req,res)=>{
  }catch(error){console.error("[YOUTUBE CHAT]",error.message);return res.status(502).json({error:"youtube_chat_unavailable",message:error.message||"Chat do YouTube indisponível."});}
 });
 app.get("/countdown/:key",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"countdown.html")));
-app.get("/studio/:key",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.redirect(302,"/login?next="+encodeURIComponent(req.originalUrl));try{const access=await callSyncFunction({action:"authorize-room",roomKey:String(req.params.key||"")},user.sid);if(access.authorized!==true)return res.status(403).type("text").send("Esta sala não pertence à sua conta ou seu acesso está desativado.");return res.sendFile(path.join(PUBLIC_DIR,"index.html"));}catch(error){console.error("[AUTH] room access check failed:",error.message);return res.status(503).type("text").send("Não foi possível validar o acesso à sala. Tente novamente.");}});
+app.get("/studio/:key",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.redirect(302,"/login?next="+encodeURIComponent(req.originalUrl));try{const access=await callSyncFunction({action:"authorize-room",roomKey:String(req.params.key||"")},user.sid);if(access.authorized!==true)return res.status(403).type("text").send("Esta sala não pertence à sua conta ou seu acesso está desativado.");const refreshed=createStudioSession({...user,roomKey:String(req.params.key||"")});res.cookie(GOOGLE_SESSION_COOKIE,refreshed,{httpOnly:true,secure:true,sameSite:"lax",path:"/",maxAge:7*24*60*60*1000});return res.sendFile(path.join(PUBLIC_DIR,"index.html"));}catch(error){console.error("[AUTH] room access check failed:",error.message);return res.status(503).type("text").send("Não foi possível validar o acesso à sala. Tente novamente.");}});
 
 app.get("/output/:key",async(req,res)=>{
  const key=String(req.params.key||"");
@@ -224,7 +225,7 @@ app.get("/output/:key",async(req,res)=>{
  }
 });
 app.get("/audio/:key",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"index.html")));
-app.get("/",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"index.html")));
+app.get("/",(req,res)=>{const user=readStudioSession(req);if(user?.roomKey&&/^[a-zA-Z0-9_-]{4,80}$/.test(user.roomKey))return res.redirect(302,"/studio/"+encodeURIComponent(user.roomKey));return res.redirect(302,"/welcome");});
 const defaultState=()=>({currentScene:null,scenes:[],deck:[],cameraUrl:"",layers:[],settings:{stinger:{type:"slide",duration:4200,entryMs:850,holdMs:2500,exitMs:850,cut:50,volume:.7,imageUrl:"",audioUrl:""}},updatedAt:Date.now()});
 const rooms=new Map(),clients=new Map(),roomLoads=new Map(),updateQueues=new Map();
 // Transporte de voz 1:1 por sala: impede sessões/fontes duplicadas de somarem a mesma voz.
