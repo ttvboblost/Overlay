@@ -43,7 +43,7 @@ Deno.serve(async (req: Request) => {
       const expectedAudience = "882640420064-2fv3pckeivviq3abs1rh28ts6pu4ios2.apps.googleusercontent.com";
       const email = String(identity.email || "").toLowerCase();
       const googleSub = String(identity.sub || "");
-      if (identity.aud !== expectedAudience || identity.email_verified !== "true" || !email || !googleSub) return json({ error: "invalid_google_identity" }, 401);
+      if (identity.aud !== expectedAudience || !["accounts.google.com", "https://accounts.google.com"].includes(String(identity.iss || "")) || identity.email_verified !== "true" || !email || !googleSub) return json({ error: "invalid_google_identity" }, 401);
       const { data: account, error: accountError } = await db.from("studio_users").select("email,google_sub,role,is_active").eq("email", email).maybeSingle();
       if (accountError) throw accountError;
       if (!account || account.is_active !== true) return json({ error: "account_not_authorized" }, 403);
