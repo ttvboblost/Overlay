@@ -14,9 +14,10 @@ const SUPABASE_SYNC_URL=process.env.SUPABASE_SYNC_URL||"https://wxhmdvbsktdtdtze
 app.disable("x-powered-by");
 app.use(express.json({limit:"1mb"}));
 app.use((req,res,next)=>{res.setHeader("X-Content-Type-Options","nosniff");res.setHeader("Referrer-Policy","strict-origin-when-cross-origin");res.setHeader("Permissions-Policy","camera=(self), microphone=(self), geolocation=()");next();});
-app.use((req,res,next)=>{const protectedPath=req.path==="/"||req.path==="/index.html"||req.path==="/admin/users"||/^\/studio\/[a-zA-Z0-9_-]{4,80}$/.test(req.path);if(protectedPath&&!readStudioSession(req))return res.redirect(302,"/login?next="+encodeURIComponent(req.originalUrl||"/"));next();});
+app.use((req,res,next)=>{const protectedPath=req.path==="/"||req.path==="/index.html"||req.path==="/admin/users"||req.path==="/welcome"||/^\/studio\/[a-zA-Z0-9_-]{4,80}$/.test(req.path);if(protectedPath&&!readStudioSession(req))return res.redirect(302,"/login?next="+encodeURIComponent(req.originalUrl||"/"));next();});
 app.use(express.static(PUBLIC_DIR,{etag:true,maxAge:"1h",index:false}));
 app.get("/login",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"login.html")));
+app.get("/welcome",(req,res)=>{if(!readStudioSession(req))return res.redirect(302,"/login?next=/welcome");return res.sendFile(path.join(PUBLIC_DIR,"welcome.html"));});
 
 const GOOGLE_REDIRECT_URI="https://bob-lost-studio.onrender.com/auth/google/callback";
 const GOOGLE_SESSION_COOKIE="bob_studio_session";
@@ -84,6 +85,7 @@ app.get("/auth/google/callback",async(req,res)=>{
   const session=createStudioSession({sub:identity.sub,email:String(identity.email).toLowerCase(),name:identity.name,picture:identity.picture,sid:account.sessionToken});
   res.cookie(GOOGLE_SESSION_COOKIE,session,{httpOnly:true,secure:true,sameSite:"lax",path:"/",maxAge:7*24*60*60*1000});
   let destination=nextPath.startsWith("/")&&!nextPath.startsWith("//")?nextPath:"/";
+  if(destination==="/"&&account.role==="owner")destination="/welcome";
   if(destination==="/"&&account.role!=="owner"){
    const roomStatus=await callSyncFunction({action:"get-room-status"},account.sessionToken);
    if(!roomStatus.hasRoom){const created=await callSyncFunction({action:"create-room"},account.sessionToken);destination="/studio/"+encodeURIComponent(created.roomKey);}
