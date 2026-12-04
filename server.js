@@ -183,7 +183,7 @@ app.post("/api/clip",async(req,res)=>{
   const credential=await getClipApiCredential(user);
   if(!credential.key)return res.status(503).json({ok:false,error:"clip_api_not_configured",message:"Cadastre sua chave da API de clips na aba Conexões."});
   const url=safeClipEndpoint(credential.endpoint);url.searchParams.set("key",credential.key);
-  const response=await fetch(url,{method:"GET",headers:{"Accept":"text/plain"},signal:AbortSignal.timeout(45000),cache:"no-store"});
+  const response=await fetch(url,{method:"GET",headers:{"Accept":"text/plain"},signal:AbortSignal.timeout(45000),cache:"no-store",redirect:"error"});
   const message=(await response.text()).slice(0,2000);
   const match=message.match(/https?:\/\/clips\.twitch\.tv\/[A-Za-z0-9_-]+/i);
   const ok=response.ok&&Boolean(match)&&/clip criado com sucesso/i.test(message);
