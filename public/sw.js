@@ -1,5 +1,5 @@
-const CACHE_NAME = "bob-lost-studio-pwa-v65";
-const APP_SHELL = ["/", "/manifest.webmanifest", "/icon.svg", "/scene-editor.html"];
+const CACHE_NAME = "bob-lost-studio-pwa-v66";
+const APP_SHELL = ["/manifest.webmanifest", "/icon.svg", "/scene-editor.html"];
 
 self.addEventListener("message", event => {
   if (event.data && event.data.type === "SKIP_WAITING") self.skipWaiting();
@@ -34,12 +34,14 @@ self.addEventListener("fetch", event => {
   if (request.mode === "navigate") {
     event.respondWith(
       fetch(request).then(response => {
-        if (response.ok) caches.open(CACHE_NAME).then(cache => {
-          cache.put(request, response.clone());
-          if (url.pathname === "/") cache.put("/", response.clone());
-        });
+        const privatePage = url.pathname === "/" || url.pathname === "/welcome" || url.pathname === "/admin/users" || url.pathname.startsWith("/studio/");
+        if (response.ok && !privatePage) caches.open(CACHE_NAME).then(cache => cache.put(request, response.clone()));
         return response;
-      }).catch(async () => (await caches.match(request)) || (await caches.match(url.pathname)) || (await caches.match("/")) || Response.error())
+      }).catch(async () => {
+        const privatePage = url.pathname === "/" || url.pathname === "/welcome" || url.pathname === "/admin/users" || url.pathname.startsWith("/studio/");
+        if (privatePage) return Response.error();
+        return (await caches.match(request)) || (await caches.match(url.pathname)) || Response.error();
+      })
     );
     return;
   }
