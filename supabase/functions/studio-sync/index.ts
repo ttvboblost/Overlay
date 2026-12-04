@@ -1,0 +1,188 @@
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-studio-session",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Content-Type": "application/json",
+};
+const BUCKET = "studio-assets";
+const MAX_FILE_SIZE = 10 * 1024 * 1024;
+const ALLOWED_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif", "audio/mpeg", "audio/wav", "audio/x-wav", "audio/ogg", "audio/mp4", "audio/x-m4a", "audio/aac", "audio/webm"]);
+
+async function hashKey(value: string) {
+  const bytes = new TextEncoder().encode(value);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+function json(data: unknown, status = 200) {
+  return new Response(JSON.stringify(data), { status, headers: cors });
+}
+function defaultState() {
+  return { currentScene: null, scenes: [], deck: [], cameraUrl: "", layers: [], settings: { stinger: { type: "slide", duration: 5000, cut: 50, volume: 0.7, imageUrl: "", audioUrl: "" } }, updatedAt: Date.now() };
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+  try {
+    const body = await req.json();
+    const action = body.action;
+    const supabaseUrl = Deno.env.get("SUPABASE_URL");
+    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    if (!supabaseUrl || !serviceRoleKey) throw new Error("Supabase function environment is incomplete");
+    const db = createClient(supabaseUrl, serviceRoleKey, { db: { schema: "public" }, auth: { persistSession: false, autoRefreshToken: false } });
+
+    if (action === "create-session") {
+      const idToken = typeof body.idToken === "string" ? body.idToken : "";
+      if (!idToken || idToken.length > 10000) return json({ error: "invalid_google_token" }, 401);
+      const tokenInfoResponse = await fetch("https://oauth2.googleapis.com/tokeninfo?id_token=" + encodeURIComponent(idToken));
+      if (!tokenInfoResponse.ok) return json({ error: "invalid_google_token" }, 401);
+      const identity = await tokenInfoResponse.json();
+      const expectedAudience = "882640420064-2fv3pckeivviq3abs1rh28ts6pu4ios2.apps.googleusercontent.com";
+      const email = String(identity.email || "").toLowerCase();
+      const googleSub = String(identity.sub || "");
+      if (identity.aud !== expectedAudience || identity.email_verified !== "true" || !email || !googleSub) return json({ error: "invalid_google_identity" }, 401);
+      const { data: account, error: accountError } = await db.from("studio_users").select("email,google_sub,role,is_active").eq("email", email).maybeSingle();
+      if (accountError) throw accountError;
+      if (!account || account.is_active !== true) return json({ error: "account_not_authorized" }, 403);
+      if (account.google_sub && account.google_sub !== googleSub) return json({ error: "google_account_mismatch" }, 403);
+      if (!account.google_sub) {
+        const { error: bindError } = await db.from("studio_users").update({ google_sub: googleSub }).eq("email", email).is("google_sub", null);
+        if (bindError) throw bindError;
+        const { data: confirmed, error: confirmError } = await db.from("studio_users").select("google_sub,is_active").eq("email", email).maybeSingle();
+        if (confirmError) throw confirmError;
+        if (!confirmed || confirmed.is_active !== true || confirmed.google_sub !== googleSub) return json({ error: "google_account_mismatch" }, 403);
+      }
+      const bytes = crypto.getRandomValues(new Uint8Array(32));
+      const sessionToken = btoa(String.fromCharCode(...bytes)).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+      const tokenHash = await hashKey(sessionToken);
+      const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+      const { error: sessionError } = await db.from("studio_sessions").insert({ token_hash: tokenHash, email, expires_at: expiresAt });
+      if (sessionError) throw sessionError;
+      return json({ sessionToken, expiresAt, email, role: account.role });
+    }
+
+    const sessionToken = typeof body.sessionToken === "string" ? body.sessionToken : "";
+    let sessionEmail = "";
+    let sessionRole = "";
+    if (action !== "load" || sessionToken) {
+      if (!sessionToken || sessionToken.length > 256) return json({ error: "authentication_required" }, 401);
+      const tokenHash = await hashKey(sessionToken);
+      const { data: session, error: sessionError } = await db.from("studio_sessions").select("email,expires_at,revoked_at").eq("token_hash", tokenHash).maybeSingle();
+      if (sessionError) throw sessionError;
+      if (!session || session.revoked_at || new Date(session.expires_at).getTime() <= Date.now()) return json({ error: "session_invalid" }, 401);
+      const { data: account, error: accountError } = await db.from("studio_users").select("email,role,is_active").eq("email", session.email).maybeSingle();
+      if (accountError) throw accountError;
+      if (!account || account.is_active !== true) return json({ error: "account_not_authorized" }, 403);
+      sessionEmail = account.email;
+      sessionRole = account.role;
+    }
+    if (action === "validate-session") return json({ valid: true, email: sessionEmail, role: sessionRole });
+    if (action === "revoke-session") {
+      const tokenHash = await hashKey(sessionToken);
+      const { error } = await db.from("studio_sessions").update({ revoked_at: new Date().toISOString() }).eq("token_hash", tokenHash).is("revoked_at", null);
+      if (error) throw error;
+      return json({ ok: true });
+    }
+
+    const roomKey = typeof body.roomKey === "string" ? body.roomKey : "";
+    if (roomKey.length < 4 || roomKey.length > 128 || !/^[a-zA-Z0-9_-]+$/.test(roomKey)) return json({ error: "invalid_room_key" }, 400);
+    const room_key_hash = await hashKey(roomKey);
+    const assertRoomOwner = async () => {
+      const { data: room, error } = await db.from("studio_rooms").select("owner_email").eq("room_key_hash", room_key_hash).maybeSingle();
+      if (error) throw error;
+      if (!room) return false;
+      return String(room.owner_email || "").toLowerCase() === String(sessionEmail || "").toLowerCase();
+    };
+    if (action === "authorize-room") {
+      if (!(await assertRoomOwner())) return json({ error: "room_access_denied" }, 403);
+      return json({ authorized: true, email: sessionEmail });
+    }
+    if (action === "load") {
+      const { data: room, error: roomError } = await db.from("studio_rooms").select("state,owner_email").eq("room_key_hash", room_key_hash).maybeSingle();
+      if (roomError) throw roomError;
+      if (!room) return json({ error: "room_not_found" }, 404);
+      if (sessionToken && String(room.owner_email || "").toLowerCase() !== String(sessionEmail).toLowerCase()) return json({ error: "room_access_denied" }, 403);
+      const data = { state: room.state };
+
+      const { data, error } = await db.from("studio_rooms").select("state").eq("room_key_hash", room_key_hash).maybeSingle();
+      if (error) throw error;
+      if (data) { const state = data.state && typeof data.state === "object" ? data.state : defaultState(); const settings = state.settings && typeof state.settings === "object" ? state.settings : {}; const { chatUrl: _removedChatUrl, ...safeSettings } = settings; return json({ state: { ...state, settings: safeSettings } }); }
+    }
+
+    if (action === "save") {
+      if (!(await assertRoomOwner())) return json({ error: "room_access_denied" }, 403);
+      const state = body.state;
+      if (!state || !Array.isArray(state.scenes) || !Array.isArray(state.layers)) return json({ error: "invalid_state" }, 400);
+      const scenes = state.scenes.slice(0, 20).map((s: any, i: number) => ({ id: String(s?.id || "scene-" + i).slice(0, 64), name: String(s?.name || "Cena").trim().slice(0, 40) || "Cena", orientation: s?.orientation === "portrait" ? "portrait" : "landscape", defaultLayers: Array.isArray(s?.defaultLayers) ? s.defaultLayers.slice(0, 80) : undefined }));
+      const sceneIds = new Set(scenes.map((scene: any) => scene.id));
+      const requestedScene = String(state.currentScene || "");
+      const currentScene = sceneIds.has(requestedScene) ? requestedScene : null;
+      const layers = scenes.length ? state.layers.slice(0, 80).map((l: any, i: number) => {
+        const sceneId = String(l?.sceneId || "");
+        if (!sceneIds.has(sceneId)) return null;
+        return {
+          id: String(l?.id || "layer-" + i).slice(0, 50),
+          type: ["image", "iframe", "text", "camera"].includes(l?.type) ? l.type : "image",
+          sceneId,
+          src: typeof l?.src === "string" ? l.src.slice(0, 700000) : "",
+          text: typeof l?.text === "string" ? l.text.slice(0, 500) : "",
+          name: String(l?.name || "Camada").slice(0, 100), color: /^#[0-9a-f]{6}$/i.test(l?.color || "") ? l.color : "#ffffff", fontSize: Math.max(8, Math.min(240, Number(l?.fontSize) || 56)), cameraDeviceId: l?.type === "camera" ? String(l?.cameraDeviceId || "").slice(0, 256) : "", mirror: l?.type === "camera" && l?.mirror === true, visible: l?.visible !== false, locked: l?.locked === true,
+          x: Math.max(0, Math.min(100, Number(l?.x) || 0)), y: Math.max(0, Math.min(100, Number(l?.y) || 0)),
+          width: Math.max(1, Math.min(100, Number(l?.width) || 30)), height: Math.max(1, Math.min(100, Number(l?.height) || 20))
+        };
+      }).filter(Boolean) : [];
+      const deck = [...new Set((Array.isArray(state.deck) ? state.deck : []).map((id: any) => String(id)).filter((id: string) => sceneIds.has(id)))].slice(0, 20);
+      const rawSettings = state.settings && typeof state.settings === "object" ? state.settings : {}; const rawStinger = rawSettings.stinger && typeof rawSettings.stinger === "object" ? rawSettings.stinger : {}; const safeHttps = (v: any) => { if (typeof v !== "string" || !v.trim()) return ""; try { const u = new URL(v); return u.protocol === "https:" ? v.slice(0, 2048) : ""; } catch { return ""; } }; const stinger = { type: ["slide", "wipe", "flash"].includes(rawStinger.type) ? rawStinger.type : "slide", duration: 5000, cut: Math.max(10, Math.min(90, Number(rawStinger.cut) || 50)), volume: Math.max(0, Math.min(1, Number(rawStinger.volume ?? 0.7))), imageUrl: safeHttps(rawStinger.imageUrl), audioUrl: safeHttps(rawStinger.audioUrl) };
+      const safeState = { currentScene, scenes, deck, cameraUrl: safeHttps(state.cameraUrl), layers, settings: { stinger }, updatedAt: Date.now() };
+      const { error } = await db.from("studio_rooms").upsert({ room_key_hash, state: safeState }, { onConflict: "room_key_hash" });
+      if (error) throw error;
+      return json({ ok: true, updatedAt: safeState.updatedAt });
+    }
+
+    if (["create-upload", "list-assets", "delete-asset"].includes(action)) {
+      if (!(await assertRoomOwner())) return json({ error: "room_access_denied" }, 403);
+    }
+
+    if (action === "create-upload") {
+      const name = typeof body.name === "string" ? body.name : "";
+      const mime = typeof body.mime === "string" ? body.mime.toLowerCase() : "";
+      const size = Number(body.size);
+      if (!ALLOWED_TYPES.has(mime) || !Number.isFinite(size) || size <= 0 || size > MAX_FILE_SIZE) return json({ error: "invalid_file" }, 400);
+      const ext = ({ "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif", "audio/mpeg": "mp3", "audio/wav": "wav", "audio/x-wav": "wav", "audio/ogg": "ogg", "audio/mp4": "m4a", "audio/x-m4a": "m4a", "audio/aac": "aac", "audio/webm": "webm" } as Record<string, string>)[mime];
+      const safeName = name.normalize("NFKD").replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48) || (mime.startsWith("audio/") ? "audio" : "imagem");
+      const { data: existingAssets, error: listError } = await db.storage.from(BUCKET).list(room_key_hash, { limit: 100, offset: 0 });
+      if (listError) throw listError;
+      if ((existingAssets || []).filter((item: any) => item.name && item.id).length >= 100) return json({ error: "asset_limit_reached" }, 429);
+      const path = room_key_hash + "/" + crypto.randomUUID() + "-" + safeName + "." + ext;
+      const { data, error } = await db.storage.from(BUCKET).createSignedUploadUrl(path);
+      if (error) throw error;
+      return json({ path, token: data.token, bucket: BUCKET, projectUrl: supabaseUrl });
+    }
+
+    if (action === "list-assets") {
+      const { data, error } = await db.storage.from(BUCKET).list(room_key_hash, { limit: 100, offset: 0, sortBy: { column: "created_at", order: "desc" } });
+      if (error) throw error;
+      const assets = (data || []).filter((item: any) => item.name && item.id).map((item: any) => {
+        const path = room_key_hash + "/" + item.name;
+        return { name: item.name, path, size: item.metadata?.size || null, mime: item.metadata?.mimetype || null, url: supabaseUrl + "/storage/v1/object/public/" + BUCKET + "/" + path };
+      });
+      return json({ assets });
+    }
+
+    if (action === "delete-asset") {
+      const path = typeof body.path === "string" ? body.path : "";
+      if (!path.startsWith(room_key_hash + "/") || path.includes("..")) return json({ error: "invalid_asset_path" }, 400);
+      const { error } = await db.storage.from(BUCKET).remove([path]);
+      if (error) throw error;
+      return json({ ok: true });
+    }
+
+    return json({ error: "invalid_action" }, 400);
+  } catch (error) {
+    console.error("studio-sync error", error);
+    return json({ error: "internal_error" }, 500);
+  }
+});
