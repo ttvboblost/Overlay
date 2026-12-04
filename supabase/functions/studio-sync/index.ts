@@ -166,6 +166,23 @@ Deno.serve(async (req: Request) => {
       }
       return json({ ok: true, email, isActive });
     }
+    if (action === "get-my-room-key") {
+      const { data, error } = await db.from("studio_rooms").select("room_key_ciphertext").eq("owner_email", sessionEmail).maybeSingle();
+      if (error) throw error;
+      return json({ hasRoom: Boolean(data), ciphertext: data?.room_key_ciphertext || "" });
+    }
+    if (action === "store-room-key") {
+      const roomKey = typeof body.roomKey === "string" ? body.roomKey : "";
+      const ciphertext = typeof body.ciphertext === "string" ? body.ciphertext : "";
+      if (roomKey.length < 4 || roomKey.length > 128 || !/^[a-zA-Z0-9_-]+$/.test(roomKey) || !ciphertext.startsWith("v1.") || ciphertext.length > 12000) return json({ error: "invalid_room_key_storage" }, 400);
+      const roomHash = await hashKey(roomKey);
+      const { data: room, error: roomError } = await db.from("studio_rooms").select("room_key_hash").eq("room_key_hash", roomHash).eq("owner_email", sessionEmail).maybeSingle();
+      if (roomError) throw roomError;
+      if (!room) return json({ error: "room_access_denied" }, 403);
+      const { error } = await db.from("studio_rooms").update({ room_key_ciphertext: ciphertext }).eq("room_key_hash", roomHash).eq("owner_email", sessionEmail);
+      if (error) throw error;
+      return json({ ok: true });
+    }
     if (action === "get-room-status") {
       const { data, error } = await db.from("studio_rooms").select("id").eq("owner_email", sessionEmail).limit(1);
       if (error) throw error;
