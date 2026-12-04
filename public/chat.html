@@ -50,11 +50,11 @@ header{display:flex;align-items:center;justify-content:space-between;gap:8px;pad
    const response=await fetch(url,{cache:"no-store"});
    const data=await response.json();
    if(!response.ok)throw new Error(data.message||"YouTube indisponível");
-   if(data.live===false){status.textContent="Twitch ativo • aguardando live no YouTube";ytContinuation="";return;}
+   if(data.live===false){status.textContent=(twitchChannel?"Twitch ativo":"Twitch não configurado")+" • aguardando live no YouTube";ytContinuation="";return;}
    ytContinuation=data.continuation||ytContinuation;
    for(const m of data.messages||[])addMessage("youtube",m.user,m.text,m.color);
-   status.textContent="Twitch + YouTube • "+(data.live?"conectados":"aguardando YouTube");
-  }catch(e){status.textContent="Twitch ativo • YouTube: "+String(e.message||"reconectando").slice(0,55);}
+   status.textContent=(twitchChannel?"Twitch":"Sem Twitch")+" + YouTube • "+(data.live?"conectados":"aguardando");
+  }catch(e){status.textContent=(twitchChannel?"Twitch ativo":"Sem Twitch")+" • YouTube: "+String(e.message||"reconectando").slice(0,55);}
   finally{ytBusy=false;if(!closed)ytTimer=setTimeout(pollYoutube,5000);}
  };
  const start=async()=>{
