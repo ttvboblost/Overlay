@@ -83,7 +83,7 @@ app.get("/auth/google/callback",async(req,res)=>{
   const account=await callSyncFunction({action:"create-session",idToken:tokens.id_token});
   if(typeof account.sessionToken!=="string"||!account.sessionToken)throw new Error("A conta não foi autorizada para o Studio.");
   let destination=nextPath.startsWith("/")&&!nextPath.startsWith("//")?nextPath:"/";
-  let roomKey=destination.match(/^\\/studio\\/([a-zA-Z0-9_-]{4,80})(?:[/?#]|$)/)?.[1]||"";
+  let roomKey=destination.match(/^\/studio\/([a-zA-Z0-9_-]{4,80})(?:[/?#]|$)/)?.[1]||"";
   if(destination==="/"&&account.role==="owner")destination="/welcome";
   if(destination==="/"&&account.role!=="owner"){
    const roomStatus=await callSyncFunction({action:"get-room-status"},account.sessionToken);
