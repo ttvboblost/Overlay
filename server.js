@@ -103,7 +103,6 @@ app.get("/auth/google/callback",async(req,res)=>{
   if(typeof account.sessionToken!=="string"||!account.sessionToken)throw new Error("A conta não foi autorizada para o Studio.");
   let destination=nextPath.startsWith("/")&&!nextPath.startsWith("//")?nextPath:"/";
   let roomKey=destination.match(/^\/studio\/([a-zA-Z0-9_-]{4,80})(?:[/?#]|$)/)?.[1]||"";
-  if(destination==="/studio/boblost-demo"){destination="/";roomKey="";}
   if(destination==="/"&&!roomKey){
    const roomStatus=await callSyncFunction({action:"get-room-status"},account.sessionToken);
    if(!roomStatus.hasRoom&&account.role!=="owner"){
@@ -287,7 +286,7 @@ app.get("/api/chat/youtube/:handle",async(req,res)=>{
  return sendYoutubeChat(handle,requestedVideoId,String(req.query.continuation||""),res);
 });
 app.get("/countdown/:key",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"countdown.html")));
-app.get("/studio/:key",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.redirect(302,"/login?next="+encodeURIComponent(req.originalUrl));if(String(req.params.key||"")==="boblost-demo"){if(user.roomKey&&user.roomKey!=="boblost-demo")return res.redirect(302,"/studio/"+encodeURIComponent(user.roomKey));return res.redirect(302,"/welcome");}try{const access=await callSyncFunction({action:"authorize-room",roomKey:String(req.params.key||"")},user.sid);if(access.authorized!==true)return res.status(403).type("text").send("Esta sala não pertence à sua conta ou seu acesso está desativado.");await callSyncFunction({action:"store-room-key",roomKey:String(req.params.key||""),ciphertext:encryptConnectionSecret(String(req.params.key||""))},user.sid);const refreshed=createStudioSession({...user,roomKey:String(req.params.key||"")});res.cookie(GOOGLE_SESSION_COOKIE,refreshed,{httpOnly:true,secure:true,sameSite:"lax",path:"/",maxAge:7*24*60*60*1000});return res.sendFile(path.join(PUBLIC_DIR,"index.html"));}catch(error){console.error("[AUTH] room access check failed:",error.message);return res.status(503).type("text").send("Não foi possível validar o acesso à sala. Tente novamente.");}});
+app.get("/studio/:key",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.redirect(302,"/login?next="+encodeURIComponent(req.originalUrl));try{const roomKey=String(req.params.key||"");const access=await callSyncFunction({action:"authorize-room",roomKey},user.sid);if(access.authorized!==true)return res.status(403).type("text").send("Esta sala não pertence à sua conta ou seu acesso está desativado.");if(process.env.STUDIO_STAGING!=="true")await callSyncFunction({action:"store-room-key",roomKey,ciphertext:encryptConnectionSecret(roomKey)},user.sid);const refreshed=createStudioSession({...user,roomKey});res.cookie(GOOGLE_SESSION_COOKIE,refreshed,{httpOnly:true,secure:true,sameSite:"lax",path:"/",maxAge:7*24*60*60*1000});return res.sendFile(path.join(PUBLIC_DIR,"index.html"));}catch(error){console.error("[AUTH] room access check failed:",error.message);return res.status(503).type("text").send("Não foi possível validar o acesso à sala. Tente novamente.");}});
 
 app.get("/output/:key",async(req,res)=>{
  const key=String(req.params.key||"");
