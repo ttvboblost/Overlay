@@ -136,6 +136,55 @@ Deno.serve(async (req: Request) => {
       return json({ ok: true, roomKey });
     }
 
+    if (action === "list-connections") {
+      const { data, error } = await db.from("studio_connections").select("id,kind,label,endpoint,public_value,secret_ciphertext,notes,created_at,updated_at").eq("owner_email", sessionEmail).order("updated_at", { ascending: false });
+      if (error) throw error;
+      return json({ connections: data || [] });
+    }
+    if (action === "save-connection") {
+      const kind = String(body.kind || "");
+      const label = String(body.label || "").trim().slice(0, 100);
+      const endpoint = String(body.endpoint || "").trim().slice(0, 2048);
+      const publicValue = String(body.publicValue || "").slice(0, 2048);
+      const notes = String(body.notes || "").trim().slice(0, 1000);
+      const secretCiphertext = typeof body.secretCiphertext === "string" ? body.secretCiphertext : "";
+      const id = String(body.id || "");
+      if (!["twitch","youtube","obs","streamlabs","chat","clips","bot","other"].includes(kind) || !label) return json({ error: "invalid_connection" }, 400);
+      if (endpoint && !/^(https?|wss?):\\/\\//i.test(endpoint)) return json({ error: "invalid_endpoint" }, 400);
+      if (secretCiphertext && (!secretCiphertext.startsWith("v1.") || secretCiphertext.length > 12000)) return json({ error: "invalid_secret" }, 400);
+      if (id) {
+        const { data: existing, error: existingError } = await db.from("studio_connections").select("id").eq("id", id).eq("owner_email", sessionEmail).maybeSingle();
+        if (existingError) throw existingError;
+        if (!existing) return json({ error: "connection_not_found" }, 404);
+        const update: Record<string, unknown> = { kind, label, endpoint, public_value: publicValue, notes, updated_at: new Date().toISOString() };
+        if (secretCiphertext) update.secret_ciphertext = secretCiphertext;
+        if (body.clearSecret === true) update.secret_ciphertext = null;
+        const { error } = await db.from("studio_connections").update(update).eq("id", id).eq("owner_email", sessionEmail);
+        if (error) throw error;
+        return json({ ok: true, id });
+      }
+      const { data, error } = await db.from("studio_connections").insert({
+        owner_email: sessionEmail, kind, label, endpoint, public_value: publicValue,
+        secret_ciphertext: secretCiphertext || null, notes
+      }).select("id").single();
+      if (error) throw error;
+      return json({ ok: true, id: data.id });
+    }
+    if (action === "get-connection") {
+      const id = String(body.id || "");
+      const { data, error } = await db.from("studio_connections").select("id,secret_ciphertext").eq("id", id).eq("owner_email", sessionEmail).maybeSingle();
+      if (error) throw error;
+      if (!data) return json({ error: "connection_not_found" }, 404);
+      return json({ connection: data });
+    }
+    if (action === "delete-connection") {
+      const id = String(body.id || "");
+      const { data, error } = await db.from("studio_connections").delete().eq("id", id).eq("owner_email", sessionEmail).select("id").maybeSingle();
+      if (error) throw error;
+      if (!data) return json({ error: "connection_not_found" }, 404);
+      return json({ ok: true });
+    }
+
     if (action === "upload-support-image") {
       const mime = typeof body.mime === "string" ? body.mime.toLowerCase() : "";
       const encoded = typeof body.data === "string" ? body.data : "";
