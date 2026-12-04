@@ -17,6 +17,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - run: npm install --ignore-scripts
+      - run: npm audit --omit=dev --audit-level=moderate
       - run: node --check server.js
       - run: npm test
       - uses: denoland/setup-deno@v2
