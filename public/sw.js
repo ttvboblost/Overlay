@@ -1,4 +1,4 @@
-const CACHE_NAME = "bob-lost-studio-pwa-v67";
+const CACHE_NAME = "bob-lost-studio-pwa-v68";
 const APP_SHELL = ["/manifest.webmanifest", "/icon.svg", "/scene-editor.html"];
 
 self.addEventListener("message", event => {
@@ -38,7 +38,7 @@ self.addEventListener("fetch", event => {
         if (response.ok && !privatePage) caches.open(CACHE_NAME).then(cache => cache.put(request, response.clone()));
         return response;
       }).catch(async () => {
-        const privatePage = url.pathname === "/" || url.pathname === "/welcome" || url.pathname === "/admin/users" || url.pathname.startsWith("/studio/");
+        const privatePage = url.pathname === "/" || url.pathname === "/welcome" || url.pathname === "/admin/users" || url.pathname === "/admin/support" || url.pathname === "/support" || url.pathname.startsWith("/studio/");
         if (privatePage) return Response.error();
         return (await caches.match(request)) || (await caches.match(url.pathname)) || Response.error();
       })
