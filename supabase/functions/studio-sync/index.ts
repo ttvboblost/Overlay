@@ -206,7 +206,7 @@ Deno.serve(async (req: Request) => {
       if (!ticket || (sessionRole !== "owner" && ticket.user_email !== sessionEmail)) return json({ error: "ticket_not_found" }, 404);
       const { error } = await db.from("studio_support_messages").insert({ ticket_id: ticketId, sender_email: sessionEmail, sender_role: sessionRole, body: messageBody });
       if (error) throw error;
-      const updatePatch: Record<string, unknown> = { updated_at: new Date().toISOString(), last_message_at: new Date().toISOString() };
+      const updatePatch: { updated_at: string; last_message_at: string; status?: string } = { updated_at: new Date().toISOString(), last_message_at: new Date().toISOString() };
       if (sessionRole !== "owner" && ["resolved", "closed"].includes(ticket.status)) updatePatch.status = "in_review";
       const { error: updateError } = await db.from("studio_support_tickets").update(updatePatch).eq("id", ticketId);
       if (updateError) throw updateError;
