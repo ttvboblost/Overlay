@@ -40,6 +40,24 @@ function createStudioSession(user){
  const signature=crypto.createHmac("sha256",process.env.SESSION_SECRET).update(encoded).digest("base64url");
  return encoded+"."+signature;
 }
+function connectionEncryptionKey(){
+ const secret=process.env.SESSION_SECRET;
+ if(!secret||secret.length<32)throw new Error("Connection encryption is not configured");
+ return crypto.createHash("sha256").update("bob-lost-studio-connections-v1:"+secret).digest();
+}
+function encryptConnectionSecret(value){
+ const iv=crypto.randomBytes(12),cipher=crypto.createCipheriv("aes-256-gcm",connectionEncryptionKey(),iv);
+ const encrypted=Buffer.concat([cipher.update(String(value),"utf8"),cipher.final()]);
+ return ["v1",iv.toString("base64url"),cipher.getAuthTag().toString("base64url"),encrypted.toString("base64url")].join(".");
+}
+function decryptConnectionSecret(value){
+ if(!value)return "";
+ const parts=String(value).split(".");
+ if(parts.length!==4||parts[0]!=="v1")throw new Error("Stored connection secret has an unsupported format");
+ const decipher=crypto.createDecipheriv("aes-256-gcm",connectionEncryptionKey(),Buffer.from(parts[1],"base64url"));
+ decipher.setAuthTag(Buffer.from(parts[2],"base64url"));
+ return Buffer.concat([decipher.update(Buffer.from(parts[3],"base64url")),decipher.final()]).toString("utf8");
+}
 function readStudioSession(req){
  try{
   const token=cookieValue(req,GOOGLE_SESSION_COOKIE),parts=token.split(".");
@@ -113,6 +131,10 @@ app.post("/auth/logout",async(req,res)=>{
 
 
 app.post("/api/studio-sync",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});const payload=req.body&&typeof req.body==="object"?req.body:{};if(!["load","create-upload","list-assets","delete-asset"].includes(payload.action))return res.status(400).json({error:"invalid_action"});try{const data=await callSyncFunction({...payload,roomKey:String(payload.roomKey||"")},user.sid);return res.json(data);}catch(error){console.error("Studio sync proxy error:",error.message);return res.status(502).json({error:"sync_failed",message:"Falha ao acessar os arquivos do Studio."});}});
+app.get("/api/connections",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});try{const data=await callSyncFunction({action:"list-connections"},user.sid);const connections=(data.connections||[]).map(item=>{const secret=decryptConnectionSecret(item.secret_ciphertext);const {secret_ciphertext,...safe}=item;return {...safe,secretConfigured:Boolean(secret),secretMasked:secret?"••••"+secret.slice(-4):""};});return res.json({connections});}catch(error){console.error("[CONNECTIONS] list failed:",error.message);return res.status(502).json({error:"connections_unavailable"});}});
+app.post("/api/connections",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});const body=req.body&&typeof req.body==="object"?req.body:{};try{const payload={action:"save-connection",id:String(body.id||""),kind:String(body.kind||""),label:String(body.label||""),endpoint:String(body.endpoint||""),publicValue:String(body.publicValue||""),notes:String(body.notes||""),clearSecret:body.clearSecret===true};if(typeof body.secret==="string"&&body.secret.length)payload.secretCiphertext=encryptConnectionSecret(body.secret);return res.json(await callSyncFunction(payload,user.sid));}catch(error){console.error("[CONNECTIONS] save failed:",error.message);return res.status(400).json({error:"connection_save_failed",message:"Não foi possível salvar essa conexão."});}});
+app.post("/api/connections/:id/reveal",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});try{const data=await callSyncFunction({action:"get-connection",id:req.params.id},user.sid);return res.json({secret:decryptConnectionSecret(data.connection?.secret_ciphertext)});}catch(error){return res.status(404).json({error:"connection_not_found"});}});
+app.delete("/api/connections/:id",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});try{return res.json(await callSyncFunction({action:"delete-connection",id:req.params.id},user.sid));}catch(error){return res.status(404).json({error:"connection_not_found"});}});
 app.get("/support",(req,res)=>{if(!readStudioSession(req))return res.redirect(302,"/login?next=/support");return res.sendFile(path.join(PUBLIC_DIR,"support.html"));});
 app.get("/admin/support",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.redirect(302,"/login?next=/admin/support");try{const access=await callSyncFunction({action:"validate-session"},user.sid);if(access.role!=="owner")return res.status(403).type("text").send("A Central de Suporte é exclusiva do proprietário.");return res.sendFile(path.join(PUBLIC_DIR,"admin-support.html"));}catch{return res.status(503).type("text").send("Não foi possível validar sua conta.");}});
 app.post("/api/support/upload",express.raw({type:"application/octet-stream",limit:"3mb"}),async(req,res)=>{const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});const mime=String(req.headers["x-file-type"]||"").toLowerCase();if(!Buffer.isBuffer(req.body)||!req.body.length||req.body.length>3*1024*1024)return res.status(400).json({error:"invalid_support_image"});try{return res.json(await callSyncFunction({action:"upload-support-image",mime,data:req.body.toString("base64")},user.sid));}catch(error){console.error("[SUPPORT] image upload failed:",error.message);return res.status(502).json({error:"support_upload_failed",message:"Não foi possível anexar a captura de tela."});}});
