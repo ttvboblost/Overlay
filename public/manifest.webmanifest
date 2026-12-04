@@ -7,17 +7,12 @@
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "display_override": [
-    "standalone",
-    "minimal-ui"
-  ],
+  "display_override": ["standalone", "minimal-ui"],
+  "capture_links": "none",
   "orientation": "any",
   "background_color": "#090d16",
   "theme_color": "#090d16",
-  "categories": [
-    "video",
-    "utilities"
-  ],
+  "categories": ["video", "utilities"],
   "icons": [
     {
       "src": "/icon.svg",
