@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { toPublicState } from "../supabase/functions/studio-sync/public-state.js";
+import { toPublicState } from "../supabase/functions/studio-sync/public-state.mjs";
 
 test("public projection strips arbitrary/private persisted fields", () => {
   const result = toPublicState({
