@@ -40,6 +40,7 @@ function createStudioSession(user){
  const signature=crypto.createHmac("sha256",process.env.SESSION_SECRET).update(encoded).digest("base64url");
  return encoded+"."+signature;
 }
+// SESSION_SECRET must remain stable: it signs sessions and derives the AES-GCM key for stored connection credentials.
 function connectionEncryptionKey(){
  const secret=process.env.SESSION_SECRET;
  if(!secret||secret.length<32)throw new Error("Connection encryption is not configured");
