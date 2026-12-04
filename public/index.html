@@ -1654,9 +1654,9 @@ body.deck-chat-fullscreen #chatDeckView .studio-mixer-tools{grid-template-column
         if(hint)hint.textContent=source==="earena"?"eArena Social abre diretamente em uma nova aba, como uma fonte de navegador do OBS. O chat Twitch + YouTube continua disponível aqui.":"Chat unificado Twitch + YouTube exibido neste painel.";
       };
       const openBrowserSource=()=>{
-        const opened=window.open(eArenaBrowserSourceUrl,"_blank","noopener,noreferrer");
         const hint=mainChatPane.querySelector(".studio-chat-hint");
-        if(hint)hint.textContent=opened===null?"O navegador bloqueou a nova aba. Permita pop-ups para o BOB LOST STUDIO e toque em eArena Social novamente.":"eArena Social aberto em nova aba, usando o endereço direto da fonte de navegador.";
+        if(hint)hint.textContent="Abrindo eArena Social diretamente. Use Voltar no navegador para retornar ao Studio.";
+        window.location.assign(eArenaBrowserSourceUrl);
       };
       controls.addEventListener("click",event=>{
         const action=event.target.closest("button")?.dataset.chatAction;
