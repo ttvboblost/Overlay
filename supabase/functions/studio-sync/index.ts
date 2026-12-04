@@ -105,11 +105,10 @@ Deno.serve(async (req: Request) => {
       if (roomError) throw roomError;
       if (!room) return json({ error: "room_not_found" }, 404);
       if (sessionToken && String(room.owner_email || "").toLowerCase() !== String(sessionEmail).toLowerCase()) return json({ error: "room_access_denied" }, 403);
-      const data = { state: room.state };
-
-      const { data, error } = await db.from("studio_rooms").select("state").eq("room_key_hash", room_key_hash).maybeSingle();
-      if (error) throw error;
-      if (data) { const state = data.state && typeof data.state === "object" ? data.state : defaultState(); const settings = state.settings && typeof state.settings === "object" ? state.settings : {}; const { chatUrl: _removedChatUrl, ...safeSettings } = settings; return json({ state: { ...state, settings: safeSettings } }); }
+      const state = room.state && typeof room.state === "object" ? room.state : defaultState();
+      const settings = state.settings && typeof state.settings === "object" ? state.settings : {};
+      const { chatUrl: _removedChatUrl, ...safeSettings } = settings;
+      return json({ state: { ...state, settings: safeSettings } });
     }
 
     if (action === "save") {
