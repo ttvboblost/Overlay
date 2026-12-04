@@ -196,7 +196,7 @@ Deno.serve(async (req: Request) => {
       const secretCiphertext = typeof body.secretCiphertext === "string" ? body.secretCiphertext : "";
       const id = String(body.id || "");
       if (!["twitch","youtube","obs","streamlabs","chat","clips","bot","other"].includes(kind) || !label) return json({ error: "invalid_connection" }, 400);
-      if (endpoint && !/^(https?|wss?):\/\//i.test(endpoint)) return json({ error: "invalid_endpoint" }, 400);
+      if (endpoint && !/^(https?|wss?|rtmps?):\/\//i.test(endpoint)) return json({ error: "invalid_endpoint" }, 400);
       if (secretCiphertext && (!secretCiphertext.startsWith("v1.") || secretCiphertext.length > 12000)) return json({ error: "invalid_secret" }, 400);
       if (id) {
         const { data: existing, error: existingError } = await db.from("studio_connections").select("id").eq("id", id).eq("owner_email", sessionEmail).maybeSingle();
