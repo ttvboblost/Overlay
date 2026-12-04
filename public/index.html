@@ -1798,7 +1798,7 @@ body.deck-chat-fullscreen #chatDeckView .studio-mixer-tools{grid-template-column
     
     const mixerDeviceLabel=document.createElement("label");mixerDeviceLabel.className="mixer-device-label";mixerDeviceLabel.textContent="DISPOSITIVO DE ENTRADA";const mixerDeviceNode=document.getElementById("deckMicDevice");mixerDeviceNode?.insertAdjacentElement("beforebegin",mixerDeviceLabel);
     mixerDeviceNode?.classList.add("mixer-device-select");
-    const mixerActions=deckMicPanel.querySelector("div");if(mixerActions)mixerActions.classList.add("mixer-connection-actions");
+    const mixerActions=deckMicPanel.querySelector(".mixer-connection-actions");if(mixerActions)mixerActions.classList.add("mixer-connection-actions");
     deckMicPanel.querySelector('label[for="deckMicGain"]')?.classList.add("mixer-gain-label");
     document.getElementById("deckMicGain")?.classList.add("mixer-gain-slider");
     document.getElementById("deckMicMeter")?.parentElement.classList.add("mixer-level-meter");
