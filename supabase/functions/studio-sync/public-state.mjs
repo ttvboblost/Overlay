@@ -73,8 +73,9 @@ export function toPublicState(input) {
   });
   const sceneIds = new Set(scenes.map((scene) => scene.id));
   scenes = scenes.map((scene, index) => {
-    const defaults = Array.isArray(rawScenes[index]?.defaultLayers) ? rawScenes[index].defaultLayers.slice(0, 80) : [];
-    return { ...scene, ...(defaults.length ? { defaultLayers: defaults.map((layer, i) => projectLayer(layer, index * 80 + i, sceneIds)).filter(Boolean) } : {}) };
+    const hasDefaults = Array.isArray(rawScenes[index]?.defaultLayers);
+    const defaults = hasDefaults ? rawScenes[index].defaultLayers.slice(0, 80) : [];
+    return { ...scene, ...(hasDefaults ? { defaultLayers: defaults.map((layer, i) => projectLayer(layer, index * 80 + i, sceneIds)).filter(Boolean) } : {}) };
   });
   const requestedScene = String(state.currentScene || "");
   const currentScene = sceneIds.has(requestedScene) ? requestedScene : null;
