@@ -29,16 +29,16 @@ button{display:none;border:1px solid #38516f;border-radius:10px;padding:11px 18p
 <script>
 (async()=>{
  const status=document.getElementById("status"),retry=document.getElementById("retry");
- let stopped=false,delay=1200;
+ let stopped=false,delay=1200,attempts=0;
  const target=new URL(location.href);target.searchParams.set("__boot_ready","1");
  async function waitForServer(){
-  stopped=false;retry.style.display="none";status.textContent="Conectando ao Render e preparando seu Studio…";delay=1200;
+  stopped=false;retry.style.display="none";status.textContent="Conectando ao Render e preparando seu Studio…";delay=1200;attempts=0;
   while(!stopped){
    try{
     const response=await fetch("/health",{cache:"no-store",credentials:"same-origin"});
     if(response.ok){status.textContent="Servidor ativo • abrindo seu Studio…";location.replace(target.href);return;}
    }catch{}
-   status.textContent="O Render está iniciando. Aguarde enquanto preparamos seu ambiente…";
+   attempts++;status.textContent="O Render está iniciando. Aguarde enquanto preparamos seu ambiente…";if(attempts>=5)retry.style.display="block";
    await new Promise(resolve=>setTimeout(resolve,delay));delay=Math.min(delay*1.5,5000);
   }
  }
