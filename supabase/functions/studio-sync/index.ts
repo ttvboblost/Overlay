@@ -65,6 +65,41 @@ Deno.serve(async (req: Request) => {
       return json({ sessionToken, expiresAt, email, role: account.role });
     }
 
+    if (action === "get-public-chat-config") {
+      const roomKey = typeof body.roomKey === "string" ? body.roomKey : "";
+      if (roomKey.length < 4 || roomKey.length > 128 || !/^[a-zA-Z0-9_-]+$/.test(roomKey)) return json({ error: "invalid_room_key" }, 400);
+      const roomHash = await hashKey(roomKey);
+      const { data: room, error: roomError } = await db.from("studio_rooms").select("owner_email").eq("room_key_hash", roomHash).maybeSingle();
+      if (roomError) throw roomError;
+      if (!room?.owner_email) return json({ error: "room_not_found" }, 404);
+      const { data: connections, error: connectionError } = await db.from("studio_connections").select("kind,endpoint,public_value").eq("owner_email", room.owner_email).in("kind", ["twitch","youtube"]).order("updated_at", { ascending: false });
+      if (connectionError) throw connectionError;
+      const twitch = (connections || []).find((item: any) => item.kind === "twitch");
+      const youtube = (connections || []).find((item: any) => item.kind === "youtube");
+      const channelFrom = (item: any) => {
+        const direct = String(item?.public_value || "").trim().replace(/^@/, "");
+        if (direct) return direct;
+        try { return new URL(String(item?.endpoint || "")).pathname.split("/").filter(Boolean).pop()?.replace(/^@/, "") || ""; } catch { return ""; }
+      };
+      let twitchChannel = channelFrom(twitch).toLowerCase();
+      let youtubeHandle = channelFrom(youtube);
+      let youtubeVideoId = "";
+      try {
+        const endpoint = new URL(String(youtube?.endpoint || ""));
+        youtubeVideoId = endpoint.searchParams.get("v") || "";
+        if (!youtubeHandle && endpoint.pathname.startsWith("/@")) youtubeHandle = endpoint.pathname.split("/")[1].replace(/^@/, "");
+      } catch {}
+      if (!twitch && !youtube && String(room.owner_email).toLowerCase() === "itzbuxa@gmail.com") {
+        twitchChannel = "ttv_boblost_";
+        youtubeHandle = "ttv_boblost";
+        youtubeVideoId = "2MQJyQAgG3k";
+      }
+      if (!/^[a-z0-9_]{1,30}$/.test(twitchChannel)) twitchChannel = "";
+      if (!/^[A-Za-z0-9._-]{1,100}$/.test(youtubeHandle)) youtubeHandle = "";
+      if (!/^[A-Za-z0-9_-]{11}$/.test(youtubeVideoId)) youtubeVideoId = "";
+      return json({ twitchChannel, youtubeHandle, youtubeVideoId });
+    }
+
     const sessionToken = typeof body.sessionToken === "string" ? body.sessionToken : "";
     let sessionEmail = "";
     let sessionRole = "";
