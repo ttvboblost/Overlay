@@ -62,7 +62,6 @@ test("public projection bounds collections and preserves supported countdown dat
   assert.equal(result.layers[0].remainingSeconds, 90);
   assert.equal(result.layers[1].cameraDeviceId, "camera-device-1");
   assert.equal(result.layers[1].cameraStreamId, "camera-main");
-  assert.equal(result.layers[1].cameraStreamId, "camera-main");
 });
 
 
