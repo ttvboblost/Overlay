@@ -22,7 +22,7 @@ function json(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: cors });
 }
 function defaultState() {
-  return { currentScene: null, scenes: [], deck: [], cameraUrl: "", layers: [], settings: { stinger: { type: "slide", duration: 5000, cut: 50, volume: 0.7, imageUrl: "", audioUrl: "" } }, updatedAt: Date.now() };
+  return { currentScene: null, scenes: [], deck: [], cameraUrl: "", layers: [], settings: { stinger: { type: "slide", duration: 4200, entryMs: 850, holdMs: 2500, exitMs: 850, cut: 50, volume: 0.7, imageUrl: "", audioUrl: "" }, countdown: { status: "idle", remainingSeconds: 300, endsAt: null, finishedAt: null } }, updatedAt: Date.now() };
 }
 
 Deno.serve(async (req: Request) => {
@@ -401,8 +401,17 @@ Deno.serve(async (req: Request) => {
         };
       }).filter(Boolean) : [];
       const deck = [...new Set((Array.isArray(state.deck) ? state.deck : []).map((id: any) => String(id)).filter((id: string) => sceneIds.has(id)))].slice(0, 20);
-      const rawSettings = state.settings && typeof state.settings === "object" ? state.settings : {}; const rawStinger = rawSettings.stinger && typeof rawSettings.stinger === "object" ? rawSettings.stinger : {}; const safeHttps = (v: any) => { if (typeof v !== "string" || !v.trim()) return ""; try { const u = new URL(v); return u.protocol === "https:" ? v.slice(0, 2048) : ""; } catch { return ""; } }; const stinger = { type: ["slide", "wipe", "flash"].includes(rawStinger.type) ? rawStinger.type : "slide", duration: 5000, cut: Math.max(10, Math.min(90, Number(rawStinger.cut) || 50)), volume: Math.max(0, Math.min(1, Number(rawStinger.volume ?? 0.7))), imageUrl: safeHttps(rawStinger.imageUrl), audioUrl: safeHttps(rawStinger.audioUrl) };
-      const safeState = { currentScene, scenes, deck, cameraUrl: safeHttps(state.cameraUrl), layers, settings: { stinger }, updatedAt: Date.now() };
+      const rawSettings = state.settings && typeof state.settings === "object" ? state.settings : {};
+      const rawStinger = rawSettings.stinger && typeof rawSettings.stinger === "object" ? rawSettings.stinger : {};
+      const rawCountdown = rawSettings.countdown && typeof rawSettings.countdown === "object" ? rawSettings.countdown : {};
+      const safeHttps = (v: any) => { if (typeof v !== "string" || !v.trim()) return ""; try { const u = new URL(v); return u.protocol === "https:" ? v.slice(0, 2048) : ""; } catch { return ""; } };
+      const entryMs = Math.max(250, Math.min(3000, Number(rawStinger.entryMs) || 850));
+      const holdMs = Math.max(1000, Math.min(10000, Number(rawStinger.holdMs) || 2500));
+      const exitMs = Math.max(250, Math.min(3000, Number(rawStinger.exitMs) || 850));
+      const stinger = { type: ["slide", "wipe", "flash"].includes(rawStinger.type) ? rawStinger.type : "slide", duration: entryMs + holdMs + exitMs, entryMs, holdMs, exitMs, cut: Math.max(10, Math.min(90, Number(rawStinger.cut) || 50)), volume: Math.max(0, Math.min(1, Number(rawStinger.volume ?? 0.7))), imageUrl: safeHttps(rawStinger.imageUrl), audioUrl: safeHttps(rawStinger.audioUrl) };
+      const countdownStatus = ["idle", "running", "paused", "finished"].includes(rawCountdown.status) ? rawCountdown.status : "idle";
+      const countdown = { status: countdownStatus, remainingSeconds: Math.max(0, Math.min(86400, Math.floor(Number(rawCountdown.remainingSeconds ?? 300) || 0))), endsAt: countdownStatus === "running" && Number.isFinite(Number(rawCountdown.endsAt)) ? Math.max(0, Math.min(Date.now() + 86400000, Number(rawCountdown.endsAt))) : null, finishedAt: countdownStatus === "finished" && Number.isFinite(Number(rawCountdown.finishedAt)) ? Math.max(0, Math.min(Date.now(), Number(rawCountdown.finishedAt))) : null };
+      const safeState = { currentScene, scenes, deck, cameraUrl: safeHttps(state.cameraUrl), layers, settings: { stinger, countdown }, updatedAt: Date.now() };
       const { error } = await db.from("studio_rooms").upsert({ room_key_hash, state: safeState }, { onConflict: "room_key_hash" });
       if (error) throw error;
       return json({ ok: true, updatedAt: safeState.updatedAt });
