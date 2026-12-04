@@ -63,3 +63,9 @@ test("public projection bounds collections and preserves supported countdown dat
   assert.equal(result.layers[1].cameraDeviceId, "camera-device-1");
   assert.equal(result.layers[1].cameraStreamId, "camera-main");
 });
+
+
+test("public projection preserves intentionally empty scene defaults", () => {
+  const result = toPublicState({ scenes: [{ id: "s1", defaultLayers: [] }], layers: [] });
+  assert.deepEqual(result.scenes[0].defaultLayers, []);
+});
