@@ -83,7 +83,13 @@ app.get("/auth/google/callback",async(req,res)=>{
   if(typeof account.sessionToken!=="string"||!account.sessionToken)throw new Error("A conta não foi autorizada para o Studio.");
   const session=createStudioSession({sub:identity.sub,email:String(identity.email).toLowerCase(),name:identity.name,picture:identity.picture,sid:account.sessionToken});
   res.cookie(GOOGLE_SESSION_COOKIE,session,{httpOnly:true,secure:true,sameSite:"lax",path:"/",maxAge:7*24*60*60*1000});
-  return res.redirect(nextPath.startsWith("/")&&!nextPath.startsWith("//")?nextPath:"/");
+  let destination=nextPath.startsWith("/")&&!nextPath.startsWith("//")?nextPath:"/";
+  if(destination==="/"&&account.role!=="owner"){
+   const roomStatus=await callSyncFunction({action:"get-room-status"},account.sessionToken);
+   if(!roomStatus.hasRoom){const created=await callSyncFunction({action:"create-room"},account.sessionToken);destination="/studio/"+encodeURIComponent(created.roomKey);}
+   else destination="/welcome";
+  }
+  return res.redirect(destination);
  }catch(error){
   console.error("[GOOGLE OAUTH] callback failed:",error instanceof Error?error.message:"unknown");
   return res.status(401).type("text").send("Não foi possível concluir o login Google. Tente novamente.");
