@@ -1,4 +1,4 @@
-const CACHE_NAME = "bob-lost-studio-pwa-v69";
+const CACHE_NAME = "bob-lost-studio-pwa-v70";
 const APP_SHELL = ["/manifest.webmanifest", "/icon.svg", "/scene-editor.html", "/boot.html", "/pwa-update.js"];
 
 self.addEventListener("message", event => {
@@ -8,13 +8,11 @@ self.addEventListener("message", event => {
 self.addEventListener("install", event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_NAME);
-    // Um recurso secundário indisponível não pode impedir a atualização do app inteiro.
     await Promise.allSettled(APP_SHELL.map(async url => {
       const response = await fetch(new Request(url, { cache: "reload" }));
       if (!response.ok) throw new Error("Falha ao atualizar " + url);
       await cache.put(url, response);
     }));
-    // Aguarda o usuário tocar em ATUALIZAR; não substitui o app aberto sozinho.
   })());
 });
 
