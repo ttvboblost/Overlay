@@ -136,16 +136,19 @@ Deno.serve(async (req: Request) => {
       return json({ ok: true, roomKey });
     }
 
-    if (action === "create-support-upload") {
+    if (action === "upload-support-image") {
       const mime = typeof body.mime === "string" ? body.mime.toLowerCase() : "";
-      const size = Number(body.size);
+      const encoded = typeof body.data === "string" ? body.data : "";
       const extensions: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" };
-      if (!extensions[mime] || !Number.isFinite(size) || size <= 0 || size > 5 * 1024 * 1024) return json({ error: "invalid_support_image" }, 400);
+      if (!extensions[mime] || !encoded || encoded.length > 4 * 1024 * 1024) return json({ error: "invalid_support_image" }, 400);
+      const binary = atob(encoded);
+      if (binary.length > 3 * 1024 * 1024) return json({ error: "invalid_support_image" }, 400);
+      const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
       const prefix = await hashKey(sessionEmail);
       const path = prefix + "/" + crypto.randomUUID() + "." + extensions[mime];
-      const { data, error } = await db.storage.from(SUPPORT_BUCKET).createSignedUploadUrl(path);
+      const { error } = await db.storage.from(SUPPORT_BUCKET).upload(path, bytes, { contentType: mime, upsert: false, cacheControl: "3600" });
       if (error) throw error;
-      return json({ path, token: data.token, signedUrl: data.signedUrl, bucket: SUPPORT_BUCKET, projectUrl: supabaseUrl });
+      return json({ ok: true, path });
     }
     if (action === "create-ticket") {
       const subject = String(body.subject || "Relato de problema").trim().slice(0, 120);
