@@ -166,13 +166,13 @@ const clipRate=new Map(),clipInFlight=new Set();
 app.get("/health",(_req,res)=>res.json({ok:true,service:"bob-lost-studio",audioRelay:"one-way-studio-to-audio-pcm16-24000"}));
 const CLIP_API_BASE="https://bob-lost-clip.onrender.com/api/clips/streamelements";
 async function getClipApiCredential(user){
- const [data,session]=await Promise.all([callSyncFunction({action:"list-connections"},user.sid),callSyncFunction({action:"validate-session"},user.sid)]);
+ const data=await callSyncFunction({action:"list-connections"},user.sid);
  const connection=(data.connections||[]).find(item=>item.kind==="clips");
- let key=connection?.secret_ciphertext?decryptConnectionSecret(connection.secret_ciphertext):"";
- let endpoint=connection?.endpoint||CLIP_API_BASE;
- let source=connection?"personal":"";
- if(!key&&session.role==="owner"){key=process.env.BOB_LOST_CLIPS_API_KEY||"";if(key){source="owner-legacy";endpoint=CLIP_API_BASE;}}
- return {key,endpoint,source};
+ const endpoint=connection?.endpoint||CLIP_API_BASE;
+ const custom=Boolean(connection?.endpoint);
+ // A credencial do serviço padrão fica exclusivamente no servidor; URL personalizada não exige chave individual.
+ const key=custom?"":(process.env.BOB_LOST_CLIPS_API_KEY||"");
+ return {key,endpoint,source:custom?"custom":"default",custom};
 }
 function safeClipEndpoint(value){
  const url=new URL(value||CLIP_API_BASE);
@@ -184,7 +184,7 @@ function safeClipEndpoint(value){
 app.get("/api/clip/status",async(req,res)=>{
  res.set("Cache-Control","no-store");
  const user=readStudioSession(req);if(!user)return res.status(401).json({configured:false,error:"authentication_required"});
- try{const credential=await getClipApiCredential(user);return res.json({configured:Boolean(credential.key),source:credential.source||null});}
+ try{const credential=await getClipApiCredential(user);return res.json({configured:credential.custom||Boolean(credential.key),source:credential.source||null});}
  catch(error){console.error("[CLIPS] status failed:",error.message);return res.status(502).json({configured:false,error:"clip_status_unavailable"});}
 });
 app.post("/api/clip",async(req,res)=>{
@@ -197,8 +197,8 @@ app.post("/api/clip",async(req,res)=>{
  clipRate.set(accountKey,now);clipInFlight.add(accountKey);
  try{
   const credential=await getClipApiCredential(user);
-  if(!credential.key)return res.status(503).json({ok:false,error:"clip_api_not_configured",message:"Cadastre sua chave da API de clips na aba Conexões."});
-  const url=safeClipEndpoint(credential.endpoint);url.searchParams.set("key",credential.key);
+  if(!credential.custom&&!credential.key)return res.status(503).json({ok:false,error:"clip_api_not_configured",message:"O serviço padrão de clips está indisponível no momento."});
+  const url=safeClipEndpoint(credential.endpoint);if(credential.key)url.searchParams.set("key",credential.key);
   const response=await fetch(url,{method:"GET",headers:{"Accept":"text/plain"},signal:AbortSignal.timeout(45000),cache:"no-store",redirect:"error"});
   const message=(await response.text()).slice(0,2000);
   const match=message.match(/https?:\/\/clips\.twitch\.tv\/[A-Za-z0-9_-]+/i);
