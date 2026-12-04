@@ -65,7 +65,7 @@ function readStudioSession(req){
   const expected=crypto.createHmac("sha256",process.env.SESSION_SECRET).update(parts[0]).digest("base64url");
   if(!safeEqual(parts[1],expected))return null;
   const payload=JSON.parse(Buffer.from(parts[0],"base64url").toString("utf8"));
-  if(!payload.sub||!payload.email||!payload.sid||!Number.isFinite(payload.exp)||payload.exp<=Math.floor(Date.now()/1000))return null;
+  if(!payload.sub||!payload.email||!payload.sid||!["owner","user"].includes(payload.role)||!Number.isFinite(payload.exp)||payload.exp<=Math.floor(Date.now()/1000))return null;
   return payload;
  }catch{return null;}
 }
