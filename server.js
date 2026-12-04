@@ -193,6 +193,7 @@ app.post("/api/clip",async(req,res)=>{
   return res.status(502).json({ok:false,error:"clip_api_unavailable",message:"Não foi possível alcançar a API de clips. Verifique a conexão e tente novamente."});
  }finally{clipInFlight.delete(accountKey);}
 });
+app.get("/chat-view-room/:key",async(req,res)=>{const key=String(req.params.key||"");if(!/^[a-zA-Z0-9_-]{4,80}$/.test(key))return res.status(400).type("text").send("Chave de sala inválida.");try{await callSyncFunction({action:"get-public-chat-config",roomKey:key});res.set("Cache-Control","no-store, no-cache, must-revalidate");res.set("X-Frame-Options","SAMEORIGIN");return res.sendFile(path.join(PUBLIC_DIR,"chat.html"));}catch{return res.status(404).type("text").send("Sala de chat não encontrada.");}});
 app.get("/chat-view/:channel",(req,res)=>{const channel=String(req.params.channel||"").toLowerCase();if(channel!=="ttv_boblost_")return res.status(400).type("text").send("Canal inválido.");res.set("Cache-Control","no-store, no-cache, must-revalidate");res.set("X-Frame-Options","SAMEORIGIN");return res.sendFile(path.join(PUBLIC_DIR,"chat.html"));});
 const youtubeChatCache=new Map();
 function extractJsonObject(source,marker){
@@ -220,11 +221,7 @@ function collectYoutubeMessages(actions){
  }
  return out;
 }
-app.get("/api/chat/youtube/:handle",async(req,res)=>{
- res.set("Cache-Control","no-store");
- const handle=String(req.params.handle||"").toLowerCase(),requestedVideoId=String(req.query.videoId||"").trim();
- if(handle!=="ttv_boblost")return res.status(400).json({error:"invalid_channel"});
- if(requestedVideoId&&!/^[A-Za-z0-9_-]{11}$/.test(requestedVideoId))return res.status(400).json({error:"invalid_video_id"});
+async function sendYoutubeChat(handle,requestedVideoId,continuation,res){
  try{
   const cacheKey=handle+":"+(requestedVideoId||"live");
   let meta=youtubeChatCache.get(cacheKey);
@@ -236,20 +233,44 @@ app.get("/api/chat/youtube/:handle",async(req,res)=>{
    const key=pageText.match(/"INNERTUBE_API_KEY":"([^"]+)"/)?.[1];
    const context=extractJsonObject(pageText,'"INNERTUBE_CONTEXT":');
    const initial=extractJsonObject(pageText,"ytInitialData =")||extractJsonObject(pageText,'"ytInitialData":');
-   const continuation=findLiveChatContinuation(initial);
-   if(!pageText.includes("liveChatRenderer")||!key||!context||!continuation){
+   const nextContinuation=findLiveChatContinuation(initial);
+   if(!pageText.includes("liveChatRenderer")||!key||!context||!nextContinuation){
     youtubeChatCache.delete(cacheKey);
     return res.json({live:false,messages:[],message:"A live foi encontrada, mas o YouTube não disponibilizou um chat público ativo para leitura."});
    }
-   meta={at:Date.now(),live:true,videoId,key,context,continuation};youtubeChatCache.set(cacheKey,meta);
+   meta={at:Date.now(),live:true,videoId,key,context,continuation:nextContinuation};youtubeChatCache.set(cacheKey,meta);
   }
-  const continuation=String(req.query.continuation||meta.continuation).slice(0,5000);
-  const response=await fetch("https://www.youtube.com/youtubei/v1/live_chat/get_live_chat?key="+encodeURIComponent(meta.key),{method:"POST",headers:{"Content-Type":"application/json","User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36","Origin":"https://www.youtube.com","Referer":"https://www.youtube.com/watch?v="+meta.videoId},body:JSON.stringify({context:meta.context,continuation}),signal:AbortSignal.timeout(15000),cache:"no-store"});
+  const nextToken=String(continuation||meta.continuation).slice(0,5000);
+  const response=await fetch("https://www.youtube.com/youtubei/v1/live_chat/get_live_chat?key="+encodeURIComponent(meta.key),{method:"POST",headers:{"Content-Type":"application/json","User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36","Origin":"https://www.youtube.com","Referer":"https://www.youtube.com/watch?v="+meta.videoId},body:JSON.stringify({context:meta.context,continuation:nextToken}),signal:AbortSignal.timeout(15000),cache:"no-store"});
   if(!response.ok)throw new Error("YouTube respondeu HTTP "+response.status);
   const data=await response.json(),live=data.continuationContents?.liveChatContinuation||{};
-  const next=(live.continuations||[]).map(x=>x.invalidationContinuationData?.continuation||x.timedContinuationData?.continuation||x.reloadContinuationData?.continuation).find(Boolean)||continuation;
+  const next=(live.continuations||[]).map(x=>x.invalidationContinuationData?.continuation||x.timedContinuationData?.continuation||x.reloadContinuationData?.continuation).find(Boolean)||nextToken;
   return res.json({live:true,continuation:next,messages:collectYoutubeMessages(live.actions)});
  }catch(error){console.error("[YOUTUBE CHAT]",error.message);return res.status(502).json({error:"youtube_chat_unavailable",message:error.message||"Chat do YouTube indisponível."});}
+}
+app.get("/api/chat/config/:key",async(req,res)=>{
+ res.set("Cache-Control","no-store");const key=String(req.params.key||"");
+ if(!/^[a-zA-Z0-9_-]{4,80}$/.test(key))return res.status(400).json({error:"invalid_room_key"});
+ try{return res.json(await callSyncFunction({action:"get-public-chat-config",roomKey:key}));}
+ catch(error){return res.status(404).json({error:"chat_config_not_found"});}
+});
+app.get("/api/chat/youtube-room/:key",async(req,res)=>{
+ res.set("Cache-Control","no-store");const key=String(req.params.key||"");
+ if(!/^[a-zA-Z0-9_-]{4,80}$/.test(key))return res.status(400).json({error:"invalid_room_key"});
+ try{
+  const config=await callSyncFunction({action:"get-public-chat-config",roomKey:key});
+  const handle=String(config.youtubeHandle||"");
+  const videoId=String(config.youtubeVideoId||"");
+  if(!handle&&!videoId)return res.json({live:false,messages:[],message:"Canal do YouTube não configurado para esta conta."});
+  return sendYoutubeChat(handle||(videoId?"video":""),videoId,String(req.query.continuation||""),res);
+ }catch(error){return res.status(404).json({error:"chat_config_not_found",message:"Não foi possível localizar a configuração de chat desta sala."});}
+});
+app.get("/api/chat/youtube/:handle",async(req,res)=>{
+ res.set("Cache-Control","no-store");
+ const handle=String(req.params.handle||"").toLowerCase(),requestedVideoId=String(req.query.videoId||"").trim();
+ if(handle!=="ttv_boblost")return res.status(400).json({error:"invalid_channel"});
+ if(requestedVideoId&&!/^[A-Za-z0-9_-]{11}$/.test(requestedVideoId))return res.status(400).json({error:"invalid_video_id"});
+ return sendYoutubeChat(handle,requestedVideoId,String(req.query.continuation||""),res);
 });
 app.get("/countdown/:key",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"countdown.html")));
 app.get("/studio/:key",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.redirect(302,"/login?next="+encodeURIComponent(req.originalUrl));try{const access=await callSyncFunction({action:"authorize-room",roomKey:String(req.params.key||"")},user.sid);if(access.authorized!==true)return res.status(403).type("text").send("Esta sala não pertence à sua conta ou seu acesso está desativado.");const refreshed=createStudioSession({...user,roomKey:String(req.params.key||"")});res.cookie(GOOGLE_SESSION_COOKIE,refreshed,{httpOnly:true,secure:true,sameSite:"lax",path:"/",maxAge:7*24*60*60*1000});return res.sendFile(path.join(PUBLIC_DIR,"index.html"));}catch(error){console.error("[AUTH] room access check failed:",error.message);return res.status(503).type("text").send("Não foi possível validar o acesso à sala. Tente novamente.");}});
