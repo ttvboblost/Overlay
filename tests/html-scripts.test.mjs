@@ -31,7 +31,8 @@ test("eArena chat controls mount without the removed legacy chat URL row", async
   const panelEnd = html.indexOf('const audioSummary=', panelStart);
   const panelSetup = html.slice(panelStart, panelEnd);
   assert.match(panelSetup, /data-chat-action="earena"/);
-  assert.match(panelSetup, /id="eArenaSocialChatFrame"/);
-  assert.match(panelSetup, /https:\/\/earenasocial\.app\/\?chat=8e5d5009-8908-483e-900e-85f067e85545/);
+  assert.match(panelSetup, /eArenaBrowserSourceUrl="https:\/\/earenasocial\.app\/\?chat=8e5d5009-8908-483e-900e-85f067e85545"/);
+  assert.match(panelSetup, /window\.open\(eArenaBrowserSourceUrl,"_blank","noopener,noreferrer"\)/);
+  assert.doesNotMatch(panelSetup, /eArenaSocialChatFrame|eArenaFrame/);
   assert.doesNotMatch(panelSetup, /if\s*\(chatUrlRow\)\s*\{/);
 });
