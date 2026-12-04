@@ -14,7 +14,7 @@ const SUPABASE_SYNC_URL=process.env.SUPABASE_SYNC_URL||"https://wxhmdvbsktdtdtze
 app.disable("x-powered-by");
 app.use(express.json({limit:"1mb"}));
 app.use((req,res,next)=>{res.setHeader("X-Content-Type-Options","nosniff");res.setHeader("Referrer-Policy","strict-origin-when-cross-origin");res.setHeader("Permissions-Policy","camera=(self), microphone=(self), geolocation=()");next();});
-app.use((req,res,next)=>{const protectedPath=req.path==="/"||req.path==="/index.html"||/^\/studio\/[a-zA-Z0-9_-]{4,80}$/.test(req.path);if(protectedPath&&!readStudioSession(req))return res.redirect(302,"/login?next="+encodeURIComponent(req.originalUrl||"/"));next();});
+app.use((req,res,next)=>{const protectedPath=req.path==="/"||req.path==="/index.html"||req.path==="/admin/users"||/^\/studio\/[a-zA-Z0-9_-]{4,80}$/.test(req.path);if(protectedPath&&!readStudioSession(req))return res.redirect(302,"/login?next="+encodeURIComponent(req.originalUrl||"/"));next();});
 app.use(express.static(PUBLIC_DIR,{etag:true,maxAge:"1h",index:false}));
 app.get("/login",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"login.html")));
 
@@ -104,6 +104,12 @@ app.post("/auth/logout",async(req,res)=>{
 
 
 app.post("/api/studio-sync",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});const payload=req.body&&typeof req.body==="object"?req.body:{};if(!["load","create-upload","list-assets","delete-asset"].includes(payload.action))return res.status(400).json({error:"invalid_action"});try{const data=await callSyncFunction({...payload,roomKey:String(payload.roomKey||"")},user.sid);return res.json(data);}catch(error){console.error("Studio sync proxy error:",error.message);return res.status(502).json({error:"sync_failed",message:"Falha ao acessar os arquivos do Studio."});}});
+app.get("/admin/users",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.redirect(302,"/login?next=/admin/users");try{const access=await callSyncFunction({action:"validate-session"},user.sid);if(access.role!=="owner")return res.status(403).type("text").send("A Central de Contas é exclusiva do proprietário.");return res.sendFile(path.join(PUBLIC_DIR,"admin.html"));}catch{return res.status(503).type("text").send("Não foi possível validar sua conta.");}});
+app.get("/api/admin/users",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});try{return res.json(await callSyncFunction({action:"list-users"},user.sid));}catch(error){return res.status(403).json({error:"owner_required"});}});
+app.post("/api/admin/users",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});try{return res.status(201).json(await callSyncFunction({action:"invite-user",email:req.body?.email},user.sid));}catch(error){return res.status(400).json({error:"invite_failed",message:"Não foi possível liberar essa conta. Verifique se o e-mail já existe."});}});
+app.patch("/api/admin/users/:email",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});try{return res.json(await callSyncFunction({action:"set-user-active",email:req.params.email,isActive:req.body?.isActive===true},user.sid));}catch(error){return res.status(400).json({error:"update_failed",message:"Não foi possível alterar o acesso dessa conta."});}});
+app.post("/api/studio/room",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});try{return res.status(201).json(await callSyncFunction({action:"create-room"},user.sid));}catch(error){return res.status(409).json({error:"room_create_failed",message:"Não foi possível criar a sala. Verifique se sua conta já possui um Studio."});}});
+
 
 const clipRate=new Map(),clipInFlight=new Set();
 app.get("/health",(_req,res)=>res.json({ok:true,service:"bob-lost-studio",audioRelay:"one-way-studio-to-audio-pcm16-24000"}));
