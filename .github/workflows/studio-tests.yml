@@ -1,0 +1,23 @@
+name: Studio security tests
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [feature/multiuser-google-auth]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --check server.js
+      - run: npm test
+      - uses: denoland/setup-deno@v2
+      - run: deno check --config supabase/functions/studio-sync/deno.json supabase/functions/studio-sync/index.ts

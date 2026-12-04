@@ -3,44 +3,213 @@ const http=require("http");
 const path=require("path");
 const WebSocket=require("ws");
 const {WebSocketServer}=WebSocket;
+const crypto=require("crypto");
+const {OAuth2Client}=require("google-auth-library");
 const app=express();
 const server=http.createServer(app);
 const wss=new WebSocketServer({noServer:true,maxPayload:5*1024*1024});
 const PORT=process.env.PORT||10000;
 const PUBLIC_DIR=path.join(__dirname,"public");
-const SUPABASE_SYNC_URL=process.env.SUPABASE_SYNC_URL||"https://wxhmdvbsktdtdtzeweru.supabase.co/functions/v1/studio-sync";
+const STAGING_SYNC_URL="https://wxhmdvbsktdtdtzeweru.supabase.co/functions/v1/studio-sync-staging";
+const PRODUCTION_SYNC_URL="https://wxhmdvbsktdtdtzeweru.supabase.co/functions/v1/studio-sync-v2";
+// Staging may override its isolated function URL; production is pinned to the versioned
+// session-auth endpoint so the legacy studio-sync function remains untouched during rollout.
+const SUPABASE_SYNC_URL=process.env.STUDIO_STAGING==="true"?(process.env.SUPABASE_SYNC_URL||STAGING_SYNC_URL):(process.env.SUPABASE_SYNC_URL_V2||PRODUCTION_SYNC_URL);
 app.disable("x-powered-by");
 app.use(express.json({limit:"1mb"}));
 app.use((req,res,next)=>{res.setHeader("X-Content-Type-Options","nosniff");res.setHeader("Referrer-Policy","strict-origin-when-cross-origin");res.setHeader("Permissions-Policy","camera=(self), microphone=(self), geolocation=()");next();});
-app.use(express.static(PUBLIC_DIR,{etag:true,maxAge:"1h"}));
+app.use(async(req,res,next)=>{const ownerPages=["/admin.html","/admin-support.html"];const protectedPath=req.path==="/"||req.path==="/index.html"||req.path==="/admin/support"||req.path==="/support"||req.path==="/support.html"||req.path==="/welcome"||req.path==="/welcome.html"||ownerPages.includes(req.path)||/^\/studio\/[a-zA-Z0-9_-]{4,80}$/.test(req.path);if(!protectedPath)return next();const user=readStudioSession(req);if(!user)return res.redirect(302,"/login?next="+encodeURIComponent(req.originalUrl||"/"));try{const check=await callSyncFunction({action:"validate-session"},user.sid);if(check.valid!==true){res.clearCookie(GOOGLE_SESSION_COOKIE,{httpOnly:true,secure:true,sameSite:"lax",path:"/"});return res.redirect(302,"/login?next="+encodeURIComponent(req.originalUrl||"/"));}if(ownerPages.includes(req.path)&&check.role!=="owner")return res.status(404).type("text").send("Página não encontrada.");}catch(error){console.error("[AUTH] request validation failed:",error.message);return res.status(503).type("text").send("Não foi possível validar sua sessão. Tente novamente.");}if(req.path==="/index.html")return res.redirect(302,"/");if(req.path==="/support.html")return res.redirect(302,"/support");if(req.path==="/welcome.html")return res.redirect(302,"/welcome");if(req.path==="/admin-support.html")return res.redirect(302,"/admin/support");next();});
+app.use(express.static(PUBLIC_DIR,{etag:true,maxAge:"1h",index:false}));
+app.get("/login",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"login.html")));
+app.get("/welcome",(req,res)=>{if(!readStudioSession(req))return res.redirect(302,"/login?next=/welcome");return res.sendFile(path.join(PUBLIC_DIR,"welcome.html"));});
 
-app.post("/api/studio-sync",async(req,res)=>{const payload=req.body&&typeof req.body==="object"?req.body:{};if(!["load","create-upload","list-assets","delete-asset"].includes(payload.action))return res.status(400).json({error:"invalid_action"});try{const data=await callSyncFunction({...payload,roomKey:String(payload.roomKey||"")});return res.json(data);}catch(error){console.error("Studio sync proxy error:",error.message);return res.status(502).json({error:"sync_failed",message:"Falha ao acessar os arquivos do Studio."});}});
+const GOOGLE_REDIRECT_URI=process.env.GOOGLE_REDIRECT_URI||"https://bob-lost-studio.onrender.com/auth/google/callback";
+const GOOGLE_SESSION_COOKIE="bob_studio_session";
+const GOOGLE_STATE_COOKIE="bob_google_oauth_state";
+const GOOGLE_NEXT_COOKIE="bob_google_oauth_next";
+const googleOAuth=new OAuth2Client(process.env.GOOGLE_CLIENT_ID,process.env.GOOGLE_CLIENT_SECRET,GOOGLE_REDIRECT_URI);
+function cookieValue(req,name){
+ const raw=String(req.headers.cookie||"");
+ for(const part of raw.split(";")){const item=part.trim();const at=item.indexOf("=");if(at>0&&item.slice(0,at)===name)return decodeURIComponent(item.slice(at+1));}
+ return "";
+}
+function safeEqual(a,b){
+ const left=Buffer.from(String(a||"")),right=Buffer.from(String(b||""));
+ return left.length===right.length&&crypto.timingSafeEqual(left,right);
+}
+function createStudioSession(user){
+ const now=Math.floor(Date.now()/1000);
+ const payload={sub:user.sub,email:user.email,name:user.name||"",picture:user.picture||"",sid:user.sid,role:user.role||"user",roomKey:user.roomKey||"",iat:now,exp:now+7*24*60*60};
+ const encoded=Buffer.from(JSON.stringify(payload)).toString("base64url");
+ const signature=crypto.createHmac("sha256",process.env.SESSION_SECRET).update(encoded).digest("base64url");
+ return encoded+"."+signature;
+}
+// SESSION_SECRET must remain stable: it signs sessions and derives the AES-GCM key for stored connection credentials.
+function connectionEncryptionKey(){
+ const secret=process.env.SESSION_SECRET;
+ if(!secret||secret.length<32)throw new Error("Connection encryption is not configured");
+ return crypto.createHash("sha256").update("bob-lost-studio-connections-v1:"+secret).digest();
+}
+function encryptConnectionSecret(value){
+ const iv=crypto.randomBytes(12),cipher=crypto.createCipheriv("aes-256-gcm",connectionEncryptionKey(),iv);
+ const encrypted=Buffer.concat([cipher.update(String(value),"utf8"),cipher.final()]);
+ return ["v1",iv.toString("base64url"),cipher.getAuthTag().toString("base64url"),encrypted.toString("base64url")].join(".");
+}
+function decryptConnectionSecret(value){
+ if(!value)return "";
+ const parts=String(value).split(".");
+ if(parts.length!==4||parts[0]!=="v1")throw new Error("Stored connection secret has an unsupported format");
+ const decipher=crypto.createDecipheriv("aes-256-gcm",connectionEncryptionKey(),Buffer.from(parts[1],"base64url"));
+ decipher.setAuthTag(Buffer.from(parts[2],"base64url"));
+ return Buffer.concat([decipher.update(Buffer.from(parts[3],"base64url")),decipher.final()]).toString("utf8");
+}
+function readStudioSession(req){
+ try{
+  const token=cookieValue(req,GOOGLE_SESSION_COOKIE),parts=token.split(".");
+  if(parts.length!==2||!process.env.SESSION_SECRET)return null;
+  const expected=crypto.createHmac("sha256",process.env.SESSION_SECRET).update(parts[0]).digest("base64url");
+  if(!safeEqual(parts[1],expected))return null;
+  const payload=JSON.parse(Buffer.from(parts[0],"base64url").toString("utf8"));
+  if(!payload.sub||!payload.email||!payload.sid||!["owner","user"].includes(payload.role)||!Number.isFinite(payload.exp)||payload.exp<=Math.floor(Date.now()/1000))return null;
+  return payload;
+ }catch{return null;}
+}
+app.get("/auth/google",(req,res)=>{
+ res.set("Cache-Control","no-store");
+ if(!process.env.GOOGLE_CLIENT_ID||!process.env.GOOGLE_CLIENT_SECRET||!process.env.SESSION_SECRET||process.env.SESSION_SECRET.length<32){
+  return res.status(503).type("text").send("Login Google ainda não configurado no servidor.");
+ }
+ const state=crypto.randomBytes(32).toString("base64url");
+ const requestedNext=String(req.query.next||"/");
+ const nextPath=requestedNext.startsWith("/")&&!requestedNext.startsWith("//")&&!requestedNext.startsWith("/login")?requestedNext:"/";
+ res.cookie(GOOGLE_NEXT_COOKIE,nextPath,{httpOnly:true,secure:true,sameSite:"lax",path:"/auth/google",maxAge:10*60*1000});
+ res.cookie(GOOGLE_STATE_COOKIE,state,{httpOnly:true,secure:true,sameSite:"lax",path:"/auth/google",maxAge:10*60*1000});
+ const params=new URLSearchParams({client_id:process.env.GOOGLE_CLIENT_ID,redirect_uri:GOOGLE_REDIRECT_URI,response_type:"code",scope:"openid email profile",state,prompt:"select_account"});
+ return res.redirect("https://accounts.google.com/o/oauth2/v2/auth?"+params.toString());
+});
+app.get("/auth/google/callback",async(req,res)=>{
+ res.set("Cache-Control","no-store");
+ const clearState=()=>{res.clearCookie(GOOGLE_STATE_COOKIE,{httpOnly:true,secure:true,sameSite:"lax",path:"/auth/google"});};
+ const clearNext=()=>res.clearCookie(GOOGLE_NEXT_COOKIE,{httpOnly:true,secure:true,sameSite:"lax",path:"/auth/google"});
+ if(req.query.error){clearState();clearNext();return res.status(400).type("text").send("A autenticação Google foi cancelada ou recusada.");}
+ const receivedState=String(req.query.state||""),savedState=cookieValue(req,GOOGLE_STATE_COOKIE),code=String(req.query.code||"");
+ const nextPath=cookieValue(req,GOOGLE_NEXT_COOKIE)||"/";
+ clearState();clearNext();
+ if(!receivedState||!savedState||!safeEqual(receivedState,savedState)||!code)return res.status(400).type("text").send("Não foi possível validar a solicitação de login. Tente novamente.");
+ if(!process.env.GOOGLE_CLIENT_ID||!process.env.GOOGLE_CLIENT_SECRET||!process.env.SESSION_SECRET||process.env.SESSION_SECRET.length<32)return res.status(503).type("text").send("Login Google ainda não configurado no servidor.");
+ try{
+  const {tokens}=await googleOAuth.getToken({code,redirect_uri:GOOGLE_REDIRECT_URI});
+  if(!tokens.id_token)throw new Error("Google não retornou um ID token.");
+  const ticket=await googleOAuth.verifyIdToken({idToken:tokens.id_token,audience:process.env.GOOGLE_CLIENT_ID});
+  const identity=ticket.getPayload();
+  if(!identity?.sub||!identity.email||identity.email_verified!==true)throw new Error("A conta Google não foi verificada.");
+  const account=await callSyncFunction({action:"create-session",idToken:tokens.id_token});
+  if(typeof account.sessionToken!=="string"||!account.sessionToken)throw new Error("A conta não foi autorizada para o Studio.");
+  let destination=nextPath.startsWith("/")&&!nextPath.startsWith("//")?nextPath:"/";
+  let roomKey=destination.match(/^\/studio\/([a-zA-Z0-9_-]{4,80})(?:[/?#]|$)/)?.[1]||"";
+  if(destination==="/"&&!roomKey){
+   const roomStatus=await callSyncFunction({action:"get-room-status"},account.sessionToken);
+   if(!roomStatus.hasRoom&&account.role!=="owner"){
+    const created=await callSyncFunction({action:"create-room"},account.sessionToken);
+    roomKey=created.roomKey;
+    if(process.env.STUDIO_STAGING!=="true")await callSyncFunction({action:"store-room-key",roomKey,ciphertext:encryptConnectionSecret(roomKey)},account.sessionToken);
+   }else{
+    const stored=await callSyncFunction({action:"get-my-room-key"},account.sessionToken);
+    if(stored.ciphertext)roomKey=decryptConnectionSecret(stored.ciphertext);
+    else{
+     // Legacy Studio used the fixed public slug; verify ownership before restoring it.
+     const legacy=await callSyncFunction({action:"authorize-room",roomKey:"boblost-demo"},account.sessionToken);
+     if(legacy.authorized===true)roomKey="boblost-demo";
+    }
+   }
+   destination=roomKey?"/studio/"+encodeURIComponent(roomKey):"/welcome";
+  }
+  if(roomKey){
+   if(process.env.STUDIO_STAGING!=="true")await callSyncFunction({action:"store-room-key",roomKey,ciphertext:encryptConnectionSecret(roomKey)},account.sessionToken);
+  }
+  const session=createStudioSession({sub:identity.sub,email:String(identity.email).toLowerCase(),name:identity.name,picture:identity.picture,sid:account.sessionToken,role:account.role,roomKey});
+  res.cookie(GOOGLE_SESSION_COOKIE,session,{httpOnly:true,secure:true,sameSite:"lax",path:"/",maxAge:7*24*60*60*1000});
+  return res.redirect(destination);
+ }catch(error){
+  console.error("[GOOGLE OAUTH] callback failed:",error instanceof Error?error.message:"unknown");
+  return res.status(401).type("text").send("Não foi possível concluir o login Google. Tente novamente.");
+ }
+});
+app.get("/api/auth/me",async(req,res)=>{
+ res.set("Cache-Control","no-store");
+ const user=readStudioSession(req);
+ if(!user)return res.status(401).json({authenticated:false});
+ try{const result=await callSyncFunction({action:"validate-session"},user.sid);if(result.valid!==true)return res.status(401).json({authenticated:false});return res.json({authenticated:true,user:{id:user.sub,email:user.email,name:user.name,picture:user.picture,role:result.role}});}catch{return res.status(503).json({authenticated:false,error:"session_check_unavailable"});}
+});
+app.post("/auth/logout",async(req,res)=>{
+ const user=readStudioSession(req);
+ if(user){try{await callSyncFunction({action:"revoke-session"},user.sid);}catch(error){console.error("[AUTH] session revoke failed:",error.message);}}
+ res.clearCookie(GOOGLE_SESSION_COOKIE,{httpOnly:true,secure:true,sameSite:"lax",path:"/"});
+ return res.status(204).end();
+});
+
+
+app.post("/api/studio-sync",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});const payload=req.body&&typeof req.body==="object"?req.body:{};if(!["load","create-upload","list-assets","delete-asset"].includes(payload.action))return res.status(400).json({error:"invalid_action"});try{const data=await callSyncFunction({...payload,roomKey:String(payload.roomKey||"")},user.sid);return res.json(data);}catch(error){console.error("Studio sync proxy error:",error.message);return res.status(502).json({error:"sync_failed",message:"Falha ao acessar os arquivos do Studio."});}});
+app.get("/api/connections",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});try{const data=await callSyncFunction({action:"list-connections"},user.sid);const connections=(data.connections||[]).map(item=>{let secret="",secretInvalid=false;try{secret=decryptConnectionSecret(item.secret_ciphertext);}catch{secretInvalid=true;}const {secret_ciphertext,...safe}=item;return {...safe,secretConfigured:Boolean(secret)||secretInvalid,secretMasked:secret?"••••"+secret.slice(-4):secretInvalid?"Chave inválida":""};});return res.json({connections});}catch(error){console.error("[CONNECTIONS] list failed:",error.message);return res.status(502).json({error:"connections_unavailable"});}});
+app.post("/api/connections",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});const body=req.body&&typeof req.body==="object"?req.body:{};try{const payload={action:"save-connection",id:String(body.id||""),kind:String(body.kind||""),label:String(body.label||""),endpoint:String(body.endpoint||""),publicValue:String(body.publicValue||""),notes:String(body.notes||""),clearSecret:body.clearSecret===true};if(typeof body.secret==="string"&&body.secret.length)payload.secretCiphertext=encryptConnectionSecret(body.secret);const saved=await callSyncFunction(payload,user.sid);if(user.roomKey)publicChatConfigCache.delete(user.roomKey);return res.json(saved);}catch(error){console.error("[CONNECTIONS] save failed:",error.message);return res.status(400).json({error:"connection_save_failed",message:"Não foi possível salvar essa conexão."});}});
+app.post("/api/connections/:id/reveal",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});try{const data=await callSyncFunction({action:"get-connection",id:req.params.id},user.sid);return res.json({secret:decryptConnectionSecret(data.connection?.secret_ciphertext)});}catch(error){return res.status(404).json({error:"connection_not_found"});}});
+app.delete("/api/connections/:id",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});try{const deleted=await callSyncFunction({action:"delete-connection",id:req.params.id},user.sid);if(user.roomKey)publicChatConfigCache.delete(user.roomKey);return res.json(deleted);}catch(error){return res.status(404).json({error:"connection_not_found"});}});
+app.get("/support",(req,res)=>{if(!readStudioSession(req))return res.redirect(302,"/login?next=/support");return res.sendFile(path.join(PUBLIC_DIR,"support.html"));});
+app.get("/admin/support",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.redirect(302,"/login?next=/admin/support");try{const access=await callSyncFunction({action:"validate-session"},user.sid);if(access.role!=="owner")return res.status(403).type("text").send("A Central de Suporte é exclusiva do proprietário.");return res.sendFile(path.join(PUBLIC_DIR,"admin-support.html"));}catch{return res.status(503).type("text").send("Não foi possível validar sua conta.");}});
+app.post("/api/support/upload",express.raw({type:"application/octet-stream",limit:"3mb"}),async(req,res)=>{const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});const mime=String(req.headers["x-file-type"]||"").toLowerCase();if(!Buffer.isBuffer(req.body)||!req.body.length||req.body.length>3*1024*1024)return res.status(400).json({error:"invalid_support_image"});try{return res.json(await callSyncFunction({action:"upload-support-image",mime,data:req.body.toString("base64")},user.sid));}catch(error){console.error("[SUPPORT] image upload failed:",error.message);return res.status(502).json({error:"support_upload_failed",message:"Não foi possível anexar a captura de tela."});}});
+app.post("/api/support",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});const payload=req.body&&typeof req.body==="object"?req.body:{};const allowed=["create-ticket","list-my-tickets","list-tickets","get-ticket","reply-ticket","update-ticket-status"];if(!allowed.includes(payload.action))return res.status(400).json({error:"invalid_action"});try{return res.json(await callSyncFunction(payload,user.sid));}catch(error){console.error("[SUPPORT] request failed:",error.message);return res.status(502).json({error:"support_request_failed",message:"Não foi possível concluir a solicitação de suporte."});}});
+app.post("/api/studio/room",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});try{const created=await callSyncFunction({action:"create-room"},user.sid);await callSyncFunction({action:"store-room-key",roomKey:created.roomKey,ciphertext:encryptConnectionSecret(created.roomKey)},user.sid);const refreshed=createStudioSession({...user,roomKey:created.roomKey});res.cookie(GOOGLE_SESSION_COOKIE,refreshed,{httpOnly:true,secure:true,sameSite:"lax",path:"/",maxAge:7*24*60*60*1000});return res.status(201).json({ok:true,url:"/studio/"+encodeURIComponent(created.roomKey)});}catch(error){return res.status(409).json({error:"room_create_failed",message:"Não foi possível criar a sala. Verifique se sua conta já possui um Studio."});}});
+app.post("/api/studio/room/recover",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});try{const stored=await callSyncFunction({action:"get-my-room-key"},user.sid);if(!stored.ciphertext)return res.status(404).json({error:"room_key_not_stored",message:"Abra uma vez o link antigo do seu Studio para registrar a recuperação segura."});const roomKey=decryptConnectionSecret(stored.ciphertext);const refreshed=createStudioSession({...user,roomKey});res.cookie(GOOGLE_SESSION_COOKIE,refreshed,{httpOnly:true,secure:true,sameSite:"lax",path:"/",maxAge:7*24*60*60*1000});return res.json({ok:true,url:"/studio/"+encodeURIComponent(roomKey)});}catch(error){return res.status(503).json({error:"room_recovery_failed",message:"Não foi possível recuperar o endereço do Studio."});}});
+
 
 const clipRate=new Map(),clipInFlight=new Set();
 app.get("/health",(_req,res)=>res.json({ok:true,service:"bob-lost-studio",audioRelay:"one-way-studio-to-audio-pcm16-24000"}));
 const CLIP_API_BASE="https://bob-lost-clip.onrender.com/api/clips/streamelements";
-app.get("/api/clip/status",(_req,res)=>res.set("Cache-Control","no-store").json({configured:Boolean(process.env.BOB_LOST_CLIPS_API_KEY)}));
+async function getClipApiCredential(user){
+ const [data,session]=await Promise.all([callSyncFunction({action:"list-connections"},user.sid),callSyncFunction({action:"validate-session"},user.sid)]);
+ const connection=(data.connections||[]).find(item=>item.kind==="clips");
+ let key=connection?.secret_ciphertext?decryptConnectionSecret(connection.secret_ciphertext):"";
+ let endpoint=connection?.endpoint||CLIP_API_BASE;
+ let source=connection?"personal":"";
+ if(!key&&session.role==="owner"){key=process.env.BOB_LOST_CLIPS_API_KEY||"";if(key){source="owner-legacy";endpoint=CLIP_API_BASE;}}
+ return {key,endpoint,source};
+}
+function safeClipEndpoint(value){
+ const url=new URL(value||CLIP_API_BASE);
+ const host=url.hostname.toLowerCase();
+ const privateHost=host==="localhost"||host.endsWith(".local")||host.endsWith(".internal")||host==="::1"||host.includes(":")||/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)||/^127\./.test(host)||/^10\./.test(host)||/^192\.168\./.test(host)||/^169\.254\./.test(host)||/^172\.(1[6-9]|2[0-9]|3[01])\./.test(host);
+ if(url.protocol!=="https:"||url.username||url.password||url.hash||privateHost)throw new Error("Endpoint de clipes inválido.");
+ return url;
+}
+app.get("/api/clip/status",async(req,res)=>{
+ res.set("Cache-Control","no-store");
+ const user=readStudioSession(req);if(!user)return res.status(401).json({configured:false,error:"authentication_required"});
+ try{const credential=await getClipApiCredential(user);return res.json({configured:Boolean(credential.key),source:credential.source||null});}
+ catch(error){console.error("[CLIPS] status failed:",error.message);return res.status(502).json({configured:false,error:"clip_status_unavailable"});}
+});
 app.post("/api/clip",async(req,res)=>{
  res.set("Cache-Control","no-store");
- const ip=String(req.headers["x-forwarded-for"]||req.socket.remoteAddress||"").split(",")[0].trim();
- const now=Date.now(),last=clipRate.get(ip)||0;
+ const user=readStudioSession(req);if(!user)return res.status(401).json({ok:false,error:"authentication_required"});
+ const accountKey=String(user.email||"").toLowerCase();
+ const now=Date.now(),last=clipRate.get(accountKey)||0;
  if(now-last<30000)return res.status(429).json({ok:false,error:"rate_limited",message:"Aguarde 30 segundos antes de criar outro clipe."});
- if(clipInFlight.has(ip))return res.status(429).json({ok:false,error:"clip_in_progress",message:"Já existe uma solicitação de clipe em andamento."});
- clipRate.set(ip,now);clipInFlight.add(ip);
- const key=process.env.BOB_LOST_CLIPS_API_KEY;
- if(!key)return res.status(503).json({ok:false,error:"clip_api_not_configured",message:"Configure a chave da API Bob Lost Clips no ambiente do servidor."});
+ if(clipInFlight.has(accountKey))return res.status(429).json({ok:false,error:"clip_in_progress",message:"Já existe uma solicitação de clipe em andamento."});
+ clipRate.set(accountKey,now);clipInFlight.add(accountKey);
  try{
-  const url=new URL(CLIP_API_BASE);url.searchParams.set("key",key);
-  const response=await fetch(url,{method:"GET",headers:{"Accept":"text/plain"},signal:AbortSignal.timeout(45000),cache:"no-store"});
+  const credential=await getClipApiCredential(user);
+  if(!credential.key)return res.status(503).json({ok:false,error:"clip_api_not_configured",message:"Cadastre sua chave da API de clips na aba Conexões."});
+  const url=safeClipEndpoint(credential.endpoint);url.searchParams.set("key",credential.key);
+  const response=await fetch(url,{method:"GET",headers:{"Accept":"text/plain"},signal:AbortSignal.timeout(45000),cache:"no-store",redirect:"error"});
   const message=(await response.text()).slice(0,2000);
   const match=message.match(/https?:\/\/clips\.twitch\.tv\/[A-Za-z0-9_-]+/i);
   const ok=response.ok&&Boolean(match)&&/clip criado com sucesso/i.test(message);
   return res.status(ok?200:502).json({ok,clipUrl:match?.[0]||null,message:message||"A API não retornou uma resposta."});
  }catch(error){
   console.error("Bob Lost Clips integration error:",error instanceof Error?error.message:"unknown");
-  return res.status(502).json({ok:false,error:"clip_api_unavailable",message:"Não foi possível alcançar o Bob Lost Clips. Tente novamente."});
- }finally{clipInFlight.delete(ip);}
+  return res.status(502).json({ok:false,error:"clip_api_unavailable",message:"Não foi possível alcançar a API de clips. Verifique a conexão e tente novamente."});
+ }finally{clipInFlight.delete(accountKey);}
 });
+app.get("/chat-view-room/:key",async(req,res)=>{const key=String(req.params.key||"");if(!/^[a-zA-Z0-9_-]{4,80}$/.test(key))return res.status(400).type("text").send("Chave de sala inválida.");try{await getPublicChatConfig(key);res.set("Cache-Control","no-store, no-cache, must-revalidate");res.set("X-Frame-Options","SAMEORIGIN");return res.sendFile(path.join(PUBLIC_DIR,"chat.html"));}catch{return res.status(404).type("text").send("Sala de chat não encontrada.");}});
 app.get("/chat-view/:channel",(req,res)=>{const channel=String(req.params.channel||"").toLowerCase();if(channel!=="ttv_boblost_")return res.status(400).type("text").send("Canal inválido.");res.set("Cache-Control","no-store, no-cache, must-revalidate");res.set("X-Frame-Options","SAMEORIGIN");return res.sendFile(path.join(PUBLIC_DIR,"chat.html"));});
 const youtubeChatCache=new Map();
 function extractJsonObject(source,marker){
@@ -68,11 +237,7 @@ function collectYoutubeMessages(actions){
  }
  return out;
 }
-app.get("/api/chat/youtube/:handle",async(req,res)=>{
- res.set("Cache-Control","no-store");
- const handle=String(req.params.handle||"").toLowerCase(),requestedVideoId=String(req.query.videoId||"").trim();
- if(handle!=="ttv_boblost")return res.status(400).json({error:"invalid_channel"});
- if(requestedVideoId&&!/^[A-Za-z0-9_-]{11}$/.test(requestedVideoId))return res.status(400).json({error:"invalid_video_id"});
+async function sendYoutubeChat(handle,requestedVideoId,continuation,res){
  try{
   const cacheKey=handle+":"+(requestedVideoId||"live");
   let meta=youtubeChatCache.get(cacheKey);
@@ -84,23 +249,49 @@ app.get("/api/chat/youtube/:handle",async(req,res)=>{
    const key=pageText.match(/"INNERTUBE_API_KEY":"([^"]+)"/)?.[1];
    const context=extractJsonObject(pageText,'"INNERTUBE_CONTEXT":');
    const initial=extractJsonObject(pageText,"ytInitialData =")||extractJsonObject(pageText,'"ytInitialData":');
-   const continuation=findLiveChatContinuation(initial);
-   if(!pageText.includes("liveChatRenderer")||!key||!context||!continuation){
+   const nextContinuation=findLiveChatContinuation(initial);
+   if(!pageText.includes("liveChatRenderer")||!key||!context||!nextContinuation){
     youtubeChatCache.delete(cacheKey);
     return res.json({live:false,messages:[],message:"A live foi encontrada, mas o YouTube não disponibilizou um chat público ativo para leitura."});
    }
-   meta={at:Date.now(),live:true,videoId,key,context,continuation};youtubeChatCache.set(cacheKey,meta);
+   meta={at:Date.now(),live:true,videoId,key,context,continuation:nextContinuation};youtubeChatCache.set(cacheKey,meta);
   }
-  const continuation=String(req.query.continuation||meta.continuation).slice(0,5000);
-  const response=await fetch("https://www.youtube.com/youtubei/v1/live_chat/get_live_chat?key="+encodeURIComponent(meta.key),{method:"POST",headers:{"Content-Type":"application/json","User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36","Origin":"https://www.youtube.com","Referer":"https://www.youtube.com/watch?v="+meta.videoId},body:JSON.stringify({context:meta.context,continuation}),signal:AbortSignal.timeout(15000),cache:"no-store"});
+  const nextToken=String(continuation||meta.continuation).slice(0,5000);
+  const response=await fetch("https://www.youtube.com/youtubei/v1/live_chat/get_live_chat?key="+encodeURIComponent(meta.key),{method:"POST",headers:{"Content-Type":"application/json","User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36","Origin":"https://www.youtube.com","Referer":"https://www.youtube.com/watch?v="+meta.videoId},body:JSON.stringify({context:meta.context,continuation:nextToken}),signal:AbortSignal.timeout(15000),cache:"no-store"});
   if(!response.ok)throw new Error("YouTube respondeu HTTP "+response.status);
   const data=await response.json(),live=data.continuationContents?.liveChatContinuation||{};
-  const next=(live.continuations||[]).map(x=>x.invalidationContinuationData?.continuation||x.timedContinuationData?.continuation||x.reloadContinuationData?.continuation).find(Boolean)||continuation;
+  const next=(live.continuations||[]).map(x=>x.invalidationContinuationData?.continuation||x.timedContinuationData?.continuation||x.reloadContinuationData?.continuation).find(Boolean)||nextToken;
   return res.json({live:true,continuation:next,messages:collectYoutubeMessages(live.actions)});
  }catch(error){console.error("[YOUTUBE CHAT]",error.message);return res.status(502).json({error:"youtube_chat_unavailable",message:error.message||"Chat do YouTube indisponível."});}
+}
+const publicChatConfigCache=new Map();
+async function getPublicChatConfig(roomKey){const cached=publicChatConfigCache.get(roomKey);if(cached&&Date.now()-cached.at<30000)return cached.data;const data=await callSyncFunction({action:"get-public-chat-config",roomKey});publicChatConfigCache.set(roomKey,{at:Date.now(),data});return data;}
+app.get("/api/chat/config/:key",async(req,res)=>{
+ res.set("Cache-Control","no-store");const key=String(req.params.key||"");
+ if(!/^[a-zA-Z0-9_-]{4,80}$/.test(key))return res.status(400).json({error:"invalid_room_key"});
+ try{return res.json(await getPublicChatConfig(key));}
+ catch(error){return res.status(404).json({error:"chat_config_not_found"});}
+});
+app.get("/api/chat/youtube-room/:key",async(req,res)=>{
+ res.set("Cache-Control","no-store");const key=String(req.params.key||"");
+ if(!/^[a-zA-Z0-9_-]{4,80}$/.test(key))return res.status(400).json({error:"invalid_room_key"});
+ try{
+  const config=await getPublicChatConfig(key);
+  const handle=String(config.youtubeHandle||"");
+  const videoId=String(config.youtubeVideoId||"");
+  if(!handle&&!videoId)return res.json({live:false,messages:[],message:"Canal do YouTube não configurado para esta conta."});
+  return sendYoutubeChat(handle||(videoId?"video":""),videoId,String(req.query.continuation||""),res);
+ }catch(error){return res.status(404).json({error:"chat_config_not_found",message:"Não foi possível localizar a configuração de chat desta sala."});}
+});
+app.get("/api/chat/youtube/:handle",async(req,res)=>{
+ res.set("Cache-Control","no-store");
+ const handle=String(req.params.handle||"").toLowerCase(),requestedVideoId=String(req.query.videoId||"").trim();
+ if(handle!=="ttv_boblost")return res.status(400).json({error:"invalid_channel"});
+ if(requestedVideoId&&!/^[A-Za-z0-9_-]{11}$/.test(requestedVideoId))return res.status(400).json({error:"invalid_video_id"});
+ return sendYoutubeChat(handle,requestedVideoId,String(req.query.continuation||""),res);
 });
 app.get("/countdown/:key",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"countdown.html")));
-app.get("/studio/:key",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"index.html")));
+app.get("/studio/:key",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.redirect(302,"/login?next="+encodeURIComponent(req.originalUrl));try{const roomKey=String(req.params.key||"");const access=await callSyncFunction({action:"authorize-room",roomKey},user.sid);if(access.authorized!==true)return res.status(403).type("text").send("Esta sala não pertence à sua conta ou seu acesso está desativado.");if(process.env.STUDIO_STAGING!=="true")await callSyncFunction({action:"store-room-key",roomKey,ciphertext:encryptConnectionSecret(roomKey)},user.sid);const refreshed=createStudioSession({...user,roomKey});res.cookie(GOOGLE_SESSION_COOKIE,refreshed,{httpOnly:true,secure:true,sameSite:"lax",path:"/",maxAge:7*24*60*60*1000});return res.sendFile(path.join(PUBLIC_DIR,"index.html"));}catch(error){console.error("[AUTH] room access check failed:",error.message);return res.status(503).type("text").send("Não foi possível validar o acesso à sala. Tente novamente.");}});
 
 app.get("/output/:key",async(req,res)=>{
  const key=String(req.params.key||"");
@@ -121,14 +312,15 @@ app.get("/output/:key",async(req,res)=>{
  }
 });
 app.get("/audio/:key",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"index.html")));
-app.get("/",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"index.html")));
+app.get("/",(req,res)=>{const user=readStudioSession(req);if(user?.roomKey&&/^[a-zA-Z0-9_-]{4,80}$/.test(user.roomKey))return res.redirect(302,"/studio/"+encodeURIComponent(user.roomKey));return res.redirect(302,"/welcome");});
 const defaultState=()=>({currentScene:null,scenes:[],deck:[],cameraUrl:"",layers:[],settings:{stinger:{type:"slide",duration:4200,entryMs:850,holdMs:2500,exitMs:850,cut:50,volume:.7,imageUrl:"",audioUrl:""}},updatedAt:Date.now()});
 const rooms=new Map(),clients=new Map(),roomLoads=new Map(),updateQueues=new Map();
 // Transporte de voz 1:1 por sala: impede sessões/fontes duplicadas de somarem a mesma voz.
 const audioPublishers=new Map(),audioReceivers=new Map();
 const countdownStates=new Map();
-async function callSyncFunction(payload){
- const response=await fetch(SUPABASE_SYNC_URL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),signal:AbortSignal.timeout(15000)});
+async function callSyncFunction(payload,sessionToken){
+ const body=sessionToken?{...payload,sessionToken}:payload;
+ const response=await fetch(SUPABASE_SYNC_URL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});
  const raw=await response.text();let data={};try{data=raw?JSON.parse(raw):{};}catch{}
  if(!response.ok)throw new Error("Supabase "+payload.action+" failed: HTTP "+response.status+" "+raw.slice(0,300));
  return data;
@@ -159,8 +351,8 @@ app.get("/api/state/:key",async(req,res)=>{
   return res.status(503).json({error:"state_unavailable"});
  }
 });
-async function savePersistentState(key,state){
- const data=await callSyncFunction({action:"save",roomKey:key,state});
+async function savePersistentState(key,state,sessionToken){
+ const data=await callSyncFunction({action:"save",roomKey:key,state},sessionToken);
  if(data.ok!==true)throw new Error("Supabase did not confirm the save");
 }
 function sanitizeState(incoming){
@@ -229,8 +421,14 @@ server.on("upgrade",async(request,socket,head)=>{
  const url=new URL(request.url,"http://localhost"),match=url.pathname.match(/^\/ws\/([a-zA-Z0-9_-]{4,80})$/);
  if(!match)return socket.destroy();
  const key=match[1],requestedType=url.searchParams.get("type"),clientType=["output","audio","countdown"].includes(requestedType)?requestedType:"studio";if(clientType==="output"||clientType==="audio")console.log("[OUTPUT] websocket upgrade requested",clientType, key);
+ let session=null;
+ if(clientType==="studio"){
+  session=readStudioSession(request);
+  if(!session){socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");return socket.destroy();}
+  try{const access=await callSyncFunction({action:"authorize-room",roomKey:key},session.sid);if(access.authorized!==true){socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");return socket.destroy();}}catch{socket.write("HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n");return socket.destroy();}
+ }
  const roomClients=clients.get(key)||new Set();if(roomClients.size>=8)return socket.destroy();
- wss.handleUpgrade(request,socket,head,ws=>{ws.roomKey=key;ws.clientType=clientType;console.log("[WS] connected",clientType);wss.emit("connection",ws);});
+ wss.handleUpgrade(request,socket,head,ws=>{ws.roomKey=key;ws.clientType=clientType;ws.sessionToken=session?.sid||"";console.log("[WS] connected",clientType);wss.emit("connection",ws);});
 });
 wss.on("connection",ws=>{
  ws._socket?.setNoDelay(true);
@@ -280,7 +478,7 @@ wss.on("connection",ws=>{
    const safeTimer={status,remainingSeconds,endsAt,finishedAt};
    countdownStates.set(key,safeTimer);
    const previous=updateQueues.get(key)||Promise.resolve();
-   const next=previous.catch(()=>{}).then(async()=>{await ready;const current=rooms.get(key)||defaultState();const updated={...current,settings:{...(current.settings||{}),countdown:safeTimer},updatedAt:Date.now()};await savePersistentState(key,updated);rooms.set(key,updated);broadcast(key);});
+   const next=previous.catch(()=>{}).then(async()=>{await ready;const current=rooms.get(key)||defaultState();const updated={...current,settings:{...(current.settings||{}),countdown:safeTimer},updatedAt:Date.now()};await savePersistentState(key,updated,ws.sessionToken);rooms.set(key,updated);broadcast(key);});
    updateQueues.set(key,next);
    next.catch(error=>console.error("[COUNTDOWN] Persistent save error:",error.message)).finally(()=>{if(updateQueues.get(key)===next)updateQueues.delete(key);});
    for(const peer of clients.get(key)||[])if(peer!==ws&&peer.readyState===WebSocket.OPEN)send(peer,{type:"countdown-state",timer:safeTimer});
@@ -316,7 +514,7 @@ wss.on("connection",ws=>{
     // Start the stinger over the old scene; commit the new scene only once it fully covers the output.
     for(const peer of clients.get(key)||[])if((peer.clientType==="output"||peer.clientType==="audio")&&peer.readyState===WebSocket.OPEN)send(peer,transition);
     await new Promise(resolve=>setTimeout(resolve,entryMs));
-    await savePersistentState(key,nextState);
+    await savePersistentState(key,nextState,ws.sessionToken);
     rooms.set(key,nextState);
     console.log("[SCENE] switch saved under transition cover",nextSceneId,"outputClients",[...(clients.get(key)||[])].filter(client=>client.clientType==="output"&&client.readyState===WebSocket.OPEN).length);
     send(ws,{type:"saved",updatedAt:nextState.updatedAt});
@@ -336,7 +534,7 @@ wss.on("connection",ws=>{
   const next=previous.catch(()=>{}).then(async()=>{
    await ready;
    const state=sanitizeState(incoming);
-   await savePersistentState(key,state);
+   await savePersistentState(key,state,ws.sessionToken);
    rooms.set(key,state);
    broadcast(key);
    send(ws,{type:"saved",updatedAt:state.updatedAt});

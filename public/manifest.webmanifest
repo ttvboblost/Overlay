@@ -4,15 +4,26 @@
   "short_name": "BOB LOST",
   "description": "Central móvel de produção e controle de lives.",
   "lang": "pt-BR",
-  "start_url": "/studio/boblost-demo",
+  "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "display_override": ["standalone", "minimal-ui"],
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
   "orientation": "any",
   "background_color": "#090d16",
   "theme_color": "#090d16",
-  "categories": ["video", "utilities"],
+  "categories": [
+    "video",
+    "utilities"
+  ],
   "icons": [
-    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
   ]
 }
