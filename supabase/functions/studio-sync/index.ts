@@ -201,12 +201,14 @@ Deno.serve(async (req: Request) => {
       const ticketId = String(body.ticketId || "");
       const messageBody = String(body.body || "").trim();
       if (!messageBody || messageBody.length > 4000) return json({ error: "invalid_message" }, 400);
-      const { data: ticket, error: ticketError } = await db.from("studio_support_tickets").select("id,user_email").eq("id", ticketId).maybeSingle();
+      const { data: ticket, error: ticketError } = await db.from("studio_support_tickets").select("id,user_email,status").eq("id", ticketId).maybeSingle();
       if (ticketError) throw ticketError;
       if (!ticket || (sessionRole !== "owner" && ticket.user_email !== sessionEmail)) return json({ error: "ticket_not_found" }, 404);
       const { error } = await db.from("studio_support_messages").insert({ ticket_id: ticketId, sender_email: sessionEmail, sender_role: sessionRole, body: messageBody });
       if (error) throw error;
-      const { error: updateError } = await db.from("studio_support_tickets").update({ updated_at: new Date().toISOString(), last_message_at: new Date().toISOString() }).eq("id", ticketId);
+      const updatePatch: Record<string, unknown> = { updated_at: new Date().toISOString(), last_message_at: new Date().toISOString() };
+      if (sessionRole !== "owner" && ["resolved", "closed"].includes(ticket.status)) updatePatch.status = "in_review";
+      const { error: updateError } = await db.from("studio_support_tickets").update(updatePatch).eq("id", ticketId);
       if (updateError) throw updateError;
       return json({ ok: true });
     }
@@ -215,8 +217,9 @@ Deno.serve(async (req: Request) => {
       const ticketId = String(body.ticketId || "");
       const status = String(body.status || "");
       if (!["received", "in_review", "resolved", "closed"].includes(status)) return json({ error: "invalid_status" }, 400);
-      const { error } = await db.from("studio_support_tickets").update({ status, updated_at: new Date().toISOString() }).eq("id", ticketId);
+      const { data, error } = await db.from("studio_support_tickets").update({ status, updated_at: new Date().toISOString() }).eq("id", ticketId).select("id").maybeSingle();
       if (error) throw error;
+      if (!data) return json({ error: "ticket_not_found" }, 404);
       return json({ ok: true, status });
     }
 
