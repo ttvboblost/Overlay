@@ -27,6 +27,23 @@ button{display:none;border:1px solid #38516f;border-radius:10px;padding:11px 18p
 <div class="foot">PREPARANDO SEU AMBIENTE</div>
 </main>
 <script>
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.addEventListener("controllerchange", () => location.reload());
+  navigator.serviceWorker.register("/sw.js", {scope:"/", updateViaCache:"none"})
+    .then(async registration => {
+      try { await registration.update(); } catch {}
+      if (registration.waiting) registration.waiting.postMessage({type:"SKIP_WAITING"});
+      registration.addEventListener("updatefound", () => {
+        const worker = registration.installing;
+        if (!worker) return;
+        worker.addEventListener("statechange", () => {
+          if (worker.state === "installed" && navigator.serviceWorker.controller) {
+            worker.postMessage({type:"SKIP_WAITING"});
+          }
+        });
+      });
+    }).catch(error => console.warn("PWA boot update:", error));
+}
 (async()=>{
  const status=document.getElementById("status"),retry=document.getElementById("retry");
  let stopped=false,delay=1200,attempts=0;
