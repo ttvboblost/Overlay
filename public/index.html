@@ -1634,7 +1634,7 @@ body.deck-chat-fullscreen #chatDeckView .studio-mixer-tools{grid-template-column
       // deixou de existir no painel quando as conexões foram movidas para a aba Conexões.
       const controls=document.createElement("div");
       controls.className="studio-chat-toolbar";
-      controls.innerHTML='<button type="button" class="secondary" data-chat-action="streamlabs">Twitch + YouTube</button><a class="secondary" data-chat-action="earena" href="https://earenasocial.app/?chat=8e5d5009-8908-483e-900e-85f067e85545" target="_blank" rel="noopener noreferrer">eArena Social</a><button type="button" class="secondary" data-chat-action="edit">Editar conexão</button><button type="button" class="secondary" data-chat-action="reload">Recarregar</button><button type="button" class="secondary" data-chat-action="open">Abrir externamente</button>';
+      controls.innerHTML='<button type="button" class="secondary" data-chat-action="streamlabs">Twitch + YouTube</button><button type="button" class="secondary" data-chat-action="upstream">Upstream Overlay</button><a class="secondary" data-chat-action="earena" href="https://earenasocial.app/?chat=8e5d5009-8908-483e-900e-85f067e85545" target="_blank" rel="noopener noreferrer">eArena Social</a><button type="button" class="secondary" data-chat-action="edit">Editar conexão</button><button type="button" class="secondary" data-chat-action="reload">Recarregar</button><button type="button" class="secondary" data-chat-action="open">Abrir externamente</button>';
       const paneHeading=mainChatPane.querySelector("h2");
       if(paneHeading)paneHeading.insertAdjacentElement("afterend",controls);
       else mainChatPane.prepend(controls);
@@ -1642,16 +1642,14 @@ body.deck-chat-fullscreen #chatDeckView .studio-mixer-tools{grid-template-column
       const streamlabsFrame=mainChatPane.querySelector("#streamlabsChatFrame");
       const eArenaBrowserSourceUrl="https://earenasocial.app/?chat=8e5d5009-8908-483e-900e-85f067e85545";
       let activeChatSource="streamlabs";
+      let configuredChatUrl=streamlabsFrame?.getAttribute("src")||"";
+      const upstreamOverlayUrl="https://studio.upstream.so/chat/GOnxSc4AaT7rsyNNYkSAgDgbo83StpKb85cnwvr3ZpTHdLj2/overlay";
       const switchChatSource=source=>{
         activeChatSource=source;
-        if(streamlabsFrame)streamlabsFrame.style.setProperty("display","block","important");
-        controls.querySelectorAll("[data-chat-action='streamlabs'],[data-chat-action='earena']").forEach(button=>{
-          const active=button.dataset.chatAction===source;
-          button.classList.toggle("active",active);
-          button.setAttribute("aria-pressed",String(active));
-        });
+        if(streamlabsFrame){streamlabsFrame.style.setProperty("display","block","important");if(source==="upstream")streamlabsFrame.src=upstreamOverlayUrl;else if(source==="streamlabs")streamlabsFrame.src=configuredChatUrl||"about:blank";}
+        controls.querySelectorAll("[data-chat-action='streamlabs'],[data-chat-action='upstream'],[data-chat-action='earena']").forEach(button=>{const active=button.dataset.chatAction===source;button.classList.toggle("active",active);button.setAttribute("aria-pressed",String(active));});
         const hint=mainChatPane.querySelector(".studio-chat-hint");
-        if(hint)hint.textContent=source==="earena"?"eArena Social abre em uma nova aba do navegador. O chat Twitch + YouTube continua disponível aqui.":"Chat unificado Twitch + YouTube exibido neste painel.";
+        if(hint)hint.textContent=source==="upstream"?"Upstream Overlay carregado neste quadro. Se o provedor bloquear incorporação, use Abrir externamente.":source==="earena"?"eArena Social abre em uma nova aba do navegador. O chat Twitch + YouTube continua disponível aqui.":"Chat unificado Twitch + YouTube exibido neste painel.";
       };
       const openBrowserSource=()=>{
         const hint=mainChatPane.querySelector(".studio-chat-hint");
@@ -1661,21 +1659,23 @@ body.deck-chat-fullscreen #chatDeckView .studio-mixer-tools{grid-template-column
       controls.addEventListener("click",event=>{
         const action=event.target.closest("[data-chat-action]")?.dataset.chatAction;
         if(action==="streamlabs")switchChatSource("streamlabs");
+        if(action==="upstream")switchChatSource("upstream");
         if(action==="earena")switchChatSource("earena");
         if(action==="edit"){navigateDashboard("links");document.getElementById("externalChatUrl")?.focus();}
         if(action==="reload"){
           if(activeChatSource==="earena")openBrowserSource();
-          else if(streamlabsFrame?.src)streamlabsFrame.src=streamlabsFrame.src;
+          else if(activeChatSource==="upstream"&&streamlabsFrame)streamlabsFrame.src=upstreamOverlayUrl;
+          else if(streamlabsFrame?.src)streamlabsFrame.src=configuredChatUrl||"about:blank";
         }
         if(action==="open"){
           if(activeChatSource==="earena")openBrowserSource();
-          else {const value=mainChatPane.querySelector("input")?.value||streamlabsFrame?.src;if(value)window.open(value,"_blank","noopener,noreferrer");}
+          else {const value=activeChatSource==="upstream"?upstreamOverlayUrl:(configuredChatUrl||mainChatPane.querySelector("input")?.value||streamlabsFrame?.src);if(value)window.open(value,"_blank","noopener,noreferrer");}
         }
       });
       switchChatSource("streamlabs");
       const chatHint=document.createElement("p");
       chatHint.className="studio-chat-hint";
-      chatHint.textContent="Twitch + YouTube aparece aqui. O botão eArena Social abre o endereço diretamente em outra aba, como no OBS.";
+      chatHint.textContent="Twitch + YouTube, Upstream Overlay e eArena Social ficam disponíveis neste quadro.";
       mainChatPane.appendChild(chatHint);
     }
     const audioSummary=document.createElement("section");
@@ -1701,7 +1701,7 @@ body.deck-chat-fullscreen #chatDeckView .studio-mixer-tools{grid-template-column
      const connectionRequest=async(url,options={})=>{const response=await fetch(url,{credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json",...(options.headers||{})},...options});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.message||data.error||"Falha na conexão");return data;};
      let savedChatConnection=null,savedClipConnection=null;
      const connectionChatStatus=connectionPanel.querySelector("#externalChatStatus"),clipStatus=connectionPanel.querySelector("#clipConnectionStatus");
-     const applyExternalChat=url=>{const frame=document.getElementById("streamlabsChatFrame");if(frame){frame.src=url||"about:blank";frame.title="Chat externo conectado pelo usuário";}const status=document.getElementById("chatDeckStatus");if(status)status.textContent=url?"Chat externo carregado no Studio.":"Nenhum chat externo conectado. Configure em Conexões.";const hint=document.querySelector(".studio-chat-hint");if(hint)hint.textContent=url?"Chat externo configurado nesta conta.":"Conecte um link de chat externo em Conexões.";};
+     const applyExternalChat=url=>{configuredChatUrl=url||"";const frame=document.getElementById("streamlabsChatFrame");if(frame){if(activeChatSource!=="upstream")frame.src=configuredChatUrl||"about:blank";frame.title="Chat externo conectado pelo usuário";}const status=document.getElementById("chatDeckStatus");if(status)status.textContent=url?"Chat externo carregado no Studio.":"Nenhum chat externo conectado. Configure em Conexões.";const hint=document.querySelector(".studio-chat-hint");if(hint)hint.textContent=url?"Chat externo configurado nesta conta.":"Conecte um link de chat externo em Conexões.";};
      const saveConnection=async(body)=>connectionRequest("/api/connections",{method:"POST",body:JSON.stringify(body)});
      const loadConnections=async()=>{try{const data=await connectionRequest("/api/connections");savedChatConnection=(data.connections||[]).find(item=>item.kind==="chat")||null;savedClipConnection=(data.connections||[]).find(item=>item.kind==="clips")||null;
        if(savedChatConnection){connectionPanel.querySelector("#externalChatUrl").value=savedChatConnection.endpoint||"";applyExternalChat(savedChatConnection.endpoint||"");connectionChatStatus.textContent="Chat salvo nesta conta.";}else{applyExternalChat("");connectionChatStatus.textContent="Nenhum chat externo conectado.";}
