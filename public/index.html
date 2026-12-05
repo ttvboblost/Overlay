@@ -609,7 +609,7 @@ body.deck-chat-fullscreen #chatDeckView .studio-mixer-tools{grid-template-column
     </section>
     <section class="panel">
       <h2>Biblioteca de imagens e GIFs</h2>
-      <div class="field"><label>Enviar da galeria do celular (PNG, JPG, WEBP ou GIF • até 10 MB)</label><input id="assetFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple></div>
+      <div class="field"><label>Enviar da galeria do celular (PNG, JPG, WEBP ou GIF • até 50 MB)</label><input id="assetFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple></div>
       <div class="row"><button id="uploadAsset">Enviar arquivo</button><button id="refreshAssets" class="secondary">Atualizar biblioteca</button></div>
       <p id="assetStatus" class="small">Arquivos ficam guardados no armazenamento do projeto e podem ser usados em qualquer cena (até 100 arquivos por sala).</p>
       <div id="assetList"></div>
@@ -905,7 +905,7 @@ body.deck-chat-fullscreen #chatDeckView .studio-mixer-tools{grid-template-column
   const stingerShape=document.querySelector("#sceneTransitionOverlay .stinger-shape");
   if(stingerImageUrl&&stingerShape)stingerShape.style.backgroundImage="url("+JSON.stringify(stingerImageUrl)+")";
   async function uploadStingerAsset(file){if(!file)throw new Error("Arquivo não selecionado.");const signed=await assetApi("create-upload",{name:file.name,mime:file.type,size:file.size});const safePath=signed.path.split("/").map(encodeURIComponent).join("/");const uploadUrl=signed.projectUrl+"/storage/v1/object/upload/sign/"+encodeURIComponent(signed.bucket)+"/"+safePath+"?token="+encodeURIComponent(signed.token);const response=await fetch(uploadUrl,{method:"PUT",headers:{"Content-Type":file.type,"x-upsert":"false"},body:file});if(!response.ok)throw new Error("Falha no envio do arquivo (HTTP "+response.status+").");return assetPublicBase+safePath;}
-  async function uploadStingerImage(file){if(!file||!["image/png","image/jpeg","image/webp","image/gif"].includes(file.type))throw new Error("Escolha PNG, JPG, WEBP ou GIF.");if(file.size>10*1024*1024)throw new Error("A imagem/GIF deve ter até 10 MB.");return uploadStingerAsset(file);}
+  async function uploadStingerImage(file){if(!file||!["image/png","image/jpeg","image/webp","image/gif"].includes(file.type))throw new Error("Escolha PNG, JPG, WEBP ou GIF.");if(file.size>50*1024*1024)throw new Error("A imagem/GIF deve ter até 50 MB.");return uploadStingerAsset(file);}
   function stingerConfig(){const saved=state?.settings?.stinger||{};const holdMs=Math.max(1000,Math.min(10000,Number(document.getElementById("stingerHold")?.value)*1000||Number(saved.holdMs)||2500));const entryMs=850,exitMs=850;return{type:document.getElementById("stingerType")?.value||saved.type||"slide",entryMs,holdMs,exitMs,duration:entryMs+holdMs+exitMs,cut:Math.max(10,Math.min(90,Number(document.getElementById("stingerCut")?.value)||Number(saved.cut)||50)),volume:Math.max(0,Math.min(1,Number(document.getElementById("stingerVolume")?.value??saved.volume??.7))),imageUrl:stingerImageUrl||saved.imageUrl||"",audioUrl:stingerAudioUrl||saved.audioUrl||""};}
   function applySharedSettings(){if(!state)return;const cfg=state.settings?.stinger||{};const type=document.getElementById("stingerType"),hold=document.getElementById("stingerHold"),cut=document.getElementById("stingerCut"),volume=document.getElementById("stingerVolume");if(type)type.value=cfg.type||"slide";if(hold)hold.value=String((Number(cfg.holdMs)||2500)/1000);if(cut)cut.value=String(cfg.cut||50);if(volume)volume.value=String(cfg.volume??.7);stingerImageUrl=cfg.imageUrl||"";stingerAudioUrl=cfg.audioUrl||"";const shape=document.querySelector("#sceneTransitionOverlay .stinger-shape");if(shape)shape.style.backgroundImage=stingerImageUrl?"url("+JSON.stringify(stingerImageUrl)+")":"";}
   function persistSharedSettings(){if(!state)return;state.settings=state.settings||{};const cfg=stingerConfig();state.settings.stinger={type:cfg.type,duration:cfg.duration,entryMs:cfg.entryMs,holdMs:cfg.holdMs,exitMs:cfg.exitMs,cut:cfg.cut,volume:cfg.volume,imageUrl:stingerImageUrl||"",audioUrl:stingerAudioUrl||""};send();}
@@ -1198,7 +1198,7 @@ body.deck-chat-fullscreen #chatDeckView .studio-mixer-tools{grid-template-column
     const response = await fetch("/api/studio-sync", { method:"POST", credentials:"same-origin", headers:{"Content-Type":"application/json"}, body:JSON.stringify({action,roomKey:key,...extra}) });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      const messages = { asset_limit_reached:"Você atingiu o limite de 100 arquivos nesta sala.", invalid_file:"Formato ou tamanho inválido. Use PNG, JPG, WEBP ou GIF de até 10 MB.", invalid_asset_path:"Este arquivo não pertence a esta sala.", room_not_found:"A sala ainda não foi inicializada. Atualize a biblioteca em instantes." };
+      const messages = { asset_limit_reached:"Você atingiu o limite de 100 arquivos nesta sala.", invalid_file:"Formato ou tamanho inválido. Use PNG, JPG, WEBP ou GIF de até 50 MB.", invalid_asset_path:"Este arquivo não pertence a esta sala.", room_not_found:"A sala ainda não foi inicializada. Atualize a biblioteca em instantes." };
       throw new Error(messages[data.error] || data.error || "Falha na biblioteca");
     }
     return data;
@@ -1256,8 +1256,8 @@ body.deck-chat-fullscreen #chatDeckView .studio-mixer-tools{grid-template-column
     const button = document.getElementById("uploadAsset");
     if (!files.length) return alert("Selecione uma ou mais imagens/GIFs na galeria.");
     const allowed = ["image/png","image/jpeg","image/webp","image/gif"];
-    const invalid = files.find(file => !allowed.includes(file.type) || file.size > 10 * 1024 * 1024);
-    if (invalid) return alert(!allowed.includes(invalid.type) ? "Formato não aceito em " + invalid.name + ". Use PNG, JPG, WEBP ou GIF." : invalid.name + " ultrapassa o limite de 10 MB.");
+    const invalid = files.find(file => !allowed.includes(file.type) || file.size > 50 * 1024 * 1024);
+    if (invalid) return alert(!allowed.includes(invalid.type) ? "Formato não aceito em " + invalid.name + ". Use PNG, JPG, WEBP ou GIF." : invalid.name + " ultrapassa o limite de 50 MB.");
     button.disabled = true;
     let uploaded = 0;
     const failures = [];
