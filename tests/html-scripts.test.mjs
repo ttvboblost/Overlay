@@ -18,7 +18,7 @@ test("all inline browser scripts in public HTML parse without syntax errors", as
       if (/\bsrc\s*=/.test(attrs) || /type\s*=\s*["'](?:application\/(?:json|ld\+json)|importmap)["']/i.test(attrs) || !source.trim()) continue;
       index++;
       try { new vm.Script(source, { filename: file + "#inline-" + index }); }
-      catch (error) { failures.push(file + " inline script " + index + ": " + error.message); }
+      catch (error) { failures.push(file + " inline script " + index + ": " + (error.stack || error.message)); }
     }
   }
   assert.deepEqual(failures, []);
