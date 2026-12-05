@@ -1,4 +1,4 @@
-const CACHE_NAME = "bob-lost-studio-pwa-v75";
+const CACHE_NAME = "bob-lost-studio-pwa-v72";
 const APP_SHELL = ["/manifest.webmanifest", "/icon.svg", "/scene-editor.html", "/boot.html", "/pwa-update.js"];
 
 self.addEventListener("message", event => {
@@ -13,7 +13,6 @@ self.addEventListener("install", event => {
       if (!response.ok) throw new Error("Falha ao atualizar " + url);
       await cache.put(url, response);
     }));
-    await self.skipWaiting();
   })());
 });
 
@@ -30,9 +29,7 @@ self.addEventListener("fetch", event => {
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== self.location.origin || url.pathname.startsWith("/ws/")) return;
 
-  // Keep the lightweight startup screen for fresh PWA launches, but never intercept
-  // /studio/:key: the server redirect from / must reach the authenticated Studio page.
-  if (request.mode === "navigate" && !url.searchParams.has("__boot_ready") && url.pathname === "/") {
+  if (request.mode === "navigate" && !url.searchParams.has("__boot_ready") && (url.pathname === "/" || url.pathname.startsWith("/studio/"))) {
     event.respondWith((async () => {
       const shell = await caches.match("/boot.html");
       if (!shell) return fetch(request);
