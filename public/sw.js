@@ -1,5 +1,5 @@
-const CACHE_NAME = "bob-lost-studio-pwa-v75";
-const APP_SHELL = ["/manifest.webmanifest", "/icon.svg", "/scene-editor.html", "/boot.html", "/pwa-update.js"];
+const CACHE_NAME = "bob-lost-studio-pwa-v76";
+const APP_SHELL = ["/manifest.webmanifest", "/icon.svg", "/scene-editor.html", "/pwa-update.js"];
 
 self.addEventListener("message", event => {
   if (event.data && event.data.type === "SKIP_WAITING") self.skipWaiting();
@@ -30,36 +30,19 @@ self.addEventListener("fetch", event => {
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== self.location.origin || url.pathname.startsWith("/ws/")) return;
 
-  // Only the PWA root gets the startup shell. Never intercept /studio/:key,
-  // otherwise the boot page loops instead of reaching the authenticated dashboard.
-  if (request.mode === "navigate" && !url.searchParams.has("__boot_ready") && url.pathname === "/") {
-    event.respondWith((async () => {
-      const shell = await caches.match("/boot.html");
-      if (!shell) return fetch(request);
-      return new Response(await shell.text(), {status:200,headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store"}});
-    })());
+  // Every page navigation goes to Express. The server alone decides whether
+  // to open the user's room, show welcome, or request authentication.
+  if (request.mode === "navigate") {
+    event.respondWith(fetch(request));
     return;
   }
 
-  if (request.mode === "navigate") {
+  if (APP_SHELL.includes(url.pathname)) {
     event.respondWith(
       fetch(request).then(response => {
-        const privatePage = url.pathname === "/" || url.pathname === "/welcome" || url.pathname === "/admin/users" || url.pathname === "/admin/support" || url.pathname === "/support" || url.pathname.startsWith("/studio/");
-        if (response.ok && !privatePage) caches.open(CACHE_NAME).then(cache => cache.put(request, response.clone()));
+        if (response.ok) caches.open(CACHE_NAME).then(cache => cache.put(request, response.clone()));
         return response;
-      }).catch(async () => {
-        const privatePage = url.pathname === "/" || url.pathname === "/welcome" || url.pathname === "/admin/users" || url.pathname === "/admin/support" || url.pathname === "/support" || url.pathname.startsWith("/studio/");
-        if (privatePage) return Response.error();
-        return (await caches.match(request)) || (await caches.match(url.pathname)) || Response.error();
-      })
+      }).catch(() => caches.match(request))
     );
-    return;
-  }
-
-  if (["/manifest.webmanifest", "/icon.svg", "/scene-editor.html", "/pwa-update.js"].includes(url.pathname)) {
-    event.respondWith(fetch(request).then(response => {
-      if (response.ok) caches.open(CACHE_NAME).then(cache => cache.put(request, response.clone()));
-      return response;
-    }).catch(() => caches.match(request)));
   }
 });
