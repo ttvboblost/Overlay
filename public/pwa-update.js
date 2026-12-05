@@ -102,7 +102,7 @@
   });
 
   navigator.serviceWorker.addEventListener("controllerchange", () => {
-    if (!requested || reloading) return;
+    if (reloading) return;
     reloading = true;
     location.reload();
   });
