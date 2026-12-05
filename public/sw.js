@@ -1,4 +1,4 @@
-const CACHE_NAME = "bob-lost-studio-pwa-v73";
+const CACHE_NAME = "bob-lost-studio-pwa-v74";
 const APP_SHELL = ["/manifest.webmanifest", "/icon.svg", "/scene-editor.html", "/boot.html", "/pwa-update.js"];
 
 self.addEventListener("message", event => {
@@ -13,6 +13,7 @@ self.addEventListener("install", event => {
       if (!response.ok) throw new Error("Falha ao atualizar " + url);
       await cache.put(url, response);
     }));
+    await self.skipWaiting();
   })());
 });
 
@@ -28,15 +29,6 @@ self.addEventListener("fetch", event => {
   const request = event.request;
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== self.location.origin || url.pathname.startsWith("/ws/")) return;
-
-  if (request.mode === "navigate" && !url.searchParams.has("__boot_ready") && url.pathname === "/") {
-    event.respondWith((async () => {
-      const shell = await caches.match("/boot.html");
-      if (!shell) return fetch(request);
-      return new Response(await shell.text(), {status:200,headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store"}});
-    })());
-    return;
-  }
 
   if (request.mode === "navigate") {
     event.respondWith(
