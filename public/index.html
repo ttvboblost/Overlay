@@ -1736,9 +1736,7 @@ body.deck-chat-fullscreen #chatDeckView .studio-mixer-tools{grid-template-column
        if(window.__studioRenderChatSourceButtons)window.__studioRenderChatSourceButtons();
      };
      const saveConnection=async(body)=>connectionRequest("/api/connections",{method:"POST",body:JSON.stringify(body)});
-     let savedChatConnection=null,savedClipConnection=null;
      let activeChatUrl="";
-     const connectionChatStatus=connectionPanel.querySelector("#externalChatStatus"),clipStatus=connectionPanel.querySelector("#clipConnectionStatus");
      const loadConnections=async()=>{try{
        const data=await connectionRequest("/api/connections");
        savedChatConnection=(data.connections||[]).find(item=>item.kind==="chat")||null;
