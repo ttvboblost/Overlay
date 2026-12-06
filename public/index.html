@@ -1634,49 +1634,49 @@ body.deck-chat-fullscreen #chatDeckView .studio-mixer-tools{grid-template-column
       // deixou de existir no painel quando as conexões foram movidas para a aba Conexões.
       const controls=document.createElement("div");
       controls.className="studio-chat-toolbar";
-      controls.innerHTML='<button type="button" class="secondary" data-chat-action="streamlabs">Upstream Dock</button><a class="secondary" data-chat-action="earena" href="https://earenasocial.app/?chat=8e5d5009-8908-483e-900e-85f067e85545" target="_blank" rel="noopener noreferrer">eArena Social</a><button type="button" class="secondary" data-chat-action="edit">Editar link</button><button type="button" class="secondary" data-chat-action="reload">Recarregar chat</button><button type="button" class="secondary" data-chat-action="open">Abrir em nova aba</button>';
       const paneHeading=mainChatPane.querySelector("h2");
       if(paneHeading)paneHeading.insertAdjacentElement("afterend",controls);
       else mainChatPane.prepend(controls);
-
-      const streamlabsFrame=mainChatPane.querySelector("#streamlabsChatFrame");
-      const eArenaBrowserSourceUrl="https://earenasocial.app/?chat=8e5d5009-8908-483e-900e-85f067e85545";
-      let activeChatSource="streamlabs";
-      const switchChatSource=source=>{
-        activeChatSource=source;
-        if(streamlabsFrame)streamlabsFrame.style.setProperty("display","block","important");
-        controls.querySelectorAll("[data-chat-action='streamlabs'],[data-chat-action='earena']").forEach(button=>{
-          const active=button.dataset.chatAction===source;
-          button.classList.toggle("active",active);
-          button.setAttribute("aria-pressed",String(active));
+      const chatFrame=mainChatPane.querySelector("#streamlabsChatFrame");
+      let activeChatUrl="";
+      const renderChatSourceButtons=()=>{
+        controls.innerHTML="";
+        (window.__studioChatLinks||[]).forEach((entry,index)=>{
+          const button=document.createElement("button");
+          button.type="button";button.className="secondary";
+          button.dataset.chatIndex=String(index);
+          let host="Fonte "+(index+1);
+          try{host=new URL(entry.url).hostname.replace(/^www\\./,"");}catch{}
+          button.textContent=entry.label||host;
+          if(entry.url===activeChatUrl)button.classList.add("active");
+          button.setAttribute("aria-pressed",String(entry.url===activeChatUrl));
+          controls.appendChild(button);
         });
-        const hint=mainChatPane.querySelector(".studio-chat-hint");
-        if(hint)hint.textContent=source==="earena"?"eArena Social abre em uma nova aba do navegador.":"Visualização do Upstream Dock dentro do BOB LOST STUDIO.";
+        const edit=document.createElement("button");edit.type="button";edit.className="secondary";edit.dataset.chatAction="edit";edit.textContent="Gerenciar links";controls.appendChild(edit);
+        const reload=document.createElement("button");reload.type="button";reload.className="secondary";reload.dataset.chatAction="reload";reload.textContent="Recarregar";controls.appendChild(reload);
       };
-      const openBrowserSource=()=>{
+      const selectChatSource=(url)=>{
+        activeChatUrl=url||"";
+        if(chatFrame){chatFrame.style.setProperty("display","block","important");chatFrame.src=activeChatUrl||"about:blank";chatFrame.title="Fonte de chat • Web Source";}
+        renderChatSourceButtons();
         const hint=mainChatPane.querySelector(".studio-chat-hint");
-        if(hint)hint.textContent="Abrindo eArena Social em uma nova aba do navegador.";
-        window.open(eArenaBrowserSourceUrl,"_blank","noopener,noreferrer");
+        if(hint)hint.textContent=activeChatUrl?"Fonte carregada dentro do CHAT como Web Source. Se o site bloquear incorporação, ele poderá aparecer em branco.":"Adicione links na aba Conexões para carregar uma Web Source aqui.";
       };
       controls.addEventListener("click",event=>{
-        const action=event.target.closest("[data-chat-action]")?.dataset.chatAction;
-        if(action==="streamlabs")switchChatSource("streamlabs");
-        if(action==="earena")switchChatSource("earena");
-        if(action==="edit"){navigateDashboard("links");document.getElementById("externalChatUrl")?.focus();}
-        if(action==="reload"){
-          if(activeChatSource==="earena")openBrowserSource();
-          else if(streamlabsFrame?.src)streamlabsFrame.src=streamlabsFrame.src;
-        }
-        if(action==="open"){
-          if(activeChatSource==="earena")openBrowserSource();
-          else {const value=mainChatPane.querySelector("input")?.value||streamlabsFrame?.src;if(value)window.open(value,"_blank","noopener,noreferrer");}
-        }
+        const button=event.target.closest("button");
+        if(!button)return;
+        if(button.dataset.chatIndex!==undefined){
+          const entry=(window.__studioChatLinks||[])[Number(button.dataset.chatIndex)];
+          if(entry)selectChatSource(entry.url);
+        }else if(button.dataset.chatAction==="edit"){navigateDashboard("links");document.getElementById("externalChatUrl")?.focus();}
+        else if(button.dataset.chatAction==="reload"&&chatFrame&&activeChatUrl){chatFrame.src=activeChatUrl;}
       });
-      switchChatSource("streamlabs");
       const chatHint=document.createElement("p");
       chatHint.className="studio-chat-hint";
-      chatHint.textContent="Acompanhe aqui as mensagens do Upstream. O Dock é somente para leitura; a moderação continua com sua equipe.";
+      chatHint.textContent="Adicione links na aba Conexões para carregar uma Web Source aqui.";
       mainChatPane.appendChild(chatHint);
+      window.__studioSelectChatSource=selectChatSource;
+      window.__studioRenderChatSourceButtons=renderChatSourceButtons;
     }
     const audioSummary=document.createElement("section");
     audioSummary.className="panel studio-audio-summary";
@@ -1696,20 +1696,87 @@ body.deck-chat-fullscreen #chatDeckView .studio-mixer-tools{grid-template-column
     
      const linkHelp=scenePanel.querySelector("p.small");if(linkHelp)pages.links.appendChild(linkHelp);
      const connectionPanel=document.createElement("section");connectionPanel.className="panel";
-     connectionPanel.innerHTML='<h2>Conexões</h2><p class="small">Configure apenas os serviços que deseja usar nesta conta. O chat será exibido dentro do painel Deck + Chat. O OBS/Streamlabs continua usando o próprio chat diretamente, sem passar por aqui.</p><div style="display:grid;gap:16px;margin-top:14px"><section class="panel" style="margin:0"><h3>Chat externo • dentro do Studio</h3><p class="small">Cole o link Dock do Upstream. O painel abre dentro do CHAT do Studio para você acompanhar as mensagens. Links antigos terminados em /dock são ajustados automaticamente para o formato atual.</p><form id="externalChatForm" style="display:grid;gap:9px"><label>Link do chat<input id="externalChatUrl" type="url" maxlength="2048" placeholder="https://..." required></label><div class="row"><button type="submit" id="saveExternalChat">Salvar e conectar chat</button><button type="button" class="secondary" id="clearExternalChat">Desconectar</button></div><p class="small" id="externalChatStatus" aria-live="polite"></p></form></section><section class="panel" style="margin:0"><h3>API de clips</h3><p class="small">Informe a URL da sua API. Se deixar vazio, será usado o Bob Lost Clips padrão.</p><form id="clipConnectionForm" style="display:grid;gap:9px"><label>URL da API (opcional)<input id="clipApiEndpoint" type="url" maxlength="2048" placeholder="Vazio = Bob Lost Clips padrão"></label><div class="row"><button type="submit" id="saveClipConnection">Salvar URL da API</button><button type="button" class="secondary" id="clearClipConnection">Usar padrão</button></div><p class="small" id="clipConnectionStatus" aria-live="polite"></p></form></section></div>';
+     connectionPanel.innerHTML='<h2>Conexões</h2><p class="small">Cadastre várias fontes de chat. Cada link será carregado como Web Source dentro da aba CHAT, sem abrir o navegador externo.</p><div style="display:grid;gap:16px;margin-top:14px"><section class="panel" style="margin:0"><h3>Fontes de chat • Web Sources</h3><p class="small">Adicione um link por vez. As fontes ficam salvas nesta conta e aparecem como seletores dentro do CHAT AO VIVO.</p><form id="externalChatForm" style="display:grid;gap:9px"><label>Link da Web Source<input id="externalChatUrl" type="url" maxlength="2048" placeholder="https://..." required></label><div class="row"><button type="submit" id="saveExternalChat">Adicionar link</button><button type="button" class="secondary" id="clearExternalChat">Remover todos</button></div><div id="externalChatList" style="display:grid;gap:7px"></div><p class="small" id="externalChatStatus" aria-live="polite"></p></form></section><section class="panel" style="margin:0"><h3>API de clips</h3><p class="small">Informe a URL da sua API. Se deixar vazio, será usado o Bob Lost Clips padrão.</p><form id="clipConnectionForm" style="display:grid;gap:9px"><label>URL da API (opcional)<input id="clipApiEndpoint" type="url" maxlength="2048" placeholder="Vazio = Bob Lost Clips padrão"></label><div class="row"><button type="submit" id="saveClipConnection">Salvar URL da API</button><button type="button" class="secondary" id="clearClipConnection">Usar padrão</button></div><p class="small" id="clipConnectionStatus" aria-live="polite"></p></form></section></div>';
      pages.links.appendChild(connectionPanel);
      const connectionRequest=async(url,options={})=>{const response=await fetch(url,{credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json",...(options.headers||{})},...options});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.message||data.error||"Falha na conexão");return data;};
      let savedChatConnection=null,savedClipConnection=null;
      const connectionChatStatus=connectionPanel.querySelector("#externalChatStatus"),clipStatus=connectionPanel.querySelector("#clipConnectionStatus");
-     const normalizeExternalChatUrl=url=>{try{const parsed=new URL(url);if(parsed.hostname==="studio.upstream.so"){const parts=parsed.pathname.split("/").filter(Boolean);if(parts[0]==="chat"){if(parts.length===3&&parts[1]!=="dock"&&parts[1]!=="overlay"&&(parts[2]==="dock"||parts[2]==="overlay")){const token=parts[1];parts[1]=parts[2];parts[2]=token;}else if(parts.length===2&&parts[1]!=="dock"&&parts[1]!=="overlay"){parts.splice(1,0,"dock");}if(parts[1]==="overlay")parts[1]="dock";parsed.pathname="/"+parts.join("/");}}}catch(error){}return url;};
-     const applyExternalChat=url=>{url=normalizeExternalChatUrl(url||"");const frame=document.getElementById("streamlabsChatFrame");if(frame){frame.src=url||"about:blank";frame.title="Upstream • Chat Dock";frame.dataset.externalChatConfigured=url?"true":"false";}const status=document.getElementById("chatDeckStatus");if(status)status.textContent=url?"Upstream Dock conectado: mensagens em visualização.":"Nenhum Upstream Dock configurado. Adicione o link em Conexões.";const hint=document.querySelector(".studio-chat-hint");if(hint)hint.textContent=url?"Painel Dock do Upstream carregado dentro do Studio.":"Cole o link Dock do Upstream em Conexões para visualizar o chat.";};
+     const normalizeExternalChatUrl=url=>{try{const parsed=new URL(String(url||"").trim());return parsed.protocol==="https:"?parsed.href:"";}catch(error){return "";}};
+     let savedChatLinks=[];
+     const chatListHost=connectionPanel.querySelector("#externalChatList");
+     const chatFrame=document.getElementById("streamlabsChatFrame");
+     const applyExternalChat=url=>{
+       const selected=normalizeExternalChatUrl(url||"");
+       if(chatFrame){chatFrame.src=selected||"about:blank";chatFrame.title="Fonte de chat • Web Source";chatFrame.dataset.externalChatConfigured=selected?"true":"false";}
+       if(window.__studioSelectChatSource)window.__studioSelectChatSource(selected);
+       const status=document.getElementById("chatDeckStatus");
+       if(status)status.textContent=selected?"Web Source carregada no CHAT.":"Nenhuma Web Source selecionada.";
+     };
+     const persistChatLinks=async()=>{
+       const endpoint=JSON.stringify(savedChatLinks);
+       const result=await saveConnection({id:savedChatConnection?.id||"",kind:"chat",label:"Fontes de chat",endpoint,publicValue:"",notes:"Lista de links carregados como Web Sources no CHAT do Studio."});
+       savedChatConnection=result.connection||{id:savedChatConnection?.id,kind:"chat",endpoint};
+     };
+     const renderSavedChatLinks=()=>{
+       window.__studioChatLinks=savedChatLinks;
+       if(chatListHost){
+         chatListHost.innerHTML="";
+         if(!savedChatLinks.length){const empty=document.createElement("p");empty.className="small";empty.textContent="Nenhum link cadastrado.";chatListHost.appendChild(empty);}
+         savedChatLinks.forEach((entry,index)=>{
+           const row=document.createElement("div");row.style.cssText="display:flex;align-items:center;gap:7px;padding:8px;border:1px solid var(--line);border-radius:9px;min-width:0";
+           const pick=document.createElement("button");pick.type="button";pick.className="secondary";pick.style.cssText="flex:1;min-width:0;text-align:left;overflow-wrap:anywhere";
+           let host="Fonte "+(index+1);try{host=new URL(entry.url).hostname.replace(/^www\\./,"");}catch{}
+           pick.textContent=(entry.label||host)+" • "+entry.url;pick.title=entry.url;
+           pick.addEventListener("click",()=>applyExternalChat(entry.url));
+           const remove=document.createElement("button");remove.type="button";remove.className="danger";remove.textContent="Excluir";remove.style.flex="0 0 auto";
+           remove.addEventListener("click",async()=>{const previous=[...savedChatLinks];savedChatLinks=savedChatLinks.filter((_,i)=>i!==index);try{await persistChatLinks();renderSavedChatLinks();if(activeChatUrl===entry.url)applyExternalChat(savedChatLinks[0]?.url||"");connectionChatStatus.textContent="Link removido.";}catch(error){savedChatLinks=previous;renderSavedChatLinks();connectionChatStatus.textContent="Falha ao remover: "+error.message;}});
+           row.append(pick,remove);chatListHost.appendChild(row);
+         });
+       }
+       if(window.__studioRenderChatSourceButtons)window.__studioRenderChatSourceButtons();
+     };
      const saveConnection=async(body)=>connectionRequest("/api/connections",{method:"POST",body:JSON.stringify(body)});
-     const loadConnections=async()=>{try{const data=await connectionRequest("/api/connections");savedChatConnection=(data.connections||[]).find(item=>item.kind==="chat")||null;savedClipConnection=(data.connections||[]).find(item=>item.kind==="clips")||null;
-       if(savedChatConnection){const savedEndpoint=normalizeExternalChatUrl(savedChatConnection.endpoint||"");connectionPanel.querySelector("#externalChatUrl").value=savedEndpoint;applyExternalChat(savedEndpoint);connectionChatStatus.textContent="Chat salvo nesta conta.";}else{applyExternalChat("");connectionChatStatus.textContent="Nenhum chat externo conectado.";}
-       if(savedClipConnection){connectionPanel.querySelector("#clipApiEndpoint").value=savedClipConnection.endpoint||"";}
+     let savedChatConnection=null,savedClipConnection=null;
+     let activeChatUrl="";
+     const connectionChatStatus=connectionPanel.querySelector("#externalChatStatus"),clipStatus=connectionPanel.querySelector("#clipConnectionStatus");
+     const loadConnections=async()=>{try{
+       const data=await connectionRequest("/api/connections");
+       savedChatConnection=(data.connections||[]).find(item=>item.kind==="chat")||null;
+       savedClipConnection=(data.connections||[]).find(item=>item.kind==="clips")||null;
+       if(savedChatConnection){
+         const raw=savedChatConnection.endpoint||"";
+         try{const parsed=JSON.parse(raw);if(Array.isArray(parsed))savedChatLinks=parsed.map(item=>typeof item==="string"?{url:normalizeExternalChatUrl(item)}:{url:normalizeExternalChatUrl(item.url),label:String(item.label||"")}).filter(item=>item.url);}
+         catch{const legacy=normalizeExternalChatUrl(raw);savedChatLinks=legacy?[{url:legacy,label:""}]:[];}
+       }else savedChatLinks=[];
+       renderSavedChatLinks();
+       connectionChatStatus.textContent=savedChatLinks.length?savedChatLinks.length+" link(s) salvos nesta conta.":"Nenhuma Web Source cadastrada.";
+       activeChatUrl=savedChatLinks[0]?.url||"";
+       applyExternalChat(activeChatUrl);
+       if(savedClipConnection)connectionPanel.querySelector("#clipApiEndpoint").value=savedClipConnection.endpoint||"";
      }catch(error){connectionChatStatus.textContent="Não foi possível carregar as conexões: "+error.message;clipStatus.textContent=error.message;}};
-     connectionPanel.querySelector("#externalChatForm").addEventListener("submit",async event=>{event.preventDefault();const button=connectionPanel.querySelector("#saveExternalChat"),endpoint=normalizeExternalChatUrl(connectionPanel.querySelector("#externalChatUrl").value.trim());connectionPanel.querySelector("#externalChatUrl").value=endpoint;if(!/^https:\/\//i.test(endpoint)){connectionChatStatus.textContent="Use um endereço HTTPS válido.";return;}button.disabled=true;connectionChatStatus.textContent="Salvando e conectando…";try{const result=await saveConnection({id:savedChatConnection?.id||"",kind:"chat",label:"Chat externo",endpoint,publicValue:"",notes:"Chat externo exibido dentro do Studio."});savedChatConnection=result.connection||{id:savedChatConnection?.id,kind:"chat",endpoint};applyExternalChat(endpoint);connectionChatStatus.textContent="Chat salvo e carregado no painel Deck + Chat.";}catch(error){connectionChatStatus.textContent="Falha ao salvar: "+error.message;}finally{button.disabled=false;}});
-     connectionPanel.querySelector("#clearExternalChat").addEventListener("click",async()=>{const button=connectionPanel.querySelector("#clearExternalChat");button.disabled=true;try{if(savedChatConnection?.id)await connectionRequest("/api/connections/"+encodeURIComponent(savedChatConnection.id),{method:"DELETE"});savedChatConnection=null;connectionPanel.querySelector("#externalChatUrl").value="";applyExternalChat("");connectionChatStatus.textContent="Chat externo desconectado desta conta.";}catch(error){connectionChatStatus.textContent=error.message;}finally{button.disabled=false;}});
+     connectionPanel.querySelector("#externalChatForm").addEventListener("submit",async event=>{
+       event.preventDefault();
+       const input=connectionPanel.querySelector("#externalChatUrl"),button=connectionPanel.querySelector("#saveExternalChat");
+       const endpoint=normalizeExternalChatUrl(input.value.trim());
+       if(!endpoint){connectionChatStatus.textContent="Informe um link HTTPS válido.";return;}
+       if(savedChatLinks.some(item=>item.url===endpoint)){connectionChatStatus.textContent="Esse link já está cadastrado.";return;}
+       if(savedChatLinks.length>=20){connectionChatStatus.textContent="Limite de 20 fontes de chat.";return;}
+       const previous=[...savedChatLinks];savedChatLinks.push({url:endpoint,label:""});
+       button.disabled=true;connectionChatStatus.textContent="Salvando fonte…";
+       try{await persistChatLinks();input.value="";renderSavedChatLinks();activeChatUrl=endpoint;applyExternalChat(endpoint);connectionChatStatus.textContent=savedChatLinks.length+" link(s) salvos. Fonte carregada no CHAT.";}
+       catch(error){savedChatLinks=previous;renderSavedChatLinks();connectionChatStatus.textContent="Falha ao salvar: "+error.message;}
+       finally{button.disabled=false;}
+     });
+     connectionPanel.querySelector("#clearExternalChat").addEventListener("click",async()=>{
+       const button=connectionPanel.querySelector("#clearExternalChat");button.disabled=true;
+       const previous=[...savedChatLinks];
+       try{
+         if(savedChatConnection?.id)await connectionRequest("/api/connections/"+encodeURIComponent(savedChatConnection.id),{method:"DELETE"});
+         savedChatConnection=null;savedChatLinks=[];activeChatUrl="";renderSavedChatLinks();applyExternalChat("");
+         connectionChatStatus.textContent="Todas as fontes foram removidas desta conta.";
+       }catch(error){savedChatLinks=previous;renderSavedChatLinks();connectionChatStatus.textContent=error.message;}
+       finally{button.disabled=false;}
+     });
      connectionPanel.querySelector("#clipConnectionForm").addEventListener("submit",async event=>{event.preventDefault();const button=connectionPanel.querySelector("#saveClipConnection"),endpoint=connectionPanel.querySelector("#clipApiEndpoint").value.trim();button.disabled=true;clipStatus.textContent="Salvando URL da API…";try{if(endpoint&&!/^https:\/\//i.test(endpoint))throw new Error("Use uma URL HTTPS válida.");const result=await saveConnection({id:savedClipConnection?.id||"",kind:"clips",label:"API de clips",endpoint,publicValue:"",clearSecret:true,notes:"Endpoint personalizado de clips."});savedClipConnection=result.connection||{id:savedClipConnection?.id,kind:"clips",endpoint};clipStatus.textContent=endpoint?"URL da API salva nesta conta.":"Bob Lost Clips padrão ativado."; }catch(error){clipStatus.textContent="Falha ao salvar: "+error.message;}finally{button.disabled=false;}});
      connectionPanel.querySelector("#clearClipConnection").addEventListener("click",async()=>{const button=connectionPanel.querySelector("#clearClipConnection");button.disabled=true;try{if(savedClipConnection?.id)await connectionRequest("/api/connections/"+encodeURIComponent(savedClipConnection.id),{method:"DELETE"});savedClipConnection=null;connectionPanel.querySelector("#clipApiEndpoint").value="";clipStatus.textContent="Bob Lost Clips padrão ativado."; }catch(error){clipStatus.textContent=error.message;}finally{button.disabled=false;}});
      loadConnections();
