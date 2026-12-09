@@ -1795,7 +1795,7 @@ body.deck-chat-fullscreen #chatDeckView .studio-mixer-tools{grid-template-column
       if(layers.length){send();renderStudio();}
       return layers.length;
     };
-    chatFrame.src=unifiedChatUrl;
+    chatFrame.src="https://www.twitch.tv/popout/ttv_boblost_/chat?popout";
     const chatScene=getChatScene();
     const chatLayerCount=updateChatScene(unifiedChatUrl);
     chatStatus.textContent="Twitch #ttv_boblost_ + YouTube @ttv_boblost • mensagens na mesma caixa"+(chatScene?(chatLayerCount?" • saída da cena Chat sincronizada.":" • camada da cena Chat pronta para configurar."):"");
