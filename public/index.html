@@ -551,6 +551,25 @@ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:last-child{display:none!i
 body.deck-chat-fullscreen #chatDeckView #chatDeckButtons{grid-column:1;grid-row:1;min-height:0;height:100%;align-content:start;overflow-y:auto}
 body.deck-chat-fullscreen #chatDeckView .audio-control{display:flex!important;grid-column:2;grid-row:1;flex-direction:column;min-width:0;min-height:0;height:100%;margin:0;overflow-y:auto;gap:7px}
 body.deck-chat-fullscreen #chatDeckView .audio-control .audio-call-mode,body.deck-chat-fullscreen #chatDeckView .audio-control .small{display:block!important}
+/* Correção final: o topo é inserido antes dos painéis; selecionar pelos nomes reais, não por first/last-child. */
+body.deck-chat-fullscreen #chatDeckView{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;grid-template-rows:32px minmax(0,1fr)!important;grid-auto-flow:row!important;gap:8px!important}
+body.deck-chat-fullscreen #chatDeckView>.studio-workspace-topbar{grid-column:1/-1!important;grid-row:1!important}
+body.deck-chat-fullscreen #chatDeckView .studio-main-chat-pane,
+body.deck-chat-fullscreen #chatDeckView .studio-preview-pane,
+body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane{display:none!important}
+body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:not(.studio-main-chat-pane):not(.studio-preview-pane):not(.studio-mixer-pane){display:contents!important}
+body.deck-chat-fullscreen #chatDeckView .chatdeck-pane:not(.studio-main-chat-pane):not(.studio-preview-pane):not(.studio-mixer-pane)>h2{display:none!important}
+body.deck-chat-fullscreen #chatDeckView #chatDeckButtons{display:grid!important;grid-column:1!important;grid-row:2!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;align-content:start!important;align-self:stretch!important;width:100%!important;height:100%!important;min-height:0!important;overflow-y:auto!important}
+body.deck-chat-fullscreen #chatDeckView .audio-control{display:flex!important;grid-column:2!important;grid-row:2!important;flex-direction:column!important;align-self:stretch!important;width:100%!important;height:100%!important;min-width:0!important;min-height:0!important;margin:0!important;overflow-y:auto!important;gap:7px!important}
+body.deck-chat-fullscreen #chatDeckView .audio-control h3,
+body.deck-chat-fullscreen #chatDeckView .audio-control .audio-call-mode,
+body.deck-chat-fullscreen #chatDeckView .audio-control .audio-device,
+body.deck-chat-fullscreen #chatDeckView .audio-control label,
+body.deck-chat-fullscreen #chatDeckView .audio-control p,
+body.deck-chat-fullscreen #chatDeckView .audio-control .audio-actions,
+body.deck-chat-fullscreen #chatDeckView .audio-control .audio-meter{display:block!important;flex:0 0 auto!important}
+body.deck-chat-fullscreen #chatDeckView .audio-control .audio-actions{display:grid!important}
+body.deck-chat-fullscreen #chatDeckView .audio-control .chatdeck-note{display:block!important}
 </style>
 <style id="studioStartupStyles">
 #studioStartupScreen{position:fixed;inset:0;z-index:2147483646;display:grid;place-items:center;padding:24px;background:radial-gradient(ellipse at 50% 38%,#142b48 0%,#090d16 58%,#05080e 100%);color:#f3f6fc;text-align:center}
