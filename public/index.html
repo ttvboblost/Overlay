@@ -2164,5 +2164,47 @@ body.deck-chat-fullscreen #chatDeckView #studioMixerPane #studioMixerControlPane
  }catch(error){console.warn("[AUTH UI]",error);}
 })();
 </script>
+
+<style id="studio-mixer-emergency-fix">
+/* FIX DIRETO: manter Deck, prévia e Mixer; esconder apenas o chat */
+body.deck-chat-fullscreen #chatDeckView{
+ display:flex!important;flex-direction:column!important;align-items:stretch!important;
+ gap:5px!important;padding:5px!important;overflow:hidden!important;
+ height:100dvh!important;max-height:100dvh!important;min-height:0!important;
+}
+body.deck-chat-fullscreen #chatDeckView>.studio-workspace-topbar{
+ display:flex!important;flex:0 0 28px!important;min-height:28px!important;
+}
+body.deck-chat-fullscreen #chatDeckView>.studio-main-chat-pane{display:none!important}
+body.deck-chat-fullscreen #chatDeckView>.chatdeck-pane:not(.studio-main-chat-pane):not(.studio-preview-pane):not(#studioMixerPane){
+ display:flex!important;flex:0 0 24dvh!important;min-height:90px!important;
+ flex-direction:column!important;overflow:auto!important;
+}
+body.deck-chat-fullscreen #chatDeckView>.studio-preview-pane{
+ display:flex!important;flex:0 0 22dvh!important;min-height:90px!important;
+ flex-direction:column!important;overflow:hidden!important;
+}
+body.deck-chat-fullscreen #chatDeckView>#studioMixerPane{
+ display:flex!important;visibility:visible!important;opacity:1!important;
+ flex:1 1 0!important;min-height:150px!important;height:auto!important;
+ width:100%!important;position:relative!important;inset:auto!important;
+ flex-direction:column!important;overflow:auto!important;
+}
+body.deck-chat-fullscreen #chatDeckView>#studioMixerPane>#studioMixerTools{
+ display:flex!important;visibility:visible!important;opacity:1!important;
+ flex:1 1 auto!important;min-height:0!important;width:100%!important;
+ flex-direction:column!important;overflow:auto!important;
+}
+body.deck-chat-fullscreen #chatDeckView #studioMixerControlPanel{
+ display:grid!important;visibility:visible!important;opacity:1!important;
+ flex:1 1 auto!important;min-height:0!important;width:100%!important;
+ grid-template-columns:minmax(0,1fr)!important;align-content:start!important;
+ overflow:auto!important;
+}
+body.deck-chat-fullscreen #chatDeckView #studioMixerControlPanel .mixer-connection-actions{
+ display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;
+}
+</style>
+
 </body>
 </html>
