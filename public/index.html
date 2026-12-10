@@ -732,6 +732,19 @@ body.deck-chat-fullscreen #studioMixerPane #studioMixerControlPanel .mixer-conne
 @media(max-width:700px),(orientation:portrait){
  body.deck-chat-fullscreen #studioMixerPane{grid-column:1!important;grid-row:4!important;min-height:180px!important;height:auto!important}
 }
+
+/* REATIVAR APENAS O MIXER ORIGINAL NA ABA DECK/CHAT */
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane{
+ display:flex!important;
+ visibility:visible!important;
+ opacity:1!important;
+}
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane #studioMixerTools,
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane #studioMixerControlPanel{
+ display:flex!important;
+ visibility:visible!important;
+ opacity:1!important;
+}
 </style>
 </head>
 <body>
