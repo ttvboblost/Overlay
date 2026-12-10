@@ -584,20 +584,29 @@ body.deck-chat-fullscreen #chatDeckView .studio-mixer-tools{display:grid!importa
 @media(max-width:700px),(orientation:portrait){
  body.deck-chat-fullscreen #chatDeckView{
   grid-template-columns:minmax(0,1fr)!important;
-  grid-template-rows:32px minmax(210px,42dvh) minmax(190px,34dvh) minmax(210px,38dvh)!important;
+  grid-template-rows:25px minmax(0,.85fr) minmax(0,.85fr) minmax(0,1.3fr)!important;
   grid-auto-flow:row!important;
-  height:100dvh!important;max-height:100dvh!important;overflow-y:auto!important;
-  gap:6px!important;padding:5px!important
+  height:100dvh!important;max-height:100dvh!important;min-height:0!important;
+  overflow:hidden!important;gap:4px!important;padding:4px!important
  }
  body.deck-chat-fullscreen #chatDeckView>.studio-workspace-topbar{grid-column:1!important;grid-row:1!important}
  body.deck-chat-fullscreen #chatDeckView>.chatdeck-pane:not(.studio-main-chat-pane):not(.studio-preview-pane):not(.studio-mixer-pane){
-  grid-column:1!important;grid-row:2!important;min-height:210px!important
+  display:flex!important;grid-column:1!important;grid-row:2!important;min-height:0!important;overflow:hidden!important
  }
- body.deck-chat-fullscreen #chatDeckView .studio-preview-pane{grid-column:1!important;grid-row:3!important;min-height:190px!important}
- body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane{grid-column:1!important;grid-row:4!important;min-height:210px!important}
- body.deck-chat-fullscreen #chatDeckView #chatDeckButtons{grid-template-columns:repeat(2,minmax(0,1fr))!important}
- body.deck-chat-fullscreen #chatDeckView .studio-preview-card{min-height:0!important}
- body.deck-chat-fullscreen #chatDeckView .studio-mixer-tools{min-height:0!important}
+ body.deck-chat-fullscreen #chatDeckView .studio-preview-pane{
+  display:flex!important;grid-column:1!important;grid-row:3!important;min-height:0!important;overflow:hidden!important
+ }
+ body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane{
+  display:flex!important;grid-column:1!important;grid-row:4!important;min-height:0!important;overflow:hidden!important
+ }
+ body.deck-chat-fullscreen #chatDeckView .chatdeck-pane{min-width:0!important}
+ body.deck-chat-fullscreen #chatDeckView #chatDeckButtons{grid-template-columns:repeat(2,minmax(0,1fr))!important;min-height:0!important;overflow:auto!important}
+ body.deck-chat-fullscreen #chatDeckView .studio-preview-card{display:flex!important;min-height:0!important;flex:1 1 auto!important}
+ body.deck-chat-fullscreen #chatDeckView .studio-live-preview{min-height:0!important}
+ body.deck-chat-fullscreen #chatDeckView .studio-mixer-tools{display:grid!important;grid-template-columns:minmax(0,1fr)!important;min-height:0!important;height:100%!important;flex:1 1 auto!important;overflow:auto!important}
+ body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .deck-mic-control{min-height:0!important;height:100%!important;overflow:auto!important;gap:4px!important;padding:5px!important}
+ body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .mixer-connection-actions{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:4px!important}
+ body.deck-chat-fullscreen #chatDeckView .studio-mixer-pane .mixer-connection-actions button{min-width:0!important;min-height:32px!important;padding:5px 3px!important;font-size:9px!important}
 }
 </style>
 <style id="studioStartupStyles">
