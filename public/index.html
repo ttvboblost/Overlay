@@ -1824,6 +1824,11 @@ body.deck-chat-fullscreen #chatDeckView #studioMixerPane #studioMixerControlPane
 
     if(deckChatControlPane)deckChatControlPane.querySelector("h2").textContent="STREAM DECK";
     chatDeckView.prepend(workspaceTopbar);chatDeckView.append(studioPreviewPane,studioMixerPane);
+    // Mantém os comandos do microfone ligados diretamente aos botões após mover o Mixer de lugar.
+    const micStartButton=document.getElementById("micStart"),micRefreshButton=document.getElementById("refreshMicDevices"),micMuteButton=document.getElementById("micMute");
+    if(micStartButton){micStartButton.onclick=null;micStartButton.addEventListener("click",startStudioMicrophone);}
+    if(micRefreshButton){micRefreshButton.onclick=null;micRefreshButton.addEventListener("click",()=>refreshMicrophoneDevices(true));}
+    if(micMuteButton){micMuteButton.onclick=null;micMuteButton.addEventListener("click",toggleStudioMute);}
 
     if(mainChatPane){
       mainChatPane.classList.add("studio-main-chat-pane");
@@ -1976,10 +1981,7 @@ body.deck-chat-fullscreen #chatDeckView #studioMixerPane #studioMixerControlPane
     const chatScene=getChatScene();
     const chatLayerCount=updateChatScene(unifiedChatUrl);
     chatStatus.textContent="Twitch #ttv_boblost_ + YouTube @ttv_boblost • mensagens na mesma caixa"+(chatScene?(chatLayerCount?" • saída da cena Chat sincronizada.":" • camada da cena Chat pronta para configurar."):"");
-    document.getElementById("micStart").onclick=startStudioMicrophone;
-    document.getElementById("refreshMicDevices").onclick=async()=>{await refreshMicrophoneDevices(true);};
     document.getElementById("micDevice").onchange=()=>{if(micStream)stopStudioMicrophone("Entrada alterada. Inicie a ligação novamente para usar este microfone.");};document.getElementById("micEchoCancellation")?.addEventListener("change",()=>{if(micStream)stopStudioMicrophone("Anti-eco alterado. Inicie a ligação novamente para aplicar.");});navigator.mediaDevices?.addEventListener?.("devicechange",refreshMicrophoneDevices);
-    document.getElementById("micMute").onclick=toggleStudioMute;
     document.getElementById("openChatDeck").onclick=()=>navigateDashboard(chatDeckView.classList.contains("active")?"overview":"deck");
     document.getElementById("uploadAsset").onclick = uploadAsset;
     document.getElementById("refreshAssets").onclick = refreshAssets;
