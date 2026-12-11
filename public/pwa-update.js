@@ -1,8 +1,22 @@
 (() => {
   if (!("serviceWorker" in navigator) || location.protocol !== "https:" || /^\/(output|audio)\//.test(location.pathname)) return;
 
+  const BUILD_VERSION = "20261211-2";
   let registration = null;
   let updateInProgress = false;
+
+  const reloadOnceForThisBuild = () => {
+    try {
+      if (sessionStorage.getItem("bobStudioReloadedBuild") === BUILD_VERSION) return;
+      sessionStorage.setItem("bobStudioReloadedBuild", BUILD_VERSION);
+    } catch (_) {}
+    location.reload();
+  };
+
+  // When a new worker activates, reload the open Studio automatically.
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (navigator.serviceWorker.controller) reloadOnceForThisBuild();
+  });
 
   const makeButton = () => {
     let button = document.getElementById("pwaCheckUpdate");
@@ -21,27 +35,12 @@
         if (registration) await registration.update();
         const worker = registration?.waiting || registration?.installing;
         if (!worker) {
-          button.textContent = "APP ATUALIZADO";
-          setTimeout(() => {
-            button.textContent = "ATUALIZAR APP";
-            button.disabled = false;
-            updateInProgress = false;
-          }, 2200);
+          button.textContent = "RECARREGANDO…";
+          location.reload();
           return;
         }
         button.textContent = "INSTALANDO…";
-        const reloadAfterActivation = () => {
-          if (navigator.serviceWorker.controller) location.reload();
-        };
-        navigator.serviceWorker.addEventListener("controllerchange", reloadAfterActivation, { once: true });
         worker.postMessage({ type: "SKIP_WAITING" });
-        setTimeout(() => {
-          if (button.isConnected) {
-            button.textContent = "ATUALIZAR APP";
-            button.disabled = false;
-            updateInProgress = false;
-          }
-        }, 15000);
       } catch (error) {
         console.warn("PWA update:", error);
         button.textContent = "TENTAR NOVAMENTE";
@@ -61,6 +60,7 @@
         updateViaCache: "none"
       });
       await registration.update().catch(() => {});
+      if (registration.waiting) registration.waiting.postMessage({ type: "SKIP_WAITING" });
     } catch (error) {
       console.warn("PWA registration:", error);
     }
