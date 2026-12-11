@@ -1,68 +1,58 @@
 (() => {
   if (!("serviceWorker" in navigator) || location.protocol !== "https:" || /^\/(output|audio)\//.test(location.pathname)) return;
 
-  const BUILD_VERSION = "20261211-2";
+  const BUILD_VERSION = "20261211-3";
   let registration = null;
-  let updateInProgress = false;
+  let reloading = false;
 
-  const reloadOnceForThisBuild = () => {
-    try {
-      if (sessionStorage.getItem("bobStudioReloadedBuild") === BUILD_VERSION) return;
-      sessionStorage.setItem("bobStudioReloadedBuild", BUILD_VERSION);
-    } catch (_) {}
+  const activateWaitingWorker = () => {
+    const waiting = registration?.waiting;
+    if (waiting) waiting.postMessage({ type: "SKIP_WAITING" });
+  };
+
+  const reloadForController = () => {
+    if (reloading) return;
+    reloading = true;
     location.reload();
   };
 
-  // When a new worker activates, reload the open Studio automatically.
-  navigator.serviceWorker.addEventListener("controllerchange", () => {
-    if (navigator.serviceWorker.controller) reloadOnceForThisBuild();
-  });
+  navigator.serviceWorker.addEventListener("controllerchange", reloadForController);
 
-  const makeButton = () => {
-    let button = document.getElementById("pwaCheckUpdate");
-    if (button) return button;
-    button = document.createElement("button");
-    button.id = "pwaCheckUpdate";
-    button.type = "button";
-    button.textContent = "ATUALIZAR APP";
-    button.style.cssText = "position:fixed;z-index:999990;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));padding:10px 13px;border:1px solid #46d7e8;border-radius:999px;background:#14243a;color:#fff;font:700 11px system-ui;box-shadow:0 5px 20px #0008";
-    button.addEventListener("click", async () => {
-      if (updateInProgress) return;
-      updateInProgress = true;
-      button.disabled = true;
-      button.textContent = "VERIFICANDO…";
-      try {
-        if (registration) await registration.update();
-        const worker = registration?.waiting || registration?.installing;
-        if (!worker) {
-          button.textContent = "RECARREGANDO…";
-          location.reload();
-          return;
-        }
-        button.textContent = "INSTALANDO…";
-        worker.postMessage({ type: "SKIP_WAITING" });
-      } catch (error) {
-        console.warn("PWA update:", error);
-        button.textContent = "TENTAR NOVAMENTE";
-        button.disabled = false;
-        updateInProgress = false;
-      }
-    });
-    document.body.appendChild(button);
-    return button;
+  const checkForUpdate = async () => {
+    if (!registration) return;
+    try {
+      await registration.update();
+      activateWaitingWorker();
+    } catch (error) {
+      console.warn("PWA update check:", error);
+    }
   };
 
   window.addEventListener("load", async () => {
-    makeButton();
     try {
-      registration = await navigator.serviceWorker.register("/sw.js", {
+      registration = await navigator.serviceWorker.register("/sw.js?build=20261211-3", {
         scope: "/",
         updateViaCache: "none"
       });
-      await registration.update().catch(() => {});
-      if (registration.waiting) registration.waiting.postMessage({ type: "SKIP_WAITING" });
+      registration.addEventListener("updatefound", () => {
+        const installing = registration.installing;
+        if (!installing) return;
+        installing.addEventListener("statechange", () => {
+          if (installing.state === "installed" && navigator.serviceWorker.controller) {
+            installing.postMessage({ type: "SKIP_WAITING" });
+          }
+        });
+      });
+      await checkForUpdate();
+      activateWaitingWorker();
     } catch (error) {
       console.warn("PWA registration:", error);
     }
+  });
+
+  window.addEventListener("focus", checkForUpdate);
+  window.addEventListener("pageshow", checkForUpdate);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") checkForUpdate();
   });
 })();
