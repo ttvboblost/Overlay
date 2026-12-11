@@ -1,4 +1,4 @@
-const CACHE_NAME = "bob-lost-studio-pwa-v81";
+const CACHE_NAME = "bob-lost-studio-pwa-v82";
 const APP_SHELL = ["/manifest.webmanifest", "/icon.svg", "/scene-editor.html", "/pwa-update.js"];
 
 self.addEventListener("message", event => {
@@ -13,7 +13,8 @@ self.addEventListener("install", event => {
       if (!response.ok) throw new Error("Falha ao atualizar " + url);
       await cache.put(url, response);
     }));
-    await self.skipWaiting();
+    // Do not activate automatically: keep the update pending until the user
+    // presses the visible ATUALIZAR button in the Studio.
   })());
 });
 
@@ -30,8 +31,6 @@ self.addEventListener("fetch", event => {
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== self.location.origin || url.pathname.startsWith("/ws/")) return;
 
-  // Every page navigation goes to Express. The server alone decides whether
-  // to open the user's room, show welcome, or request authentication.
   if (request.mode === "navigate") {
     event.respondWith(fetch(request));
     return;
