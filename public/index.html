@@ -2287,6 +2287,10 @@ body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control .audio-m
  body.deck-chat-fullscreen #chatDeckView>.chatdeck-pane>h2{font-size:10px!important;margin-bottom:4px!important}
  body.deck-chat-fullscreen #chatDeckView .chatdeck-key{min-height:38px!important;font-size:9px!important}
 }
+
+/* Correção definitiva: o painel de chat não pode ser reexibido pela regra genérica .chatdeck-pane. */
+body.deck-chat-fullscreen #chatDeckView>.studio-main-chat-pane{display:none!important;visibility:hidden!important;}
+body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:none!important;visibility:hidden!important;}
 </style>
 </body>
 </html>
