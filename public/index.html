@@ -746,6 +746,43 @@ body.deck-chat-fullscreen #chatDeckView #studioMixerPane #studioMixerControlPane
  opacity:1!important;
 }
 </style>
+
+<style id="deck-chat-landscape-three-panels">
+/* Horizontal: keep Deck, preview and Mixer visible together on narrow phones. */
+@media (orientation:landscape){
+ body.deck-chat-fullscreen #chatDeckView{
+  position:fixed!important;inset:0!important;
+  display:grid!important;
+  grid-template-columns:minmax(0,26fr) minmax(0,34fr) minmax(0,40fr)!important;
+  grid-template-rows:28px minmax(0,1fr)!important;
+  grid-template-areas:"top top top" "deck preview mixer"!important;
+  gap:4px!important;padding:4px!important;
+  width:100vw!important;height:100dvh!important;max-height:100dvh!important;
+  min-height:0!important;overflow:hidden!important;
+ }
+ body.deck-chat-fullscreen #chatDeckView>.studio-workspace-topbar{grid-area:top!important;min-height:0!important;height:28px!important;max-height:28px!important}
+ body.deck-chat-fullscreen #chatDeckView>.chatdeck-pane{display:flex!important;position:relative!important;grid-row:2!important;min-width:0!important;min-height:0!important;width:auto!important;height:auto!important;max-width:none!important;max-height:none!important;overflow:hidden!important;flex-direction:column!important}
+ body.deck-chat-fullscreen #chatDeckView>.chatdeck-pane:not(.studio-main-chat-pane):not(.studio-preview-pane):not(#studioMixerPane){grid-area:deck!important}
+ body.deck-chat-fullscreen #chatDeckView>.studio-preview-pane{display:flex!important;grid-area:preview!important}
+ body.deck-chat-fullscreen #chatDeckView>#studioMixerPane{display:flex!important;grid-area:mixer!important;visibility:visible!important;opacity:1!important;min-width:0!important;min-height:0!important}
+ body.deck-chat-fullscreen #chatDeckView>.studio-main-chat-pane{display:none!important;visibility:hidden!important}
+ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:none!important;visibility:hidden!important}
+ body.deck-chat-fullscreen #chatDeckView #chatDeckButtons{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;align-content:start!important;flex:1 1 auto!important;min-width:0!important;min-height:0!important;overflow:auto!important}
+ body.deck-chat-fullscreen #chatDeckView .studio-preview-card{display:flex!important;flex:1 1 auto!important;min-width:0!important;min-height:0!important;max-height:none!important;overflow:hidden!important}
+ body.deck-chat-fullscreen #chatDeckView #studioLivePreview{display:block!important;flex:1 1 auto!important;min-width:0!important;min-height:0!important;width:100%!important;height:100%!important;max-height:none!important;aspect-ratio:auto!important}
+ body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control{display:flex!important;flex:1 1 auto!important;min-width:0!important;min-height:0!important;max-height:none!important;overflow:auto!important}
+}
+@media (orientation:landscape) and (max-height:520px){
+ body.deck-chat-fullscreen #chatDeckView{grid-template-rows:25px minmax(0,1fr)!important;gap:3px!important;padding:3px!important}
+ body.deck-chat-fullscreen #chatDeckView>.studio-workspace-topbar{height:25px!important;min-height:25px!important;max-height:25px!important}
+ body.deck-chat-fullscreen #chatDeckView>.chatdeck-pane{padding:4px!important}
+ body.deck-chat-fullscreen #chatDeckView>.chatdeck-pane>h2{font-size:9px!important;line-height:1.1!important;margin:0 0 3px!important}
+ body.deck-chat-fullscreen #chatDeckView #chatDeckButtons{gap:3px!important}
+ body.deck-chat-fullscreen #chatDeckView .chatdeck-key{min-height:32px!important;padding:3px 2px!important;font-size:8px!important}
+ body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control{padding:5px!important;gap:4px!important}
+}
+</style>
+
 </head>
 <body>
 <div id="studioStartupScreen" role="status" aria-live="polite">
