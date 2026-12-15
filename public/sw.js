@@ -37,12 +37,7 @@ self.addEventListener("fetch", event => {
       if (!cachedSplash) return fetch(request);
       let timer;
       const fallback = new Promise(resolve => {
-        timer = setTimeout(async () => {
-          const splashUrl = new URL("/startup.html", self.location.origin);
-          splashUrl.searchParams.set("returnTo", url.pathname + url.search);
-          const splash = await fetch(splashUrl).catch(() => null);
-          resolve(splash || cachedSplash);
-        }, 1800);
+        timer = setTimeout(() => resolve(cachedSplash), 1800);
       });
       try {
         const response = await Promise.race([fetch(request), fallback]);
@@ -50,9 +45,7 @@ self.addEventListener("fetch", event => {
         return response;
       } catch (error) {
         clearTimeout(timer);
-        const splashUrl = new URL("/startup.html", self.location.origin);
-        splashUrl.searchParams.set("returnTo", url.pathname + url.search);
-        return fetch(splashUrl).catch(() => cachedSplash);
+        return cachedSplash;
       }
     })());
     return;
