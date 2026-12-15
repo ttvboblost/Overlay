@@ -1095,16 +1095,6 @@
      window.BobLostStudioConnectClips=startClipsAuthorization;
      connectionPanel.querySelector("#connectClipsTwitch").addEventListener("click",startClipsAuthorization);
      window.addEventListener("message",async event=>{
-       if(event.origin!=="https://boblostchats.lovable.app"||!pendingModCenterPlatformsNonce||event.source!==pendingModCenterPlatformsPopup)return;
-       const data=event.data;if(!data||data.nonce!==pendingModCenterPlatformsNonce)return;
-       if(data.type==="BOB_LOST_STUDIO_PLATFORMS_REJECTED"){pendingModCenterPlatformsNonce="";pendingModCenterPlatformsPopup=null;platformLoginStatus.textContent="Conexão das plataformas cancelada. Nenhuma autorização foi alterada.";return;}
-       if(data.type!=="BOB_LOST_STUDIO_PLATFORMS_CONNECTED")return;
-       const nonce=pendingModCenterPlatformsNonce;pendingModCenterPlatformsNonce="";pendingModCenterPlatformsPopup=null;
-       try{event.source?.postMessage({type:"BOB_LOST_STUDIO_PLATFORMS_ACK",nonce},event.origin);}catch{}
-       platformLoginStatus.textContent="Conexões Twitch / YouTube atualizadas. Sincronizando canais e chat…";
-       try{await loadConnections();platformLoginStatus.textContent="Twitch e YouTube atualizadas no MOD CENTER e sincronizadas com o Studio.";}catch(error){platformLoginStatus.textContent="As autorizações foram salvas, mas a sincronização falhou: "+error.message;}
-     });
-     window.addEventListener("message",async event=>{
        if(event.origin!=="https://bob-lost-clip.onrender.com"||!pendingClipsNonce||event.source!==pendingClipsPopup)return;
        const data=event.data;if(!data||data.nonce!==pendingClipsNonce)return;
        if(data.type==="BOB_LOST_CLIPS_INTEGRATION_REJECTED"){pendingClipsNonce="";pendingClipsPopup=null;platformLoginStatus.textContent="Autorização do CLIPS recusada. Nenhuma conexão foi alterada.";return;}
