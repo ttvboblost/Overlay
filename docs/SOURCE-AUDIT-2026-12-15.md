@@ -1,0 +1,115 @@
+# BOB LOST STUDIO — Source Audit (15 Dec 2026)
+
+This audit is based on the current GitHub default-branch source trees and the Studio reorganization branch. It records implemented behavior separately from ideas in the visual reference. No production deployment, database migration, OAuth change, or credential change was performed.
+
+## 1. Studio — ttvboblost/Overlay
+
+### Verified application shape
+- Node.js 20+, Express 4, WebSocket server; static PWA frontend is plain HTML/CSS/JavaScript in public/.
+- Main control interface: public/index.html (large single-file application).
+- Separate pages include login, welcome, support, chat, countdown, scene editor, boot and admin support.
+- Output is served from the same application and is intended to be a transparent browser source for Streamlabs Mobile.
+- Supabase Edge Function is used for room-state synchronization; the README describes per-room serialized persistence and a hashed room key.
+- Current server middleware protects main app and studio routes by reading a Studio session and validating it with the sync function. This conflicts with an older README paragraph claiming there is no login/token validation; reconcile documentation after the session contract is fully inspected.
+
+### Verified UI/runtime capabilities
+- Dashboard navigation and deck/chat fullscreen mode.
+- Scene and layer editor with touch/pointer dragging and resize handles.
+- Scene orientation support, image/GIF assets, text, external iframe widgets and countdown layers.
+- Native camera capture through getUserMedia, WebRTC signaling and camera layer composition.
+- Output renderer contains branches for countdown, text, camera, iframe and image layers.
+- Audio signaling/output and transition-audio handling are present in the main frontend.
+- PWA manifest, service worker and update-notice logic are present.
+- Main frontend still contains a Streamlabs chat iframe/configuration path, separate from MOD CENTER's message pipeline.
+
+### Known gaps requiring functional verification
+- README says output does not render camera layers, but current frontend contains camera output rendering and WebRTC output stream handling. Test /output/:key before treating camera output as complete.
+- Studio composition preview and output renderer are not the same thing as a broadcast player. Preserve scene-edit preview.
+- Verify camera continuity, audio transport, transparent output, GIF animation, iframe provider restrictions, portrait output and Streamlabs Mobile on physical Android devices.
+- Inspect event handlers and persistence paths before moving code out of the large HTML file.
+
+## 2. MOD CENTER — ttvboblost/boblostchats
+
+### Verified stack and structure
+- React 19, TanStack Start/Router, Vite 8, Tailwind CSS 4, Supabase/Lovable Cloud, TanStack Query and Vitest.
+- Authenticated route tree includes dashboard, chat, channels, moderation/live workspace, connections, settings and events.
+- Recursive Git tree returned a complete, non-truncated source tree; repository size metadata is unreliable.
+
+### Verified unified chat
+- src/components/mod-center/chat.tsx exports ChatPage.
+- Twitch messages arrive through Twitch IRC WebSocket; YouTube chat is polled through authenticated server functions.
+- Messages are merged, filtered and retained in a bounded in-memory view; Twitch message batches are persisted.
+- Sends can target Twitch, YouTube or both; platform-specific delete/moderation operations are available.
+- Chat uses workspace/channel data and authenticated server functions. It is not a standalone public widget and cannot safely be copied into Studio as client-only code.
+
+### Verified live player / preview
+- src/components/mod-center/moderation-workspace.tsx exports ModerationWorkspace.
+- It loads selected channels and live status via channelLiveOptions.
+- It creates the official Twitch player URL (including current browser hostname as required parent) or YouTube embed URL, then renders an iframe.
+- It can switch the displayed platform when both Twitch and YouTube channels are selected.
+- The same workspace renders ChatPage alongside the player.
+- This is a live-broadcast player, not a renderer for Studio's unsent/selected scene composition. Reuse it as the live-watch experience while Studio retains its scene-composition preview.
+
+### Integration constraints
+- MOD CENTER routes and server functions depend on their own authenticated Supabase/Lovable session and workspace/channel permissions.
+- A direct iframe or copied React component does not establish a trusted Studio identity. Integration needs an explicit server-side identity/authorization bridge or properly authenticated shared service contract.
+- Do not expose Supabase tokens or platform OAuth tokens to the Studio browser. Matching email addresses alone do not prove account ownership.
+
+## 3. BOB LOST CLIPS — ttvboblost/Api-Twitch-
+
+### Verified stack and API
+- TypeScript, Express, PostgreSQL, Express sessions and Twitch Helix/OAuth.
+- Twitch account tokens are encrypted with AES-256-GCM in the database.
+- API keys are user-specific; only hashes are stored.
+- API supports user login through Twitch OAuth, per-user keys, clip creation, clip history and individual clip lookup.
+- Integrations include Nightbot, StreamElements, Wizebot and a legacy endpoint.
+- POST /api/clips accepts an optional name and delay flag using a strict schema; result is asynchronous.
+- GET /api/clips/streamelements?key=... and related bot routes return plain text for chat integrations.
+- Project has its own PWA frontend in public/index.html, public/app.js and public/styles.css.
+
+### Visual-reference mismatch
+The PDF's proposed advanced editor (timeline/cropping, 16:9 and 9:16 editing, captions, facecam split and export queue) is not established by the API source audit. The inspected API is a Twitch clip creation/history platform. Verify the complete frontend and any media-processing backend before implementing or advertising those editor capabilities.
+
+## 4. Target product navigation
+1. STUDIO — scene composition, camera, overlays, transitions, audio, deck, output and Studio scene preview.
+2. CLIPS — existing Twitch clip creation, API-key integrations, history and details; advanced media editing only if verified and implemented.
+3. MOD CENTER — channels, live player, unified Twitch/YouTube chat, moderation, platform connections and preferences.
+4. CONFIGURAÇÕES — account, permissions, connections and app preferences, with each service retaining its current source of truth during the first integration phase.
+
+## 5. Integration design decisions
+
+### Chat
+- MOD CENTER remains the sole source of truth for unified Twitch/YouTube chat.
+- ChatPage is reusable inside MOD CENTER's own shell; it is not presently a published external SDK or public API.
+- Preferred safe route: expose a narrowly scoped server-side integration endpoint/service in MOD CENTER (or a dedicated shared backend) that authenticates a short-lived Studio session, resolves the linked MOD CENTER user/workspace, checks channel permissions, and brokers reads/sends/moderation. Studio must not receive platform access tokens.
+- If a secure identity bridge cannot be established without changing existing auth assumptions, keep the existing Studio chat integration temporarily rather than weakening authentication. Remove it only after parity and authorization tests pass.
+
+### Preview
+- Keep Studio's local scene composition preview.
+- Use MOD CENTER's ModerationWorkspace / official player behavior for live broadcast viewing.
+- Make the distinction explicit (e.g. modes Cena and Transmissão ao vivo); do not claim the live player displays local unsaved scene edits.
+
+### Clips
+- Keep existing CLIPS service, Twitch OAuth identity, API-key hashing, token encryption and user-isolated PostgreSQL data.
+- Studio's clip action must use an authenticated server-to-server request or a narrowly scoped user API key stored server-side. Never place a long-lived API key in browser JS, public overlays or logs.
+- Preserve current bot URLs and compatibility routes.
+
+## 6. Implementation and release gates
+- [x] Create isolated Studio feature branch.
+- [x] Record initial architecture foundation.
+- [x] Inspect source trees for all three repositories.
+- [x] Confirm MOD CENTER live-player implementation and distinguish it from Studio scene preview.
+- [x] Verify CLIPS API routes and current scope.
+- [ ] Complete per-feature Studio event-handler and persistence inventory.
+- [ ] Reconcile Studio README vs current session/camera implementation.
+- [ ] Define and test authenticated cross-product identity mapping.
+- [ ] Implement mobile-first shared shell in the feature branch.
+- [ ] Integrate chat via server-side authenticated boundary and parity tests.
+- [ ] Integrate live-player view without replacing scene preview.
+- [ ] Connect CLIPS through a server-side credential boundary.
+- [ ] Run build, lint, unit, integration and PWA checks for all projects.
+- [ ] Perform physical Android / Streamlabs Mobile acceptance testing.
+- [ ] Review diff, open PR, and deploy only after explicit production release approval.
+
+## Safety status
+No production code was deployed. No database or user records were modified. No credentials were read out or changed. No authentication system was weakened. This audit records unresolved gaps rather than presenting them as completed functionality.
