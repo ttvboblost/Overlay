@@ -65,8 +65,8 @@ test("Studio CSS is split into five ordered feature files", async () => {
     assert.equal(html.split('href="/' + name + '"').length - 1, 1, name + " must be referenced exactly once");
   }
   assert.equal(html.split('src="/studio-app.js"').length - 1, 1);
-  assert.doesNotMatch(html, /<style\\b/i);
-  assert.doesNotMatch(html, /studio-overrides\\.css|href="\\/studio\\.css"/);
+  assert.doesNotMatch(html, /<style\b/i);
+  assert.doesNotMatch(html, /studio-overrides\.css|href="\\/studio\.css"/);
   const css = await Promise.all(styles.map((name) => readFile(new URL(name, root), "utf8")));
   assert.ok(css[0].length > 80000, "base CSS should retain the full original foundation");
   assert.ok(css[1].length > 6000, "startup CSS should retain startup screen rules");
