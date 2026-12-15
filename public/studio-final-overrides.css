@@ -72,7 +72,7 @@
 /* Deck + Chat: Deck preservado, prévia reduzida, Mixer abaixo e chat unificado em coluna integral. */
 @media (orientation:landscape){
  body.deck-chat-fullscreen #chatDeckView{
-  grid-template-columns:minmax(0,26fr) minmax(0,24fr) minmax(0,50fr)!important;
+  grid-template-columns:minmax(0,22fr) minmax(0,23fr) minmax(0,55fr)!important;
   grid-template-rows:30px minmax(0,1fr)!important;
   grid-template-areas:"top top top" "deck monitor chat"!important;
  }
