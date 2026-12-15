@@ -51,7 +51,7 @@ export async function readStudioWorkspace(userId: string) {
 
 export async function addStudioChannel(userId: string, input: string, platform: 'twitch' | 'youtube', customName: string) {
   const parsed = parseChannelInput(input, platform);
-  let resolved: Record<string, string>;
+  let resolved: { platform: 'twitch' | 'youtube'; provider_id: string; login: string; display_name: string; avatar_url: string; channel_url: string };
   if (parsed.platform === 'twitch') {
     const result = await (await twitchRead(userId, `/users?login=${encodeURIComponent(parsed.value)}`)).json() as {
       data?: Array<{ id: string; login: string; display_name: string; profile_image_url?: string }>;
