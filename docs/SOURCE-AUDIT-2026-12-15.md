@@ -147,7 +147,7 @@ A first synchronous JavaScript core boundary was also introduced:
 - Each of the five new CSS files was compared with its corresponding original style block; all five matched exactly.
 - Tests exercise both normal storage and browsers where storage access throws.
 
-This is intentionally a small first extraction. The rest of the application remains inside its original closure until its shared state and event dependencies are mapped; no broad module split has been forced. The expanded core helper tests and the five-file CSS ordering test passed in GitHub Actions on code checkpoint `4c69ff70e0bb427852398bae707a2ef25e00fe5f`.
+This is intentionally a small first extraction. The rest of the application remains inside its original closure until its shared state and event dependencies are mapped; no broad module split has been forced. The expanded core helper tests, responsive landscape/portrait canvas geometry tests and five-file CSS ordering test passed in GitHub Actions on code checkpoint `c157c6ec6ca6998b9e30ac7d1508d37c400340c7`. The same run passed dependency audit, server syntax validation and Deno type-check.
 
 ## Safety status
 No production code was deployed. No database or user records were modified. No credentials were read out or changed. No authentication system was weakened. This audit records unresolved gaps rather than presenting them as completed functionality.
