@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, feature/multiuser-google-auth]
+    branches: [main, feature/multiuser-google-auth, integration/unified-studio-mod-center-clips]
 
 permissions:
   contents: read
