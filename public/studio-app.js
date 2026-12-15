@@ -1082,13 +1082,13 @@
        finally{button.disabled=false;}
      });
      connectionPanel.querySelector("#connectClipsTwitch").addEventListener("click",()=>{
-       const bytes=crypto.getRandomValues(new Uint8Array(24));pendingClipsNonce=btoa(Array.from(bytes,b=>String.fromCharCode(b)).join("")).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/g,"");
+       const bytes=crypto.getRandomValues(new Uint8Array(24));pendingClipsNonce=btoa(Array.from(bytes,b=>String.fromCharCode(b)).join("")).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");
        const target=new URL("https://bob-lost-clip.onrender.com/studio-authorize.html");target.search=new URLSearchParams({origin:location.origin,nonce:pendingClipsNonce}).toString();
        pendingClipsPopup=window.open(target.toString(),"bobLostClipsStudioAuthorize","popup,width=560,height=760");
        platformLoginStatus.textContent=pendingClipsPopup?"Conclua a autorização do Bob Lost Clips na janela segura.":"Permita pop-ups para autorizar o CLIPS.";
      });
      connectionPanel.querySelector("#connectModCenterPlatforms").addEventListener("click",()=>{
-       const bytes=crypto.getRandomValues(new Uint8Array(24));pendingModCenterPlatformsNonce=btoa(Array.from(bytes,b=>String.fromCharCode(b)).join("")).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/g,"");
+       const bytes=crypto.getRandomValues(new Uint8Array(24));pendingModCenterPlatformsNonce=btoa(Array.from(bytes,b=>String.fromCharCode(b)).join("")).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");
        const target=new URL("https://boblostchats.lovable.app/conexoes");target.search=new URLSearchParams({studioPlatforms:"1",origin:location.origin,nonce:pendingModCenterPlatformsNonce}).toString();
        pendingModCenterPlatformsPopup=window.open(target.toString(),"bobLostModCenterPlatformsOAuth","popup,width=560,height=760");
        platformLoginStatus.textContent=pendingModCenterPlatformsPopup?"Autorize Twitch e YouTube na janela segura do MOD CENTER.":"Permita pop-ups para abrir a autorização do MOD CENTER.";
