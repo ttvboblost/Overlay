@@ -1,0 +1,107 @@
+# BOB LOST STUDIO — Frontend Module Map and Integration Contract
+
+Date: 15 Dec 2026
+
+This document records the current runtime boundaries before deeper JavaScript extraction or cross-product integration. It distinguishes verified source behavior from the proposed integration contract.
+
+## 1. Studio runtime modes
+
+`public/studio-app.js` is one classic-script IIFE with three runtime modes selected from the path:
+- `studio`: authenticated control interface and local scene composition.
+- `output`: transparent scene renderer used as the Streamlabs browser source.
+- `audio`: dedicated audio receiver/output page.
+
+The script intentionally remains a classic script. The shared core is loaded synchronously before it so initialization order is unchanged.
+
+## 2. Extracted synchronous core
+
+`public/studio-core.js` now contains helpers that do not depend on the Studio closure:
+- safe localStorage read/write (including embedded-browser failure handling);
+- HTML escaping;
+- HTTPS and image-source validation;
+- animated-GIF source detection;
+- native countdown formatting.
+
+The IIFE exposes a frozen `window.BobLostStudioCore` namespace. The app reads those helpers once at startup. Unit tests cover ordinary and blocked storage, URL/image validation, escaping, GIF detection and countdown formatting.
+
+## 3. Remaining feature clusters and shared state
+
+All remaining features still execute inside the same application closure. This is deliberate: they share mutable state, WebSocket lifecycle and DOM nodes.
+
+| Cluster | Main state / functions | Shared dependencies |
+|---|---|---|
+| Runtime and output geometry | `mode`, `key`, `outputCanvas`, `fitOutputCanvas` | document, viewport, current scene |
+| Room state and synchronization | `state`, `ws`, `pendingSave`, `send`, `connect`, `refreshOutputState` | room key, session cookie, WebSocket, state sanitizer |
+| Audio input | `micStream`, `micAudioContext`, `startStudioMicrophone`, `stopStudioMicrophone`, `startMicPcmTransport` | mic gain, device permissions, WebSocket |
+| Audio output | `audioRxContext`, `audioRxSources`, `receivePcmAudioFrame`, `renderAudioOutput` | audio socket, playback scheduling, output mode |
+| Scene transitions | stinger buffers/URLs, `runStinger`, `switchSceneWithTransition` | shared settings, current scene, audio output |
+| Native camera | `nativeCameraStream`, `cameraPeer`, signaling handlers, `addNativeCameraLayer` | shared layer state, WebRTC signaling, output camera streams |
+| Scene composition | `renderStudioPreview`, `renderStudio`, `renderOutput` | scene/layer state, image cache, camera map, transitions |
+| Editor and assets | `selectedLayerId`, editor snapshot, `renderEditorStage`, `assetApi`, `uploadAsset` | scene/layer state, upload endpoints, asset list |
+| Deck and chat controls | `renderChatDeck`, `createLiveClip`, chat pane setup | current scene, scene deck, Studio session, CLIPS proxy |
+| Countdown | `getSceneCountdowns`, `controlSceneCountdown`, `updateNativeCountdowns` | persisted scene/layer state and current time |
+| Navigation/startup | `navigateDashboard`, editor open/cancel/reset functions, startup catch | DOM layout, mode, sync status |
+
+### Safe next extraction order
+
+1. Pure utilities (completed in `studio-core.js`).
+2. Stateless formatting/validation and pure data transforms with unit tests.
+3. Feature factories that receive an explicit dependency object (state, DOM references, network functions, render callbacks).
+4. Only then move audio, camera, editor and renderer into separate files.
+
+Do not split functions that close over `state`, `ws`, microphone streams, camera peers or DOM nodes into independent modules without an explicit dependency contract.
+
+## 4. Identity and storage boundaries
+
+### Studio
+- The browser receives a signed Studio session cookie; the server validates its HMAC, expiry and required claims.
+- Protected requests validate the session ID (`sid`) against the Studio Sync service.
+- The session carries a Google subject (`sub`), email, role and room key.
+- Studio connection records are scoped by the authenticated Studio account email in the sync function.
+- Connection secrets are encrypted by the Studio server with AES-256-GCM using a key derived from `SESSION_SECRET`. The browser sees masked status, not the stored ciphertext/plaintext credential.
+- The current CLIPS proxy uses the authenticated Studio session. A custom CLIPS endpoint is read from that user's Studio connection record; the default endpoint uses the server environment credential. No CLIPS API key is embedded in the app script.
+
+### MOD CENTER
+- Server functions require a Bearer JWT. The middleware validates claims; protected operations additionally call `authorizeUser`, which verifies the authenticated user, confirmed email, `is_authorized()` and (where needed) role.
+- Channel operations check ownership against the authenticated Supabase `user_id`.
+- Twitch and YouTube platform credentials are kept server-side; privileged Supabase admin client imports are server-only.
+- `ChatPage` is not a standalone client widget: it depends on authenticated server functions, user workspace/channel selection, channel ownership and platform connection state.
+- The current public external chat endpoint is read-only, protected by one global `EXTERNAL_CHAT_API_KEY`, and hardcodes the primary Twitch/YouTube channel IDs. It is not a multi-user chat API and does not support sending or moderation.
+
+## 5. Required cross-product integration contract
+
+A Studio/Mod Center link must be explicit and account-scoped. Do not infer a link from matching email addresses.
+
+Proposed flow:
+1. An authenticated MOD CENTER user starts pairing and receives a short-lived, single-use pairing code.
+2. The user completes pairing while authenticated in Studio.
+3. The MOD CENTER server consumes the code, binds the Studio account's immutable Google subject to the MOD CENTER Supabase `user_id`, and issues a revocable scoped integration credential.
+4. The Studio server stores that credential encrypted in the existing per-account Studio connection store. It is never returned to browser JavaScript.
+5. Studio server routes call MOD CENTER server endpoints for authorized channel lists, chat reads, sends and moderation. MOD CENTER validates the credential, resolves the linked `user_id`, checks channel ownership and scopes, and records audit events.
+6. Disconnect/revoke invalidates the credential on MOD CENTER and clears the Studio-side encrypted secret.
+
+The pairing/token registry and its RLS policies do not exist yet. Implementing them requires a reviewed schema migration and server endpoint changes in MOD CENTER. Do not substitute the global read-only external chat key, user email matching, a service-role key, or a browser-held platform token.
+
+## 6. Preview contract
+
+Keep two distinct views:
+- **Cena / prévia do Studio**: the local composition being edited or sent to the Studio output.
+- **Transmissão ao vivo**: the actual Twitch/YouTube broadcast player implemented in MOD CENTER's moderation workspace.
+
+The broadcast player must not replace the scene-composition preview. It can be reused as a live-watch panel once the authenticated account/channel bridge is in place.
+
+## 7. Release gates
+
+- [x] Externalize the main Studio script without changing its source contents.
+- [x] Split the five original CSS blocks into five ordered files; each extracted file matches its original style block exactly.
+- [x] Add and test a synchronous core utility module.
+- [x] Pass Studio Node tests, production dependency audit, server syntax check and Deno Edge Function type-check on the code checkpoint.
+- [ ] Continue feature-factory extraction with dependency tests.
+- [ ] Implement and test MOD CENTER pairing, token scope, revocation and RLS.
+- [ ] Integrate the unified chat and actual live player without replacing local scene preview.
+- [ ] Finish the CLIPS section while retaining existing bot/API compatibility.
+- [ ] Run complete CI for all three repositories.
+- [ ] Perform physical Android / Streamlabs Mobile acceptance tests.
+- [ ] Obtain explicit production release approval before merge/deploy.
+
+No production deploy or database/auth/credential changes were made during this checkpoint.
