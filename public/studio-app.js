@@ -1089,12 +1089,15 @@
      };
      window.BobLostStudioConnectClips=startClipsAuthorization;
      connectionPanel.querySelector("#connectClipsTwitch").addEventListener("click",startClipsAuthorization);
-     connectionPanel.querySelector("#connectModCenterPlatforms").addEventListener("click",()=>{
+     const startModCenterPlatformsAuthorization=()=>{
        const bytes=crypto.getRandomValues(new Uint8Array(24));pendingModCenterPlatformsNonce=btoa(Array.from(bytes,b=>String.fromCharCode(b)).join("")).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");
        const target=new URL("https://boblostchats.lovable.app/conexoes");target.search=new URLSearchParams({studioPlatforms:"1",origin:location.origin,nonce:pendingModCenterPlatformsNonce}).toString();
        pendingModCenterPlatformsPopup=window.open(target.toString(),"bobLostModCenterPlatformsOAuth","popup,width=560,height=760");
        platformLoginStatus.textContent=pendingModCenterPlatformsPopup?"Autorize Twitch e YouTube na janela segura do MOD CENTER.":"Permita pop-ups para abrir a autorização do MOD CENTER.";
-     });
+       return pendingModCenterPlatformsPopup;
+     };
+     window.BobLostStudioConnectModCenterPlatforms=startModCenterPlatformsAuthorization;
+     connectionPanel.querySelector("#connectModCenterPlatforms").addEventListener("click",startModCenterPlatformsAuthorization);
      const saveConnection=async(body)=>connectionRequest("/api/connections",{method:"POST",body:JSON.stringify(body)});
      window.addEventListener("message",async event=>{
        if(event.origin!=="https://boblostchats.lovable.app"||!pendingModCenterPlatformsNonce||event.source!==pendingModCenterPlatformsPopup)return;
