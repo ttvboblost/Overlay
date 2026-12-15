@@ -66,3 +66,17 @@ test("MOD CENTER opens a standalone consent page and supports explicit rejection
   assert.match(connections, /BOB_LOST_STUDIO_INTEGRATION_REJECTED/);
   assert.match(app, /Autorização recusada\. Nenhuma conexão foi alterada\./);
 });
+
+test("Studio renders the full MOD CENTER workspace locally instead of a cross-site iframe", async () => {
+  const center = await read("public/studio-mod-center.js");
+  const management = await read("public/studio-mod-center-management.js");
+  const app = await read("public/index.html");
+  assert.match(center, /module-dashboard modcenter-module/);
+  assert.doesNotMatch(center, /boblostchats\.lovable\.app\/moderacao/);
+  assert.doesNotMatch(center, /shell\.style\.display\s*=\s*["']none["']/);
+  assert.match(management, /data-mod-management-host/);
+  assert.match(management, /\/api\/mod-center\/channels\/add/);
+  assert.match(management, /\/api\/mod-center\/preferences/);
+  assert.match(management, /\/api\/mod-center\/profile/);
+  assert.match(app, /studio-mod-center-management\.js\?v=5/);
+});
