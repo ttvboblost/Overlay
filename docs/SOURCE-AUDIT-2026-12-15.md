@@ -113,5 +113,20 @@ The PDF's proposed advanced editor (timeline/cropping, 16:9 and 9:16 editing, ca
 - [ ] Perform physical Android / Streamlabs Mobile acceptance testing.
 - [ ] Review diff, open PR, and deploy only after explicit production release approval.
 
+
+## 7. Frontend extraction checkpoint
+
+The first structural extraction is now present on the feature branch:
+- `public/index.html` reduced from approximately 260.8 KB to 14.8 KB of document markup.
+- The main application script is now `public/studio-app.js` (approximately 136.1 KB), loaded at the original execution point.
+- The five original CSS blocks were consolidated into `public/studio.css` (base rules) and `public/studio-overrides.css` (the final override cascade).
+- A source comparison against the original `main` HTML confirmed the extracted application script is byte-for-byte identical after trimming the original surrounding tag whitespace. The five CSS blocks also match the extracted CSS contents in order.
+- The main app script contains 59 named functions. The largest dependency clusters are audio/microphone, scene/output rendering, chat/deck, camera/WebRTC, editor and asset management. These remain inside the original application closure for now; splitting them into independent runtime modules before mapping their shared state would risk breaking lexical dependencies.
+- The main Studio server currently exposes 35 Express route/middleware registrations, including Google OAuth/session validation, room state/assets, support, clip proxy, chat views/config, countdown, studio, output and audio routes.
+- The existing deck clip action calls only `POST /api/clip`; the server validates the Studio session, obtains the CLIPS credential server-side, enforces a 30-second per-account rate limit and one in-flight request per account, then proxies the configured bot endpoint. The browser does not receive the stored API key.
+
+### Validation note
+The first CI run failed in `npm test` because tests still expected the eArena chat setup and extracted-script markup in the old HTML location, and because the new reference assertions used over-escaped patterns. The test file was updated to read the extracted application file and use direct reference-count assertions. The GitHub connector's contents-API commit did not produce a new Actions run for the corrected head at the time of this audit; a successful full CI run is therefore still pending. Static checks performed during this session confirm the extracted script parses, its content matches the original, CSS content/order matches, the expected chat controls remain present, and all tested ownership/session guard expressions remain in the Edge Function source.
+
 ## Safety status
 No production code was deployed. No database or user records were modified. No credentials were read out or changed. No authentication system was weakened. This audit records unresolved gaps rather than presenting them as completed functionality.
