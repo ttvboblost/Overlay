@@ -128,10 +128,11 @@ No production deploy or database/auth/credential changes were made during this c
 
 The isolated Studio and MOD CENTER branches now contain the first secure integration slice:
 - MOD CENTER issues a per-user signed bearer credential with a 180-day lifetime, stores it encrypted in its existing `app_user_connections` vault, and supports rotation/revocation.
-- Pairing is initiated from Studio through an authenticated popup. MOD CENTER validates the exact Studio origin and a one-time nonce before handing the credential back. Studio encrypts it in its existing per-account connection store; it is not persisted in browser storage.
+- Pairing is initiated from Studio through an authenticated popup with exact origin, one-time nonce and acknowledgement; a manual-copy fallback handles Android browsers that sever the opener. Studio encrypts the credential in its existing per-account connection store; it is not persisted in browser storage.
 - Studio server proxies channels, message history, Twitch ingestion, YouTube polling, send, moderation, live status and remote revocation. The browser never calls the MOD CENTER API with the bearer credential.
 - The MOD CENTER service validates user/channel ownership on every request. Chat messages are persisted in the existing `chat_messages` table; there is no second chat database.
 - Studio's Deck + Chat surface now mounts the MOD CENTER chat module. A separate MOD CENTER page provides the actual broadcast player. The Studio scene-composition preview remains independent.
+- The Deck + Chat feed merges all configured Twitch and YouTube channels simultaneously and can send to Twitch, YouTube or both. The channel selector on the MOD CENTER page controls only which broadcast is shown in the live player.
 - Twitch messages enter the shared message table through anonymous IRC read plus authenticated server-side persistence; YouTube messages are polled and persisted through the existing encrypted YouTube vault.
 
 ### Validation completed
