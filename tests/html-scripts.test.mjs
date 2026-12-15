@@ -30,7 +30,7 @@ test("MOD CENTER is the single active chat surface in Studio", async () => {
   assert.match(source, /modCenterWorkspace\.mountChat\(mainChatPane\)/);
   assert.match(source, /modCenterWorkspace\.load\(\)/);
   assert.match(moduleSource, /CHAT UNIFICADO • MOD CENTER/);
-  assert.match(moduleSource, /streamlabsFrame\.src="about:blank"/);
+  assert.match(moduleSource, /oldFrame\.src="about:blank"/);
   assert.doesNotMatch(source, /data-chat-action="earena"/);
 });
 
