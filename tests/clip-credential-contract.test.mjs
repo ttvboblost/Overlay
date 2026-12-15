@@ -27,9 +27,11 @@ test("legacy CLIPS URL keys are masked and migrated to encrypted storage", async
   assert.match(getRoute, /parsed\.searchParams\.delete\("key"\)/);
   assert.match(getRoute, /secret_ciphertext/);
   assert.match(getRoute, /secretMasked/);
+  assert.match(getRoute, /catch\{endpoint=""\}/);
   assert.match(postRoute, /encryptConnectionSecret\(body\.secret\)/);
   assert.match(postRoute, /encryptConnectionSecret\(legacyKey\)/);
   assert.match(postRoute, /encryptConnectionSecret\(oldKey\)/);
+  assert.match(postRoute, /safeClipEndpoint\(parsed\.toString\(\)\)/);
 });
 
 test("Studio CLIPS settings send API keys only in the protected POST body", async () => {
