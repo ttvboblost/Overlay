@@ -15,6 +15,8 @@ test("MOD CENTER bridge keeps its bearer credential on the Studio server", async
   assert.match(server, /app\.post\("\/api\/mod-center\/revoke"/);
   assert.match(app, /kind:"mod-center"/);
   assert.match(app, /secret:data\.token/);
+  assert.match(app, /modCenterManualToken/);
+  assert.match(app, /event\.source\?\.postMessage/);
   assert.doesNotMatch(app, /localStorage\.setItem\([^\n]*data\.token/);
 });
 
