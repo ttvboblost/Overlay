@@ -25,7 +25,7 @@ test("MOD CENTER exposes its workspace inside the Studio runtime", () => {
 test("CLIPS exposes its full workspace inside Studio and uses same-origin management routes", () => {
   assert.match(clips, /createWorkspace/);
   for (const view of ["overview", "create", "integrations", "history", "account"]) {
-    assert.match(clips, new RegExp(`data-clips-view="${view}"`));
+    assert.match(clips, new RegExp(`data-clips-panel=\\\\?"${view}\\\\?"`));
   }
   assert.match(clips, /request\("\/api\/clip\/management"/);
   assert.match(clips, /request\("\/api\/clips\/history"/);
