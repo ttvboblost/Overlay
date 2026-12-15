@@ -11,6 +11,7 @@ Status: implementation branch only. No production deployment or production datab
 - Studio stores the credential only in its existing encrypted `studio_connections.secret_ciphertext` field. The Studio browser receives it only during the explicit popup hand-off and immediately posts it to the Studio server; it is not written to localStorage.
 - Re-authorizing rotates the single credential for that user. It expires after 180 days.
 - The user can revoke it from either product. Revocation deletes the vault record, invalidating all requests immediately.
+- The popup handshake allowlists both the production Studio origin and the dedicated staging origin; each popup must still present its exact origin and one-time nonce.
 - Twitch and YouTube platform OAuth can also be started from Studio through the dedicated `/conexoes?studioPlatforms=1` popup. The user can authorize each platform and return to Studio without opening the full MOD CENTER dashboard.
 
 ## Explicit pairing flow
