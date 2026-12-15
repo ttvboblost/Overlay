@@ -1081,12 +1081,14 @@
        }catch(error){if(deckChatChannelStatus)deckChatChannelStatus.textContent="Falha ao salvar: "+error.message;}
        finally{button.disabled=false;}
      });
-     connectionPanel.querySelector("#connectClipsTwitch").addEventListener("click",()=>{
+     const startClipsAuthorization=()=>{
        const bytes=crypto.getRandomValues(new Uint8Array(24));pendingClipsNonce=btoa(Array.from(bytes,b=>String.fromCharCode(b)).join("")).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");
        const target=new URL("https://bob-lost-clip.onrender.com/studio-authorize.html");target.search=new URLSearchParams({origin:location.origin,nonce:pendingClipsNonce}).toString();
        pendingClipsPopup=window.open(target.toString(),"bobLostClipsStudioAuthorize","popup,width=560,height=760");
        platformLoginStatus.textContent=pendingClipsPopup?"Conclua a autorização do Bob Lost Clips na janela segura.":"Permita pop-ups para autorizar o CLIPS.";
-     });
+     };
+     window.BobLostStudioConnectClips=startClipsAuthorization;
+     connectionPanel.querySelector("#connectClipsTwitch").addEventListener("click",startClipsAuthorization);
      connectionPanel.querySelector("#connectModCenterPlatforms").addEventListener("click",()=>{
        const bytes=crypto.getRandomValues(new Uint8Array(24));pendingModCenterPlatformsNonce=btoa(Array.from(bytes,b=>String.fromCharCode(b)).join("")).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");
        const target=new URL("https://boblostchats.lovable.app/conexoes");target.search=new URLSearchParams({studioPlatforms:"1",origin:location.origin,nonce:pendingModCenterPlatformsNonce}).toString();
@@ -1113,7 +1115,7 @@
        const button=connectionPanel.querySelector("#connectClipsTwitch");button.disabled=true;platformLoginStatus.textContent="Protegendo a credencial do CLIPS no servidor do Studio…";
        try{
          await saveConnection({id:savedClipConnection?.id||"",kind:"clips",label:"BOB LOST CLIPS",endpoint:"https://bob-lost-clip.onrender.com",publicValue:"studio-oauth",notes:"Credencial dedicada criada pela autorização segura do Bob Lost Clips.",secret:data.key});
-         await loadConnections();platformLoginStatus.textContent="Bob Lost Clips conectado ao Studio. A sessão e a conta Twitch do CLIPS permanecem ativas.";
+         await loadConnections();await clipsWorkspace?.refresh?.();platformLoginStatus.textContent="Bob Lost Clips conectado ao Studio. A sessão e a conta Twitch do CLIPS permanecem ativas.";
          try{event.source?.postMessage({type:"BOB_LOST_CLIPS_INTEGRATION_ACK",nonce},event.origin);}catch{}
        }catch(error){platformLoginStatus.textContent="Não foi possível salvar a conexão do CLIPS: "+error.message;}
        finally{button.disabled=false;}
