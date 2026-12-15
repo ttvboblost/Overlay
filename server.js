@@ -19,7 +19,7 @@ app.disable("x-powered-by");
 app.use(express.json({limit:"1mb"}));
 app.use((req,res,next)=>{res.setHeader("X-Content-Type-Options","nosniff");res.setHeader("Referrer-Policy","strict-origin-when-cross-origin");res.setHeader("Permissions-Policy","camera=(self), microphone=(self), geolocation=()");next();});
 app.use(async(req,res,next)=>{const ownerPages=["/admin.html","/admin-support.html"];const protectedPath=req.path==="/"||req.path==="/index.html"||req.path==="/admin/support"||req.path==="/support"||req.path==="/support.html"||req.path==="/welcome"||req.path==="/welcome.html"||ownerPages.includes(req.path)||/^\/studio\/[a-zA-Z0-9_-]{4,80}$/.test(req.path);if(!protectedPath)return next();const user=readStudioSession(req);if(!user)return res.redirect(302,"/login?next="+encodeURIComponent(req.originalUrl||"/"));try{const check=await callSyncFunction({action:"validate-session"},user.sid);if(check.valid!==true){res.clearCookie(GOOGLE_SESSION_COOKIE,{httpOnly:true,secure:true,sameSite:"lax",path:"/"});return res.redirect(302,"/login?next="+encodeURIComponent(req.originalUrl||"/"));}if(ownerPages.includes(req.path)&&check.role!=="owner")return res.status(404).type("text").send("Página não encontrada.");}catch(error){console.error("[AUTH] request validation failed:",error.message);return res.status(503).type("text").send("Não foi possível validar sua sessão. Tente novamente.");}if(req.path==="/index.html")return res.redirect(302,"/");if(req.path==="/support.html")return res.redirect(302,"/support");if(req.path==="/welcome.html")return res.redirect(302,"/welcome");if(req.path==="/admin-support.html")return res.redirect(302,"/admin/support");next();});
-app.use(express.static(PUBLIC_DIR,{etag:true,maxAge:"1h",index:false,setHeaders:(res,filePath)=>{if(filePath.endsWith("/sw.js")||filePath.endsWith("/pwa-update.js"))res.setHeader("Cache-Control","no-cache, no-store, must-revalidate");}}));
+app.use(express.static(PUBLIC_DIR,{etag:true,maxAge:"1h",index:false,setHeaders:(res,filePath)=>{if(/\.(?:html|js|css)$/.test(filePath)||filePath.endsWith("/sw.js")||filePath.endsWith("/pwa-update.js"))res.setHeader("Cache-Control","no-cache, must-revalidate");}}));
 app.get("/login",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"login.html")));
 app.get("/welcome",(req,res)=>{if(!readStudioSession(req))return res.redirect(302,"/login?next=/welcome");return res.sendFile(path.join(PUBLIC_DIR,"welcome.html"));});
 
@@ -150,9 +150,49 @@ app.post("/auth/logout",async(req,res)=>{
 
 
 app.post("/api/studio-sync",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});const payload=req.body&&typeof req.body==="object"?req.body:{};if(!["load","create-upload","list-assets","delete-asset"].includes(payload.action))return res.status(400).json({error:"invalid_action"});try{const data=await callSyncFunction({...payload,roomKey:String(payload.roomKey||"")},user.sid);return res.json(data);}catch(error){console.error("Studio sync proxy error:",error.message);return res.status(502).json({error:"sync_failed",message:"Falha ao acessar os arquivos do Studio."});}});
-app.get("/api/connections",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});try{const data=await callSyncFunction({action:"list-connections"},user.sid);const connections=(data.connections||[]).map(item=>{let secret="",secretInvalid=false;try{secret=decryptConnectionSecret(item.secret_ciphertext);}catch{secretInvalid=true;}const {secret_ciphertext,...safe}=item;return {...safe,secretConfigured:Boolean(secret)||secretInvalid,secretMasked:secret?"••••"+secret.slice(-4):secretInvalid?"Chave inválida":""};});return res.json({connections});}catch(error){console.error("[CONNECTIONS] list failed:",error.message);return res.status(502).json({error:"connections_unavailable"});}});
-app.post("/api/connections",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});const body=req.body&&typeof req.body==="object"?req.body:{};try{const payload={action:"save-connection",id:String(body.id||""),kind:String(body.kind||""),label:String(body.label||""),endpoint:String(body.endpoint||""),publicValue:String(body.publicValue||""),notes:String(body.notes||""),clearSecret:body.clearSecret===true};if(typeof body.secret==="string"&&body.secret.length)payload.secretCiphertext=encryptConnectionSecret(body.secret);const saved=await callSyncFunction(payload,user.sid);if(user.roomKey)publicChatConfigCache.delete(user.roomKey);return res.json(saved);}catch(error){console.error("[CONNECTIONS] save failed:",error.message);return res.status(400).json({error:"connection_save_failed",message:"Não foi possível salvar essa conexão."});}});
-app.post("/api/connections/:id/reveal",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});try{const data=await callSyncFunction({action:"get-connection",id:req.params.id},user.sid);return res.json({secret:decryptConnectionSecret(data.connection?.secret_ciphertext)});}catch(error){return res.status(404).json({error:"connection_not_found"});}});
+const MOD_CENTER_API_BASE="https://boblostchats.lovable.app/api/studio";
+const modCenterSendRate=new Map();
+async function getModCenterCredential(user){
+ const data=await callSyncFunction({action:"list-connections"},user.sid);
+ const connection=(data.connections||[]).find(item=>item.kind==="mod-center");
+ if(!connection?.secret_ciphertext)throw new Error("Conecte o MOD CENTER nas configurações do Studio.");
+ let token="";try{token=decryptConnectionSecret(connection.secret_ciphertext);}catch{throw new Error("A credencial do MOD CENTER está inválida. Reconecte a integração.");}
+ if(!/^bls_studio_[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}$/.test(token))throw new Error("A credencial do MOD CENTER está inválida. Reconecte a integração.");
+ return token;
+}
+async function callModCenterApi(user,path,method="GET",body){
+ const token=await getModCenterCredential(user);
+ const response=await fetch(MOD_CENTER_API_BASE+path,{method,headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json","Accept":"application/json"},signal:AbortSignal.timeout(15000),...(body===undefined?{}:{body:JSON.stringify(body)})});
+ const data=await response.json().catch(()=>({error:"invalid_upstream_response"}));
+ return {response,data};
+}
+async function modCenterProxy(req,res,path,method="GET",body){
+ res.set("Cache-Control","no-store");
+ const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});
+ try{
+  if(method==="POST"&&path==="/chat/send"){
+   const now=Date.now(),key=user.email||user.sub,previous=modCenterSendRate.get(key)||[];
+   const recent=previous.filter(time=>now-time<60_000);
+   if(recent.length>=12)return res.status(429).json({error:"rate_limited",message:"Aguarde antes de enviar novas mensagens."});
+   recent.push(now);modCenterSendRate.set(key,recent);
+  }
+  const {response,data}=await callModCenterApi(user,path,method,body);
+  if(!response.ok)return res.status(response.status>=400&&response.status<500?response.status:502).json({error:data.error||"mod_center_request_failed",message:typeof data.message==="string"?data.message:"O MOD CENTER não conseguiu concluir a solicitação."});
+  return res.status(200).json(data);
+ }catch(error){const message=error instanceof Error?error.message:"Falha ao acessar o MOD CENTER.";const status=message.includes("Conecte o MOD CENTER")||message.includes("credencial")?409:502;return res.status(status).json({error:"mod_center_unavailable",message});}
+}
+app.post("/api/mod-center/revoke",(req,res)=>modCenterProxy(req,res,"/revoke","POST",{}));
+app.get("/api/mod-center/channels",(req,res)=>modCenterProxy(req,res,"/channels"));
+app.get("/api/mod-center/chat/messages",(req,res)=>{const channelId=String(req.query.channelId||"");const limit=Math.max(1,Math.min(100,Number(req.query.limit)||100));const since=String(req.query.since||"");if(!/^[0-9a-f-]{36}$/i.test(channelId))return res.status(400).json({error:"invalid_channel"});const query=new URLSearchParams({channelId,limit:String(limit)});if(since)query.set("since",since);return modCenterProxy(req,res,"/chat/messages?"+query.toString());});
+app.get("/api/mod-center/chat/poll",(req,res)=>{const channelId=String(req.query.channelId||"");const pageToken=String(req.query.pageToken||"");if(!/^[0-9a-f-]{36}$/i.test(channelId)||pageToken.length>4096)return res.status(400).json({error:"invalid_channel"});const query=new URLSearchParams({channelId});if(pageToken)query.set("pageToken",pageToken);return modCenterProxy(req,res,"/chat/poll?"+query.toString());});
+const modCenterIngestRate=new Map();
+app.post("/api/mod-center/chat/ingest",(req,res)=>{const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});const body=req.body&&typeof req.body==="object"?req.body:{};if(!/^[0-9a-f-]{36}$/i.test(String(body.channelId||""))||!Array.isArray(body.messages)||body.messages.length>100)return res.status(400).json({error:"invalid_messages"});const now=Date.now(),key=user.email||user.sub,previous=modCenterIngestRate.get(key)||[],recent=previous.filter(time=>now-time<60_000);if(recent.length>=60)return res.status(429).json({error:"rate_limited"});recent.push(now);modCenterIngestRate.set(key,recent);return modCenterProxy(req,res,"/chat/ingest","POST",{channelId:body.channelId,messages:body.messages});});
+app.post("/api/mod-center/chat/send",(req,res)=>{const body=req.body&&typeof req.body==="object"?req.body:{};if(!/^[0-9a-f-]{36}$/i.test(String(body.channelId||""))||typeof body.message!=="string"||!body.message.trim()||body.message.length>500)return res.status(400).json({error:"invalid_message"});return modCenterProxy(req,res,"/chat/send","POST",{channelId:body.channelId,message:body.message});});
+app.post("/api/mod-center/chat/delete",(req,res)=>{const body=req.body&&typeof req.body==="object"?req.body:{};if(!/^[0-9a-f-]{36}$/i.test(String(body.channelId||""))||typeof body.messageId!=="string"||!body.messageId.trim()||body.messageId.length>200)return res.status(400).json({error:"invalid_message"});return modCenterProxy(req,res,"/chat/delete","POST",{channelId:body.channelId,messageId:body.messageId});});
+app.get("/api/mod-center/live",(req,res)=>{const channelId=String(req.query.channelId||"");if(!/^[0-9a-f-]{36}$/i.test(channelId))return res.status(400).json({error:"invalid_channel"});return modCenterProxy(req,res,"/live?"+new URLSearchParams({channelId}).toString());});
+app.get("/api/connections",async(req,res)=>{const user=readStudioSession(req);res.set("Cache-Control","no-store");if(!user)return res.status(401).json({error:"authentication_required"});try{const data=await callSyncFunction({action:"list-connections"},user.sid);const connections=(data.connections||[]).map(item=>{let secret="",secretInvalid=false,endpoint=item.endpoint||"",legacyKey="";try{secret=decryptConnectionSecret(item.secret_ciphertext);}catch{secretInvalid=true;}if(item.kind==="clips"&&endpoint){try{const parsed=new URL(endpoint);legacyKey=parsed.searchParams.get("key")||"";parsed.searchParams.delete("key");endpoint=parsed.toString();}catch{endpoint="";}}const {secret_ciphertext,...safe}=item;const effectiveSecret=secret||legacyKey;return {...safe,endpoint,secretConfigured:Boolean(effectiveSecret)||secretInvalid,secretMasked:effectiveSecret?"••••"+effectiveSecret.slice(-4):secretInvalid?"Chave inválida":""};});return res.json({connections});}catch(error){console.error("[CONNECTIONS] list failed:",error.message);return res.status(502).json({error:"connections_unavailable"});}});
+app.post("/api/connections",async(req,res)=>{const user=readStudioSession(req);res.set("Cache-Control","no-store");if(!user)return res.status(401).json({error:"authentication_required"});const body=req.body&&typeof req.body==="object"?req.body:{};try{let endpoint=String(body.endpoint||""),legacyKey="";if(String(body.kind||"")==="clips"&&endpoint){let parsed;try{parsed=new URL(endpoint);}catch{return res.status(400).json({error:"invalid_clip_endpoint",message:"Use uma URL HTTPS válida."});}if(parsed.protocol!=="https:")return res.status(400).json({error:"invalid_clip_endpoint",message:"Use uma URL HTTPS válida."});try{safeClipEndpoint(parsed.toString());}catch{return res.status(400).json({error:"invalid_clip_endpoint",message:"O endereço da API de clips não é permitido."});}legacyKey=parsed.searchParams.get("key")||"";parsed.searchParams.delete("key");endpoint=parsed.toString();}const payload={action:"save-connection",id:String(body.id||""),kind:String(body.kind||""),label:String(body.label||""),endpoint,publicValue:String(body.publicValue||""),notes:String(body.notes||""),clearSecret:body.clearSecret===true};if(typeof body.secret==="string"&&body.secret.length)payload.secretCiphertext=encryptConnectionSecret(body.secret);else if(body.clearSecret!==true&&String(body.kind||"")==="clips"){if(legacyKey)payload.secretCiphertext=encryptConnectionSecret(legacyKey);else if(body.id){const current=await callSyncFunction({action:"list-connections"},user.sid);const existing=(current.connections||[]).find(item=>item.id===String(body.id)&&item.kind==="clips");if(existing?.endpoint&&!existing.secret_ciphertext){try{const oldUrl=new URL(existing.endpoint),oldKey=oldUrl.searchParams.get("key")||"";if(oldKey)payload.secretCiphertext=encryptConnectionSecret(oldKey);}catch{}}}}const saved=await callSyncFunction(payload,user.sid);if(user.roomKey)publicChatConfigCache.delete(user.roomKey);return res.json(saved);}catch(error){console.error("[CONNECTIONS] save failed:",error.message);return res.status(400).json({error:"connection_save_failed",message:"Não foi possível salvar essa conexão."});}});
+app.post("/api/connections/:id/reveal",async(req,res)=>{const user=readStudioSession(req);res.set("Cache-Control","no-store");if(!user)return res.status(401).json({error:"authentication_required"});try{const data=await callSyncFunction({action:"get-connection",id:req.params.id},user.sid);if(data.connection?.kind!=="clips")return res.status(403).json({error:"secret_reveal_not_allowed"});return res.json({secret:decryptConnectionSecret(data.connection?.secret_ciphertext)});}catch(error){return res.status(404).json({error:"connection_not_found"});}});
 app.delete("/api/connections/:id",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});try{const deleted=await callSyncFunction({action:"delete-connection",id:req.params.id},user.sid);if(user.roomKey)publicChatConfigCache.delete(user.roomKey);return res.json(deleted);}catch(error){return res.status(404).json({error:"connection_not_found"});}});
 app.get("/support",(req,res)=>{if(!readStudioSession(req))return res.redirect(302,"/login?next=/support");return res.sendFile(path.join(PUBLIC_DIR,"support.html"));});
 app.get("/admin/support",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.redirect(302,"/login?next=/admin/support");try{const access=await callSyncFunction({action:"validate-session"},user.sid);if(access.role!=="owner")return res.status(403).type("text").send("A Central de Suporte é exclusiva do proprietário.");return res.sendFile(path.join(PUBLIC_DIR,"admin-support.html"));}catch{return res.status(503).type("text").send("Não foi possível validar sua conta.");}});
@@ -168,11 +208,20 @@ const CLIP_API_BASE="https://bob-lost-clip.onrender.com/api/clips/streamelements
 async function getClipApiCredential(user){
  const data=await callSyncFunction({action:"list-connections"},user.sid);
  const connection=(data.connections||[]).find(item=>item.kind==="clips");
- const endpoint=connection?.endpoint||CLIP_API_BASE;
  const custom=Boolean(connection?.endpoint);
- // A credencial do serviço padrão fica exclusivamente no servidor; URL personalizada não exige chave individual.
- const key=custom?"":(process.env.BOB_LOST_CLIPS_API_KEY||"");
- return {key,endpoint,source:custom?"custom":"default",custom};
+ const endpointUrl=new URL(connection?.endpoint||CLIP_API_BASE);
+ let key="";
+ if(connection?.secret_ciphertext){
+  try{key=decryptConnectionSecret(connection.secret_ciphertext);}
+  catch{throw new Error("A chave da API de clips está inválida. Salve uma nova chave na conexão.");}
+ }
+ // Compatibilidade: chaves antigas podem estar na query da URL. Elas são migradas
+ // para o campo criptografado quando a conexão for salva novamente.
+ const legacyKey=endpointUrl.searchParams.get("key")||"";
+ if(!key&&legacyKey)key=legacyKey;
+ endpointUrl.searchParams.delete("key");
+ if(!key&&!custom)key=process.env.BOB_LOST_CLIPS_API_KEY||"";
+ return {key,endpoint:endpointUrl.toString(),source:custom?"custom":"default",custom};
 }
 function safeClipEndpoint(value){
  const url=new URL(value||CLIP_API_BASE);
@@ -181,6 +230,40 @@ function safeClipEndpoint(value){
  if(url.protocol!=="https:"||url.username||url.password||url.hash||privateHost)throw new Error("Endpoint de clipes inválido.");
  return url;
 }
+function clipsApiOrigin(endpoint){
+ const configured=safeClipEndpoint(endpoint);
+ const standard=new URL(CLIP_API_BASE);
+ if(configured.hostname!==standard.hostname)throw new Error("O histórico só está disponível para o Bob Lost Clips.");
+ return configured.origin;
+}
+async function requestClipsApi(user,path,options={}){
+ const credential=await getClipApiCredential(user);
+ if(!credential.key)throw new Error("Configure uma chave individual do Bob Lost Clips para acessar o histórico.");
+ const origin=clipsApiOrigin(credential.endpoint);
+ const response=await fetch(new URL(path,origin),{
+  method:options.method||"GET",
+  headers:{"Accept":"application/json","Authorization":"Bearer "+credential.key,...(options.body?{"Content-Type":"application/json"}:{})},
+  ...(options.body?{body:JSON.stringify(options.body)}:{}),
+  signal:AbortSignal.timeout(20000),
+  cache:"no-store",
+  redirect:"error"
+ });
+ const data=await response.json().catch(()=>({}));
+ return {response,data};
+}
+app.get("/api/clips/history",async(req,res)=>{
+ res.set("Cache-Control","no-store");
+ const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});
+ try{const {response,data}=await requestClipsApi(user,"/api/clips");return res.status(response.status).json(response.ok?data:{error:"clips_history_unavailable",message:"Não foi possível carregar o histórico de clips."});}
+ catch(error){return res.status(502).json({error:"clips_history_unavailable",message:error.message||"Não foi possível carregar o histórico de clips."});}
+});
+app.get("/api/clips/:id",async(req,res)=>{
+ res.set("Cache-Control","no-store");
+ const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});
+ const id=String(req.params.id||"");if(!/^[A-Za-z0-9_-]{1,128}$/.test(id))return res.status(400).json({error:"invalid_clip_id"});
+ try{const {response,data}=await requestClipsApi(user,"/api/clips/"+encodeURIComponent(id));return res.status(response.status).json(response.ok?data:{error:"clip_lookup_failed",message:"Não foi possível consultar este clip."});}
+ catch(error){return res.status(502).json({error:"clip_lookup_failed",message:error.message||"Não foi possível consultar este clip."});}
+});
 app.get("/api/clip/status",async(req,res)=>{
  res.set("Cache-Control","no-store");
  const user=readStudioSession(req);if(!user)return res.status(401).json({configured:false,error:"authentication_required"});
@@ -198,7 +281,15 @@ app.post("/api/clip",async(req,res)=>{
  try{
   const credential=await getClipApiCredential(user);
   if(!credential.custom&&!credential.key)return res.status(503).json({ok:false,error:"clip_api_not_configured",message:"O serviço padrão de clips está indisponível no momento."});
-  const url=safeClipEndpoint(credential.endpoint);if(credential.key)url.searchParams.set("key",credential.key);
+  const url=safeClipEndpoint(credential.endpoint);
+  const standardHost=new URL(CLIP_API_BASE).hostname;
+  if(credential.key&&url.hostname===standardHost){
+   const {response:clipResponse,data:clipData}=await requestClipsApi(user,"/api/clips",{method:"POST",body:{hasDelay:false}});
+   const clipId=String(clipData?.clip?.id||"");
+   const ok=clipResponse.status===202&&/^[A-Za-z0-9_-]{1,128}$/.test(clipId);
+   return res.status(ok?200:502).json({ok,clipId:ok?clipId:null,clipUrl:ok?"https://clips.twitch.tv/"+clipId:null,message:clipData?.message||"A API não confirmou a criação do clip."});
+  }
+  if(credential.key)url.searchParams.set("key",credential.key);
   const response=await fetch(url,{method:"GET",headers:{"Accept":"text/plain"},signal:AbortSignal.timeout(45000),cache:"no-store",redirect:"error"});
   const message=(await response.text()).slice(0,2000);
   const match=message.match(/https?:\/\/clips\.twitch\.tv\/[A-Za-z0-9_-]+/i);
