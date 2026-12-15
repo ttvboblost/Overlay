@@ -38,7 +38,7 @@
   );
 
   const isAnimatedGifSource = (url) =>
-    /^data:image\/(?:gif|png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(value) &&
+    /^data:image\/gif(?:;|,)/i.test(url) || /\.gif(?:[?#]|$)/i.test(url);
 
   function formatNativeCountdown(seconds) {
     const total = Math.max(0, Math.floor(Number(seconds) || 0));
