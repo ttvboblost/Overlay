@@ -26,7 +26,7 @@ async function twitchRead(userId: string, path: string) {
 
 export async function readStudioWorkspace(userId: string) {
   const admin = await studioAdminClient();
-  const [profile, connections, events, messages, count, preferences, channels] = await Promise.all([
+  const [profile, connections, events, messages, count, preferences, channels, role] = await Promise.all([
     admin.from('profiles').select('display_name,avatar_url').eq('id', userId).maybeSingle(),
     admin.from('platform_connections').select('id,platform,account_name,account_id,status').eq('user_id', userId),
     admin.from('system_events').select('id,kind,description,platform,created_at').eq('user_id', userId).order('created_at', { ascending: false }).limit(100),
@@ -34,12 +34,14 @@ export async function readStudioWorkspace(userId: string) {
     admin.from('chat_messages').select('id', { count: 'exact', head: true }).eq('user_id', userId),
     admin.from('moderation_preferences').select('highlight_links,highlight_caps,notifications').eq('user_id', userId).maybeSingle(),
     admin.from('user_channels').select('id,platform,provider_id,login,display_name,custom_name,channel_url,avatar_url,favorite,position,last_accessed_at').eq('user_id', userId).order('position').order('created_at'),
+    admin.rpc('has_role', { _user_id: userId, _role: 'admin' }),
   ]);
-  for (const result of [profile, connections, events, messages, count, preferences, channels]) {
+  for (const result of [profile, connections, events, messages, count, preferences, channels, role]) {
     if (result.error) throw new Error('Não foi possível carregar os dados do MOD CENTER.');
   }
   return {
     profile: profile.data,
+    isAdmin: role.data === true,
     connections: connections.data ?? [],
     events: events.data ?? [],
     messages: messages.data ?? [],
@@ -139,4 +141,16 @@ export async function saveStudioProfile(userId: string, displayName: string) {
   const { error } = await admin.from('profiles').update({ display_name: displayName, updated_at: new Date().toISOString() }).eq('id', userId);
   if (error) throw new Error('Não foi possível atualizar o perfil.');
   return { saved: true };
+}
+
+export async function readStudioCredentialsStatus(userId: string) {
+  const admin = await studioAdminClient();
+  const { data: isAdmin, error } = await admin.rpc('has_role', { _user_id: userId, _role: 'admin' });
+  if (error || isAdmin !== true) throw new Error('Acesso exclusivo de administradores.');
+  return {
+    twitchConfigured: Boolean(process.env['TWITCH_APP_USER_CONNECTOR_CLIENT_API_KEY']),
+    youtubeConfigured: Boolean(process.env['YOUTUBE_CLIENT_ID'] && process.env['YOUTUBE_CLIENT_SECRET']),
+    youtubeClientId: process.env['YOUTUBE_CLIENT_ID'] ?? '',
+    twitchRedirect: 'https://connector-gateway.lovable.dev/api/v1/app-users/oauth2/callback',
+  };
 }
