@@ -1,0 +1,48 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1795477871387,
+      "tag": "0000_mod_center_secure_foundation",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1795479536675,
+      "tag": "0001_youtube_oauth_state",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795479749788,
+      "tag": "0002_harden_auth_trigger",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795807039945,
+      "tag": "0003_user_channels_and_message_channel",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795807108447,
+      "tag": "0004_atomic_channel_order",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796219275302,
+      "tag": "0005_chat_message_events",
+      "breakpoints": true
+    }
+  ]
+}

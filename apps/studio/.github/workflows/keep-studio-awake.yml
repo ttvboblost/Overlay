@@ -1,0 +1,39 @@
+name: Keep BOB LOST STUDIO awake
+
+on:
+  schedule:
+    # Ping 1: every 10 minutes at :00, :10, :20, :30, :40, :50 UTC
+    - cron: "0,10,20,30,40,50 * * * *"
+    # Ping 2: every 10 minutes at :05, :15, :25, :35, :45, :55 UTC
+    - cron: "5,15,25,35,45,55 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: keep-bob-lost-studio-awake
+  cancel-in-progress: false
+
+jobs:
+  keep-studio-awake:
+    name: Ping BOB LOST STUDIO health
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Ping Render health endpoint
+        run: |
+          set -e
+          echo "Pinging BOB LOST STUDIO..."
+          curl --fail --silent --show-error \
+            --connect-timeout 15 \
+            --max-time 45 \
+            --retry 2 \
+            --retry-delay 5 \
+            --retry-all-errors \
+            https://bob-lost-studio.onrender.com/health \
+            --output health.json
+          echo "Health response:"
+          cat health.json
+          echo
+          echo "Ping completed successfully."

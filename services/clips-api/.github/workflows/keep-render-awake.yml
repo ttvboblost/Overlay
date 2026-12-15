@@ -1,0 +1,39 @@
+name: Keep Render API awake (5 min)
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  keep-api-awake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Ping Render health endpoint
+        shell: bash
+        run: |
+          set -u
+          health_url="https://bob-lost-clip.onrender.com/health"
+
+          for attempt in 1 2 3 4 5 6; do
+            status="$(curl --silent --show-error --max-time 15 \
+              --output /tmp/render-health.json \
+              --write-out '%{http_code}' \
+              "$health_url" 2>/dev/null || true)"
+
+            if [[ "$status" == "200" ]] && grep -q '"status":"ok"' /tmp/render-health.json; then
+              echo "Bob Lost Clips API is awake and healthy."
+              exit 0
+            fi
+
+            echo "Health check attempt $attempt did not return healthy HTTP 200 (status: ${status:-no-response})."
+            sleep 8
+          done
+
+          echo "The API did not become healthy within the keep-alive window."
+          cat /tmp/render-health.json 2>/dev/null || true
+          exit 1

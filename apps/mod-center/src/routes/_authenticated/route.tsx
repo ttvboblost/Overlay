@@ -1,0 +1,3 @@
+import { createFileRoute, Outlet, redirect } from '@tanstack/react-router';
+import { supabase } from '@/integrations/supabase/client';
+export const Route=createFileRoute('/_authenticated')({ssr:false,beforeLoad:async()=>{const {data,error}=await supabase.auth.getUser();if(error||!data.user){const params=new URLSearchParams(window.location.search);if(window.location.pathname==='/conexoes'&&params.get('studioConnect')==='1'&&params.get('origin')==='https://bob-lost-studio.onrender.com'&&/^[A-Za-z0-9_-]{20,80}$/.test(params.get('nonce')??'')){sessionStorage.setItem('mod-center-studio-return',JSON.stringify({target:window.location.pathname+window.location.search,createdAt:Date.now()}));}throw redirect({to:'/auth'});}},component:Outlet});
