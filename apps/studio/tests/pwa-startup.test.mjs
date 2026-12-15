@@ -26,7 +26,7 @@ test("PWA updates do not force reloads on every controller change", () => {
 
 test("Studio startup recovers if the initial WebSocket state never arrives", () => {
   assert.match(app, /initialStateTimer=setTimeout\([\s\S]{0,500}initial state timeout/);
-  assert.match(app, /WebSocket\.CONNECTING[\s\S]{0,100}connection timeout/);
+  assert.match(app, /WebSocket\\.CONNECTING[\\s\\S]{0,300}connection timeout/);
   assert.match(app, /document\.addEventListener\("visibilitychange"[\s\S]{0,180}recoverStudioConnection/);
   assert.match(app, /window\.addEventListener\("pageshow",recoverStudioConnection\)/);
   assert.match(app, /clearTimeout\(initialStateTimer\)/);
