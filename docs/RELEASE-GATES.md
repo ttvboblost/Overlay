@@ -8,7 +8,7 @@ This checklist is the release contract for the unified source tree. A green CI r
 - [x] Stage Studio, MOD CENTER and CLIPS source in one repository tree.
 - [x] Keep each module's package manager and runtime isolated.
 - [ ] Import CLIPS history with Git-native tooling and verify ancestry.
-- [ ] For MOD CENTER, scrub `.env` and any secrets from all historical commits and rotate affected credentials before importing history. Direct subtree import is unsafe.
+- [ ] Before importing MOD CENTER history, scan all historical commits/blobs for actual secrets and remediate any findings. The current tracked `.env` was inspected and contains only public Supabase client configuration; it remains excluded from the staged tree and does not, by itself, require credential rotation.
 - [x] Preserve Studio's existing Git history in the current `Overlay` repository.
 - [x] Compare source file manifests and blob hashes against the recorded source checkpoints; all 237 source-tree entries were accounted for (236 imported, one intentional `.env` exclusion).
 - [ ] Decide and execute the final repository rename/creation to the product's approved repository name.
