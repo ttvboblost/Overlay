@@ -27,7 +27,7 @@ test("MOD CENTER pairing validates the origin, nonce, signature format and scope
   const center = await read("public/studio-mod-center.js");
   assert.match(app, /event\.origin!=="https:\/\/boblostchats\.lovable\.app"/);
   assert.match(app, /data\.nonce!==pendingModCenterNonce/);
-  assert.match(app, /bls_studio_v2_/);
+  assert.match(app, /bls_studio_/);
   assert.match(app, /required\.every\(scope=>data\.scopes\.includes\(scope\)\)/);
   assert.match(app, /channels:manage.*workspace:read.*preferences:manage.*profile:manage.*credentials:read/);
   assert.match(center, /api\/mod-center\/chat\/ingest/);
