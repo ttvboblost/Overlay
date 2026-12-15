@@ -29,11 +29,11 @@ Total staged source files: **236**. A recursive Git tree/blob-SHA comparison con
 
 Workflow `.github/workflows/monorepo-modules.yml` validates four independent jobs:
 - Studio root runtime: dependency installation, test suite and server syntax check passed.
-- Imported Studio module: independent dependency installation, test suite, server syntax and environment-file exclusion passed.
+- Imported Studio module: independent dependency installation, test suite, server syntax and environment-file exclusion across all three imported modules passed.
 - MOD CENTER: frozen Bun install, Vitest suite and production build passed.
 - CLIPS API: dependency installation, TypeScript compilation and frontend JavaScript syntax check passed.
 
-Latest four-job run: `49591434747` — **success**, all four jobs passed. A separate recursive tree scan found no `.env` or non-template environment files anywhere in the staged module directories.
+Latest pull-request run: `49591987931` — **success**, all four jobs passed. The CI scans all three imported module directories and found no `.env` or non-template environment files.
 
 ## History preservation status
 
