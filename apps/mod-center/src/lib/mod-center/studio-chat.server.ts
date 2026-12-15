@@ -86,7 +86,7 @@ async function activeYouTubeBroadcast(userId: string, providerId: string) {
 export async function listStudioChannels(userId: string) {
   const admin = await studioAdminClient();
   const { data, error } = await admin.from('user_channels')
-    .select('id,platform,provider_id,login,display_name,custom_name,channel_url,favorite,position')
+    .select('id,platform,provider_id,login,display_name,custom_name,channel_url,avatar_url,favorite,position,last_accessed_at')
     .eq('user_id', userId)
     .order('position')
     .order('created_at');

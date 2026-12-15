@@ -3,7 +3,8 @@ import type { Database } from '@/integrations/supabase/types';
 
 const connectorId = 'bob-lost-studio';
 const tokenLifetimeMs = 180 * 24 * 60 * 60 * 1000;
-const scopes = ['channels:read', 'chat:read', 'chat:send', 'chat:moderate', 'live:read'] as const;
+const scopes = ['channels:read', 'channels:manage', 'chat:read', 'chat:send', 'chat:moderate', 'live:read', 'workspace:read', 'preferences:manage', 'profile:manage', 'credentials:read'] as const;
+const legacyScopes = ['channels:read', 'chat:read', 'chat:send', 'chat:moderate', 'live:read'] as const;
 
 export async function studioAdminClient() {
   const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
@@ -49,7 +50,7 @@ async function tokenMatches(stored: string, supplied: string) {
 }
 async function createToken(userId: string) {
   const nonce = base64Url(crypto.getRandomValues(new Uint8Array(32)));
-  const payload = `bls_studio_${userId}.${nonce}`;
+  const payload = `bls_studio_v2_${userId}.${nonce}`;
   return `${payload}.${await sign(payload)}`;
 }
 async function loadSecretCrypto() {
@@ -75,7 +76,7 @@ export async function createStudioIntegrationToken(userId: string, label = 'BOB 
     id: data.id,
     label: label.trim().slice(0, 80) || 'BOB LOST STUDIO',
     token_prefix: token.slice(0, 24),
-    scopes: [...scopes],
+    scopes: token.startsWith('bls_studio_v2_') ? [...scopes] : [...legacyScopes],
     created_at: data.created_at,
     last_used_at: null,
     expires_at: new Date(Date.parse(data.created_at) + tokenLifetimeMs).toISOString(),
@@ -121,10 +122,11 @@ export async function revokeStudioIntegrationToken(userId: string, id: string) {
 async function readSignedStudioToken(request: Request) {
   const authorization = request.headers.get('authorization') ?? '';
   const token = authorization.startsWith('Bearer ') ? authorization.slice(7).trim() : '';
-  const match = /^bls_studio_([0-9a-f-]{36})\.([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{43})$/.exec(token);
+  const match = /^bls_studio_(v2_)?([0-9a-f-]{36})\.([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{43})$/.exec(token);
   if (!match) throw new Error('Acesso não autorizado.');
-  const userId = match[1]!, nonce = match[2]!, signature = match[3]!;
-  const payload = `bls_studio_${userId}.${nonce}`;
+  const versionPrefix = match[1] ?? '';
+  const userId = match[2]!, nonce = match[3]!, signature = match[4]!;
+  const payload = `bls_studio_${versionPrefix}${userId}.${nonce}`;
   if (!await verifySignature(payload, signature)) throw new Error('Acesso não autorizado.');
   return { userId, token };
 }
@@ -166,7 +168,9 @@ export async function verifyStudioIntegrationToken(request: Request, requiredSco
   let stored = '';
   try { stored = await decryptConnectionKey(data.connection_key_ciphertext); } catch { throw new Error('Acesso não autorizado.'); }
   if (!await tokenMatches(stored, token)) throw new Error('Acesso não autorizado.');
-  if (!scopes.includes(requiredScope as typeof scopes[number])) throw new Error('Escopo não autorizado.');
+
+  const permittedScopes = token.startsWith('bls_studio_v2_') ? scopes : legacyScopes;
+  if (!permittedScopes.includes(requiredScope as never)) throw new Error('Escopo adicional necessário. Reautorize o BOB LOST STUDIO em Conexões do MOD CENTER.');
   if (Date.now() - Date.parse(data.updated_at) > 60_000) {
     await admin.from('app_user_connections').update({ updated_at: new Date().toISOString() }).eq('id', data.id);
   }
