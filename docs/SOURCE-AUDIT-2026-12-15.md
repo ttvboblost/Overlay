@@ -180,3 +180,5 @@ Runtime acceptance remains open: Android Chrome popup pairing (including Google-
 ### CLIPS API compatibility checkpoint
 
 The CLIPS API repository remains unchanged in this integration slice. The Studio server maps its history proxy to the API's existing `GET /api/clips`, clip lookup to `GET /api/clips/:id`, and clip creation to authenticated `POST /api/clips`. Existing Nightbot, StreamElements, Wizebot and legacy bot routes remain untouched. The current CLIPS API main-branch workflow `Build and verify` passed on commit `69b0a69d3e2bdca682448ede13d9c1384c03f65e`, including backend compilation, frontend JavaScript validation and auth/PWA/integration contract checks.
+
+The static asset policy now revalidates HTML, JavaScript and CSS instead of serving the reorganized app from a one-hour browser cache. The service worker cache version was bumped to v85 so installed PWA clients can receive the integration update.
