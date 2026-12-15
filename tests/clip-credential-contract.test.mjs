@@ -67,3 +67,14 @@ test("Studio uses the native authenticated CLIPS API when an API key is availabl
   assert.match(route, /clipResponse\.status===202/);
   assert.match(route, /https:\/\/clips\.twitch\.tv\//);
 });
+
+test("Studio has a dedicated CLIPS workspace backed by authenticated proxies", async () => {
+  const app = await readFile(new URL("public/studio-app.js", root), "utf8");
+  assert.match(app, /clips:makePage\("clips","CLIPS"/);
+  assert.match(app, /\["clips","✂ CLIPS"\]/);
+  assert.match(app, /if\(id==="clips"\)loadClipHistory\(\)/);
+  assert.match(app, /fetch\("\/api\/clips\/history"/);
+  assert.match(app, /fetch\("\/api\/clips\/"\+encodeURIComponent\(id\)/);
+  assert.match(app, /fetch\("\/api\/clip"/);
+  assert.match(app, /Criar clip agora/);
+});
