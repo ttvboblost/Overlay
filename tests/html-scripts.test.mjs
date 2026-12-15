@@ -88,13 +88,23 @@ test("Studio core storage module parses and guards unavailable browser storage",
   assert.equal(blocked.window.BobLostStudioCore.safeStorageSet("gain", "1"), false);
 });
 
+test("Studio CLIPS feature module parses and exposes its workspace factory", async () => {
+  const source = await readFile(new URL("studio-clips.js", root), "utf8");
+  assert.doesNotThrow(() => new vm.Script(source, { filename: "studio-clips.js" }));
+  const context = { window: {} };
+  vm.runInNewContext(source, context);
+  assert.equal(typeof context.window.BobLostStudioClips.createWorkspace, "function");
+});
+
 test("Studio HTML references the extracted application script exactly once", async () => {
   const html = await readFile(new URL("index.html", root), "utf8");
   const core = html.indexOf('src="/studio-core.js"');
+  const clips = html.indexOf('src="/studio-clips.js"');
   const app = html.indexOf('src="/studio-app.js"');
   assert.equal(html.split('src="/studio-core.js"').length - 1, 1);
+  assert.equal(html.split('src="/studio-clips.js"').length - 1, 1);
   assert.equal(html.split('src="/studio-app.js"').length - 1, 1);
-  assert.ok(core >= 0 && app > core, "shared core must load before the app");
+  assert.ok(core >= 0 && clips > core && app > clips, "core, CLIPS feature and app must load in order");
 });
 
 test("Studio CSS is split into five ordered feature files", async () => {
