@@ -78,7 +78,7 @@ test("Studio has a dedicated modular CLIPS workspace backed by authenticated pro
   assert.match(app, /\["clips","✂ CLIPS"\]/);
   assert.match(app, /if\(id==="clips"\)clipsWorkspace\.loadHistory\(\)/);
   assert.match(module, /global\.fetch\("\/api\/clips\/history"/);
-  assert.match(module, /global\.fetch\("\/api\/clips\/"\+encodeURIComponent\(id\)/);
+  assert.match(module, /global\.fetch\("\/api\/clips\/"\s*\+\s*encodeURIComponent\(id\)/);
   assert.match(module, /global\.fetch\("\/api\/clip"/);
   assert.match(module, /Criar clip agora/);
 });
