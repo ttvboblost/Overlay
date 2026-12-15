@@ -49,9 +49,9 @@ test("Studio implements native channels, channel management, unified chat and mo
   assert.match(center, /connectTwitch\(state\.channels\.filter\(channel=>channel\.platform==="twitch"\)\)/);
   assert.match(center, /pollYouTube\(channel\)/);
   assert.match(center, /target\.value==="both"/);
-  assert.match(management, //api\/mod-center\/channels\/add/);
-  assert.match(management, //api\/mod-center\/preferences/);
-  assert.match(management, //api\/mod-center\/profile/);
+  assert.match(management, /api\/mod-center\/channels\/add/);
+  assert.match(management, /api\/mod-center\/preferences/);
+  assert.match(management, /api\/mod-center\/profile/);
   assert.match(management, /CANAIS RECENTES/);
 });
 
