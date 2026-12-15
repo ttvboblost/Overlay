@@ -31,6 +31,9 @@ test("MOD CENTER is the native chat surface and Deck + Chat remains read-only", 
   assert.match(app, /modCenterWorkspace\.mountChat\(modCenterWorkspace\.chatHost\)/);
   assert.match(moduleSource, /function mountChat\(chatPane, options=\{\}\)/);
   assert.match(moduleSource, /CHAT UNIFICADO • MOD CENTER/);
+const clipsModule = await readFile(new URL("studio-clips.js", root), "utf8");
+  assert.match(clipsModule, /global\.BobLostStudioConnectClips/);
+  assert.doesNotMatch(clipsModule, /global\.location\.href=API_BASE\+"\/auth\/twitch/);
   assert.doesNotMatch(moduleSource, /boblostchats\.lovable\.app\/moderacao/);
   assert.doesNotMatch(app, /data-chat-action="earena"/);
 });
