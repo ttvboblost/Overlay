@@ -1,6 +1,6 @@
 # BOB LOST STUDIO — Monorepo Consolidation
 
-Status: initial source snapshot is staged in PR #16. Module CI passed. Git-history preservation, device acceptance and production cutover remain pending.
+Status: initial source snapshot is staged in PR #16. CI validates the root Studio runtime, imported Studio module, MOD CENTER and CLIPS independently. Git-history preservation, runtime acceptance, device acceptance and production cutover remain pending.
 
 ## Objective
 
@@ -37,12 +37,13 @@ PR: https://github.com/ttvboblost/Overlay/pull/16
 
 ## CI added for the staged paths
 
-`.github/workflows/monorepo-modules.yml` validates each module separately:
+`.github/workflows/monorepo-modules.yml` validates each runtime independently:
 - Studio root: npm dependency install, tests and server syntax.
+- Imported Studio (`apps/studio`): independent npm dependency install, tests, server syntax and environment-file exclusion check.
 - MOD CENTER: frozen Bun dependency install, Vitest and production build.
 - CLIPS: npm dependency install, TypeScript build and frontend syntax.
 
-The first full run completed successfully (Studio, MOD CENTER and CLIPS jobs all passed). A later commit restored the MOD CENTER binary favicon and updated the manifest; CI is being rerun on that final tree.
+The earlier three-module CI run passed. The imported Studio job was added after review because the earlier workflow tested only the root Studio copy; the four-job workflow must pass before this gate is considered complete. See `docs/RELEASE-GATES.md` for the full acceptance checklist.
 
 ## Why the services remain separate
 
@@ -58,9 +59,11 @@ The current snapshot preserves source contents but not the source repositories' 
 
 ## Next technical gates
 
-1. Re-run CI after favicon restoration and confirm all three jobs pass.
+1. Confirm all four CI jobs pass, including the independently staged Studio copy.
 2. Compare every staged file path/content against each recorded source checkpoint.
 3. Import the original commit graphs with Git-native tooling and verify ancestry.
 4. Test each module's runtime from the new directory paths, including Lovable/Supabase config and Render service roots.
 5. Complete Android Chrome pairing, real Twitch/YouTube chat/moderation and Streamlabs Mobile output tests.
-6. Obtain explicit approval before merge, production deploy, service cutover, database migration or credential rotation.
+6. Complete CLIPS authenticated integration tests and verify bot endpoint compatibility.
+7. Decide the final repository identity/name; this PR is still hosted in `ttvboblost/Overlay`.
+8. Obtain explicit approval before merge, production deploy, service cutover, database migration or credential rotation.
