@@ -96,6 +96,38 @@
   function renderWorkspace(){renderEvents();renderModeration();renderSettings();renderConnections();renderAbout();}
   async function loadWorkspaceData(){try{data=await api("/api/mod-center/workspace");renderWorkspace();return data;}catch(error){Object.keys(titles).forEach(function(id){const host=panel(id);if(host){host.replaceChildren();message(host,error.message);}});return null;}}
   async function loadManagement(){await Promise.allSettled([reloadChannels(),loadWorkspaceData()]);}
+  const baseMount=workspace.mountChat;
+  workspace.mountChat=function(chatPane){
+   const mount=baseMount(chatPane),list=mount&&mount.querySelector("[data-mod-chat-list]");
+   if(!mount||!list||mount.dataset.modEnhancements==="ready")return mount;
+   mount.dataset.modEnhancements="ready";
+   const toolbar=document.createElement("div");toolbar.style.cssText="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px;align-items:center";
+   const search=document.createElement("input");search.type="search";search.placeholder="Buscar mensagens…";search.setAttribute("aria-label","Buscar mensagens do MOD CENTER");search.style.minWidth="0";
+   const controls=document.createElement("div");controls.style.cssText="display:flex;gap:5px;flex-wrap:wrap";
+   const filter=document.createElement("select");filter.setAttribute("aria-label","Filtrar mensagens");filter.innerHTML='<option value="all">Todas</option><option value="twitch">Twitch</option><option value="youtube">YouTube</option><option value="relevant">Relevantes</option>';
+   const pause=document.createElement("button");pause.type="button";pause.className="secondary";pause.textContent="Ⅱ Pausar";
+   controls.append(filter,pause);toolbar.append(search,controls);mount.insertBefore(toolbar,list);
+   let paused=false,applying=false,snapshot=list.innerHTML;
+   function apply(){
+    const prefs=data&&data.preferences||{highlight_links:true,highlight_caps:true};
+    Array.from(list.children).forEach(function(item){
+     const text=item.textContent||"",platform=text.indexOf("TWITCH")>=0?"twitch":text.indexOf("YOUTUBE")>=0?"youtube":"";
+     const relevant=(prefs.highlight_links&&/https?:\/\//i.test(text))||(prefs.highlight_caps&&text.length>15&&text===text.toUpperCase()&&/[A-ZÀ-Ü]/.test(text));
+     const visible=(filter.value==="all"||(filter.value==="relevant"?relevant:platform===filter.value))&&text.toLowerCase().includes(search.value.toLowerCase());
+     item.hidden=!visible;item.style.background=relevant?"rgba(128,245,210,.07)":"";
+    });
+   }
+   search.addEventListener("input",apply);filter.addEventListener("change",apply);
+   pause.addEventListener("click",function(){paused=!paused;pause.textContent=paused?"▶ Retomar":"Ⅱ Pausar";if(!paused)apply();else snapshot=list.innerHTML;});
+   const observer=new MutationObserver(function(){
+    if(applying)return;
+    if(paused){if(list.innerHTML!==snapshot){applying=true;list.innerHTML=snapshot;applying=false;}return;}
+    snapshot=list.innerHTML;apply();
+   });
+   observer.observe(list,{childList:true,subtree:true,characterData:true});
+   apply();
+   return mount;
+  };
   const baseLoad=workspace.load;
   workspace.load=async function(){if(baseLoad)await baseLoad();await loadManagement();};
   return workspace;
