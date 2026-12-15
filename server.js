@@ -190,6 +190,40 @@ function safeClipEndpoint(value){
  if(url.protocol!=="https:"||url.username||url.password||url.hash||privateHost)throw new Error("Endpoint de clipes inválido.");
  return url;
 }
+function clipsApiOrigin(endpoint){
+ const configured=safeClipEndpoint(endpoint);
+ const standard=new URL(CLIP_API_BASE);
+ if(configured.hostname!==standard.hostname)throw new Error("O histórico só está disponível para o Bob Lost Clips.");
+ return configured.origin;
+}
+async function requestClipsApi(user,path,options={}){
+ const credential=await getClipApiCredential(user);
+ if(!credential.key)throw new Error("Configure uma chave individual do Bob Lost Clips para acessar o histórico.");
+ const origin=clipsApiOrigin(credential.endpoint);
+ const response=await fetch(new URL(path,origin),{
+  method:options.method||"GET",
+  headers:{"Accept":"application/json","Authorization":"Bearer "+credential.key,...(options.body?{"Content-Type":"application/json"}:{})},
+  ...(options.body?{body:JSON.stringify(options.body)}:{}),
+  signal:AbortSignal.timeout(20000),
+  cache:"no-store",
+  redirect:"error"
+ });
+ const data=await response.json().catch(()=>({}));
+ return {response,data};
+}
+app.get("/api/clips/history",async(req,res)=>{
+ res.set("Cache-Control","no-store");
+ const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});
+ try{const {response,data}=await requestClipsApi(user,"/api/clips");return res.status(response.status).json(response.ok?data:{error:"clips_history_unavailable",message:"Não foi possível carregar o histórico de clips."});}
+ catch(error){return res.status(502).json({error:"clips_history_unavailable",message:error.message||"Não foi possível carregar o histórico de clips."});}
+});
+app.get("/api/clips/:id",async(req,res)=>{
+ res.set("Cache-Control","no-store");
+ const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});
+ const id=String(req.params.id||"");if(!/^[A-Za-z0-9_-]{1,128}$/.test(id))return res.status(400).json({error:"invalid_clip_id"});
+ try{const {response,data}=await requestClipsApi(user,"/api/clips/"+encodeURIComponent(id));return res.status(response.status).json(response.ok?data:{error:"clip_lookup_failed",message:"Não foi possível consultar este clip."});}
+ catch(error){return res.status(502).json({error:"clip_lookup_failed",message:error.message||"Não foi possível consultar este clip."});}
+});
 app.get("/api/clip/status",async(req,res)=>{
  res.set("Cache-Control","no-store");
  const user=readStudioSession(req);if(!user)return res.status(401).json({configured:false,error:"authentication_required"});
@@ -207,7 +241,15 @@ app.post("/api/clip",async(req,res)=>{
  try{
   const credential=await getClipApiCredential(user);
   if(!credential.custom&&!credential.key)return res.status(503).json({ok:false,error:"clip_api_not_configured",message:"O serviço padrão de clips está indisponível no momento."});
-  const url=safeClipEndpoint(credential.endpoint);if(credential.key)url.searchParams.set("key",credential.key);
+  const url=safeClipEndpoint(credential.endpoint);
+  const standardHost=new URL(CLIP_API_BASE).hostname;
+  if(credential.key&&url.hostname===standardHost){
+   const {response:clipResponse,data:clipData}=await requestClipsApi(user,"/api/clips",{method:"POST",body:{hasDelay:false}});
+   const clipId=String(clipData?.clip?.id||"");
+   const ok=clipResponse.status===202&&/^[A-Za-z0-9_-]{1,128}$/.test(clipId);
+   return res.status(ok?200:502).json({ok,clipId:ok?clipId:null,clipUrl:ok?"https://clips.twitch.tv/"+clipId:null,message:clipData?.message||"A API não confirmou a criação do clip."});
+  }
+  if(credential.key)url.searchParams.set("key",credential.key);
   const response=await fetch(url,{method:"GET",headers:{"Accept":"text/plain"},signal:AbortSignal.timeout(45000),cache:"no-store",redirect:"error"});
   const message=(await response.text()).slice(0,2000);
   const match=message.match(/https?:\/\/clips\.twitch\.tv\/[A-Za-z0-9_-]+/i);
