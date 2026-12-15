@@ -57,6 +57,8 @@
    const search=document.createElement("input");search.type="search";search.placeholder="Pesquisar canais…";search.setAttribute("aria-label","Pesquisar canais");
    const filter=document.createElement("select");filter.setAttribute("aria-label","Filtrar canais");filter.innerHTML='<option value="all">Todos</option><option value="favorites">Favoritos</option><option value="twitch">Twitch</option><option value="youtube">YouTube</option>';
    toolbar.append(search,filter);host.appendChild(toolbar);
+   const recent=channels.filter(function(channel){return channel.last_accessed_at;}).sort(function(a,b){return String(b.last_accessed_at).localeCompare(String(a.last_accessed_at));}).slice(0,5);
+   if(recent.length){const recentBox=card(),recentTitle=document.createElement("strong"),recentItems=document.createElement("div");recentTitle.textContent="CANAIS RECENTES";recentItems.style.cssText="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px";recent.forEach(function(channel){const b=button(channel.custom_name||channel.display_name||channel.login,function(){const select=shell.querySelector("#modCenterChannel");if(select){select.value=channel.id;select.dispatchEvent(new Event("change",{bubbles:true}));activate("live");}});recentItems.appendChild(b);});recentBox.append(recentTitle,recentItems);host.appendChild(recentBox);}
    const list=document.createElement("div");host.appendChild(list);
    function draw(){
     list.replaceChildren();
@@ -65,7 +67,7 @@
     visible.forEach(function(channel){
      const index=channels.findIndex(function(c){return c.id===channel.id;});
      const row=card();row.style.display="grid";row.style.gridTemplateColumns="minmax(0,1fr) auto";row.style.alignItems="center";row.style.gap="8px";
-     const info=document.createElement("div"),name=document.createElement("strong"),meta=document.createElement("p");name.textContent=(channel.favorite?"★ ":"")+(channel.custom_name||channel.display_name||channel.login);meta.className="small";meta.textContent=(channel.platform==="twitch"?"TWITCH":"YOUTUBE")+" · "+(channel.login||channel.display_name);info.append(name,meta);
+     const info=document.createElement("div"),name=document.createElement("strong"),meta=document.createElement("p"),last=document.createElement("p");name.textContent=(channel.favorite?"★ ":"")+(channel.custom_name||channel.display_name||channel.login);meta.className="small";meta.textContent=(channel.platform==="twitch"?"TWITCH":"YOUTUBE")+" · "+(channel.login||channel.display_name);last.className="small";last.textContent=channel.last_accessed_at?"Último acesso: "+new Date(channel.last_accessed_at).toLocaleString("pt-BR"):"Ainda não selecionado";info.append(name,meta,last);
      const actions=document.createElement("div");actions.style.display="flex";actions.style.flexWrap="wrap";actions.style.gap="4px";
      const addAction=function(label,fn){actions.appendChild(button(label,fn));};
      addAction(channel.favorite?"★":"☆",async function(){try{await post("/api/mod-center/channels/update",{id:channel.id,favorite:!channel.favorite});await reloadChannels();}catch(error){message(host,error.message);}});
@@ -73,7 +75,8 @@
      addAction("↓",async function(){if(index===channels.length-1)return;const ids=channels.map(function(c){return c.id;});[ids[index+1],ids[index]]=[ids[index],ids[index+1]];try{await post("/api/mod-center/channels/reorder",{ids:ids});await reloadChannels();}catch(error){message(host,error.message);}});
      addAction("Editar",async function(){const value=prompt("Nome personalizado do canal:",channel.custom_name||"");if(value===null)return;try{await post("/api/mod-center/channels/update",{id:channel.id,custom_name:value});await reloadChannels();}catch(error){message(host,error.message);}});
      addAction("Remover",async function(){if(!confirm("Remover este canal da sua lista? A conexão da plataforma será preservada."))return;try{await post("/api/mod-center/channels/remove",{id:channel.id});await reloadChannels();if(workspace.load)await workspace.load();}catch(error){message(host,error.message);}});
-     addAction("Prévia",function(){const select=shell.querySelector("#modCenterChannel");if(select){select.value=channel.id;select.dispatchEvent(new Event("change",{bubbles:true}));activate("live");}});
+     addAction("Status",async function(){try{const result=await api("/api/mod-center/live?"+new URLSearchParams({channelId:channel.id}));last.textContent=(result.status==="live"?"AO VIVO":"OFFLINE")+(result.title?" · "+result.title:"");}catch(error){last.textContent=error.message;}});
+     addAction("Prévia",async function(){try{await post("/api/mod-center/channels/update",{id:channel.id,visit:true});const select=shell.querySelector("#modCenterChannel");if(select){select.value=channel.id;select.dispatchEvent(new Event("change",{bubbles:true}));activate("live");}await reloadChannels();}catch(error){message(host,error.message);}});
      row.append(info,actions);list.appendChild(row);
     });
    }
