@@ -2,10 +2,8 @@
   const pathParts = location.pathname.split("/").filter(Boolean);
   const mode = pathParts[0] === "audio" ? "audio" : pathParts[0] === "output" ? "output" : "studio";
   const key = pathParts[1] || "boblost-demo";
-  // Embedded browsers (including mobile streaming apps) may deny access to Web Storage.
-  // Storage failures must never abort the output page before its WebSocket connects.
-  function safeStorageGet(name) { try { return window.localStorage.getItem(name); } catch (error) { console.warn("[STORAGE] read unavailable:", name, error); return null; } }
-  function safeStorageSet(name, value) { try { window.localStorage.setItem(name, value); return true; } catch (error) { console.warn("[STORAGE] write unavailable:", name, error); return false; } }
+  // Shared helpers are provided by studio-core.js, loaded synchronously before this app.
+  const { safeStorageGet, safeStorageSet } = window.BobLostStudioCore || {};
   let adminToken="";
   const studio = document.getElementById("studio");
   const output = document.getElementById("output");
