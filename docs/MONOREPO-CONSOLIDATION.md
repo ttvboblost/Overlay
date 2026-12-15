@@ -1,10 +1,10 @@
 # BOB LOST STUDIO — Monorepo Consolidation
 
-Status: initial source snapshot is staged in PR #16. CI validates the root Studio runtime, imported Studio module, MOD CENTER and CLIPS independently. Git-history preservation, runtime acceptance, device acceptance and production cutover remain pending.
+Status: initial source snapshots are staged in PR #16. The four-job CI passes. Account continuity, runtime acceptance, device acceptance and production cutover remain pending.
 
 ## Objective
 
-Consolidate Studio, MOD CENTER and CLIPS source under the single product name **BOB LOST STUDIO**, while preserving their current data ownership, authentication boundaries and independently deployable runtime services.
+Consolidate Studio, MOD CENTER and CLIPS source under the single product name **BOB LOST STUDIO**, while preserving current accounts, product data, authorization boundaries and independently deployable runtime services.
 
 ## Current repositories and source checkpoints
 
@@ -26,16 +26,17 @@ bob-lost-studio/
   services/
     clips-api/       # CLIPS API source snapshot
   docs/
+    ACCOUNT-CONTINUITY-AUDIT.md
     architecture/
     operations/
     migration/
 ```
 
-The original Studio files remain at the repository root during this transition so the existing Render root/build/start contract is not silently changed. The source manifest and exact exclusions are documented in `MONOREPO-IMPORT-MANIFEST.md`.
+The original Studio files remain at the repository root during this transition so the existing Render root/build/start contract is not silently changed. The source manifest and exclusions are documented in `MONOREPO-IMPORT-MANIFEST.md`.
 
 PR: https://github.com/ttvboblost/Overlay/pull/16
 
-## CI added for the staged paths
+## CI added for staged paths
 
 `.github/workflows/monorepo-modules.yml` validates each runtime independently:
 - Studio root: npm dependency install, tests and server syntax.
@@ -43,27 +44,40 @@ PR: https://github.com/ttvboblost/Overlay/pull/16
 - MOD CENTER: frozen Bun dependency install, Vitest and production build.
 - CLIPS: npm dependency install, TypeScript build and frontend syntax.
 
-The earlier three-module CI run passed. The imported Studio job was added after review because the earlier workflow tested only the root Studio copy; the four-job workflow must pass before this gate is considered complete. See `docs/RELEASE-GATES.md` for the full acceptance checklist.
+The latest four-job run for commit `6bf223959d84a75fa2f1421682a0bcd10434d7a7` passed. See `docs/RELEASE-GATES.md`.
 
-## Why the services remain separate
+## Account and data continuity
+
+The owner has clarified that the continuity of existing accounts and their data is the requirement; preserving every source Git commit is optional. The original repositories will remain intact as references and rollback sources.
+
+The applications currently have distinct identity stores:
+- Studio: Google identity bound by `google_sub` and normalized email in its Supabase tables.
+- MOD CENTER: Supabase Auth UUID; channels, chat, events, preferences and provider credentials are scoped to that UUID.
+- CLIPS: PostgreSQL internal `users.id` linked to stable Twitch `twitch_user_id`; existing clips and bot API keys are owned by that internal ID.
+
+Studio and MOD CENTER both use Google but still have different internal user IDs and databases. CLIPS uses Twitch OAuth. A shared email does not automatically make these three records one technical identity. Preserve each source of truth; use explicit, verified account linking if a unified identity layer is needed. Never recreate accounts or infer ownership from display names.
+
+See `docs/ACCOUNT-CONTINUITY-AUDIT.md` for the code-level account mapping and safe migration rules.
+
+## Runtime boundaries
 
 - Studio remains the Streamlabs output and scene-composition runtime.
 - MOD CENTER remains the owner of unified Twitch/YouTube chat, moderation, its Supabase workspace and actual live-broadcast player.
 - CLIPS remains the owner of Twitch clip API, OAuth and PostgreSQL data.
-- No root workspace manager or dependency hoisting has been enabled yet; the modules have different package managers and build requirements.
+- No root workspace manager or dependency hoisting is enabled yet; the modules have different package managers and build requirements.
 - No database, account, token, session, RLS or encrypted vault migration is included.
 
-## Git history limitation
+## Git history
 
-The current snapshot preserves source contents but not the source repositories' original commit graphs. GitHub rejected external source commits as additional parents because those commit objects are not present in the destination repository. The original repositories remain intact. The MOD CENTER source checkpoint contains a tracked `.env`, which remains excluded from the staged tree. I inspected its current contents: only public Supabase client configuration (project URL/ID and publishable key), with no server-side secret. That file alone does not require credential rotation. Before importing the full MOD CENTER history, run a complete historical secret scan and remediate any actual secrets found. A Git-native subtree/history import is still required before the monorepo can be called history-preserving or complete.
+The staged directories preserve the exact source contents at the recorded checkpoints but do not import the original MOD CENTER and CLIPS commit graphs. This is acceptable under the owner's stated priority, provided original repositories remain intact and product accounts/data are preserved. Studio's existing Git history remains in `Overlay`. A historical secret scan is still required before considering any future MOD CENTER history import; the currently inspected `.env` contains only public Supabase client configuration and remains excluded from the staged tree.
 
 ## Next technical gates
 
-1. Confirm all four CI jobs pass, including the independently staged Studio copy.
-2. Compare every staged file path/content against each recorded source checkpoint.
-3. Import CLIPS history with Git-native tooling. For MOD CENTER, first scrub `.env` and any secrets from every historical commit and rotate exposed credentials; a direct subtree import is prohibited because the source checkpoint tracks `.env`. Studio's original Git history already exists in this `Overlay` repository.
-4. Test each module's runtime from the new directory paths, including Lovable/Supabase config and Render service roots.
-5. Complete Android Chrome pairing, real Twitch/YouTube chat/moderation and Streamlabs Mobile output tests.
-6. Complete CLIPS authenticated integration tests and verify bot endpoint compatibility.
+1. Finish code-level review and test coverage for all module entry points and integration contracts.
+2. Verify each module runs from its staged directory with its intended configuration.
+3. Verify account continuity and production data ownership against live systems without altering them.
+4. Complete Android Chrome pairing, real Twitch/YouTube chat/moderation and Streamlabs Mobile output tests.
+5. Complete CLIPS authenticated integration tests and verify bot endpoint compatibility.
+6. Complete the planned Studio visual redesign before final user-facing release.
 7. Decide the final repository identity/name; this PR is still hosted in `ttvboblost/Overlay`.
 8. Obtain explicit approval before merge, production deploy, service cutover, database migration or credential rotation.
