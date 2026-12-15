@@ -31,7 +31,7 @@ test("Studio provides native channel, unified chat, moderation and live endpoint
   assert.match(server, /app\.post\("\/api\/mod-center\/chat\/send"/);
   assert.match(server, /app\.post\("\/api\/mod-center\/chat\/delete"/);
   assert.match(server, /app\.get\("\/api\/mod-center\/live"/);
-  assert.match(server, /moderator\/manage:chat_messages/);
+  assert.match(server, /moderator:manage:chat_messages/);
   assert.match(center, /CHAT UNIFICADO/);
   assert.match(center, /connectTwitch\(state\.channels\.filter\(channel=>channel\.platform==="twitch"\)\)/);
   assert.match(center, /pollYouTube\(channel\)/);
