@@ -220,7 +220,8 @@ app.get("/auth/twitch/callback",async(req,res,next)=>{
  }catch(e){next(e);}
 });
 app.get("/api/auth/status",requireLogin,async(req,res,next)=>{try{res.json(await connectionStatus(req.session.userId!));}catch(e){next(e);}});
-const studioIntegrationLabels:Record<string,string>={nightbot:"Integração Nightbot",streamelements:"Integração StreamElements",wizebot:"Integração Wizebot",generic:"API HTTP"};\nconst studioAuthTickets=new Map<string,{key:string;nonce:string;expiresAt:number}>();
+const studioIntegrationLabels:Record<string,string>={nightbot:"Integração Nightbot",streamelements:"Integração StreamElements",wizebot:"Integração Wizebot",generic:"API HTTP"};
+const studioAuthTickets=new Map<string,{key:string;nonce:string;expiresAt:number}>();
 app.get("/api/studio/management",requireApiKey,async(req,res,next)=>{try{const results=await Promise.all([pool.query("SELECT login,expires_at FROM twitch_accounts WHERE user_id=$1",[req.apiUserId]),pool.query("SELECT COUNT(*)::int AS total FROM clips WHERE user_id=$1",[req.apiUserId]),pool.query("SELECT id,label,key_prefix,created_at,last_used_at FROM api_keys WHERE user_id=$1 ORDER BY created_at DESC",[req.apiUserId])]);res.setHeader("Cache-Control","no-store");res.json({twitch:results[0].rowCount?{connected:true,login:results[0].rows[0].login,expiresAt:results[0].rows[0].expires_at}:{connected:false},clipsCount:results[1].rows[0].total,keys:results[2].rows,currentKeyId:req.apiKeyId||null});}catch(error){next(error);}});
 async function createStudioApiKeyForUser(userId:number){
  const client=await pool.connect();
