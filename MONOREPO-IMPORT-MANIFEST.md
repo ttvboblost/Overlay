@@ -32,7 +32,7 @@ Workflow `.github/workflows/monorepo-modules.yml` ran on the staged layout:
 - MOD CENTER: frozen Bun install, Vitest suite and production build passed.
 - CLIPS API: dependency installation, TypeScript compilation and frontend JavaScript syntax check passed.
 
-Run: `49586112671` — conclusion: **success**. The MOD CENTER favicon binary was restored in the subsequent snapshot commit; the workflow is rerun on the updated branch.
+Runs: `49586112671` and `49586478655` — both concluded **success**. The second run validated the final tree after restoring the MOD CENTER favicon binary.
 
 ## History preservation status
 
