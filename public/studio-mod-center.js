@@ -56,7 +56,9 @@
         const list=mount.querySelector("[data-mod-chat-list]");if(!list)continue;list.replaceChildren();
         if(!state.messages.length){const empty=document.createElement("p");empty.className="small";empty.textContent="Aguardando mensagens da Twitch e do YouTube…";list.appendChild(empty);continue;}
         const channelFilter=mount.querySelector("[data-mod-chat-channel]")?.value||"all";
-        const visibleMessages=state.messages.filter(message=>channelFilter==="all"||message.studio_channel_id===channelFilter);
+        let deckSelected=null;
+        if(mount.dataset.readOnly){try{const raw=localStorage.getItem("bobLostDeckChatChannelIds");if(raw!==null)deckSelected=JSON.parse(raw).map(String);}catch{deckSelected=null;}}
+        const visibleMessages=state.messages.filter(message=>(mount.dataset.readOnly?(deckSelected===null||deckSelected.includes(String(message.studio_channel_id))):(channelFilter==="all"||message.studio_channel_id===channelFilter)));
         if(!visibleMessages.length){const empty=document.createElement("p");empty.className="small";empty.textContent="Nenhuma mensagem neste canal ainda.";list.appendChild(empty);continue;}
         for(const message of visibleMessages.slice(-250)){
           const channel=channelMap.get(message.studio_channel_id),item=document.createElement("article");
@@ -266,7 +268,7 @@
       const oldHint=chatPane.querySelector(".studio-chat-hint");if(oldHint)oldHint.remove();
       const mount=document.createElement("section");mount.className="studio-mod-chat";mount.dataset.readOnly=String(readOnly);mount.style.cssText="display:flex;flex-direction:column;gap:9px;min-height:0;height:100%;overflow:hidden";
       mount.innerHTML=readOnly
-        ? '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><strong>CHAT UNIFICADO • MOD CENTER</strong><button type="button" class="secondary" data-mod-chat-refresh>↻ Atualizar</button></div><label class="small">EXIBIR CANAL<select data-mod-chat-channel style="width:100%;margin-top:5px"><option value="all">Todos os canais</option></select></label><div data-mod-chat-status class="small" aria-live="polite">Conectando ao MOD CENTER…</div><div data-mod-chat-list style="flex:1;min-height:0;overflow:auto;background:rgba(0,0,0,.16);border-radius:10px;padding:6px"></div>'
+        ? '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><strong>CHAT UNIFICADO • MOD CENTER</strong><button type="button" class="secondary" data-mod-chat-refresh>↻ Atualizar</button></div><div data-mod-chat-status class="small" aria-live="polite">Conectando ao MOD CENTER…</div><div data-mod-chat-list style="flex:1;min-height:0;overflow:auto;background:rgba(0,0,0,.16);border-radius:10px;padding:6px"></div>'
         : '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><strong>CHAT UNIFICADO • MOD CENTER</strong><button type="button" class="secondary" data-mod-chat-pause aria-pressed="false">Ⅱ Pausar</button><button type="button" class="secondary" data-mod-chat-refresh>↻</button></div><div data-mod-chat-status class="small" aria-live="polite">Conectando ao MOD CENTER…</div><label class="small">ENVIAR PARA<select data-mod-chat-target style="width:100%;margin-top:5px"><option value="both">Twitch + YouTube</option></select></label><div data-mod-chat-list style="flex:1;min-height:0;max-height:58vh;overflow:auto;background:rgba(0,0,0,.16);border-radius:10px;padding:6px"></div><form data-mod-chat-form style="display:flex;gap:7px"><input data-mod-chat-input maxlength="500" placeholder="Escreva no chat…" style="min-width:0;flex:1"><button data-mod-chat-send type="submit">Enviar</button></form>';
       chatPane.appendChild(mount);state.mounts.push(mount);
       if(!readOnly){
@@ -286,7 +288,7 @@
       return mount;
     }
     window.addEventListener("beforeunload",stopRealtime);
-    return { page, mountChat, chatHost, load:loadChannels, stop:disconnect, setPaused };
+    return { page, mountChat, chatHost, load:loadChannels, stop:disconnect, setPaused, getChannels:()=>state.channels.slice(), setDeckChannels(ids){try{localStorage.setItem("bobLostDeckChatChannelIds",JSON.stringify((ids||[]).map(String)));}catch{}renderMessages();} };
   }
 
   global.BobLostStudioModCenter = { createWorkspace };
