@@ -264,6 +264,8 @@ app.get("/api/clips/:id",async(req,res)=>{
  try{const {response,data}=await requestClipsApi(user,"/api/clips/"+encodeURIComponent(id));return res.status(response.status).json(response.ok?data:{error:"clip_lookup_failed",message:"Não foi possível consultar este clip."});}
  catch(error){return res.status(502).json({error:"clip_lookup_failed",message:error.message||"Não foi possível consultar este clip."});}
 });
+app.get("/api/clips/management",async(req,res)=>{res.set("Cache-Control","no-store");const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});try{const result=await requestClipsApi(user,"/api/studio/management");return res.status(result.response.status).json(result.data);}catch(error){return res.status(502).json({error:"clips_management_unavailable",message:error.message||"Não foi possível carregar o gerenciamento de clips."});}});
+app.get("/api/clips/service-health",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});try{const response=await fetch("https://bob-lost-clip.onrender.com/health",{cache:"no-store",signal:AbortSignal.timeout(8000)});const data=await response.json().catch(()=>({}));return res.status(response.ok?200:502).json({online:response.ok,service:data.service||"bob-lost-clip",checkedAt:new Date().toISOString()});}catch{return res.status(502).json({online:false,checkedAt:new Date().toISOString()});}});
 app.get("/api/clip/status",async(req,res)=>{
  res.set("Cache-Control","no-store");
  const user=readStudioSession(req);if(!user)return res.status(401).json({configured:false,error:"authentication_required"});
