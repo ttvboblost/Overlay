@@ -20,7 +20,7 @@ jobs:
           node-version: 22
       - name: Install Studio dependencies
         run: npm install --ignore-scripts
-      - name: Check Studio and MOD CENTER browser script syntax
+      - name: Check Studio and MOD CENTER browser script syntax (versioned integration)
         run: |
           node --check server.js
           node --check public/studio-mod-center.js
