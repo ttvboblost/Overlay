@@ -95,4 +95,6 @@ jobs:
         run: npm run build
       - name: Validate CLIPS frontend JavaScript
         working-directory: services/clips-api
-        run: node --check public/app.js
+        run: |
+          node --check public/app.js
+          node --check public/studio-authorize.js
