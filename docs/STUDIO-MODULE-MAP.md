@@ -71,19 +71,19 @@ Do not split functions that close over `state`, `ws`, microphone streams, camera
 - `ChatPage` is not a standalone client widget: it depends on authenticated server functions, user workspace/channel selection, channel ownership and platform connection state.
 - The current public external chat endpoint is read-only, protected by one global `EXTERNAL_CHAT_API_KEY`, and hardcodes the primary Twitch/YouTube channel IDs. It is not a multi-user chat API and does not support sending or moderation.
 
-## 5. Required cross-product integration contract
+## 5. Implemented cross-product integration contract
 
-A Studio/Mod Center link must be explicit and account-scoped. Do not infer a link from matching email addresses.
+A Studio/MOD CENTER link is explicit and account-scoped. Do not infer a link from matching email addresses.
 
-Proposed flow:
-1. An authenticated MOD CENTER user starts pairing and receives a short-lived, single-use pairing code.
-2. The user completes pairing while authenticated in Studio.
-3. The MOD CENTER server consumes the code, binds the Studio account's immutable Google subject to the MOD CENTER Supabase `user_id`, and issues a revocable scoped integration credential.
-4. The Studio server stores that credential encrypted in the existing per-account Studio connection store. It is never returned to browser JavaScript.
-5. Studio server routes call MOD CENTER server endpoints for authorized channel lists, chat reads, sends and moderation. MOD CENTER validates the credential, resolves the linked `user_id`, checks channel ownership and scopes, and records audit events.
-6. Disconnect/revoke invalidates the credential on MOD CENTER and clears the Studio-side encrypted secret.
+Implemented flow on the isolated integration branches:
+1. An authenticated MOD CENTER user initiates pairing from the Connections UI.
+2. MOD CENTER issues a signed, per-user bearer credential with a 180-day lifetime; the credential is stored encrypted in the existing `app_user_connections` vault under the `bob-lost-studio` connector.
+3. Studio receives the credential through an exact-origin popup handshake with a one-time nonce and acknowledgement. If Android browser behavior severs `window.opener`, the UI provides a one-time manual-copy fallback.
+4. Studio stores the credential encrypted in its existing per-account connection store. The bearer credential is not written to browser localStorage or exposed to browser API calls.
+5. Studio server routes call MOD CENTER's authenticated `/api/studio/*` endpoints. MOD CENTER validates the credential, resolves the linked Supabase `user_id`, checks channel/message ownership and applies per-user rate limits.
+6. Disconnect/revoke invalidates the remote credential and clears the Studio-side encrypted secret.
 
-The pairing/token registry and its RLS policies do not exist yet. Implementing them requires a reviewed schema migration and server endpoint changes in MOD CENTER. Do not substitute the global read-only external chat key, user email matching, a service-role key, or a browser-held platform token.
+This implementation reuses the existing encrypted connection vault and does not add a database table or migration. The bridge has passed isolated branch CI, but real-account pairing, Android popup behavior, live platform permissions and revocation still require physical acceptance tests. Do not substitute the global read-only external chat key, email matching, a service-role key or a browser-held platform token.
 
 ## 6. Preview contract
 
