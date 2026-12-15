@@ -25,6 +25,30 @@ jobs:
       - name: Check Studio server syntax
         run: node --check server.js
 
+  studio-staged:
+    name: Studio imported module
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install imported Studio dependencies
+        working-directory: apps/studio
+        run: npm install --ignore-scripts
+      - name: Test imported Studio module
+        working-directory: apps/studio
+        run: npm test
+      - name: Check imported Studio server syntax
+        working-directory: apps/studio
+        run: node --check server.js
+      - name: Ensure no environment files were imported
+        run: |
+          if find apps/studio -type f \\( -name '.env' -o -name '.env.*' \\) | grep -q .; then
+            echo 'Environment file found in imported Studio module.'
+            exit 1
+          fi
+
   mod-center:
     name: MOD CENTER app
     runs-on: ubuntu-latest
