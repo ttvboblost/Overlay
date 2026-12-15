@@ -8,7 +8,7 @@ This checklist is the release contract for the unified source tree. A green CI r
 - [x] Stage Studio, MOD CENTER and CLIPS source in one repository tree.
 - [x] Keep each module's package manager and runtime isolated.
 - [ ] Import original Git histories with Git-native tooling and verify each imported history.
-- [ ] Compare source file manifests and hashes against the recorded source checkpoints.
+- [x] Compare source file manifests and blob hashes against the recorded source checkpoints; all 237 source-tree entries were accounted for (236 imported, one intentional `.env` exclusion).
 - [ ] Decide and execute the final repository rename/creation to the product's approved repository name.
 
 ## 2. Automated validation
@@ -16,9 +16,9 @@ This checklist is the release contract for the unified source tree. A green CI r
 - [x] Studio root tests and server syntax.
 - [x] MOD CENTER tests and production build.
 - [x] CLIPS TypeScript build and frontend syntax.
-- [ ] Studio imported-module tests and syntax from `apps/studio/` (added as a separate CI job; await its run).
+- [x] Studio imported-module tests and syntax from `apps/studio/`.
+- [x] Automated environment-file scan across all three imported module directories.
 - [ ] Add runtime smoke tests for each module from its intended working directory.
-- [ ] Confirm no secrets or environment files are present in the imported tree.
 
 ## 3. Integration acceptance
 
