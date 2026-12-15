@@ -175,3 +175,8 @@ The MOD CENTER branch issues a signed per-user credential, encrypts it using the
 GitHub Actions passed for the Studio integration checkpoint: 28 tests, 0 failures. MOD CENTER GitHub Actions passed 6 test files / 21 tests and production client, SSR and Nitro builds. The code is still isolated in draft PRs; no production deployment, database migration, token issuance or credential change was performed.
 
 Runtime acceptance remains open: Android Chrome popup pairing (including Google-login return), Twitch IRC persistence, YouTube chat polling/quota, sending/moderation, remote revocation and Streamlabs Mobile layout/output must be tested with real connected channels and devices.
+
+
+### CLIPS API compatibility checkpoint
+
+The CLIPS API repository remains unchanged in this integration slice. The Studio server maps its history proxy to the API's existing `GET /api/clips`, clip lookup to `GET /api/clips/:id`, and clip creation to authenticated `POST /api/clips`. Existing Nightbot, StreamElements, Wizebot and legacy bot routes remain untouched. The current CLIPS API main-branch workflow `Build and verify` passed on commit `69b0a69d3e2bdca682448ede13d9c1384c03f65e`, including backend compilation, frontend JavaScript validation and auth/PWA/integration contract checks.
