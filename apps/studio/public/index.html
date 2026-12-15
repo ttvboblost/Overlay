@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#090d16">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="BOB LOST STUDIO">
+<title>BOB LOST STUDIO</title>
+<link rel="stylesheet" href="/studio-base.css">
+<link rel="stylesheet" href="/studio-startup.css">
+<link rel="stylesheet" href="/studio-deck.css">
+
+
+
+
+</head>
+<body>
+<div id="studioStartupScreen" role="status" aria-live="polite">
+  <div class="studio-startup-card">
+    <div class="studio-startup-mark">BOB LOST <span>STUDIO</span></div>
+    <div class="studio-startup-subtitle">CENTRAL DE PRODUÇÃO</div>
+    <div class="studio-startup-spinner" aria-hidden="true"></div>
+    <div id="studioStartupStatus">Conectando ao servidor…</div>
+    <div class="studio-startup-foot">PREPARANDO SEU AMBIENTE</div>
+  </div>
+</div>
+
+
+<div id="studio" class="app hidden">
+  <header class="top"><div><div class="brand">BOB LOST <span>STUDIO</span></div><div class="status">Central de produção • uma única URL de saída</div></div><div class="top-actions"><div id="connection" class="status">Conectando…</div><button id="openChatDeck" class="secondary" type="button">CHAT / DECK</button></div></header>
+  <div id="bootMessage" class="boot-message"><strong>Carregando o BOB LOST STUDIO…</strong>Conectando ao servidor e recuperando suas cenas. O painel aparecerá assim que a sincronização inicial terminar.</div>
+  <div id="studioLayout" class="layout hidden">
+    <section class="panel">
+      <h2>Troca de cenas</h2><div id="scenes" class="scenes"></div><div class="row" style="margin-top:10px"><button id="newScene" class="secondary">＋ Nova cena</button><button id="duplicateScene" class="secondary">Duplicar</button><button id="renameScene" class="secondary">Renomear</button><button id="deleteScene" class="danger">Excluir cena</button></div>
+      <div class="field"><label>LINK GERAL • VÍDEO / CENAS (SEM ÁUDIO)</label><div id="outputUrl" class="url"></div><button id="copyUrl" class="secondary">Copiar link geral</button></div>
+      <div class="field"><label>LINK EXCLUSIVO • ÁUDIO BM800 / V8</label><div id="audioOutputUrl" class="url"></div><button id="copyAudioUrl" class="secondary">Copiar link de áudio</button></div>
+      <p class="small">No Streamlabs Mobile, adicione os dois links separadamente: o geral para a imagem e o de áudio para receber somente a voz. A composição visual não carrega o áudio.</p>
+    </section>
+    <section class="panel" id="deckPanel">
+      <h2>Deck de cenas • atalhos manuais</h2>
+      <p class="small">Adicione ao Deck somente as cenas que quiser. Os botões abaixo trocam a cena ativa na transmissão. Criar uma cena não a adiciona automaticamente ao Deck.</p>
+      <div id="deckButtons" class="scenes"></div>
+      <div class="row" style="margin-top:10px"><button id="addCurrentToDeck" class="secondary">＋ Adicionar cena atual ao Deck</button></div>
+      <p id="deckStatus" class="small">Nenhuma cena adicionada ao Deck.</p>
+      <div id="transitionSettings">
+        <strong>Transição de cena • Stinger</strong>
+        <div class="row" style="margin-top:9px">
+          <label>Tipo<select id="stingerType"><option value="slide">Slide lateral</option><option value="wipe">Cortina / Wipe</option><option value="flash">Flash / Zoom</option></select></label>
+          <label>Permanência animada (s)<input id="stingerHold" type="number" min="1" max="10" step="0.5" value="2.5"></label>
+          <label>Ponto de corte (%)<input id="stingerCut" type="number" min="10" max="90" value="50"></label>
+          <label>Volume <input id="stingerVolume" type="range" min="0" max="1" step=".05" value=".7"></label>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <label>Imagem/GIF da transição<input id="stingerImage" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label><label>Áudio MP3 / WAV / OGG<input id="stingerAudio" type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.webm"></label>
+          <button class="secondary" id="testStinger">▶ Testar transição</button>
+        </div>
+        <p class="small" id="stingerStatus">Estilo animado ativo. Você pode escolher uma imagem/GIF e um áudio separadamente.</p>
+      </div>
+    </section>
+    <section class="panel" id="nativeCameraPanel">
+      <h2>Câmera nativa do dispositivo</h2>
+      <p class="small">Captura direta pelo navegador. Use HTTPS e permita o acesso à câmera quando solicitado.</p>
+      <div class="field"><label>Dispositivo de câmera</label><select id="nativeCameraDevice"><option value="">Câmera padrão</option></select></div>
+      <div class="row"><label class="small"><input id="nativeCameraMirror" type="checkbox" checked> Espelhar imagem</label><button id="refreshNativeCameras" class="secondary">Ativar / atualizar câmera</button><button id="addNativeCamera">＋ Adicionar câmera à cena</button></div>
+      <p class="small" id="nativeCameraStatus">Nenhuma câmera iniciada.</p>
+    </section>
+    <section class="panel">
+      <h2>Adicionar elementos à cena</h2>
+      <div class="field"><label>Tipo de elemento</label><select id="layerType"><option value="image">Imagem / GIF por link</option><option value="iframe">Widget externo / MidFielder</option><option value="text">Texto</option><option value="countdown">Cronômetro de pré-live</option></select></div>
+      <div class="field"><label>Link HTTPS, texto ou duração do cronômetro (min)</label><input id="layerValue" placeholder="Cole um link de GIF, overlay ou widget"></div>
+      <div class="field"><label>Adicionar à cena</label><select id="layerScene"></select></div>
+      <div class="row"><div class="field"><label>Posição X (%)</label><input id="layerX" type="number" min="0" max="100" value="50"></div><div class="field"><label>Posição Y (%)</label><input id="layerY" type="number" min="0" max="100" value="50"></div></div>
+      <div class="row"><div class="field"><label>Largura (%)</label><input id="layerW" type="number" min="5" max="100" value="30"></div><div class="field"><label>Altura (%)</label><input id="layerH" type="number" min="5" max="200" value="20"></div></div><div class="field" id="countdownFontSizeField"><label for="countdownFontSize">Tamanho da fonte do cronômetro (px)</label><input id="countdownFontSize" type="number" min="12" max="300" value="110" step="2" inputmode="numeric"></div>
+      <button id="addLayer">Adicionar elemento</button>
+      <label class="field" for="nativeCountdownMinutes">Duração do cronômetro (minutos)<input id="nativeCountdownMinutes" type="number" min="1" max="1440" step="1" value="5" inputmode="numeric"></label><button id="addNativeCountdown" class="secondary" type="button">＋ Adicionar cronômetro nativo</button><section class="panel" id="sceneCountdownControls" style="margin-top:12px"><h3>CONTROLE DO CRONÔMETRO</h3><label class="field">Cronômetro desta cena<select id="sceneCountdownSelect"><option value="">Nenhum cronômetro nesta cena</option></select></label><label class="field" for="sceneCountdownColor">Cor dos números<input id="sceneCountdownColor" type="color" value="#ffffff" aria-label="Cor dos números do cronômetro"></label><div id="sceneCountdownDisplay" class="deck-timer-display">--:--</div><p id="sceneCountdownStatus" class="small">Adicione um cronômetro à cena para controlar.</p><div class="row" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px"><button id="sceneCountdownStart" type="button">▶ INICIAR</button><button id="sceneCountdownPause" type="button" class="secondary">Ⅱ PAUSAR</button><button id="sceneCountdownStop" type="button" class="secondary">■ PARAR</button></div></section>
+    </section>
+    <section class="panel">
+      <h2>Biblioteca de imagens e GIFs</h2>
+      <div class="field"><label>Enviar da galeria do celular (PNG, JPG, WEBP ou GIF • até 50 MB)</label><input id="assetFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple></div>
+      <div class="row"><button id="uploadAsset">Enviar arquivo</button><button id="refreshAssets" class="secondary">Atualizar biblioteca</button></div>
+      <p id="assetStatus" class="small">Arquivos ficam guardados no armazenamento do projeto e podem ser usados em qualquer cena (até 100 arquivos por sala).</p>
+      <div id="assetList"></div>
+    </section>
+    <section class="panel" id="previewPanel">
+      <div class="editor-topline"><button id="closeEditor" class="secondary" type="button">← Editor de cena</button><div class="editor-scene-title"><strong>BOB LOST • EDITOR</strong><span id="editorAspectLabel">Cena horizontal • 20:11</span></div><select id="editorScenePicker" aria-label="Mudar de cena"></select></div>
+      <div class="editor-toolbar"><button id="toggleOrientation" class="secondary" type="button">↔ 20:11 / 11:20</button><button id="resetEditor" class="secondary" type="button">Redefinir</button><button id="previewEditor" class="secondary" type="button">Visualizar</button><button id="openLayers" class="secondary" type="button">☷ Camadas</button><button id="openAddTools" type="button">＋ Adicionar</button><button id="deleteSelectedLayer" class="danger" type="button" disabled>Excluir item</button><button id="resizeMode" class="secondary" type="button">Proporção: livre</button><button id="cancelEditor" class="secondary" type="button">Cancelar</button><button id="saveEditorNow" type="button">Salvar</button></div>
+      <div id="editorStage" class="editor-stage"><div class="preview-label">Adicione elementos e arraste-os livremente nesta prévia</div></div><div id="editorTimerColorPanel" aria-live="polite" style="display:none;margin:12px 0 4px;padding:0;max-width:100%"></div><p class="small editor-help">Toque para selecionar • arraste para mover • puxe os cantos para redimensionar. Camadas permite ocultar, ordenar e selecionar.</p>
+      <div id="layerDrawer" class="layer-drawer hidden"><div id="closeLayerDrawer" class="layer-drawer-backdrop"></div><div class="layer-drawer-sheet"><div class="layer-drawer-heading"><strong>Adicionar camada</strong><button id="dismissLayerDrawer" class="secondary" type="button">×</button></div><button type="button" data-layer-action="image">▧　Imagem / GIF por link</button><button type="button" data-layer-action="iframe">▣　Widget / URL externa</button><button type="button" data-layer-action="text">T　Texto personalizado</button><button type="button" data-layer-action="asset">▤　Biblioteca do dispositivo</button><button type="button" data-layer-action="camera">◉　Câmera nativa</button></div></div>
+      <div id="layersDrawer" class="layer-drawer hidden"><div id="closeLayersDrawer" class="layer-drawer-backdrop"></div><div class="layer-drawer-sheet"><div class="layer-drawer-heading"><strong>Camadas da cena</strong><button id="dismissLayersDrawer" class="secondary" type="button">×</button></div><div id="editorLayerList"></div></div></div>
+    </section>
+    <section class="panel" id="registeredLayersPanel">
+      <h2>Elementos cadastrados</h2><div id="layers"></div>
+      <p class="small">As configurações são persistidas no Supabase. O estado é carregado ao abrir o painel ou a URL de saída e salvo automaticamente após cada alteração.</p>
+    </section>
+  </div>
+  <section id="chatDeckView" class="chatdeck-view" aria-label="Chat e Deck"><div class="chatdeck-pane"><h2>DECK • 40%</h2><div id="chatDeckButtons" class="chatdeck-buttons"></div><section class="audio-control"><h3>ÁUDIO • MICROFONE INTERNO A01</h3><div class="audio-call-mode">MODO LIGAÇÃO • voz em tempo real</div><div class="audio-device"><select id="micDevice" aria-label="Entrada de áudio"><option value="">Selecione a entrada de áudio</option></select><button id="refreshMicDevices" type="button" class="secondary">ATUALIZAR ENTRADAS</button></div><label class="audio-call-mode" style="display:flex;align-items:center;gap:7px;margin:8px 0"><input id="micEchoCancellation" type="checkbox" checked style="width:18px;height:18px"> CANCELAMENTO DE ECO</label><label class="audio-call-mode" style="display:flex;align-items:center;gap:7px;margin:8px 0"><input id="micNoiseSuppression" type="checkbox" checked style="width:18px;height:18px"> SUPRESSÃO DE RUÍDO / CHIADO</label><p class="small">Use o microfone interno do A01. Não conecte a entrada de microfone da V8 neste celular.</p><div class="audio-actions"><button id="micStart" type="button">📞 INICIAR LIGAÇÃO</button><button id="micMute" class="secondary" type="button" disabled>MUTAR</button><button id="micStop" class="secondary" type="button" disabled>DESCONECTAR</button></div><div class="audio-meter"><span id="micMeter"></span></div><p id="micStatus" class="chatdeck-note">ENVIO UNIDIRECIONAL: microfone interno A01 → BOB LOST STUDIO → Streamlabs. Sem retorno de áudio.</p></section></div><div class="chatdeck-pane"><h2>CHAT AO VIVO</h2><iframe id="streamlabsChatFrame" title="Chat unificado Twitch e YouTube" loading="eager" allow="autoplay; fullscreen" allowfullscreen referrerpolicy="no-referrer"></iframe><p id="chatDeckStatus" class="chatdeck-note">Conectando Twitch e YouTube em uma única caixa…</p></div></section>
+</div>
+<button id="focusEditor" class="hidden" type="button" aria-hidden="true"></button>
+<div id="output" class="hidden"></div>
+<script src="/pwa-update.js" defer></script>
+
+<script src="/studio-core.js"></script>
+<script src="/studio-clips.js"></script>
+<script src="/studio-mod-center.js"></script>
+<script src="/studio-app.js"></script>
+<div id="sceneTransitionOverlay" aria-hidden="true"><div class="stinger-shape"></div></div><script>
+(async()=>{
+ if(/^\/(output|audio|countdown)\//.test(location.pathname))return;
+ try{
+  const response=await fetch("/api/auth/me",{credentials:"same-origin",cache:"no-store"});
+  if(!response.ok)return;
+  const data=await response.json(),actions=document.querySelector(".top-actions");
+  if(!actions)return;
+  if(data.user?.role==="owner"){
+   const nav=document.querySelector(".dashboard-nav");if(nav&&!nav.querySelector("[data-owner-support]")){const central=document.createElement("button");central.type="button";central.dataset.ownerSupport="true";central.textContent="🎧 Central de Suporte";central.addEventListener("click",()=>location.href="/admin/support");nav.appendChild(central);}
+  }
+  const logout=document.createElement("button");logout.type="button";logout.className="secondary";logout.textContent="SAIR";logout.addEventListener("click",async()=>{try{await fetch("/auth/logout",{method:"POST",credentials:"same-origin"});}finally{location.href="/login?next="+encodeURIComponent(location.pathname);}});actions.appendChild(logout);
+ }catch(error){console.warn("[AUTH UI]",error);}
+})();
+</script>
+
+<link rel="stylesheet" href="/studio-layout.css">
+<link rel="stylesheet" href="/studio-final-overrides.css">
+
+
+
+</body>
+</html>

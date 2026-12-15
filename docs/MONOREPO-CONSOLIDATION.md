@@ -1,60 +1,83 @@
-# BOB LOST STUDIO — Monorepo Consolidation Plan
+# BOB LOST STUDIO — Monorepo Consolidation
 
-Status: architecture checkpoint only. No repository history, production service, database, account, credential or deployment has been moved.
+Status: initial source snapshots are staged in PR #16. The four-job CI passes. Account continuity, runtime acceptance, device acceptance and production cutover remain pending.
 
 ## Objective
 
-Consolidate the Studio, MOD CENTER and CLIPS source projects into one repository named **BOB LOST STUDIO**, without turning their current independent data stores and deployment responsibilities into one unsafe shared runtime.
+Consolidate Studio, MOD CENTER and CLIPS source under the single product name **BOB LOST STUDIO**, while preserving current accounts, product data, authorization boundaries and independently deployable runtime services.
 
-## Source projects
+## Current repositories and source checkpoints
 
-| Module | Current repository | Runtime |
-|---|---|---|
-| Studio | `ttvboblost/Overlay` | Express/Node 20+, WebSocket, PWA and Streamlabs output |
-| MOD CENTER | `ttvboblost/boblostchats` | React 19, TanStack Start, Vite, Supabase |
-| CLIPS | `ttvboblost/Api-Twitch-` | TypeScript/Express, PostgreSQL, Twitch OAuth/Helix |
+| Module | Source repository | Source checkpoint | Runtime |
+|---|---|---|---|
+| Studio | `ttvboblost/Overlay` | `7ebcf3e89bcee9d28e5df7b4a2eed7042a49f779` | Express/Node 20+, WebSocket, PWA and Streamlabs output |
+| MOD CENTER | `ttvboblost/boblostchats` | `cce38516e926f47d94c6fe4ced6841ca376ee8d9` | React 19, TanStack Start, Vite, Supabase, Bun |
+| CLIPS | `ttvboblost/Api-Twitch-` | `69b0a69d3e2bdca682448ede13d9c1384c03f65e` | TypeScript/Express, PostgreSQL, Twitch OAuth/Helix |
 
-## Proposed repository layout
+## Staged repository layout
+
+The isolated branch `consolidation/monorepo-foundation` stages 236 source files:
 
 ```text
 bob-lost-studio/
   apps/
-    studio/          # Studio PWA, scene editor and Streamlabs output
-    mod-center/      # React/TanStack chat, moderation and live player
+    studio/          # Studio source snapshot
+    mod-center/      # MOD CENTER source snapshot
   services/
-    clips-api/       # Existing CLIPS API and bot-compatible endpoints
-  packages/
-    contracts/       # Only versioned, platform-neutral API/event contracts
+    clips-api/       # CLIPS API source snapshot
   docs/
+    ACCOUNT-CONTINUITY-AUDIT.md
     architecture/
     operations/
     migration/
-  package.json       # Workspace orchestration; module-local scripts remain
 ```
 
-The proposed layout is a destination, not a claim that the repositories have already been moved. Exact paths must be reconciled against complete source trees before any file is copied.
+The original Studio files remain at the repository root during this transition so the existing Render root/build/start contract is not silently changed. The source manifest and exclusions are documented in `MONOREPO-IMPORT-MANIFEST.md`.
 
-## Migration strategy
+PR: https://github.com/ttvboblost/Overlay/pull/16
 
-1. **Complete Studio frontend redesign and Android acceptance first.** Keep the current Streamlabs output contract stable.
-2. **Verify complete source trees.** Inventory tracked files, ignored files, workflows, build scripts, runtime entry points, environment-variable names, deployment settings and generated assets in all three repositories.
-3. **Create an isolated consolidation branch/repository.** Preserve Git history for each source using history-preserving subtree imports (or an equivalent verified Git-history method), not a flattened copy.
-4. **Add workspace orchestration only after imports.** Keep each app/service's own lockfile/build/test requirements understood before introducing root scripts. Avoid dependency deduplication that changes runtime behavior.
-5. **Preserve service boundaries.** Studio, MOD CENTER and CLIPS remain separately deployable processes even inside one repository. Each keeps its own environment variables, health checks, scaling and rollback path.
-6. **Keep identity and storage boundaries.** Do not combine Supabase projects, PostgreSQL data, OAuth identities, sessions, RLS policies or encrypted token vaults during source consolidation.
-7. **Use explicit internal contracts.** Shared TypeScript types may describe APIs/events, but must not replace server-side authorization or duplicate platform credentials.
-8. **Run module-specific and end-to-end regression tests.** Verify Studio output in Streamlabs Mobile, MOD CENTER pairing/chat/moderation/live player, and CLIPS API plus bot endpoints.
-9. **Cut over only after a separate approval.** Keep the original repositories and Render/Lovable services available until the new monorepo builds, deploys and passes Android acceptance. No automatic production switch.
+## CI added for staged paths
 
-## Non-negotiable safeguards
+`.github/workflows/monorepo-modules.yml` validates each runtime independently:
+- Studio root: npm dependency install, tests and server syntax.
+- Imported Studio (`apps/studio`): independent npm dependency install, tests, server syntax and environment-file exclusion check.
+- MOD CENTER: frozen Bun dependency install, Vitest and production build.
+- CLIPS: npm dependency install, TypeScript build and frontend syntax.
 
-- No deleting or overwriting source repositories during import.
-- No production deploy or DNS/service cutover in the consolidation branch.
-- No database/schema or user-account migration as a side effect of moving source code.
-- No secrets in Git, build artifacts, browser bundles or shared package defaults.
-- No assumption that one root build means one runtime or one deployment.
-- Preserve bot endpoint compatibility and the Studio Streamlabs output URL contract until an explicitly approved replacement exists.
+The latest four-job run for commit `6bf223959d84a75fa2f1421682a0bcd10434d7a7` passed. See `docs/RELEASE-GATES.md`.
 
-## Current blocker / next execution gate
+## Account and data continuity
 
-The integration branches contain the first API bridge and Studio frontend extraction, but real Android pairing, live platform behavior and Streamlabs Mobile acceptance are still pending. The complete MOD CENTER source tree also needs a verified inventory before history import. Therefore, do not flatten or relocate the three repositories yet.
+The owner has clarified that the continuity of existing accounts and their data is the requirement; preserving every source Git commit is optional. The original repositories will remain intact as references and rollback sources.
+
+The applications currently have distinct identity stores:
+- Studio: Google identity bound by `google_sub` and normalized email in its Supabase tables.
+- MOD CENTER: Supabase Auth UUID; channels, chat, events, preferences and provider credentials are scoped to that UUID.
+- CLIPS: PostgreSQL internal `users.id` linked to stable Twitch `twitch_user_id`; existing clips and bot API keys are owned by that internal ID.
+
+Studio and MOD CENTER both use Google but still have different internal user IDs and databases. CLIPS uses Twitch OAuth. A shared email does not automatically make these three records one technical identity. Preserve each source of truth; use explicit, verified account linking if a unified identity layer is needed. Never recreate accounts or infer ownership from display names.
+
+See `docs/ACCOUNT-CONTINUITY-AUDIT.md` for the code-level account mapping and safe migration rules.
+
+## Runtime boundaries
+
+- Studio remains the Streamlabs output and scene-composition runtime.
+- MOD CENTER remains the owner of unified Twitch/YouTube chat, moderation, its Supabase workspace and actual live-broadcast player.
+- CLIPS remains the owner of Twitch clip API, OAuth and PostgreSQL data.
+- No root workspace manager or dependency hoisting is enabled yet; the modules have different package managers and build requirements.
+- No database, account, token, session, RLS or encrypted vault migration is included.
+
+## Git history
+
+The staged directories preserve the exact source contents at the recorded checkpoints but do not import the original MOD CENTER and CLIPS commit graphs. This is acceptable under the owner's stated priority, provided original repositories remain intact and product accounts/data are preserved. Studio's existing Git history remains in `Overlay`. A historical secret scan is still required before considering any future MOD CENTER history import; the currently inspected `.env` contains only public Supabase client configuration and remains excluded from the staged tree.
+
+## Next technical gates
+
+1. Finish code-level review and test coverage for all module entry points and integration contracts.
+2. Verify each module runs from its staged directory with its intended configuration.
+3. Verify account continuity and production data ownership against live systems without altering them.
+4. Complete Android Chrome pairing, real Twitch/YouTube chat/moderation and Streamlabs Mobile output tests.
+5. Complete CLIPS authenticated integration tests and verify bot endpoint compatibility.
+6. Complete the planned Studio visual redesign before final user-facing release.
+7. Decide the final repository identity/name; this PR is still hosted in `ttvboblost/Overlay`.
+8. Obtain explicit approval before merge, production deploy, service cutover, database migration or credential rotation.

@@ -1,0 +1,90 @@
+name: Build and verify
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --include=dev
+      - name: Dependency vulnerability report
+        run: |
+          npm audit --json > /tmp/npm-audit.json || true
+          node --input-type=module -e 'import fs from "node:fs"; const report=JSON.parse(fs.readFileSync("/tmp/npm-audit.json","utf8")); for (const [name,item] of Object.entries(report.vulnerabilities ?? {})) console.log(JSON.stringify({name,severity:item.severity,range:item.range,via:item.via,fixAvailable:item.fixAvailable})); console.log("Audit totals:",JSON.stringify(report.metadata?.vulnerabilities ?? {}));'
+      - name: Compile backend
+        run: npm run build
+      - name: Validate frontend JavaScript
+        run: node --check public/app.js
+      - name: Verify auth, PWA and integration contracts
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          const read = path => fs.readFileSync(path, "utf8");
+          const html = read("public/index.html");
+          const js = read("public/app.js");
+          const manifest = JSON.parse(read("public/manifest.webmanifest"));
+          const sw = read("public/sw.js");
+          const api = read("src/index.ts");
+          const twitch = read("src/twitch.ts");
+          const db = read("src/db.ts");
+          const fail = message => { throw new Error(message); };
+          const pass = name => console.log("PASS " + name);
+
+          if (!html.includes('id="publicLogin"') || !html.includes("Entrar com Twitch") ||
+              html.includes('id="authModal"') || html.includes('id="authEmail"') ||
+              html.includes('id="authPassword"') || html.includes('id="publicRegister"')) {
+            fail("A página pública ainda contém elementos de login/cadastro por senha.");
+          }
+          if (!js.includes('location.assign("/auth/twitch")') ||
+              js.includes("/api/login") || js.includes("/api/register") ||
+              js.includes("openAuth") || js.includes("authPassword")) {
+            fail("O frontend não está usando exclusivamente o fluxo Twitch OAuth.");
+          }
+          if (!api.includes('app.get("/auth/twitch",') ||
+              !api.includes('app.get("/auth/twitch/callback"') ||
+              !api.includes('app.post("/api/login",(_req,res)=>res.status(410)') ||
+              !api.includes('app.post("/api/register",(_req,res)=>res.status(410)')) {
+            fail("As rotas de login Twitch ou bloqueio do login antigo não foram encontradas.");
+          }
+          if (!twitch.includes('"clips:edit"') || !twitch.includes('"user:read:email"') ||
+              !twitch.includes("export async function authorize(code: string)")) {
+            fail("OAuth Twitch precisa manter o escopo de clips e a migração segura por identidade.");
+          }
+          if (!db.includes("ALTER COLUMN email DROP NOT NULL") ||
+              !db.includes("ALTER COLUMN password_hash DROP NOT NULL")) {
+            fail("A migração precisa aceitar contas Twitch sem apagar credenciais legadas.");
+          }
+          pass("Twitch-only authentication and safe legacy account migration");
+
+          if (manifest.name !== "Bob Lost Clips" || manifest.start_url !== "/" ||
+              manifest.scope !== "/" || manifest.display !== "standalone") {
+            fail("Manifest PWA inválido ou sem abertura independente.");
+          }
+          if (sw.includes('addEventListener("fetch"') || sw.includes("addEventListener('fetch'")) {
+            fail("Service Worker voltou a interceptar/cachear requisições.");
+          }
+          if (!api.includes('app.get("/health"') ||
+              !api.includes('res.setHeader("Cache-Control","no-cache, must-revalidate")')) {
+            fail("Rota de saúde e revalidação dos ativos do PWA devem continuar disponíveis.");
+          }
+          pass("PWA manifest, network-only service worker and health endpoint");
+
+          for (const route of [
+            '"/api/clips/nightbot"', '"/api/clips/streamelements"',
+            '"/api/clips/wizebot"', '"/api/clips/create"'
+          ]) {
+            if (!api.includes(route)) fail("Rota de integração ausente: " + route);
+          }
+          if (!api.includes("requireUserOrApiKey") ||
+              !api.includes("WHERE user_id=$1 ORDER BY created_at DESC LIMIT 100")) {
+            fail("O isolamento de clips por usuário precisa ser preservado.");
+          }
+          pass("Bot routes and per-user clip isolation");
+          console.log("All source contract tests passed.");
+          NODE
