@@ -3,7 +3,7 @@ import type { Database } from '@/integrations/supabase/types';
 
 const connectorId = 'bob-lost-studio';
 const tokenLifetimeMs = 180 * 24 * 60 * 60 * 1000;
-const scopes = ['channels:read', 'chat:read', 'chat:send', 'chat:moderate', 'live:read'] as const;
+const scopes = ['channels:read', 'channels:manage', 'chat:read', 'chat:send', 'chat:moderate', 'live:read', 'workspace:read', 'preferences:manage', 'profile:manage'] as const;
 
 export async function studioAdminClient() {
   const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
