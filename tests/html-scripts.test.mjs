@@ -93,6 +93,14 @@ test("Studio CLIPS feature module parses and exposes its workspace factory", asy
   assert.equal(typeof context.window.BobLostStudioClips.createWorkspace, "function");
 });
 
+test("MOD CENTER feature module parses and exposes its workspace factory", async () => {
+  const source = await readFile(new URL("studio-mod-center.js", root), "utf8");
+  assert.doesNotThrow(() => new vm.Script(source, { filename: "studio-mod-center.js" }));
+  const context = { window: {} };
+  vm.runInNewContext(source, context);
+  assert.equal(typeof context.window.BobLostStudioModCenter.createWorkspace, "function");
+});
+
 test("Studio HTML references the extracted application script exactly once", async () => {
   const html = await readFile(new URL("index.html", root), "utf8");
   const core = html.indexOf('src="/studio-core.js"');
