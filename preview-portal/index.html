@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#09161a">
+<title>BOB LOST STUDIO — Central</title>
+<style>
+:root{color-scheme:dark;--bg:#071216;--panel:#0d2025;--line:#1d3b40;--mint:#80f5d2;--muted:#a8c0bf}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -20%,#17363a 0,transparent 55%),var(--bg);color:#edf8f5;font:16px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;min-height:100vh}
+main{width:min(1050px,92vw);margin:auto;padding:42px 0 64px}.brand{display:flex;align-items:center;gap:12px;font-weight:800;letter-spacing:.13em;font-size:13px;color:var(--mint)}.mark{width:34px;height:34px;border:1px solid #3b7770;border-radius:10px;display:grid;place-items:center;font-size:18px}
+h1{font-size:clamp(32px,6vw,58px);line-height:1.02;letter-spacing:-.045em;margin:42px 0 14px;max-width:760px}h1 span{color:var(--mint)}.lead{color:var(--muted);max-width:700px;font-size:17px}
+.status{display:inline-flex;align-items:center;gap:8px;border:1px solid #31544f;border-radius:999px;padding:7px 12px;color:#c6f6e9;font-size:12px;letter-spacing:.06em;text-transform:uppercase;margin-top:20px}.dot{width:7px;height:7px;border-radius:50%;background:var(--mint);box-shadow:0 0 12px var(--mint)}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:38px}.card{background:linear-gradient(145deg,#10272c,#0b1b20);border:1px solid var(--line);border-radius:18px;padding:22px;display:flex;flex-direction:column;min-height:250px}.num{color:var(--mint);font-size:12px;letter-spacing:.12em}.card h2{font-size:24px;margin:16px 0 8px}.card p{color:var(--muted);margin:0 0 24px;font-size:14px;flex:1}.btn{display:inline-flex;justify-content:center;align-items:center;text-decoration:none;color:#06211c;background:var(--mint);font-weight:750;padding:12px 16px;border-radius:10px}.btn:hover{filter:brightness(1.08)}.details{margin-top:26px;border:1px solid var(--line);border-radius:16px;padding:20px 22px;background:#0a1a1f}.details h3{margin:0 0 8px;font-size:17px}.details p{margin:0;color:var(--muted);font-size:14px}.flow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:16px}.pill{border:1px solid #31544f;border-radius:999px;padding:7px 11px;font-size:12px;color:#d7eee8}.arrow{color:var(--mint)}footer{margin-top:34px;color:#789491;font-size:12px}
+@media(max-width:760px){main{padding-top:26px}.grid{grid-template-columns:1fr}.card{min-height:0}.card p{margin-bottom:18px}h1{margin-top:34px}}
+</style></head>
+<body><main>
+<div class="brand"><div class="mark">B</div> BOB LOST STUDIO</div>
+<h1>Seu centro de <span>transmissão.</span></h1>
+<p class="lead">Uma entrada única para os três módulos do seu ecossistema: controlar o Studio, acompanhar e moderar o chat e gerenciar clips.</p>
+<div class="status"><span class="dot"></span> Prévia de navegação — módulos conectados ao projeto</div>
+<section class="grid">
+<article class="card"><div class="num">01 / TRANSMISSÃO</div><h2>Studio</h2><p>Cenas, overlays, câmera, áudio, deck de controle e saída para Streamlabs Mobile.</p><a class="btn" href="https://bob-lost-studio.onrender.com" target="_blank" rel="noopener">Abrir Studio ↗</a></article>
+<article class="card"><div class="num">02 / CHAT E MODERAÇÃO</div><h2>MOD CENTER</h2><p>Chat unificado Twitch e YouTube, canais, ferramentas de moderação, eventos e prévia da live.</p><a class="btn" href="https://boblostchats.lovable.app" target="_blank" rel="noopener">Abrir MOD CENTER ↗</a></article>
+<article class="card"><div class="num">03 / CLIPS</div><h2>Clips</h2><p>Criação e histórico de clips, conexão Twitch e integração com Nightbot, StreamElements e Wizebot.</p><a class="btn" href="https://bob-lost-clip.onrender.com" target="_blank" rel="noopener">Abrir CLIPS ↗</a></article>
+</section>
+<section class="details"><h3>Como a unificação está organizada</h3><p>O código dos três módulos já foi reunido no repositório BOB LOST STUDIO. Esta página é uma central de acesso para você visualizar os módulos existentes enquanto terminamos a integração de autenticação, banco de dados, APIs e navegação interna.</p><div class="flow"><span class="pill">Studio</span><span class="arrow">→</span><span class="pill">MOD CENTER</span><span class="arrow">→</span><span class="pill">CLIPS</span><span class="arrow">→</span><span class="pill">BOB LOST STUDIO</span></div></section>
+<footer>BOB LOST STUDIO · Ambiente de prévia. Os módulos ainda podem solicitar autenticações próprias.</footer>
+</main></body></html>
