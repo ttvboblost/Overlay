@@ -46,9 +46,10 @@ All remaining features still execute inside the same application closure. This i
 ### Safe next extraction order
 
 1. Pure utilities (completed in `studio-core.js`).
-2. Stateless formatting/validation and pure data transforms with unit tests.
-3. Feature factories that receive an explicit dependency object (state, DOM references, network functions, render callbacks).
-4. Only then move audio, camera, editor and renderer into separate files.
+2. Standalone feature factories with explicit inputs/outputs (CLIPS workspace completed in `studio-clips.js`).
+3. Stateless formatting/validation and pure data transforms with unit tests.
+4. Feature factories that receive explicit dependencies (state, DOM references, network functions, render callbacks).
+5. Only then move audio, camera, editor and renderer into separate files.
 
 Do not split functions that close over `state`, `ws`, microphone streams, camera peers or DOM nodes into independent modules without an explicit dependency contract.
 
