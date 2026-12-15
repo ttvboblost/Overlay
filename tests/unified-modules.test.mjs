@@ -46,3 +46,15 @@ test("YouTube OAuth is handled by Studio with PKCE and encrypted account storage
   assert.match(management, /window\.open\("about:blank","bobLostYouTubeOAuth"/);
   assert.doesNotMatch(management, /boblostchats\.lovable\.app/);
 });
+
+test("Twitch OAuth is handled by Studio with signed state and encrypted account storage", () => {
+  assert.match(server, /app\.post\("\/api\/public\/oauth\/twitch\/start"/);
+  assert.match(server, /app\.get\("\/api\/public\/oauth\/twitch\/return"/);
+  assert.match(server, /TWITCH_REDIRECT_URI/);
+  assert.match(server, /readTwitchState/);
+  assert.match(server, /kind:"twitch-oauth"/);
+  assert.match(server, /encryptConnectionSecret\(secret\)/);
+  assert.match(server, /app\.get\("\/api\/twitch\/connection"/);
+  assert.match(management, /\/api\/public\/oauth\/twitch\/start/);
+  assert.match(management, /window\.open\("about:blank","bobLostTwitchOAuth"/);
+});
