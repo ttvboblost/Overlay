@@ -44,8 +44,12 @@ jobs:
         run: node --check server.js
       - name: Ensure no environment files were imported
         run: |
-          if find apps/studio -type f \\( -name '.env' -o -name '.env.*' \\) | grep -q .; then
-            echo 'Environment file found in imported Studio module.'
+          if find apps/studio -type f -name '.env' -print -quit | grep -q .; then
+            echo 'A real .env file was found in the imported Studio module.'
+            exit 1
+          fi
+          if find apps/studio -type f -name '.env.*' ! -name '.env.example' ! -name '.env.sample' -print -quit | grep -q .; then
+            echo 'A non-template environment file was found in the imported Studio module.'
             exit 1
           fi
 
