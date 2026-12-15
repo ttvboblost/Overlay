@@ -168,11 +168,20 @@ const CLIP_API_BASE="https://bob-lost-clip.onrender.com/api/clips/streamelements
 async function getClipApiCredential(user){
  const data=await callSyncFunction({action:"list-connections"},user.sid);
  const connection=(data.connections||[]).find(item=>item.kind==="clips");
- const endpoint=connection?.endpoint||CLIP_API_BASE;
  const custom=Boolean(connection?.endpoint);
- // A credencial do serviço padrão fica exclusivamente no servidor; URL personalizada não exige chave individual.
- const key=custom?"":(process.env.BOB_LOST_CLIPS_API_KEY||"");
- return {key,endpoint,source:custom?"custom":"default",custom};
+ const endpointUrl=new URL(connection?.endpoint||CLIP_API_BASE);
+ let key="";
+ if(connection?.secret_ciphertext){
+  try{key=decryptConnectionSecret(connection.secret_ciphertext);}
+  catch{throw new Error("A chave da API de clips está inválida. Salve uma nova chave na conexão.");}
+ }
+ // Compatibilidade: chaves antigas podem estar na query da URL. Elas são migradas
+ // para o campo criptografado quando a conexão for salva novamente.
+ const legacyKey=endpointUrl.searchParams.get("key")||"";
+ if(!key&&legacyKey)key=legacyKey;
+ endpointUrl.searchParams.delete("key");
+ if(!key&&!custom)key=process.env.BOB_LOST_CLIPS_API_KEY||"";
+ return {key,endpoint:endpointUrl.toString(),source:custom?"custom":"default",custom};
 }
 function safeClipEndpoint(value){
  const url=new URL(value||CLIP_API_BASE);
