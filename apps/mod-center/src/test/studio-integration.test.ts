@@ -54,4 +54,17 @@ describe('contrato seguro da integração Studio', () => {
     expect(code).toContain('setStudioOneTimeToken(result.token)');
     expect(code).toContain('navigator.clipboard.writeText(studioOneTimeToken)');
   });
+  it('abre a autorização Twitch/YouTube em uma tela dedicada e retorna ao Studio', async () => {
+    const auth = await source('../components/mod-center/auth.tsx');
+    const guard = await source('../routes/_authenticated/route.tsx');
+    const route = await source('../routes/_authenticated/conexoes.tsx');
+    const connections = await source('../components/mod-center/connections.tsx');
+    expect(guard).toContain("params.get('studioPlatforms')==='1'");
+    expect(auth).toContain("pending.target.includes('studioPlatforms=1')");
+    expect(route).toContain("search.studioPlatforms==='1'");
+    expect(connections).toContain('Conectar plataformas');
+    expect(connections).toContain('BOB_LOST_STUDIO_PLATFORMS_CONNECTED');
+    expect(connections).toContain('BOB_LOST_STUDIO_PLATFORMS_ACK');
+  });
+
 });
