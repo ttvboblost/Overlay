@@ -128,5 +128,25 @@ The first structural extraction is now present on the feature branch:
 ### Validation note
 The first CI run exposed stale test assumptions about the old HTML location and over-escaped reference patterns. Those tests were corrected to read the extracted application file and use direct reference-count assertions. The updated commit `3b8cd46f31910ae3d4ce064dfe6630c22f202755` completed the GitHub Actions workflow successfully: dependency install, production dependency audit, Node server syntax check, all Node tests, and Deno type-check for the Studio sync Edge Function passed. Physical Android/Streamlabs runtime acceptance remains pending.
 
+
+### Follow-up: CSS and core module boundaries
+
+The CSS layer is now split into five standalone files that correspond to the five original style blocks:
+- `studio-base.css`
+- `studio-startup.css`
+- `studio-deck.css`
+- `studio-layout.css`
+- `studio-final-overrides.css`
+
+The first three load before the main application; the final two load after it, preserving the original cascade positions. The former consolidated `studio.css` and `studio-overrides.css` files were removed after the HTML references were switched.
+
+A first synchronous JavaScript core boundary was also introduced:
+- `public/studio-core.js` owns the safe localStorage read/write helpers.
+- `public/index.html` loads it before `studio-app.js`.
+- The app obtains the helpers from the frozen `window.BobLostStudioCore` namespace, preserving classic-script startup order and avoiding a deferred ES-module timing change.
+- Tests exercise both normal storage and browsers where storage access throws.
+
+This is intentionally a small first extraction. The rest of the application remains inside its original closure until its shared state and event dependencies are mapped; no broad module split has been forced.
+
 ## Safety status
 No production code was deployed. No database or user records were modified. No credentials were read out or changed. No authentication system was weakened. This audit records unresolved gaps rather than presenting them as completed functionality.
