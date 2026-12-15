@@ -1,6 +1,6 @@
 # BOB LOST STUDIO — Monorepo import manifest
 
-Status: source snapshots staged and module CI passing on `consolidation/monorepo-foundation`. This is not a production cutover.
+Status: source snapshots staged, file manifests and blob contents verified against all three source refs, and four-job module CI passing on `consolidation/monorepo-foundation`. This is not a production cutover.
 
 ## Imported source snapshots
 
@@ -10,7 +10,7 @@ Status: source snapshots staged and module CI passing on `consolidation/monorepo
 | `apps/mod-center/` | `ttvboblost/boblostchats` | `cce38516e926f47d94c6fe4ced6841ca376ee8d9` | 165 |
 | `services/clips-api/` | `ttvboblost/Api-Twitch-` | `69b0a69d3e2bdca682448ede13d9c1384c03f65e` | 22 |
 
-Total staged source files: **236**.
+Total staged source files: **236**. A recursive Git tree/blob-SHA comparison confirmed every staged file matches its source blob exactly. MOD CENTER's source tree contains 166 files; the one omitted file is the intentionally excluded `.env`.
 
 ## Deliberate exclusions
 
@@ -27,12 +27,13 @@ Total staged source files: **236**.
 
 ## CI validation
 
-Workflow `.github/workflows/monorepo-modules.yml` ran on the staged layout:
+Workflow `.github/workflows/monorepo-modules.yml` validates four independent jobs:
 - Studio root runtime: dependency installation, test suite and server syntax check passed.
+- Imported Studio module: independent dependency installation, test suite, server syntax and environment-file exclusion passed.
 - MOD CENTER: frozen Bun install, Vitest suite and production build passed.
 - CLIPS API: dependency installation, TypeScript compilation and frontend JavaScript syntax check passed.
 
-Runs: `49586112671` and `49586478655` — both concluded **success**. The second run validated the final tree after restoring the MOD CENTER favicon binary.
+Latest four-job run: `49591434747` — **success**, all four jobs passed. A separate recursive tree scan found no `.env` or non-template environment files anywhere in the staged module directories.
 
 ## History preservation status
 
@@ -40,10 +41,10 @@ The staged directories preserve the source file contents from the recorded refs,
 
 ## Validation still required
 
-1. Re-run the module CI after the final binary restoration.
-2. Compare all source path manifests against the original refs.
-3. Run Studio, MOD CENTER and CLIPS build/test workflows from their new paths without changing dependency versions.
-4. Adjust only path-sensitive configuration after the module builds pass.
-5. Verify Render/Lovable deployment root settings independently; do not change production services during this branch.
-6. Perform Android Chrome pairing/chat tests and Streamlabs Mobile output acceptance.
+1. Import the original commit graphs with Git-native tooling and verify ancestry.
+2. Complete deeper runtime smoke tests for each service from its intended working directory.
+3. Verify Render/Lovable deployment roots and environment configuration independently; do not change production services during this branch.
+4. Perform Android Chrome pairing/chat/moderation tests and Streamlabs Mobile output acceptance.
+5. Run authenticated CLIPS/Twitch and bot endpoint acceptance tests.
+6. Complete the planned Studio visual redesign before the final user-facing release.
 7. Obtain explicit approval before merge, production deploy, service cutover, database migration, or credential rotation.
