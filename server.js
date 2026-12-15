@@ -212,7 +212,7 @@ app.get("/auth/clips/callback",async(req,res)=>{
  res.setHeader("Set-Cookie","bls_clips_oauth=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax");
  if(!user)return res.status(401).type("text").send("Entre novamente no Bob Lost Studio e repita a autorização do CLIPS.");
  if(!/^[A-Za-z0-9_-]{20,80}$/.test(nonce)||!validClipsOAuthCookie(cookieValue(req,"bls_clips_oauth"),nonce,user,origin))return res.status(400).type("text").send("A autorização do CLIPS expirou ou não pertence a esta sessão do Studio.");
- if(req.query.error)return res.redirect(302,"/?clipsAuth=cancelled");
+ if(req.query.error)return res.redirect(302,"/?clipsAuth="+(req.query.error==="denied"?"cancelled":"error"));
  if(!/^[a-f0-9]{64}$/.test(ticket))return res.redirect(302,"/?clipsAuth=error");
  try{
   const exchange=await fetch(CLIPS_SERVICE_ORIGIN+"/api/studio/exchange",{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({ticket,nonce}),signal:AbortSignal.timeout(15000),cache:"no-store",redirect:"error"});
