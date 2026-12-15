@@ -1,81 +1,82 @@
 # BOB LOST STUDIO — Frontend Reorganization
 
-Status: discovery and architecture foundation. No production behavior, database, authentication, or deployment is changed by this document.
+Status: implementation in isolated branches; Android/Streamlabs acceptance and final product-shell redesign remain pending.
 
-## Goals
+## Product goal
 
-- Keep the product name **BOB LOST STUDIO**.
-- Reorganize the Studio frontend before integrating the three existing products.
-- Preserve existing Studio, MOD CENTER, and CLIPS capabilities and their user data.
-- Reuse the MOD CENTER chat as the single chat service presented in Studio.
-- Reuse the MOD CENTER live-preview capability where technically appropriate, while keeping Studio scene composition and editing authoritative for scenes.
-- Design mobile-first; desktop is an additional layout, not the source layout.
+Bring Studio, MOD CENTER and CLIPS together under the single product name **BOB LOST STUDIO**. Preserve each module's current capabilities, data ownership, authentication boundary and operational service until a separately reviewed migration proves it is safe to change them.
 
-## Repositories and verified metadata
+The product is mobile-first. Desktop is an additional layout, not the design source.
 
-- Studio frontend/runtime repository: `ttvboblost/Overlay`, default branch `main`; working branch: `reorganization/frontend-foundation`.
-- MOD CENTER repository: `ttvboblost/boblostchats`, default branch `main`, private.
-- CLIPS API repository: `ttvboblost/Api-Twitch-`, default branch `main`.
+## Verified repositories and runtime boundaries
 
-The MOD CENTER repository metadata reports a zero-size repository while individual file retrieval returned source files. Treat repository completeness and branch contents as unresolved until a full tree/checkout can be verified. Do not infer that all MOD CENTER source is available from a few retrieved files.
+- **Studio:** `ttvboblost/Overlay`; Express/Node 20+, WebSocket, PWA and the Streamlabs browser-source renderer. Its output URL remains the canonical visual output.
+- **MOD CENTER:** `ttvboblost/boblostchats` (private); React 19, TanStack Start/Router, Vite, Supabase and authenticated server functions. It owns the unified Twitch/YouTube chat, moderation and actual live-broadcast player.
+- **CLIPS:** `ttvboblost/Api-Twitch-`; TypeScript/Express/PostgreSQL, Twitch OAuth/Helix, encrypted credentials, clip history and bot-compatible endpoints.
 
-## Current Studio observations
+These are separate repositories and services today. The current integration is server-to-server/API based; the source trees have not yet been consolidated into a monorepo.
 
-The Studio web repository is `Overlay` (not the Android `BobLost-Stream` repository). Initial source inspection found the main frontend in `public/index.html`, with existing scene/layer editing, a Studio preview element, chat iframe integration, mixer/deck, transitions, and PWA-related behavior. This is an initial inventory, not yet a complete feature audit.
+## Current implementation checkpoint
 
-## MOD CENTER chat findings
+### Studio frontend foundation
 
-The retrieved `src/components/mod-center/chat.tsx` defines `ChatPage`. It currently:
-- Loads workspace messages and channel history.
-- Opens a Twitch IRC WebSocket and polls YouTube live chat.
-- Merges and filters messages.
-- Sends to Twitch, YouTube, or both.
-- Exposes message deletion/moderation actions.
-- Uses authenticated server functions for platform operations and workspace data.
+- The original Studio HTML, JavaScript and CSS have been separated into ordered files without changing the existing visual behavior in this foundation slice.
+- `studio-core.js`, `studio-clips.js` and `studio-mod-center.js` are loaded before the main Studio application.
+- PWA cache version and static asset revalidation policy were updated.
+- The scene renderer, editor, output, camera, audio, transitions and existing scene state remain Studio-owned.
 
-This component must not simply be copied into Studio or exposed as a public iframe. It depends on MOD CENTER workspace data, authenticated server functions, connected platform accounts, and channel scope. Integration must preserve the authenticated user's identity and module permissions.
+### MOD CENTER integration
 
-## Preview integration principle
+- Studio Deck + Chat uses the MOD CENTER unified chat through an authenticated server-side bridge.
+- Twitch and YouTube messages share the existing MOD CENTER `chat_messages` source of truth.
+- Sending supports Twitch, YouTube or both; moderation actions are authorized server-side.
+- The actual live-broadcast player remains on a distinct MOD CENTER view.
+- Studio's local scene-composition preview remains independent and authoritative for unsent scene edits.
+- Pairing uses a signed, revocable per-user credential stored encrypted server-side. The browser does not receive the bearer credential.
+- Android browser popup loss is handled by a one-time manual-copy fallback.
 
-Do not replace the Studio scene renderer with a generic live-video player. Keep two explicit preview modes:
-1. **Scene preview:** Studio's current composition renderer, reflecting selected scene, layers, camera, overlays, and aspect ratio.
-2. **Live preview:** MOD CENTER's actual stream/player preview, when the source implementation and supported embed/API contract are verified.
+### CLIPS integration
 
-If the MOD CENTER preview is a live broadcast player rather than a scene renderer, it cannot by itself render unsent Studio scene edits. Share a preview shell/player component only if the source proves that it is reusable; otherwise integrate through a defined authenticated preview service or route.
+- Studio uses the existing CLIPS API contracts for clip creation, history and lookup.
+- Existing Nightbot, StreamElements, Wizebot and legacy bot endpoints remain unchanged.
+- CLIPS remains an independent backend/service; no token or user migration has occurred.
 
-## Target information architecture
+## Preview contract
 
-- **Studio:** scenes, scene editor, preview, camera, overlays, transitions, audio mixer, control deck, recording, stream status.
-- **Clips:** Twitch clip API, retrieval, processing/editing capabilities that the CLIPS backend actually supports, history and export.
-- **Mod Center:** Twitch/YouTube moderation, unified chat, channel/account connections, moderation preferences.
-- **Settings:** account, access, connections, preferences, and module-specific configuration.
+Keep these views distinct:
 
-Global header/status indicators must display real service state, not hard-coded ON AIR or module counts. Global clip action must call the existing CLIPS API only when the user's account is authorized and the API is available.
+1. **Scene preview:** Studio's local composition, including selected scene, layers, camera, overlays and aspect ratio.
+2. **Live preview:** the actual Twitch/YouTube broadcast player provided by MOD CENTER.
 
-## Non-negotiable security and migration constraints
+A broadcast player cannot replace the scene editor preview because it does not display unsent Studio edits.
 
-- Keep the three existing data stores and authentication systems independent during the first integration phase unless a later migration plan is reviewed and tested.
-- Never treat matching email addresses alone as proof that two accounts belong to the same person. Account linking must be authenticated through the original identity providers.
-- Do not expose OAuth access/refresh tokens, service-role keys, API secrets, or privileged server credentials in browser code.
-- Enforce module access server-side; hiding navigation items is not authorization.
-- Preserve tenant/channel scoping and existing RLS policies.
-- No destructive schema changes, user migration, token migration, or production deploy as part of frontend restructuring.
-- Work on feature branches and validate with build, lint, and tests before opening a pull request.
+## Target product navigation
 
-## Work sequence
+- **Studio:** scenes, scene editor, scene preview, camera, overlays, transitions, audio mixer, control deck and Streamlabs output.
+- **CLIPS:** clip creation, history, lookup and only those processing/editing actions supported by the existing backend.
+- **MOD CENTER:** unified Twitch/YouTube chat, moderation, channels and platform connections.
+- **Settings:** account, access, module connections and preferences.
 
-1. Complete a source-level feature and route inventory for all three projects.
-2. Verify the MOD CENTER source tree and identify the actual live-preview implementation and its contract.
-3. Map Studio's current scene renderer, chat iframe, output route, deck, mixer, camera, transitions, and persistence.
-4. Define shared integration contracts for chat and live preview, including identity, authorization, errors, and reconnect behavior.
-5. Design and implement the mobile-first navigation and shell in this branch, preserving existing functionality.
-6. Integrate shared chat through authenticated server-side boundaries; remove the duplicate Studio chat only after parity tests.
-7. Integrate the MOD CENTER live preview without confusing live broadcast playback with local scene preview.
-8. Run regression tests on scenes, output, camera, overlays, transitions, mixer, chat, clips, mobile PWA, and permissions.
-9. Open a pull request for review. Do not merge or deploy production automatically.
+The eventual product shell should provide one consistent navigation and identity while preserving module-level permissions and server boundaries.
 
-## Current status
+## Security and migration constraints
 
-- Created branch `reorganization/frontend-foundation` from the current Studio `main`.
-- No source code, database, credentials, production service, or deployment has been changed.
-- Next implementation gate: finish and verify the full inventory and integration contracts before changing runtime components.
+- Do not infer account linkage from matching email addresses.
+- Do not expose OAuth access/refresh tokens, service-role keys, API secrets or integration bearer credentials to browser code.
+- Keep tenant/channel ownership checks and existing RLS policies.
+- Do not merge authentication systems or databases as part of frontend restructuring.
+- Do not delete legacy connection data while a replacement integration is being validated.
+- Keep work on isolated branches and use tests/builds before review.
+- No production merge or deployment without explicit user approval.
+
+## Remaining gates
+
+1. Finish the intended visual redesign of the Studio frontend and validate it on Android.
+2. Test MOD CENTER pairing, Google-login return, channel ownership and revocation on Android Chrome.
+3. Test live Twitch/YouTube ingestion, send, moderation and live player with real authorized channels.
+4. Test scene composition, output URL, camera, audio, transitions and PWA behavior in Streamlabs Mobile.
+5. Verify all source trees and prepare a history-preserving monorepo migration while retaining separate deployment boundaries.
+6. Run full regression tests and review the resulting pull requests.
+7. Obtain explicit approval before merge/deployment.
+
+No production deploy, database migration, account migration or real credential rotation is included in this branch checkpoint.
