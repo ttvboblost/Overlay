@@ -153,6 +153,7 @@ This is intentionally a small first extraction. The rest of the application rema
 ### Follow-up: CLIPS credential handling
 
 The Studio connection screen now accepts a per-account CLIPS API key in a password field. The server encrypts it using the existing AES-256-GCM connection-secret mechanism and stores it in the existing `studio_connections.secret_ciphertext` field. The clip proxy decrypts the value only on the server and sends it to the configured CLIPS endpoint; browser JavaScript never receives the key.
+The authenticated Studio proxy now uses the native CLIPS API for accounts with a key on the official Bob Lost Clips host, and provides server-side history and individual-clip lookup routes for the future CLIPS workspace. The existing deck button now reports when the API accepted a clip request for processing. Custom non-standard hosts retain the prior bot-compatible endpoint behavior.
 
 For compatibility, a legacy `key=` query parameter in a saved CLIPS endpoint is masked in the connection response, extracted server-side, and migrated to the encrypted secret field when that connection is saved again. Connection list/save/reveal responses are marked `Cache-Control: no-store`. The standard endpoint continues to use the server-managed environment key when no per-account key is stored.
 
