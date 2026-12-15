@@ -13,6 +13,7 @@ test("MOD CENTER bridge keeps its bearer credential on the Studio server", async
   assert.match(server, /Authorization":"Bearer "\+token/);
   assert.match(server, /app\.get\("\/api\/mod-center\/channels"/);
   assert.match(server, /app\.post\("\/api\/mod-center\/revoke"/);
+  assert.match(server, /data\.connection\?\.kind!=="clips"/);
   assert.match(app, /kind:"mod-center"/);
   assert.match(app, /secret:data\.token/);
   assert.match(app, /modCenterManualToken/);
