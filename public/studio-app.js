@@ -3,7 +3,9 @@
   const mode = pathParts[0] === "audio" ? "audio" : pathParts[0] === "output" ? "output" : "studio";
   const key = pathParts[1] || "boblost-demo";
   // Shared helpers are provided by studio-core.js, loaded synchronously before this app.
-  const { safeStorageGet, safeStorageSet, esc, validHttps, validImageSource, isAnimatedGifSource, formatNativeCountdown, calculateOutputCanvasGeometry } = window.BobLostStudioCore || {};
+  const studioCore = window.BobLostStudioCore;
+  if (!studioCore) throw new Error("Módulo central do Studio não foi carregado.");
+  const { safeStorageSet, esc, validHttps, validImageSource, isAnimatedGifSource, formatNativeCountdown, calculateOutputCanvasGeometry } = studioCore;
   let adminToken="";
   const studio = document.getElementById("studio");
   const output = document.getElementById("output");
