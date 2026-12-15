@@ -110,29 +110,28 @@
    }
   }
   function renderConnections(){
-   const host=panel("connections");if(!host)return;host.replaceChildren();const cards=document.createElement("div");cards.style.display="grid";cards.style.gridTemplateColumns="repeat(auto-fit,minmax(190px,1fr))";cards.style.gap="10px";
-   const twitch=(data&&data.connections||[]).find(function(item){return item.platform==="twitch";});
-   const twitchCard=card(),twitchName=document.createElement("h3"),twitchStatus=document.createElement("p");twitchName.textContent="Twitch";twitchStatus.className="small";twitchStatus.textContent=twitch&&twitch.status==="connected"?"Conectada · "+(twitch.account_name||"Conta autorizada"):"Não conectada";twitchCard.append(twitchName,twitchStatus);cards.appendChild(twitchCard);
-    const twitchConnect=button("Conectar Twitch",function(){const popup=window.open("about:blank","bobLostTwitchOAuth","popup,width=560,height=720");if(!popup){message(twitchCard,"Permita pop-ups para concluir a autorização.");return;}twitchConnect.disabled=true;twitchConnect.textContent="Abrindo autorização…";const onMessage=function(event){if(event.origin!==window.location.origin||event.source!==popup||!event.data||event.data.connectorId!=="twitch")return;if(event.data.type==="modOAuthComplete"){window.removeEventListener("message",onMessage);twitchStatus.textContent="Conectada · "+(event.data.message||"Conta autorizada");twitchConnect.textContent="Conectado";twitchConnect.disabled=true;message(twitchCard,event.data.message||"Twitch autorizada.");}else if(event.data.type==="modOAuthFailed"){window.removeEventListener("message",onMessage);twitchConnect.disabled=false;twitchConnect.textContent="Tentar novamente";message(twitchCard,event.data.message||"Falha na autorização.");}};window.addEventListener("message",onMessage);post("/api/public/oauth/twitch/start",{}).then(function(result){popup.location.href=result.authorizationUrl;}).catch(function(error){window.removeEventListener("message",onMessage);popup.close();twitchConnect.disabled=false;twitchConnect.textContent="Conectar Twitch";message(twitchCard,error.message);});});twitchConnect.style.marginTop="8px";twitchCard.appendChild(twitchConnect);api("/api/twitch/connection").then(function(result){if(result.connected){twitchStatus.textContent="Conectada · "+(result.accountName||result.login||"Conta autorizada");twitchConnect.textContent="Conectado";twitchConnect.disabled=true;}else{twitchStatus.textContent="Não conectada";}}).catch(function(){twitchStatus.textContent="Não foi possível verificar agora.";});
-
-   const youtubeCard=card(),youtubeName=document.createElement("h3"),youtubeStatus=document.createElement("p");youtubeName.textContent="YouTube";youtubeStatus.className="small";youtubeStatus.textContent="Verificando conexão…";youtubeCard.append(youtubeName,youtubeStatus);
-   const connect=button("Conectar YouTube",function(){
-    const popup=window.open("about:blank","bobLostYouTubeOAuth","popup,width=560,height=720");
-    if(!popup){message(youtubeCard,"Permita pop-ups para concluir a autorização.");return;}
-    connect.disabled=true;connect.textContent="Abrindo autorização…";
-    const onMessage=function(event){
-     if(event.origin!==window.location.origin||event.source!==popup||!event.data||event.data.connectorId!=="youtube")return;
-     if(event.data.type==="modOAuthComplete"){window.removeEventListener("message",onMessage);youtubeStatus.textContent="Conectada · autorização salva no Studio";connect.textContent="Conectado";connect.disabled=true;message(youtubeCard,event.data.message||"YouTube autorizado.");}
-     else if(event.data.type==="modOAuthFailed"){window.removeEventListener("message",onMessage);connect.disabled=false;connect.textContent="Tentar novamente";message(youtubeCard,event.data.message||"Falha na autorização.");}
-    };
-    window.addEventListener("message",onMessage);
-    post("/api/public/oauth/youtube/start",{}).then(function(result){popup.location.href=result.authorizationUrl;}).catch(function(error){window.removeEventListener("message",onMessage);popup.close();connect.disabled=false;connect.textContent="Conectar YouTube";message(youtubeCard,error.message);});
+   const host=panel("connections");if(!host)return;host.replaceChildren();
+   const connections=data&&Array.isArray(data.connections)?data.connections:[];
+   const cards=document.createElement("div");cards.style.display="grid";cards.style.gridTemplateColumns="repeat(auto-fit,minmax(190px,1fr))";cards.style.gap="10px";
+   ["twitch","youtube"].forEach(function(platform){
+    const item=connections.find(function(connection){return connection.platform===platform;});
+    const card=cardElement(),heading=document.createElement("h3"),status=document.createElement("p");
+    heading.textContent=platform==="twitch"?"Twitch":"YouTube";status.className="small";
+    status.textContent=item?(item.status==="connected"?"Conectada · "+(item.account_name||"Conta autorizada"):"Autorização cadastrada"):"Não conectada";
+    card.append(heading,status);cards.appendChild(card);
    });
-   connect.style.marginTop="8px";youtubeCard.appendChild(connect);cards.appendChild(youtubeCard);
-   const note=document.createElement("p");note.className="small";note.style.marginTop="12px";note.textContent="A autorização do YouTube acontece em uma janela do Google e retorna automaticamente para o Bob Lost Studio. Os tokens ficam criptografados no armazenamento da conta.";
-   host.append(cards,note);
-   api("/api/youtube/connection").then(function(result){if(result.connected){youtubeStatus.textContent="Conectada · "+(result.channelName||"Canal autorizado");connect.textContent="Conectado";connect.disabled=true;}else{youtubeStatus.textContent="Não conectada";}}).catch(function(){youtubeStatus.textContent="Não foi possível verificar agora.";});
+   const actionCard=cardElement(),note=document.createElement("p"),connect=button("Conectar / atualizar Twitch e YouTube",function(){
+    if(typeof window.BobLostStudioConnectModCenterPlatforms!=="function"){message(actionCard,"Abra Conexões no Studio para iniciar a autorização segura.");return;}
+    connect.disabled=true;connect.textContent="Abrindo autorização…";
+    const popup=window.BobLostStudioConnectModCenterPlatforms();
+    if(!popup){connect.disabled=false;connect.textContent="Tentar novamente";message(actionCard,"Permita pop-ups para autorizar as plataformas.");return;}
+    message(actionCard,"Conclua a autorização na janela segura. O Studio atualizará os canais e o chat ao retornar.");
+    const timer=setInterval(function(){if(popup.closed){clearInterval(timer);connect.disabled=false;connect.textContent="Conectar / atualizar Twitch e YouTube";loadWorkspaceData();}},500);
+   });
+   note.className="small";note.textContent="A autorização é feita pelo fluxo seguro já vinculado ao MOD CENTER. A janela retorna ao Studio; canais, chat e moderação permanecem nesta interface.";
+   actionCard.append(note,connect);cards.appendChild(actionCard);host.appendChild(cards);
   }
+  function cardElement(){const el=document.createElement("article");el.className="mod-management-card";el.style.cssText="border:1px solid var(--mod-border,rgba(255,255,255,.1));border-radius:12px;padding:14px;min-width:0";return el;}
   function renderAbout(){const host=panel("about");if(!host)return;host.replaceChildren();const item=card();const title=document.createElement("h3"),text=document.createElement("p");title.textContent="MOD CENTER · Community Control";text.className="small";text.textContent="Central privada de gerenciamento e moderação para Twitch e YouTube. Os canais, mensagens, eventos e preferências continuam no workspace original, com isolamento por usuário.";item.append(title,text);host.appendChild(item);}
   function renderWorkspace(){renderEvents();renderModeration();renderSettings();renderConnections();renderAbout();}
   async function loadWorkspaceData(){try{data=await api("/api/mod-center/workspace");credentials=null;if(data.isAdmin){try{credentials=await api("/api/mod-center/credentials");}catch(error){credentials={error:error.message};}}renderWorkspace();return data;}catch(error){Object.keys(titles).forEach(function(id){const host=panel(id);if(host){host.replaceChildren();message(host,error.message);}});return null;}}
