@@ -1053,7 +1053,7 @@
      });
      connectionPanel.querySelector("#saveModCenterManualToken").addEventListener("click",async()=>{
        const input=connectionPanel.querySelector("#modCenterManualToken"),token=input.value.trim(),button=connectionPanel.querySelector("#saveModCenterManualToken");
-       if(!/^bls_studio_[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}$/.test(token)){modCenterConnectionStatus.textContent="Token inválido. Copie o token completo gerado pelo MOD CENTER.";return;}
+       if(!/^bls_studio_(?:v2_)?[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}$/.test(token)){modCenterConnectionStatus.textContent="Token inválido. Copie o token completo gerado pelo MOD CENTER.";return;}
        button.disabled=true;modCenterConnectionStatus.textContent="Protegendo token no servidor…";
        try{await saveConnection({id:savedModCenterConnection?.id||"",kind:"mod-center",label:"MOD CENTER",endpoint:"https://boblostchats.lovable.app/api/studio",publicValue:"",notes:"Conexão segura com chat, canais e prévia do MOD CENTER.",secret:token});input.value="";await loadConnections();}
        catch(error){modCenterConnectionStatus.textContent="Falha ao salvar o token: "+error.message;}
@@ -1062,8 +1062,8 @@
      window.addEventListener("message",async event=>{
        if(event.origin!=="https://boblostchats.lovable.app"||!pendingModCenterNonce||event.source!==pendingModCenterPopup)return;
        const data=event.data;if(!data||data.type!=="BOB_LOST_STUDIO_INTEGRATION"||data.nonce!==pendingModCenterNonce)return;
-       const required=["channels:read","chat:read","chat:send","chat:moderate","live:read"];
-       if(typeof data.token!=="string"||!/^bls_studio_[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}$/.test(data.token)||!Array.isArray(data.scopes)||!required.every(scope=>data.scopes.includes(scope))){modCenterConnectionStatus.textContent="A autorização recebida não é válida.";pendingModCenterNonce="";return;}
+       const required=["channels:read","channels:manage","chat:read","chat:send","chat:moderate","live:read","workspace:read","preferences:manage","profile:manage","credentials:read"];
+       if(typeof data.token!=="string"||!/^bls_studio_(?:v2_)?[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}$/.test(data.token)||!Array.isArray(data.scopes)||!required.every(scope=>data.scopes.includes(scope))){modCenterConnectionStatus.textContent="A autorização recebida não é válida.";pendingModCenterNonce="";return;}
        const nonce=pendingModCenterNonce;pendingModCenterNonce="";pendingModCenterPopup=null;
        const button=connectionPanel.querySelector("#connectModCenter");button.disabled=true;modCenterConnectionStatus.textContent="Protegendo credencial no servidor…";
        try{await saveConnection({id:savedModCenterConnection?.id||"",kind:"mod-center",label:"MOD CENTER",endpoint:"https://boblostchats.lovable.app/api/studio",publicValue:"",notes:"Conexão segura com chat, canais e prévia do MOD CENTER.",secret:data.token});modCenterConnectionStatus.textContent="MOD CENTER conectado e credencial protegida.";await loadConnections();try{event.source?.postMessage({type:"BOB_LOST_STUDIO_INTEGRATION_ACK",nonce},event.origin);}catch{}}
