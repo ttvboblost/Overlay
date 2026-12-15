@@ -1,5 +1,5 @@
-const CACHE_NAME = "bob-lost-studio-pwa-v85";
-const APP_SHELL = ["/manifest.webmanifest", "/icon.svg", "/scene-editor.html", "/pwa-update.js"];
+const CACHE_NAME = "bob-lost-studio-pwa-v86";
+const APP_SHELL = ["/manifest.webmanifest", "/icon.svg", "/scene-editor.html", "/pwa-update.js", "/startup.html"];
 
 self.addEventListener("message", event => {
   if (event.data && event.data.type === "SKIP_WAITING") self.skipWaiting();
@@ -32,7 +32,22 @@ self.addEventListener("fetch", event => {
   if (request.method !== "GET" || url.origin !== self.location.origin || url.pathname.startsWith("/ws/")) return;
 
   if (request.mode === "navigate") {
-    event.respondWith(fetch(request));
+    event.respondWith((async () => {
+      const cachedSplash = await caches.match("/startup.html");
+      if (!cachedSplash) return fetch(request);
+      let timer;
+      const fallback = new Promise(resolve => {
+        timer = setTimeout(() => resolve(cachedSplash), 1800);
+      });
+      try {
+        const response = await Promise.race([fetch(request), fallback]);
+        clearTimeout(timer);
+        return response;
+      } catch (error) {
+        clearTimeout(timer);
+        return cachedSplash;
+      }
+    })());
     return;
   }
 
