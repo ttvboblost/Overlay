@@ -959,6 +959,9 @@
     const clipsModule=window.BobLostStudioClips;
     if(!clipsModule)throw new Error("Módulo CLIPS não foi carregado.");
     const clipsWorkspace=clipsModule.createWorkspace(makePage);
+    const modCenterModule=window.BobLostStudioModCenter;
+    if(!modCenterModule)throw new Error("Módulo MOD CENTER não foi carregado.");
+    const modCenterWorkspace=modCenterModule.createWorkspace(makePage);
     const pages={
       overview:makePage("overview","Visão geral","Acesse cada parte da sua central de transmissão."),
       scenes:makePage("scenes","Cenas e editor","Crie cenas e monte a composição visual da live."),
@@ -966,6 +969,7 @@
       audio:makePage("audio","Áudio","Entrada de áudio, captura da V8 e envio para o Streamlabs."),
       links:makePage("links","Conexões","Endereços de saída e integrações particulares desta conta."),
       clips:clipsWorkspace.page,
+      modcenter:modCenterWorkspace.page,
       deck:makePage("deck","Deck e chat","Atalhos manuais e chat ao vivo."),
       settings:makePage("settings","Configurações","Estado da conexão e informações de funcionamento."),
 
@@ -994,54 +998,8 @@
       mainChatPane.classList.add("studio-main-chat-pane");
       const chatUrlRow=mainChatPane.querySelector(".chatdeck-url");
       if(chatUrlRow)chatUrlRow.hidden=true;
-
-      // Os controles do chat não podem depender de .chatdeck-url: esse campo
-      // deixou de existir no painel quando as conexões foram movidas para a aba Conexões.
-      const controls=document.createElement("div");
-      controls.className="studio-chat-toolbar";
-      controls.innerHTML='<button type="button" class="secondary" data-chat-action="streamlabs">Upstream Dock</button><a class="secondary" data-chat-action="earena" href="https://earenasocial.app/?chat=8e5d5009-8908-483e-900e-85f067e85545" target="_blank" rel="noopener noreferrer">eArena Social</a><button type="button" class="secondary" data-chat-action="edit">Editar link</button><button type="button" class="secondary" data-chat-action="reload">Recarregar chat</button><button type="button" class="secondary" data-chat-action="open">Abrir em nova aba</button>';
-      const paneHeading=mainChatPane.querySelector("h2");
-      if(paneHeading)paneHeading.insertAdjacentElement("afterend",controls);
-      else mainChatPane.prepend(controls);
-
-      const streamlabsFrame=mainChatPane.querySelector("#streamlabsChatFrame");
-      const eArenaBrowserSourceUrl="https://earenasocial.app/?chat=8e5d5009-8908-483e-900e-85f067e85545";
-      let activeChatSource="streamlabs";
-      const switchChatSource=source=>{
-        activeChatSource=source;
-        if(streamlabsFrame)streamlabsFrame.style.setProperty("display","block","important");
-        controls.querySelectorAll("[data-chat-action='streamlabs'],[data-chat-action='earena']").forEach(button=>{
-          const active=button.dataset.chatAction===source;
-          button.classList.toggle("active",active);
-          button.setAttribute("aria-pressed",String(active));
-        });
-        const hint=mainChatPane.querySelector(".studio-chat-hint");
-        if(hint)hint.textContent=source==="earena"?"eArena Social abre em uma nova aba do navegador.":"Visualização do Upstream Dock dentro do BOB LOST STUDIO.";
-      };
-      const openBrowserSource=()=>{
-        const hint=mainChatPane.querySelector(".studio-chat-hint");
-        if(hint)hint.textContent="Abrindo eArena Social em uma nova aba do navegador.";
-        window.open(eArenaBrowserSourceUrl,"_blank","noopener,noreferrer");
-      };
-      controls.addEventListener("click",event=>{
-        const action=event.target.closest("[data-chat-action]")?.dataset.chatAction;
-        if(action==="streamlabs")switchChatSource("streamlabs");
-        if(action==="earena")switchChatSource("earena");
-        if(action==="edit"){navigateDashboard("links");document.getElementById("externalChatUrl")?.focus();}
-        if(action==="reload"){
-          if(activeChatSource==="earena")openBrowserSource();
-          else if(streamlabsFrame?.src)streamlabsFrame.src=streamlabsFrame.src;
-        }
-        if(action==="open"){
-          if(activeChatSource==="earena")openBrowserSource();
-          else {const value=mainChatPane.querySelector("input")?.value||streamlabsFrame?.src;if(value)window.open(value,"_blank","noopener,noreferrer");}
-        }
-      });
-      switchChatSource("streamlabs");
-      const chatHint=document.createElement("p");
-      chatHint.className="studio-chat-hint";
-      chatHint.textContent="Acompanhe aqui as mensagens do Upstream. O Dock é somente para leitura; a moderação continua com sua equipe.";
-      mainChatPane.appendChild(chatHint);
+      modCenterWorkspace.mountChat(mainChatPane);
+      modCenterWorkspace.load();
     }
     const audioSummary=document.createElement("section");
     audioSummary.className="panel studio-audio-summary";
@@ -1052,7 +1010,7 @@
       const target=document.getElementById("studioAudioSummaryStatus"),source=document.getElementById("micStatus");
       if(target)target.textContent=source?.textContent||"Entrada de áudio ainda não conectada.";
     };
-    const navItems=[["overview","⌂ Início"],["scenes","🎬 Cenas"],["overlays","▧ Overlays"],["audio","🎙 Áudio"],["clips","✂ CLIPS"],["links","🔗 Conexões"],["deck","▦ Deck + Chat"],["settings","⚙ Ajustes"]];
+    const navItems=[["overview","⌂ Início"],["scenes","🎬 Cenas"],["overlays","▧ Overlays"],["audio","🎙 Áudio"],["clips","✂ CLIPS"],["modcenter","◉ MOD CENTER"],["links","🔗 Conexões"],["deck","▦ Deck + Chat"],["settings","⚙ Ajustes"]];
     navItems.forEach(([id,label])=>{const b=document.createElement("button");b.type="button";b.textContent=label;b.dataset.page=id;b.className=id==="overview"?"active":"";b.addEventListener("click",()=>navigateDashboard(id));dashboardNav.appendChild(b);});
     const reportBugTab=document.createElement("button");reportBugTab.type="button";reportBugTab.textContent="🐞 Reportar Bugs";reportBugTab.addEventListener("click",()=>location.href="/support");dashboardNav.appendChild(reportBugTab);
     studioLayout.prepend(dashboardNav);studioLayout.appendChild(pageRoot);
@@ -1061,20 +1019,39 @@
     
      const linkHelp=scenePanel.querySelector("p.small");if(linkHelp)pages.links.appendChild(linkHelp);
      const connectionPanel=document.createElement("section");connectionPanel.className="panel";
-     connectionPanel.innerHTML='<h2>Conexões</h2><p class="small">Configure apenas os serviços que deseja usar nesta conta. O chat será exibido dentro do painel Deck + Chat. O OBS/Streamlabs continua usando o próprio chat diretamente, sem passar por aqui.</p><div style="display:grid;gap:16px;margin-top:14px"><section class="panel" style="margin:0"><h3>Chat externo • dentro do Studio</h3><p class="small">Cole o link Dock do Upstream. O painel abre dentro do CHAT do Studio para você acompanhar as mensagens. Links antigos terminados em /dock são ajustados automaticamente para o formato atual.</p><form id="externalChatForm" style="display:grid;gap:9px"><label>Link do chat<input id="externalChatUrl" type="url" maxlength="2048" placeholder="https://..." required></label><div class="row"><button type="submit" id="saveExternalChat">Salvar e conectar chat</button><button type="button" class="secondary" id="clearExternalChat">Desconectar</button></div><p class="small" id="externalChatStatus" aria-live="polite"></p></form></section><section class="panel" style="margin:0"><h3>API de clips</h3><p class="small">Informe a URL da sua API. Se deixar vazio, será usado o Bob Lost Clips padrão.</p><form id="clipConnectionForm" style="display:grid;gap:9px"><label>URL da API (opcional)<input id="clipApiEndpoint" type="url" maxlength="2048" placeholder="Vazio = Bob Lost Clips padrão"></label><label>Chave pessoal da API (opcional)<input id="clipApiSecret" type="password" maxlength="4096" autocomplete="new-password" placeholder="Cole sua chave do Bob Lost Clips"></label><p class="small">A chave é criptografada no servidor. Se deixar o campo vazio, a chave já salva será mantida.</p><div class="row"><button type="submit" id="saveClipConnection">Salvar URL da API</button><button type="button" class="secondary" id="clearClipConnection">Usar padrão</button></div><p class="small" id="clipConnectionStatus" aria-live="polite"></p></form></section></div>';
+     connectionPanel.innerHTML='<h2>Conexões</h2><p class="small">Integrações privadas desta conta. O chat unificado e a prévia de transmissão vêm do MOD CENTER; as cenas e a prévia de composição continuam no Studio.</p><div style="display:grid;gap:16px;margin-top:14px"><section class="panel" style="margin:0"><h3>MOD CENTER • chat e transmissão</h3><p class="small">Autorize o BOB LOST STUDIO no MOD CENTER. A credencial será criptografada aqui e usada somente pelo servidor. Você poderá revogar a conexão nesta tela ou no próprio MOD CENTER.</p><div class="row"><button type="button" id="connectModCenter">Conectar MOD CENTER</button><button type="button" class="secondary" id="clearModCenter">Revogar e desconectar</button></div><p class="small" id="modCenterConnectionStatus" aria-live="polite">Verificando conexão…</p></section><section class="panel" style="margin:0"><h3>API de clips</h3><p class="small">Informe a URL da sua API. Se deixar vazio, será usado o Bob Lost Clips padrão.</p><form id="clipConnectionForm" style="display:grid;gap:9px"><label>URL da API (opcional)<input id="clipApiEndpoint" type="url" maxlength="2048" placeholder="Vazio = Bob Lost Clips padrão"></label><label>Chave pessoal da API (opcional)<input id="clipApiSecret" type="password" maxlength="4096" autocomplete="new-password" placeholder="Cole sua chave do Bob Lost Clips"></label><p class="small">A chave é criptografada no servidor. Se deixar o campo vazio, a chave já salva será mantida.</p><div class="row"><button type="submit" id="saveClipConnection">Salvar URL da API</button><button type="button" class="secondary" id="clearClipConnection">Usar padrão</button></div><p class="small" id="clipConnectionStatus" aria-live="polite"></p></form></section></div>';
      pages.links.appendChild(connectionPanel);
      const connectionRequest=async(url,options={})=>{const response=await fetch(url,{credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json",...(options.headers||{})},...options});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.message||data.error||"Falha na conexão");return data;};
-     let savedChatConnection=null,savedClipConnection=null;
-     const connectionChatStatus=connectionPanel.querySelector("#externalChatStatus"),clipStatus=connectionPanel.querySelector("#clipConnectionStatus");
-     const normalizeExternalChatUrl=url=>{try{const parsed=new URL(url);if(parsed.hostname==="studio.upstream.so"){const parts=parsed.pathname.split("/").filter(Boolean);if(parts[0]==="chat"){if(parts.length===3&&parts[1]!=="dock"&&parts[1]!=="overlay"&&(parts[2]==="dock"||parts[2]==="overlay")){const token=parts[1];parts[1]=parts[2];parts[2]=token;}else if(parts.length===2&&parts[1]!=="dock"&&parts[1]!=="overlay"){parts.splice(1,0,"dock");}if(parts[1]==="overlay")parts[1]="dock";parsed.pathname="/"+parts.join("/");}}}catch(error){}return url;};
-     const applyExternalChat=url=>{url=normalizeExternalChatUrl(url||"");const frame=document.getElementById("streamlabsChatFrame");if(frame){frame.src=url||"about:blank";frame.title="Upstream • Chat Dock";frame.dataset.externalChatConfigured=url?"true":"false";}const status=document.getElementById("chatDeckStatus");if(status)status.textContent=url?"Upstream Dock conectado: mensagens em visualização.":"Nenhum Upstream Dock configurado. Adicione o link em Conexões.";const hint=document.querySelector(".studio-chat-hint");if(hint)hint.textContent=url?"Painel Dock do Upstream carregado dentro do Studio.":"Cole o link Dock do Upstream em Conexões para visualizar o chat.";};
+     let savedModCenterConnection=null,savedClipConnection=null,pendingModCenterNonce="";
+     const modCenterConnectionStatus=connectionPanel.querySelector("#modCenterConnectionStatus"),clipStatus=connectionPanel.querySelector("#clipConnectionStatus");
      const saveConnection=async(body)=>connectionRequest("/api/connections",{method:"POST",body:JSON.stringify(body)});
-     const loadConnections=async()=>{try{const data=await connectionRequest("/api/connections");savedChatConnection=(data.connections||[]).find(item=>item.kind==="chat")||null;savedClipConnection=(data.connections||[]).find(item=>item.kind==="clips")||null;
-       if(savedChatConnection){const savedEndpoint=normalizeExternalChatUrl(savedChatConnection.endpoint||"");connectionPanel.querySelector("#externalChatUrl").value=savedEndpoint;applyExternalChat(savedEndpoint);connectionChatStatus.textContent="Chat salvo nesta conta.";}else{applyExternalChat("");connectionChatStatus.textContent="Nenhum chat externo conectado.";}
-       if(savedClipConnection){connectionPanel.querySelector("#clipApiEndpoint").value=savedClipConnection.endpoint||"";clipStatus.textContent=savedClipConnection.secretConfigured?"Chave pessoal protegida: "+(savedClipConnection.secretMasked||"••••••••"):"Nenhuma chave individual salva. O serviço padrão usa a configuração do servidor."; }
-     }catch(error){connectionChatStatus.textContent="Não foi possível carregar as conexões: "+error.message;clipStatus.textContent=error.message;}};
-     connectionPanel.querySelector("#externalChatForm").addEventListener("submit",async event=>{event.preventDefault();const button=connectionPanel.querySelector("#saveExternalChat"),endpoint=normalizeExternalChatUrl(connectionPanel.querySelector("#externalChatUrl").value.trim());connectionPanel.querySelector("#externalChatUrl").value=endpoint;if(!/^https:\/\//i.test(endpoint)){connectionChatStatus.textContent="Use um endereço HTTPS válido.";return;}button.disabled=true;connectionChatStatus.textContent="Salvando e conectando…";try{const result=await saveConnection({id:savedChatConnection?.id||"",kind:"chat",label:"Chat externo",endpoint,publicValue:"",notes:"Chat externo exibido dentro do Studio."});savedChatConnection=result.connection||{id:savedChatConnection?.id,kind:"chat",endpoint};applyExternalChat(endpoint);connectionChatStatus.textContent="Chat salvo e carregado no painel Deck + Chat.";}catch(error){connectionChatStatus.textContent="Falha ao salvar: "+error.message;}finally{button.disabled=false;}});
-     connectionPanel.querySelector("#clearExternalChat").addEventListener("click",async()=>{const button=connectionPanel.querySelector("#clearExternalChat");button.disabled=true;try{if(savedChatConnection?.id)await connectionRequest("/api/connections/"+encodeURIComponent(savedChatConnection.id),{method:"DELETE"});savedChatConnection=null;connectionPanel.querySelector("#externalChatUrl").value="";applyExternalChat("");connectionChatStatus.textContent="Chat externo desconectado desta conta.";}catch(error){connectionChatStatus.textContent=error.message;}finally{button.disabled=false;}});
+     const loadConnections=async()=>{try{const data=await connectionRequest("/api/connections");savedModCenterConnection=(data.connections||[]).find(item=>item.kind==="mod-center")||null;savedClipConnection=(data.connections||[]).find(item=>item.kind==="clips")||null;
+       modCenterConnectionStatus.textContent=savedModCenterConnection?.secretConfigured?"MOD CENTER conectado • credencial protegida "+(savedModCenterConnection.secretMasked||"••••••••"):"MOD CENTER ainda não conectado.";
+       if(savedClipConnection){connectionPanel.querySelector("#clipApiEndpoint").value=savedClipConnection.endpoint||"";clipStatus.textContent=savedClipConnection.secretConfigured?"Chave pessoal protegida: "+(savedClipConnection.secretMasked||"••••••••"):"Nenhuma chave individual salva. O serviço padrão usa a configuração do servidor.";}
+     }catch(error){modCenterConnectionStatus.textContent="Não foi possível carregar as conexões: "+error.message;clipStatus.textContent=error.message;}};
+     connectionPanel.querySelector("#connectModCenter").addEventListener("click",()=>{
+       const bytes=crypto.getRandomValues(new Uint8Array(24));pendingModCenterNonce=btoa(Array.from(bytes,b=>String.fromCharCode(b)).join("")).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");
+       const target=new URL("https://boblostchats.lovable.app/conexoes");target.search=new URLSearchParams({studioConnect:"1",origin:location.origin,nonce:pendingModCenterNonce}).toString();
+       const popup=window.open(target.toString(),"_blank","popup,width=560,height=760");
+       modCenterConnectionStatus.textContent=popup?"Conclua a autorização na janela do MOD CENTER.":"O navegador bloqueou a janela. Permita pop-ups para conectar.";
+     });
+     window.addEventListener("message",async event=>{
+       if(event.origin!=="https://boblostchats.lovable.app"||!pendingModCenterNonce)return;
+       const data=event.data;if(!data||data.type!=="BOB_LOST_STUDIO_INTEGRATION"||data.nonce!==pendingModCenterNonce)return;
+       const required=["channels:read","chat:read","chat:send","chat:moderate","live:read"];
+       if(typeof data.token!=="string"||!/^bls_studio_[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}$/.test(data.token)||!Array.isArray(data.scopes)||!required.every(scope=>data.scopes.includes(scope))){modCenterConnectionStatus.textContent="A autorização recebida não é válida.";pendingModCenterNonce="";return;}
+       const nonce=pendingModCenterNonce;pendingModCenterNonce="";
+       const button=connectionPanel.querySelector("#connectModCenter");button.disabled=true;modCenterConnectionStatus.textContent="Protegendo credencial no servidor…";
+       try{await saveConnection({id:savedModCenterConnection?.id||"",kind:"mod-center",label:"MOD CENTER",endpoint:"https://boblostchats.lovable.app/api/studio",publicValue:"",notes:"Conexão segura com chat, canais e prévia do MOD CENTER.",secret:data.token});modCenterConnectionStatus.textContent="MOD CENTER conectado e credencial protegida.";await loadConnections();await modCenterWorkspace.load();}
+       catch(error){modCenterConnectionStatus.textContent="Não foi possível salvar a conexão: "+error.message;}
+       finally{button.disabled=false;}
+     });
+     connectionPanel.querySelector("#clearModCenter").addEventListener("click",async()=>{
+       const button=connectionPanel.querySelector("#clearModCenter");button.disabled=true;
+       try{if(savedModCenterConnection?.id){await connectionRequest("/api/mod-center/revoke",{method:"POST",body:"{}"});await connectionRequest("/api/connections/"+encodeURIComponent(savedModCenterConnection.id),{method:"DELETE"});}savedModCenterConnection=null;modCenterConnectionStatus.textContent="Conexão revogada no MOD CENTER e removida do Studio.";modCenterWorkspace.stop();}
+       catch(error){modCenterConnectionStatus.textContent="Não foi possível revogar a conexão: "+error.message;}
+       finally{button.disabled=false;await loadConnections();}
+     });
      connectionPanel.querySelector("#clipConnectionForm").addEventListener("submit",async event=>{event.preventDefault();const button=connectionPanel.querySelector("#saveClipConnection");let endpoint=connectionPanel.querySelector("#clipApiEndpoint").value.trim();let secret=connectionPanel.querySelector("#clipApiSecret").value.trim();try{if(endpoint){const parsed=new URL(endpoint);const legacyKey=parsed.searchParams.get("key")||"";if(legacyKey){if(!secret)secret=legacyKey;parsed.searchParams.delete("key");endpoint=parsed.toString();}}}catch{}connectionPanel.querySelector("#clipApiEndpoint").value=endpoint;button.disabled=true;clipStatus.textContent="Salvando conexão segura…";try{if(endpoint&&!/^https:\/\//i.test(endpoint))throw new Error("Use uma URL HTTPS válida.");const payload={id:savedClipConnection?.id||"",kind:"clips",label:"API de clips",endpoint,publicValue:"",notes:"Endpoint personalizado de clips."};if(secret)payload.secret=secret;const result=await saveConnection(payload);savedClipConnection={...(savedClipConnection||{}),id:result.id||savedClipConnection?.id,kind:"clips",endpoint,secretConfigured:Boolean(secret)||Boolean(savedClipConnection?.secretConfigured),secretMasked:secret?"••••"+secret.slice(-4):savedClipConnection?.secretMasked||""};connectionPanel.querySelector("#clipApiSecret").value="";clipStatus.textContent=endpoint?"URL salva nesta conta. "+(savedClipConnection.secretConfigured?"Chave protegida no servidor.":"Sem chave individual; confirme se o endpoint não exige chave."):"Bob Lost Clips padrão ativado."; }catch(error){clipStatus.textContent="Falha ao salvar: "+error.message;}finally{button.disabled=false;}});
      connectionPanel.querySelector("#clearClipConnection").addEventListener("click",async()=>{const button=connectionPanel.querySelector("#clearClipConnection");button.disabled=true;try{if(savedClipConnection?.id)await connectionRequest("/api/connections/"+encodeURIComponent(savedClipConnection.id),{method:"DELETE"});savedClipConnection=null;connectionPanel.querySelector("#clipApiEndpoint").value="";connectionPanel.querySelector("#clipApiSecret").value="";clipStatus.textContent="Bob Lost Clips padrão ativado."; }catch(error){clipStatus.textContent=error.message;}finally{button.disabled=false;}});
      loadConnections();
