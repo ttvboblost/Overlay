@@ -167,7 +167,7 @@ app.post("/api/public/oauth/youtube/start",(req,res)=>{
 app.get("/api/public/oauth/youtube/return",async(req,res)=>{
  res.set("Cache-Control","no-store");
  const clear=()=>res.clearCookie(YOUTUBE_STATE_COOKIE,{httpOnly:true,secure:true,sameSite:"lax",path:"/api/public/oauth/youtube"});
- const popup=(ok,message)=>res.status(ok?200:400).type("html").send("<!doctype html><meta charset=utf-8><title>YouTube</title><p>"+(ok?"YouTube conectado.":"Não foi possível conectar o YouTube.")+"</p><script>try{if(window.opener)window.opener.postMessage({type:'modOAuth"+(ok?"Complete":"Failed")+"',connectorId:'youtube',message:"+JSON.stringify(message).replace(/</g,"\\u003c")+"},'https://bob-lost-studio.onrender.com')}catch(e){}setTimeout(()=>window.close(),500)</script>");
+ const popup=(ok,message)=>res.status(ok?200:400).type("html").send("<!doctype html><meta charset=utf-8><title>YouTube</title><p>"+(ok?"YouTube conectado.":"Não foi possível conectar o YouTube.")+"</p><script>try{if(window.opener)window.opener.postMessage({type:'modOAuth"+(ok?"Complete":"Failed")+"',connectorId:'youtube',message:"+JSON.stringify(message).replace(/</g,"\\u003c")+"},'+new URL(TWITCH_REDIRECT_URI).origin+')}catch(e){}setTimeout(()=>window.close(),500)</script>");
  const user=readStudioSession(req),saved=readYouTubeState(cookieValue(req,YOUTUBE_STATE_COOKIE)),state=String(req.query.state||""),code=String(req.query.code||"");
  clear();
  if(req.query.error)return popup(false,"Autorização cancelada ou recusada.");
