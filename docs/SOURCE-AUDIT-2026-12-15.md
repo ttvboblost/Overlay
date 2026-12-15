@@ -21,6 +21,7 @@ This audit is based on the current GitHub default-branch source trees and the St
 - Audio signaling/output and transition-audio handling are present in the main frontend.
 - PWA manifest, service worker and update-notice logic are present.
 - Main frontend still contains a Streamlabs chat iframe/configuration path, separate from MOD CENTER's message pipeline.
+- Studio already has a backend clip proxy at POST /api/clip. It reads the user's Studio session, obtains the CLIPS credential from the server-side connection store, and applies per-account rate/in-flight guards. Reuse and test this boundary instead of adding a browser-held API key.
 
 ### Known gaps requiring functional verification
 - README says output does not render camera layers, but current frontend contains camera output rendering and WebRTC output stream handling. Test /output/:key before treating camera output as complete.
@@ -106,7 +107,8 @@ The PDF's proposed advanced editor (timeline/cropping, 16:9 and 9:16 editing, ca
 - [ ] Implement mobile-first shared shell in the feature branch.
 - [ ] Integrate chat via server-side authenticated boundary and parity tests.
 - [ ] Integrate live-player view without replacing scene preview.
-- [ ] Connect CLIPS through a server-side credential boundary.
+- [x] Identify existing Studio-to-CLIPS server-side credential boundary (POST /api/clip); regression-test it before UI reuse.
+- [ ] Connect the CLIPS UI through the existing server-side boundary and verify per-user credential mapping.
 - [ ] Run build, lint, unit, integration and PWA checks for all projects.
 - [ ] Perform physical Android / Streamlabs Mobile acceptance testing.
 - [ ] Review diff, open PR, and deploy only after explicit production release approval.
