@@ -44,7 +44,9 @@ test("Studio implements native channels, channel management, unified chat and mo
     '/api/mod-center/chat/delete',
     '/api/mod-center/live'
   ]) assert.ok(server.includes(route), "missing native route "+route);
-  assert.match(server, /moderator:manage:chat_messages/);\n  assert.match(server, /persistNativeChat/);\n  assert.match(server, /getPersistedNativeChat/);
+  assert.match(server, /moderator:manage:chat_messages/);
+  assert.match(server, /persistNativeChat/);
+  assert.match(server, /getPersistedNativeChat/);
   assert.match(center, /CHAT UNIFICADO/);
   assert.match(center, /connectTwitch\(state\.channels\.filter\(channel=>channel\.platform==="twitch"\)\)/);
   assert.match(center, /pollYouTube\(channel\)/);
