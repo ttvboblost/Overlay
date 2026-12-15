@@ -7,6 +7,29 @@
     const shell=document.createElement("div");shell.className="module-dashboard modcenter-module";
     shell.innerHTML='<aside class="module-sidebar" aria-label="Menu MOD CENTER"><div class="module-sidebar-heading"><span class="module-mark modcenter-mark">MC</span><div><b>MOD CENTER</b><small>COMMUNITY CONTROL</small></div></div><div class="module-sidebar-label">GERENCIAMENTO</div><nav class="module-sidebar-nav"><button type="button" class="module-side-link active" data-mod-view="live"><span>▣</span><span>Prévia ao vivo</span></button><button type="button" class="module-side-link" data-mod-view="chat"><span>▤</span><span>Chat unificado</span></button></nav><div class="module-sidebar-foot"><span class="module-status-dot"></span> TWITCH + YOUTUBE</div></aside><div class="module-main"><header class="module-main-header"><div><span class="module-kicker">BOB LOST STUDIO / MOD CENTER</span><h2 id="modCenterModuleTitle">Prévia ao vivo</h2><p id="modCenterModuleDescription">Acompanhe a transmissão e selecione o canal monitorado.</p></div><button type="button" class="secondary module-refresh" id="modCenterRefreshTop">↻ Atualizar</button></header><section class="module-view" data-mod-panel="live"></section><section class="module-view hidden" data-mod-panel="chat"><div class="module-section-heading"><div><span class="module-kicker">COMMUNITY MANAGEMENT</span><h3>Chat unificado</h3><p>Leia, envie e gerencie mensagens dos canais conectados.</p></div></div><div class="modcenter-chat-host"></div></section></div></div>';
     page.appendChild(shell);
+    // MOD CENTER completo: a aplicação original permanece dentro desta aba do Studio.
+    // O módulo local continua ativo em segundo plano para alimentar o Deck + Chat.
+    shell.style.display = "none";
+    const embeddedApp = document.createElement("section");
+    embeddedApp.className = "modcenter-embedded-app";
+    embeddedApp.setAttribute("aria-label", "Aplicativo completo MOD CENTER");
+    const embeddedFrame = document.createElement("iframe");
+    embeddedFrame.src = "https://boblostchats.lovable.app/moderacao";
+    embeddedFrame.title = "MOD CENTER completo — Bob Lost Studio";
+    embeddedFrame.loading = "eager";
+    embeddedFrame.referrerPolicy = "strict-origin-when-cross-origin";
+    embeddedFrame.allow = "clipboard-read; clipboard-write; autoplay; fullscreen; picture-in-picture";
+    embeddedFrame.allowFullscreen = true;
+    embeddedFrame.addEventListener("load", function () {
+      embeddedApp.dataset.loaded = "true";
+      const loading = embeddedApp.querySelector(".modcenter-embed-loading");
+      if (loading) loading.remove();
+    }, { once: true });
+    const loading = document.createElement("div");
+    loading.className = "modcenter-embed-loading";
+    loading.textContent = "Carregando o MOD CENTER completo…";
+    embeddedApp.append(loading, embeddedFrame);
+    page.appendChild(embeddedApp);
     const panel = document.createElement("section");
     panel.className = "panel";
     panel.innerHTML = '<div class="row" style="justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div><h2>PRÉVIA DA TRANSMISSÃO</h2><p class="small" id="modCenterLiveStatus">Carregando canais…</p></div><button type="button" class="secondary" id="modCenterRefresh">Atualizar</button></div><label class="small" for="modCenterChannel">CANAL DA PRÉVIA AO VIVO</label><select id="modCenterChannel" style="width:100%;margin:8px 0 12px"></select><div id="modCenterPlayer" style="width:100%;aspect-ratio:16/9;background:#050b0d;border-radius:12px;overflow:hidden;display:grid;place-items:center;color:#91a2aa">Aguardando canal conectado</div>';
@@ -261,6 +284,15 @@
       state.channels=[];state.queue=[];stopRealtime();state.messages=[];state.selectedPreview="";channelSelect.replaceChildren();player.textContent="Conecte o MOD CENTER na aba Conexões.";renderMessages();setStatus("MOD CENTER desconectado.");
     }
     channelSelect.addEventListener("change",()=>selectPreviewChannel(channelSelect.value));
+    window.addEventListener("message",function(event){
+      if(event.origin!=="https://boblostchats.lovable.app"||event.source!==embeddedFrame.contentWindow)return;
+      const data=event.data;
+      if(!data||data.type!=="BOB_LOST_MOD_CENTER_CHANNEL_SELECTED"||typeof data.channelId!=="string")return;
+      if(state.channels.some(channel=>channel.id===data.channelId)){
+        channelSelect.value=data.channelId;
+        void selectPreviewChannel(data.channelId);
+      }
+    });
     refreshButton.addEventListener("click",()=>{void loadChannels();});
     function mountChat(chatPane, options={}) {
       const readOnly=Boolean(options.readOnly);
@@ -288,7 +320,8 @@
       return mount;
     }
     window.addEventListener("beforeunload",stopRealtime);
-    return { page, mountChat, chatHost, load:loadChannels, stop:disconnect, setPaused, getChannels:()=>state.channels.slice(), setDeckChannels(ids){try{localStorage.setItem("bobLostDeckChatChannelIds",JSON.stringify((ids||[]).map(String)));}catch{}renderMessages();} };
+    function mountPreview(host){if(!host)return null;host.replaceChildren();host.appendChild(panel);return panel;}
+    return { page, mountChat, mountPreview, chatHost, load:loadChannels, stop:disconnect, setPaused, getChannels:()=>state.channels.slice(), setDeckChannels(ids){try{localStorage.setItem("bobLostDeckChatChannelIds",JSON.stringify((ids||[]).map(String)));}catch{}renderMessages();} };
   }
 
   global.BobLostStudioModCenter = { createWorkspace };
