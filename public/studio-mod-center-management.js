@@ -106,7 +106,7 @@
      if(credentials.youtubeClientId){const id=document.createElement("p");id.className="small";id.textContent="YouTube Client ID: "+credentials.youtubeClientId;admin.appendChild(id);}
      [["Twitch Redirect URI",credentials.twitchRedirect],["YouTube Redirect URI",credentials.youtubeRedirect]].forEach(function(pair){const uri=document.createElement("p");uri.className="small";uri.style.overflowWrap="anywhere";uri.textContent=pair[0]+": "+pair[1];admin.appendChild(uri);const copy=button("Copiar "+pair[0],function(){if(navigator.clipboard&&pair[1])navigator.clipboard.writeText(pair[1]).then(()=>message(admin,"Redirect URI copiado."),()=>message(admin,"Não foi possível copiar o endereço."));});admin.appendChild(copy);});
     }else message(admin,credentials&&credentials.error?credentials.error:"Não foi possível consultar o estado das credenciais.");
-    const guide=document.createElement("a");guide.href="https://boblostchats.lovable.app/configuracoes/credenciais";guide.target="_blank";guide.rel="noopener noreferrer";guide.className="secondary";guide.textContent="Abrir configuração segura de credenciais";guide.style.cssText="display:inline-block;padding:9px 12px;margin-top:10px";admin.appendChild(guide);host.appendChild(admin);
+    host.appendChild(admin);
    }
   }
   function renderConnections(){
@@ -115,8 +115,7 @@
    const note=document.createElement("p");note.className="small";note.style.marginTop="12px";note.textContent="A conexão OAuth, os testes e a revogação de contas permanecem no fluxo seguro do MOD CENTER. As credenciais nunca são exibidas no Studio.";
    const studioConnection=button("Abrir Conexões do Studio",function(){const target=document.querySelector('[data-page="links"]');if(target)target.click();});
    studioConnection.style.marginTop="8px";
-   const link=document.createElement("a");link.href="https://boblostchats.lovable.app/conexoes";link.target="_blank";link.rel="noopener noreferrer";link.className="secondary";link.textContent="Gerenciar autorizações Twitch/YouTube";link.style.display="inline-block";link.style.marginTop="8px";link.style.padding="9px 12px";
-   host.append(cards,note,studioConnection,link);
+   host.append(cards,note,studioConnection);
   }
   function renderAbout(){const host=panel("about");if(!host)return;host.replaceChildren();const item=card();const title=document.createElement("h3"),text=document.createElement("p");title.textContent="MOD CENTER · Community Control";text.className="small";text.textContent="Central privada de gerenciamento e moderação para Twitch e YouTube. Os canais, mensagens, eventos e preferências continuam no workspace original, com isolamento por usuário.";item.append(title,text);host.appendChild(item);}
   function renderWorkspace(){renderEvents();renderModeration();renderSettings();renderConnections();renderAbout();}
