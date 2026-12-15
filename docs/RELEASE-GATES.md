@@ -15,6 +15,7 @@ This checklist is the release contract for the unified source tree. Passing CI i
 
 - [x] Document each product's current identity provider, stable user key and data source in `docs/ACCOUNT-CONTINUITY-AUDIT.md`.
 - [ ] Verify production account continuity using the same existing Google identities in Studio and MOD CENTER.
+- [x] Define open public registration with Google authentication for Studio; first login provisions a user account without invitation, while existing owner and disabled-account protections remain.
 - [ ] Verify CLIPS users remain linked by their existing Twitch user IDs and existing internal user IDs.
 - [ ] Verify historical clips, bot API keys, Twitch tokens, sessions and ownership remain intact.
 - [ ] Verify Studio rooms, Google subject bindings, sessions and per-user connections remain intact.

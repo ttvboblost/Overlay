@@ -44,7 +44,7 @@ PR: https://github.com/ttvboblost/Overlay/pull/16
 - MOD CENTER: frozen Bun dependency install, Vitest and production build.
 - CLIPS: npm dependency install, TypeScript build and frontend syntax.
 
-The latest four-job run for commit `6bf223959d84a75fa2f1421682a0bcd10434d7a7` passed. See `docs/RELEASE-GATES.md`.
+The four-job CI passed on the monorepo audit commit `b57318285b22f61cfa894d71eead67e9955baa46` (run `49596543681`) and again on the public Google signup branch (run `49597327997`), both 4/4. The signup tests cover new-user provisioning, owner-role preservation, disabled-account blocking and Google-subject takeover protection. See `docs/RELEASE-GATES.md`.
 
 ## Account and data continuity
 
@@ -81,3 +81,8 @@ The staged directories preserve the exact source contents at the recorded checkp
 6. Complete the planned Studio visual redesign before final user-facing release.
 7. Decide the final repository identity/name; this PR is still hosted in `ttvboblost/Overlay`.
 8. Obtain explicit approval before merge, production deploy, service cutover, database migration or credential rotation.
+
+
+## Studio public access model
+
+Studio is public as a product: anyone can reach the login page and create an account with Google. The dashboard and private APIs always require a verified Google session. A first verified login provisions a `user` account and an isolated room; existing account roles, disabled status, Google subject bindings, room ownership and historical data are preserved. Streamlabs/OBS output remains intentionally public by room key and exposes only the sanitized public-state projection.
