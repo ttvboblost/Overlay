@@ -128,7 +128,7 @@
         for (let i=0;i<messages.length;i+=100) chunks.push(messages.slice(i,i+100));
         for (const batch of chunks) {
           void api("/api/mod-center/chat/ingest",{method:"POST",body:JSON.stringify({channelId,messages:batch})})
-            .catch(error=>{state.queue.push(...batch.map(message=>({channelId,message})));setChatStatus("Mensagens não registradas no MOD CENTER: "+error.message);});
+            .catch(error=>{if(state.channels.some(channel=>channel.id===channelId))state.queue.push(...batch.map(message=>({channelId,message})));setChatStatus("Mensagens não registradas no MOD CENTER: "+error.message);});
         }
       }
     }
@@ -232,10 +232,10 @@
         state.liveTimer=setInterval(()=>{if(selectedPreviewChannel())void refreshLive();},30000);
         setChatStatus("Chat unificado ativo • "+state.channels.length+" canal(is).");
         return true;
-      }catch(error){state.channels=[];state.messages=[];state.selectedPreview="";channelSelect.replaceChildren();renderMessages();setStatus("Conexão indisponível: "+error.message);player.textContent="Conecte o MOD CENTER na aba Conexões.";return false;}
+      }catch(error){state.channels=[];state.messages=[];state.queue=[];state.selectedPreview="";channelSelect.replaceChildren();renderMessages();setStatus("Conexão indisponível: "+error.message);player.textContent="Conecte o MOD CENTER na aba Conexões.";return false;}
     }
     function disconnect() {
-      stopRealtime();state.channels=[];state.messages=[];state.selectedPreview="";channelSelect.replaceChildren();player.textContent="Conecte o MOD CENTER na aba Conexões.";renderMessages();setStatus("MOD CENTER desconectado.");
+      state.channels=[];state.queue=[];stopRealtime();state.messages=[];state.selectedPreview="";channelSelect.replaceChildren();player.textContent="Conecte o MOD CENTER na aba Conexões.";renderMessages();setStatus("MOD CENTER desconectado.");
     }
     channelSelect.addEventListener("change",()=>selectPreviewChannel(channelSelect.value));
     refreshButton.addEventListener("click",()=>{void loadChannels();});
