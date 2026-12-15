@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#10191c">
+<title>Autorizar Bob Lost Studio • Bob Lost Clips</title>
+<link rel="stylesheet" href="/studio-authorize.css">
+</head>
+<body>
+<main>
+<div class="brand">BOB LOST <b>CLIPS</b> / STUDIO</div>
+<h1>Autorizar conexão segura</h1>
+<p>O Bob Lost Studio poderá usar sua conta Bob Lost Clips para criar clips, consultar o histórico, verificar o processamento, gerenciar as chaves dos chatbots e acessar os comandos/API disponíveis.</p>
+<div class="permissions"><strong>O que será compartilhado</strong><ul><li>Estado da sua conta Twitch vinculada ao Bob Lost Clips</li><li>Criação e consulta dos seus clips</li><li>Gerenciamento das chaves Nightbot, StreamElements, Wizebot e API HTTP</li><li>Controle da conexão e revogação desta autorização</li></ul></div>
+<p id="account" class="small">Verificando sua sessão…</p>
+<p id="status" role="status" aria-live="polite">Validando a solicitação…</p>
+<button id="connect" class="hidden">Conectar / reconectar Twitch</button>
+<button id="authorize" class="hidden">Autorizar Bob Lost Studio</button>
+<button id="reject" class="secondary">Recusar e voltar ao Studio</button>
+<section id="fallback" class="hidden">
+<p>O navegador não manteve a janela de origem. Copie a chave abaixo e cole-a na conexão do Bob Lost Studio. Ela será exibida somente agora.</p>
+<textarea id="key" readonly></textarea>
+<button id="copy" class="secondary">Copiar chave de conexão</button>
+</section>
+</main>
+<script src="/studio-authorize.js" defer></script>
+</body>
+</html>
