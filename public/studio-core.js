@@ -22,5 +22,36 @@
     }
   }
 
-  global.BobLostStudioCore = Object.freeze({ safeStorageGet, safeStorageSet });
+  const esc = (value) => String(value).replace(/[&<>"']/g, character => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  }[character]));
+
+  const validHttps = (value) => {
+    try { return new global.URL(value).protocol === "https:"; }
+    catch { return false; }
+  };
+
+  const validImageSource = (value) => validHttps(value) || (
+    typeof value === "string" &&
+    /^data:image\\/(?:gif|png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(value) &&
+    value.length <= 700000
+  );
+
+  const isAnimatedGifSource = (url) =>
+    /^data:image\\/gif(?:;|,)/i.test(url) || /\\.gif(?:[?#]|$)/i.test(url);
+
+  function formatNativeCountdown(seconds) {
+    const total = Math.max(0, Math.floor(Number(seconds) || 0));
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    const secs = total % 60;
+    return hours > 0
+      ? String(hours).padStart(2, "0") + ":" + String(minutes).padStart(2, "0") + ":" + String(secs).padStart(2, "0")
+      : String(minutes).padStart(2, "0") + ":" + String(secs).padStart(2, "0");
+  }
+
+  global.BobLostStudioCore = Object.freeze({
+    safeStorageGet, safeStorageSet, esc, validHttps, validImageSource,
+    isAnimatedGifSource, formatNativeCountdown
+  });
 })(window);
