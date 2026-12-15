@@ -1057,7 +1057,7 @@
        button.disabled=true;if(deckChatChannelStatus)deckChatChannelStatus.textContent="Salvando seleção nesta conta…";
        try{
          const saved=await saveConnection({id:savedDeckChatConnection?.id||"",kind:"deck-chat",label:"Canais exibidos no Deck + Chat",endpoint:"",publicValue:JSON.stringify(selected),notes:"Seleção de canais do MOD CENTER exibidos no chat somente leitura do Deck + Chat."});
-         savedDeckChatConnection=saved.connection||saved;
+         await loadConnections();
          modCenterWorkspace.setDeckChannels(selected);
          if(deckChatChannelStatus)deckChatChannelStatus.textContent=selected.length?selected.length+" canal(is) salvos nesta conta e exibidos no Deck + Chat.":"Nenhum canal selecionado; o chat ficará vazio.";
        }catch(error){if(deckChatChannelStatus)deckChatChannelStatus.textContent="Falha ao salvar: "+error.message;}
