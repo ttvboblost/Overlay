@@ -202,7 +202,7 @@ app.get("/auth/clips",(req,res)=>{
  if(!["bob-lost-studio.onrender.com","bob-lost-studio-staging.onrender.com"].includes(host))return res.status(400).type("text").send("Origem do Studio não autorizada.");
  const nonce=crypto.randomBytes(24).toString("base64url"),signature=clipsOAuthSignature(nonce,user,origin);
  res.setHeader("Set-Cookie","bls_clips_oauth="+nonce+"."+signature+"; Max-Age=600; Path=/; HttpOnly; Secure; SameSite=Lax");
- const target=new URL("/auth/twitch",CLIPS_SERVICE_ORIGIN);target.searchParams.set("studio_origin",origin);target.searchParams.set("nonce",nonce);
+ const target=new URL("/auth/twitch",CLIPS_SERVICE_ORIGIN);target.searchParams.set("studio_origin",origin);target.searchParams.set("nonce",nonce);target.searchParams.set("studio_direct","1");
  return res.redirect(302,target.toString());
 });
 app.get("/auth/clips/callback",async(req,res)=>{
