@@ -4,6 +4,7 @@ import type { Database } from '@/integrations/supabase/types';
 const connectorId = 'bob-lost-studio';
 const tokenLifetimeMs = 180 * 24 * 60 * 60 * 1000;
 const scopes = ['channels:read', 'channels:manage', 'chat:read', 'chat:send', 'chat:moderate', 'live:read', 'workspace:read', 'preferences:manage', 'profile:manage', 'credentials:read'] as const;
+const legacyScopes = ['channels:read', 'chat:read', 'chat:send', 'chat:moderate', 'live:read'] as const;
 
 export async function studioAdminClient() {
   const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
@@ -167,7 +168,7 @@ export async function verifyStudioIntegrationToken(request: Request, requiredSco
   let stored = '';
   try { stored = await decryptConnectionKey(data.connection_key_ciphertext); } catch { throw new Error('Acesso não autorizado.'); }
   if (!await tokenMatches(stored, token)) throw new Error('Acesso não autorizado.');
-  const legacyScopes = ['channels:read', 'chat:read', 'chat:send', 'chat:moderate', 'live:read'] as const;
+
   const permittedScopes = token.startsWith('bls_studio_v2_') ? scopes : legacyScopes;
   if (!permittedScopes.includes(requiredScope as never)) throw new Error('Escopo adicional necessário. Reautorize o BOB LOST STUDIO em Conexões do MOD CENTER.');
   if (Date.now() - Date.parse(data.updated_at) > 60_000) {
