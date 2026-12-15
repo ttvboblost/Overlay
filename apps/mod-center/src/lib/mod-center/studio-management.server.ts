@@ -124,8 +124,10 @@ export async function reorderStudioChannels(userId: string, ids: string[]) {
   if (error || !rows || rows.length !== ids.length || new Set(ids).size !== rows.length || rows.some(row => !ids.includes(row.id))) {
     throw new Error('A lista de canais mudou. Atualize antes de reordenar.');
   }
-  const { error: saveError } = await admin.rpc('reorder_user_channels', { ordered_ids: ids });
-  if (saveError) throw new Error('Não foi possível salvar a ordem dos canais.');
+  const updates = await Promise.all(ids.map((id, position) =>
+    admin.from('user_channels').update({ position, updated_at: new Date().toISOString() }).eq('id', id).eq('user_id', userId),
+  ));
+  if (updates.some(result => result.error)) throw new Error('Não foi possível salvar a ordem dos canais.');
   return { saved: true };
 }
 
