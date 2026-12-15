@@ -3,7 +3,7 @@
   const mode = pathParts[0] === "audio" ? "audio" : pathParts[0] === "output" ? "output" : "studio";
   const key = pathParts[1] || "boblost-demo";
   // Shared helpers are provided by studio-core.js, loaded synchronously before this app.
-  const { safeStorageGet, safeStorageSet, esc, validHttps, validImageSource, isAnimatedGifSource, formatNativeCountdown } = window.BobLostStudioCore || {};
+  const { safeStorageGet, safeStorageSet, esc, validHttps, validImageSource, isAnimatedGifSource, formatNativeCountdown, calculateOutputCanvasGeometry } = window.BobLostStudioCore || {};
   let adminToken="";
   const studio = document.getElementById("studio");
   const output = document.getElementById("output");
@@ -21,10 +21,8 @@
     const height = Math.max(1, Math.round(bounds.height || document.documentElement.clientHeight || window.innerHeight || 1));
     const scene = mode === "output" && state?.scenes?.find(item => String(item.id) === String(state.currentScene));
     const portrait = scene?.orientation === "portrait";
-    const baseWidth = portrait ? 1080 : 1920;
-    const baseHeight = portrait ? 1920 : 1080;
     // Mantém a proporção original e dimensiona a composição para cobrir a área real.
-    const scale = Math.max(width / baseWidth, height / baseHeight);
+    const { baseWidth, baseHeight, scale } = calculateOutputCanvasGeometry(width, height, portrait);
     outputCanvas.style.width = baseWidth + "px";
     outputCanvas.style.height = baseHeight + "px";
     outputCanvas.style.left = "50%";
