@@ -232,7 +232,10 @@
         state.liveTimer=setInterval(()=>{if(selectedPreviewChannel())void refreshLive();},30000);
         setChatStatus("Chat unificado ativo • "+state.channels.length+" canal(is).");
         return true;
-      }catch(error){setStatus("Conexão indisponível: "+error.message);player.textContent="Conecte o MOD CENTER na aba Conexões.";return false;}
+      }catch(error){state.channels=[];state.messages=[];state.selectedPreview="";channelSelect.replaceChildren();renderMessages();setStatus("Conexão indisponível: "+error.message);player.textContent="Conecte o MOD CENTER na aba Conexões.";return false;}
+    }
+    function disconnect() {
+      stopRealtime();state.channels=[];state.messages=[];state.selectedPreview="";channelSelect.replaceChildren();player.textContent="Conecte o MOD CENTER na aba Conexões.";renderMessages();setStatus("MOD CENTER desconectado.");
     }
     channelSelect.addEventListener("change",()=>selectPreviewChannel(channelSelect.value));
     refreshButton.addEventListener("click",()=>{void loadChannels();});
@@ -251,7 +254,7 @@
       renderMessages();
     }
     window.addEventListener("beforeunload",stopRealtime);
-    return { page, mountChat, load:loadChannels, stop:stopRealtime };
+    return { page, mountChat, load:loadChannels, stop:disconnect };
   }
 
   global.BobLostStudioModCenter = { createWorkspace };
