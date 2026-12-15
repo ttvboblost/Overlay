@@ -1026,7 +1026,7 @@
      const modCenterConnectionStatus=connectionPanel.querySelector("#modCenterConnectionStatus"),clipStatus=connectionPanel.querySelector("#clipConnectionStatus");
      const saveConnection=async(body)=>connectionRequest("/api/connections",{method:"POST",body:JSON.stringify(body)});
      const loadConnections=async()=>{try{const data=await connectionRequest("/api/connections");savedModCenterConnection=(data.connections||[]).find(item=>item.kind==="mod-center")||null;savedClipConnection=(data.connections||[]).find(item=>item.kind==="clips")||null;
-       modCenterConnectionStatus.textContent=savedModCenterConnection?.secretConfigured?"MOD CENTER conectado • credencial protegida "+(savedModCenterConnection.secretMasked||"••••••••"):"MOD CENTER ainda não conectado.";
+       modCenterConnectionStatus.textContent=savedModCenterConnection?.secretConfigured?"MOD CENTER conectado • credencial protegida "+(savedModCenterConnection.secretMasked||"••••••••"):"MOD CENTER ainda não conectado.";if(savedModCenterConnection?.secretConfigured){const healthy=await modCenterWorkspace.load();if(!healthy)modCenterConnectionStatus.textContent="Credencial salva, mas o MOD CENTER não respondeu. Reautorize ou verifique a conexão.";}
        if(savedClipConnection){connectionPanel.querySelector("#clipApiEndpoint").value=savedClipConnection.endpoint||"";clipStatus.textContent=savedClipConnection.secretConfigured?"Chave pessoal protegida: "+(savedClipConnection.secretMasked||"••••••••"):"Nenhuma chave individual salva. O serviço padrão usa a configuração do servidor.";}
      }catch(error){modCenterConnectionStatus.textContent="Não foi possível carregar as conexões: "+error.message;clipStatus.textContent=error.message;}};
      connectionPanel.querySelector("#connectModCenter").addEventListener("click",()=>{
@@ -1039,7 +1039,7 @@
        const input=connectionPanel.querySelector("#modCenterManualToken"),token=input.value.trim(),button=connectionPanel.querySelector("#saveModCenterManualToken");
        if(!/^bls_studio_[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}$/.test(token)){modCenterConnectionStatus.textContent="Token inválido. Copie o token completo gerado pelo MOD CENTER.";return;}
        button.disabled=true;modCenterConnectionStatus.textContent="Protegendo token no servidor…";
-       try{await saveConnection({id:savedModCenterConnection?.id||"",kind:"mod-center",label:"MOD CENTER",endpoint:"https://boblostchats.lovable.app/api/studio",publicValue:"",notes:"Conexão segura com chat, canais e prévia do MOD CENTER.",secret:token});input.value="";await loadConnections();await modCenterWorkspace.load();}
+       try{await saveConnection({id:savedModCenterConnection?.id||"",kind:"mod-center",label:"MOD CENTER",endpoint:"https://boblostchats.lovable.app/api/studio",publicValue:"",notes:"Conexão segura com chat, canais e prévia do MOD CENTER.",secret:token});input.value="";await loadConnections();}
        catch(error){modCenterConnectionStatus.textContent="Falha ao salvar o token: "+error.message;}
        finally{button.disabled=false;}
      });
@@ -1050,7 +1050,7 @@
        if(typeof data.token!=="string"||!/^bls_studio_[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}$/.test(data.token)||!Array.isArray(data.scopes)||!required.every(scope=>data.scopes.includes(scope))){modCenterConnectionStatus.textContent="A autorização recebida não é válida.";pendingModCenterNonce="";return;}
        const nonce=pendingModCenterNonce;pendingModCenterNonce="";pendingModCenterPopup=null;
        const button=connectionPanel.querySelector("#connectModCenter");button.disabled=true;modCenterConnectionStatus.textContent="Protegendo credencial no servidor…";
-       try{await saveConnection({id:savedModCenterConnection?.id||"",kind:"mod-center",label:"MOD CENTER",endpoint:"https://boblostchats.lovable.app/api/studio",publicValue:"",notes:"Conexão segura com chat, canais e prévia do MOD CENTER.",secret:data.token});modCenterConnectionStatus.textContent="MOD CENTER conectado e credencial protegida.";await loadConnections();await modCenterWorkspace.load();try{event.source?.postMessage({type:"BOB_LOST_STUDIO_INTEGRATION_ACK",nonce},event.origin);}catch{}}
+       try{await saveConnection({id:savedModCenterConnection?.id||"",kind:"mod-center",label:"MOD CENTER",endpoint:"https://boblostchats.lovable.app/api/studio",publicValue:"",notes:"Conexão segura com chat, canais e prévia do MOD CENTER.",secret:data.token});modCenterConnectionStatus.textContent="MOD CENTER conectado e credencial protegida.";await loadConnections();try{event.source?.postMessage({type:"BOB_LOST_STUDIO_INTEGRATION_ACK",nonce},event.origin);}catch{}}
        catch(error){modCenterConnectionStatus.textContent="Não foi possível salvar a conexão: "+error.message;}
        finally{button.disabled=false;}
      });
