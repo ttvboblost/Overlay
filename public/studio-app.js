@@ -1022,7 +1022,7 @@
      connectionPanel.innerHTML='<h2>Conexões</h2><p class="small">Integrações privadas desta conta. O chat unificado e a prévia de transmissão vêm do MOD CENTER; as cenas e a prévia de composição continuam no Studio.</p><div style="display:grid;gap:16px;margin-top:14px"><section class="panel" style="margin:0"><h3>MOD CENTER • chat e transmissão</h3><p class="small">Autorize o BOB LOST STUDIO no MOD CENTER. A credencial será criptografada aqui e usada somente pelo servidor. Você poderá revogar a conexão nesta tela ou no próprio MOD CENTER.</p><div class="row"><button type="button" id="connectModCenter">Conectar MOD CENTER</button><button type="button" class="secondary" id="clearModCenter">Revogar e desconectar</button></div><p class="small" id="modCenterConnectionStatus" aria-live="polite">Verificando conexão…</p></section><section class="panel" style="margin:0"><h3>API de clips</h3><p class="small">Informe a URL da sua API. Se deixar vazio, será usado o Bob Lost Clips padrão.</p><form id="clipConnectionForm" style="display:grid;gap:9px"><label>URL da API (opcional)<input id="clipApiEndpoint" type="url" maxlength="2048" placeholder="Vazio = Bob Lost Clips padrão"></label><label>Chave pessoal da API (opcional)<input id="clipApiSecret" type="password" maxlength="4096" autocomplete="new-password" placeholder="Cole sua chave do Bob Lost Clips"></label><p class="small">A chave é criptografada no servidor. Se deixar o campo vazio, a chave já salva será mantida.</p><div class="row"><button type="submit" id="saveClipConnection">Salvar URL da API</button><button type="button" class="secondary" id="clearClipConnection">Usar padrão</button></div><p class="small" id="clipConnectionStatus" aria-live="polite"></p></form></section></div>';
      pages.links.appendChild(connectionPanel);
      const connectionRequest=async(url,options={})=>{const response=await fetch(url,{credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json",...(options.headers||{})},...options});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.message||data.error||"Falha na conexão");return data;};
-     let savedModCenterConnection=null,savedClipConnection=null,pendingModCenterNonce="";
+     let savedModCenterConnection=null,savedClipConnection=null,pendingModCenterNonce="",pendingModCenterPopup=null;
      const modCenterConnectionStatus=connectionPanel.querySelector("#modCenterConnectionStatus"),clipStatus=connectionPanel.querySelector("#clipConnectionStatus");
      const saveConnection=async(body)=>connectionRequest("/api/connections",{method:"POST",body:JSON.stringify(body)});
      const loadConnections=async()=>{try{const data=await connectionRequest("/api/connections");savedModCenterConnection=(data.connections||[]).find(item=>item.kind==="mod-center")||null;savedClipConnection=(data.connections||[]).find(item=>item.kind==="clips")||null;
@@ -1032,15 +1032,15 @@
      connectionPanel.querySelector("#connectModCenter").addEventListener("click",()=>{
        const bytes=crypto.getRandomValues(new Uint8Array(24));pendingModCenterNonce=btoa(Array.from(bytes,b=>String.fromCharCode(b)).join("")).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");
        const target=new URL("https://boblostchats.lovable.app/conexoes");target.search=new URLSearchParams({studioConnect:"1",origin:location.origin,nonce:pendingModCenterNonce}).toString();
-       const popup=window.open(target.toString(),"_blank","popup,width=560,height=760");
+       const popup=window.open(target.toString(),"_blank","popup,width=560,height=760");pendingModCenterPopup=popup;
        modCenterConnectionStatus.textContent=popup?"Conclua a autorização na janela do MOD CENTER.":"O navegador bloqueou a janela. Permita pop-ups para conectar.";
      });
      window.addEventListener("message",async event=>{
-       if(event.origin!=="https://boblostchats.lovable.app"||!pendingModCenterNonce)return;
+       if(event.origin!=="https://boblostchats.lovable.app"||!pendingModCenterNonce||event.source!==pendingModCenterPopup)return;
        const data=event.data;if(!data||data.type!=="BOB_LOST_STUDIO_INTEGRATION"||data.nonce!==pendingModCenterNonce)return;
        const required=["channels:read","chat:read","chat:send","chat:moderate","live:read"];
        if(typeof data.token!=="string"||!/^bls_studio_[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}$/.test(data.token)||!Array.isArray(data.scopes)||!required.every(scope=>data.scopes.includes(scope))){modCenterConnectionStatus.textContent="A autorização recebida não é válida.";pendingModCenterNonce="";return;}
-       const nonce=pendingModCenterNonce;pendingModCenterNonce="";
+       const nonce=pendingModCenterNonce;pendingModCenterNonce="";pendingModCenterPopup=null;
        const button=connectionPanel.querySelector("#connectModCenter");button.disabled=true;modCenterConnectionStatus.textContent="Protegendo credencial no servidor…";
        try{await saveConnection({id:savedModCenterConnection?.id||"",kind:"mod-center",label:"MOD CENTER",endpoint:"https://boblostchats.lovable.app/api/studio",publicValue:"",notes:"Conexão segura com chat, canais e prévia do MOD CENTER.",secret:data.token});modCenterConnectionStatus.textContent="MOD CENTER conectado e credencial protegida.";await loadConnections();await modCenterWorkspace.load();}
        catch(error){modCenterConnectionStatus.textContent="Não foi possível salvar a conexão: "+error.message;}
