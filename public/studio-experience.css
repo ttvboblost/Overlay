@@ -108,3 +108,37 @@
  .production-studio .dashboard-page>.panel{padding:13px;margin-bottom:10px}
 }
 @media(max-width:390px){.production-nav-item{padding:6px 7px!important;font-size:8px!important}.production-module-grid{gap:6px}.production-module-card{padding:8px}}
+
+/* OBS-like live control room: live monitor, scene selector and mixer dock */
+.production-control-room{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(230px,.9fr) minmax(220px,.82fr);gap:12px;align-items:stretch;margin:0 0 18px}
+.production-dock{display:flex;flex-direction:column;min-width:0;overflow:hidden;border:1px solid var(--prod-line);border-radius:15px;background:var(--prod-panel);box-shadow:0 12px 28px #00000018}
+.production-dock-preview{background:linear-gradient(145deg,var(--prod-panel),var(--prod-panel-2))}
+.production-dock-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:39px;padding:9px 12px;border-bottom:1px solid var(--prod-line);color:var(--prod-muted);font-size:9px;font-weight:900;letter-spacing:.13em}
+.production-dock-heading b{display:flex;align-items:center;gap:6px;color:var(--prod-gold);font-size:8px;letter-spacing:.08em}
+.production-dock-heading b i{width:6px;height:6px;border-radius:50%;background:#48d29b;box-shadow:0 0 0 4px #48d29b20}
+.production-preview-mount{display:flex;flex:1;min-height:0;padding:10px}
+.production-dock-preview .studio-preview-card{display:flex;flex:1;flex-direction:column;min-width:0;margin:0;padding:0;border:0;border-radius:8px;background:transparent;box-shadow:none}
+.production-dock-preview .studio-card-heading{padding:0 2px 8px;border:0}
+.production-dock-preview .studio-card-heading h2{font-size:10px;letter-spacing:.1em}
+.production-dock-preview .studio-live-preview{width:100%;min-height:190px;aspect-ratio:16/9;border:1px solid var(--prod-line);border-radius:8px;background:#050912}
+.production-scenes-mount{display:flex;flex:1;min-height:0;padding:10px}
+.production-scenes-mount>.panel{display:flex;flex:1;flex-direction:column;min-width:0;margin:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none}
+.production-scenes-mount>.panel>h2{padding:0 2px 9px;font-size:10px;letter-spacing:.1em}
+.production-scenes-mount #scenes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.production-scenes-mount #scenes button{min-height:48px;padding:8px;border:1px solid var(--prod-line);border-radius:9px;background:var(--prod-panel-2);color:var(--prod-text);font-size:10px}
+.production-scenes-mount #scenes button.active,.production-scenes-mount #scenes button[aria-pressed="true"]{border-color:var(--prod-blue);background:color-mix(in srgb,var(--prod-blue) 16%,var(--prod-panel));box-shadow:inset 0 0 0 1px var(--prod-blue)}
+.production-scenes-mount>.panel>.row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px!important;margin-top:10px!important}
+.production-scenes-mount>.panel>.row button{min-height:36px;padding:7px 5px;font-size:9px}
+.production-mixer-mount{display:flex;flex:1;min-height:0;padding:10px}
+.production-mixer-mount .audio-control{display:flex!important;flex:1;flex-direction:column;align-items:stretch;gap:9px;min-width:0;padding:0!important;border:0!important;background:transparent!important}
+.production-mixer-mount .audio-control h3{margin:0;color:var(--prod-text);font-size:10px}
+.production-mixer-mount .audio-call-mode{font-size:8px}
+.production-mixer-mount .audio-device{display:grid;grid-template-columns:1fr;gap:7px}
+.production-mixer-mount .audio-control button{min-height:36px;padding:7px 8px;font-size:9px}
+.production-mixer-mount .audio-control label{font-size:9px}
+.production-mixer-mount .audio-control input[type=range]{width:100%}
+.production-mixer-mount .audio-control .row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.production-studio .production-control-room~.production-module-grid{margin-top:8px}
+.production-studio .production-home-hero{display:none}
+@media(max-width:1050px){.production-control-room{grid-template-columns:minmax(0,1.45fr) minmax(210px,.85fr)}.production-dock-mixer{grid-column:1/-1}.production-mixer-mount .audio-control{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center}.production-mixer-mount .audio-control h3,.production-mixer-mount .audio-call-mode{grid-column:1/-1}}
+@media(max-width:680px){.production-control-room{grid-template-columns:minmax(0,1fr);gap:9px;margin-bottom:12px}.production-dock-preview{order:0}.production-dock-scenes{order:1}.production-dock-mixer{grid-column:auto;order:2}.production-preview-mount{padding:8px}.production-dock-preview .studio-live-preview{min-height:0;aspect-ratio:16/9}.production-scenes-mount{padding:8px}.production-scenes-mount #scenes{grid-template-columns:repeat(2,minmax(0,1fr))}.production-mixer-mount{padding:9px}.production-mixer-mount .audio-control{display:flex!important}.production-studio .production-module-grid{margin-top:10px}}

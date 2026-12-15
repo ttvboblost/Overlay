@@ -78,6 +78,42 @@
    });
    overview.appendChild(grid);
   }
+  const overviewPage=pages.querySelector("#page-overview");
+  const scenesPage=pages.querySelector("#page-scenes");
+  const scenePanel=scenesPage?.querySelector("#scenes")?.closest(".panel");
+  const previewCard=document.querySelector("#studioLivePreview")?.closest(".studio-preview-card");
+  const previewPane=document.querySelector("#chatDeckView .studio-preview-pane");
+  const mixerPane=document.getElementById("studioMixerPane");
+  const mixerControls=document.querySelector("#chatDeckView .studio-mixer-pane .audio-control");
+  let controlRoom=null;
+  if(overviewPage&&scenePanel&&previewCard&&previewPane&&mixerPane&&mixerControls){
+   controlRoom=document.createElement("section");controlRoom.className="production-control-room";
+   controlRoom.innerHTML='<div class="production-dock production-dock-preview"><div class="production-dock-heading"><span>MONITOR DE PROGRAMA</span><b><i></i> PRÉVIA</b></div><div class="production-preview-mount"></div></div><div class="production-dock production-dock-scenes"><div class="production-dock-heading"><span>SELETOR DE CENAS</span><b>LIVE CONTROL</b></div><div class="production-scenes-mount"></div></div><div class="production-dock production-dock-mixer"><div class="production-dock-heading"><span>MIXER</span><b>ÁUDIO</b></div><div class="production-mixer-mount"></div></div>';
+   overviewPage.insertBefore(controlRoom,overviewPage.firstChild);
+   const moveTo=(node,target)=>{if(node&&target&&node.parentElement!==target)target.appendChild(node);};
+   const syncWorkspace=()=>{
+    const active=nav.querySelector(".active")?.dataset.page||"overview";
+    if(active==="overview"){
+     moveTo(scenePanel,controlRoom.querySelector(".production-scenes-mount"));
+     moveTo(previewCard,controlRoom.querySelector(".production-preview-mount"));
+     moveTo(mixerControls,controlRoom.querySelector(".production-mixer-mount"));
+    }else{
+     moveTo(scenePanel,scenesPage);
+     if(active==="deck"){
+      moveTo(previewCard,previewPane);
+      moveTo(mixerControls,mixerPane);
+     }else{
+      moveTo(previewCard,previewPane);
+      moveTo(mixerControls,mixerPane);
+     }
+    }
+   };
+   window.addEventListener("click",event=>{
+    if(event.target.closest("#openChatDeck"))requestAnimationFrame(syncWorkspace);
+   });
+   nav.addEventListener("click",()=>requestAnimationFrame(syncWorkspace));
+   syncWorkspace();
+  }
   const titleMap={overview:["Visão geral","Status da operação e atalhos da sua central."],scenes:["Cenas","Prepare a composição e controle o que aparece na transmissão."],overlays:["Overlays","Fontes, mídia, widgets e camadas da sua produção."],audio:["Mixer de áudio","Entradas, ganho e monitoramento do microfone."],clips:["CLIPS","Gerencie a captura e os atalhos de clipes."],modcenter:["MOD CENTER","Chat, canais e moderação em um só lugar."],links:["Conexões","Integrações e endereços de saída."],deck:["Deck + Chat","Comandos rápidos e chat ao vivo."],settings:["Preferências","Transições e configurações do ambiente."]};
   const updateTitle=()=>{
    const active=nav.querySelector(".active")?.dataset.page||"overview",data=titleMap[active]||titleMap.overview;
