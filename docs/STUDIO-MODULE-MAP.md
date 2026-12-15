@@ -109,10 +109,12 @@ History/detail are available only when the configured service is the official Bo
 - [x] Split the five original CSS blocks into five ordered files; each extracted file matches its original style block exactly.
 - [x] Add and test a synchronous core utility module.
 - [x] Pass Studio Node tests, production dependency audit, server syntax check and Deno Edge Function type-check on the code checkpoint.
-- [ ] Continue feature-factory extraction with dependency tests.
+- [x] Extract standalone CLIPS feature module with dependency-light factory and tests.
+- [ ] Continue feature-factory extraction for the remaining Studio runtime.
 - [ ] Implement and test MOD CENTER pairing, token scope, revocation and RLS.
 - [ ] Integrate the unified chat and actual live player without replacing local scene preview.
-- [ ] Finish the CLIPS section while retaining existing bot/API compatibility.
+- [x] Integrate clip creation and history into Studio while retaining existing bot/API compatibility.
+- [ ] Verify whether an advanced media editor exists before designing or advertising it.
 - [ ] Run complete CI for all three repositories.
 - [ ] Perform physical Android / Streamlabs Mobile acceptance tests.
 - [ ] Obtain explicit production release approval before merge/deploy.
