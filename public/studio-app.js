@@ -999,7 +999,7 @@
     studioPreviewCard.innerHTML='<div class="studio-card-heading"><div><h2>PRÉVIA DA CENA</h2><p id="studioPreviewLabel">Aguardando cenas…</p></div><span class="studio-live-dot">CENA ATIVA</span></div><div id="studioLivePreview" class="studio-live-preview"></div>';
     const workspaceTopbar=document.createElement("header");workspaceTopbar.className="studio-workspace-topbar";
     workspaceTopbar.innerHTML='<div class="workspace-brand"><span class="workspace-crown">♛</span><span>BOB LOST <b>STUDIO</b></span></div>';
-    const studioPreviewPane=document.createElement("section");studioPreviewPane.className="chatdeck-pane studio-preview-pane";studioPreviewPane.innerHTML="<h2>PRÉVIA DE VÍDEO</h2>";pages.overview.appendChild(studioPreviewCard);renderStudioPreview();
+    const studioPreviewPane=document.createElement("section");studioPreviewPane.className="chatdeck-pane studio-preview-pane";studioPreviewPane.appendChild(studioPreviewCard);renderStudioPreview();
     const studioMixerPane=document.createElement("section");studioMixerPane.id="studioMixerPane";studioMixerPane.className="chatdeck-pane studio-mixer-pane";studioMixerPane.innerHTML="<h2>MIXER DE ÁUDIO</h2>";
     const studioMonitorColumn=document.createElement("div");studioMonitorColumn.id="studioMonitorColumn";studioMonitorColumn.className="studio-monitor-column";studioMonitorColumn.append(studioPreviewPane,studioMixerPane);
 
