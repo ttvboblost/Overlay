@@ -44,14 +44,16 @@ jobs:
         run: node --check server.js
       - name: Ensure no environment files were imported
         run: |
-          if find apps/studio -type f -name '.env' -print -quit | grep -q .; then
-            echo 'A real .env file was found in the imported Studio module.'
-            exit 1
-          fi
-          if find apps/studio -type f -name '.env.*' ! -name '.env.example' ! -name '.env.sample' -print -quit | grep -q .; then
-            echo 'A non-template environment file was found in the imported Studio module.'
-            exit 1
-          fi
+          for module in apps/studio apps/mod-center services/clips-api; do
+            if find "$module" -type f -name '.env' -print -quit | grep -q .; then
+              echo "A real .env file was found in $module."
+              exit 1
+            fi
+            if find "$module" -type f -name '.env.*' ! -name '.env.example' ! -name '.env.sample' -print -quit | grep -q .; then
+              echo "A non-template environment file was found in $module."
+              exit 1
+            fi
+          done
 
   mod-center:
     name: MOD CENTER app
