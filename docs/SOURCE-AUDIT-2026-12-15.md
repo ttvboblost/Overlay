@@ -163,3 +163,15 @@ Regression coverage was added in `tests/clip-credential-contract.test.mjs`. GitH
 
 ## Safety status
 No production code was deployed. No database or user records were modified. No credentials were read out or changed. No authentication system was weakened. This audit records unresolved gaps rather than presenting them as completed functionality.
+
+### Follow-up: MOD CENTER integration
+
+The Studio branch now contains a dedicated `public/studio-mod-center.js` module. The existing Deck + Chat pane mounts this module as its chat surface; the old Upstream/eArena chat switcher is no longer the active Studio chat. A separate MOD CENTER page provides channel selection and an actual broadcast player. The local Studio scene-composition preview is unchanged.
+
+The Studio server exposes authenticated proxies for channel listing, message history, YouTube chat polling, Twitch IRC message ingestion, send, moderation, live status and remote revocation. The bearer credential is read from the Studio account's encrypted connection record and is never returned to the browser by Studio APIs. The Studio Sync function accepts the new `mod-center` connection kind.
+
+The MOD CENTER branch issues a signed per-user credential, encrypts it using the existing `app_user_connections` vault, supports rotation and revocation, and checks channel ownership before chat actions. Both Studio and MOD CENTER persist to the existing MOD CENTER `chat_messages` table. No new table or migration was retained. The YouTube broadcast lookup is cached for non-owned channels to avoid repeatedly paying for expensive search requests.
+
+GitHub Actions passed for the Studio integration checkpoint: 27 tests, 0 failures. MOD CENTER GitHub Actions passed 5 test files / 16 tests and production client, SSR and Nitro builds. The code is still isolated in draft PRs; no production deployment, database migration, token issuance or credential change was performed.
+
+Runtime acceptance remains open: Android Chrome popup pairing (including Google-login return), Twitch IRC persistence, YouTube chat polling/quota, sending/moderation, remote revocation and Streamlabs Mobile layout/output must be tested with real connected channels and devices.
