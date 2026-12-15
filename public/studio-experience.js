@@ -13,8 +13,20 @@
 
   const shell=document.createElement("div");shell.className="production-shell";
   const sidebar=document.createElement("aside");sidebar.className="production-sidebar";
+  const goHome=()=>nav.querySelector('[data-page="overview"]')?.click();
+  const makeBrandHome=(brand)=>{
+   brand.setAttribute("role","button");
+   brand.setAttribute("tabindex","0");
+   brand.setAttribute("aria-label","BOB LOST STUDIO — voltar para Início");
+   brand.setAttribute("title","Voltar para Início");
+   brand.addEventListener("click",goHome);
+   brand.addEventListener("keydown",event=>{
+    if(event.key==="Enter"||event.key===" "){event.preventDefault();goHome();}
+   });
+  };
   const sidebarBrand=document.createElement("div");sidebarBrand.className="production-sidebar-brand";
   sidebarBrand.innerHTML='<span class="production-brand-mark">BL</span><span><b>BOB LOST</b><small>TRANSMISSION STUDIO</small></span>';
+  makeBrandHome(sidebarBrand);
   const navGroups=[
    {title:"PRODUÇÃO",ids:["overview","scenes","overlays","audio","deck"]},
    {title:"PLATAFORMAS",ids:["clips","modcenter","links"]},
@@ -55,6 +67,7 @@
   workspace.append(workspaceHead,content);
   const mobileBrand=document.createElement("div");mobileBrand.className="production-mobile-brand";
   mobileBrand.innerHTML='<span class="production-brand-mark">BL</span><b>BOB LOST <i>STUDIO</i></b>';
+  makeBrandHome(mobileBrand);
   header.classList.add("production-topbar");
   header.querySelector(":scope > div:first-child")?.remove();
   header.insertBefore(mobileBrand,header.firstChild);
