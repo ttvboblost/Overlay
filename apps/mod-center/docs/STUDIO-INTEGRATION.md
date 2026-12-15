@@ -11,6 +11,7 @@ Status: implementation branch only. No production deployment or production datab
 - Studio stores the credential only in its existing encrypted `studio_connections.secret_ciphertext` field. The Studio browser receives it only during the explicit popup hand-off and immediately posts it to the Studio server; it is not written to localStorage.
 - Re-authorizing rotates the single credential for that user. It expires after 180 days.
 - The user can revoke it from either product. Revocation deletes the vault record, invalidating all requests immediately.
+- Twitch and YouTube platform OAuth can also be started from Studio through the dedicated `/conexoes?studioPlatforms=1` popup. The user can authorize each platform and return to Studio without opening the full MOD CENTER dashboard.
 
 ## Explicit pairing flow
 
@@ -24,19 +25,25 @@ Status: implementation branch only. No production deployment or production datab
 
 ## Scopes
 
-- `channels:read`
-- `chat:read`
-- `chat:send`
-- `chat:moderate`
+- `channels:read` and `channels:manage`
+- `chat:read`, `chat:send` and `chat:moderate`
 - `live:read`
+- `workspace:read`
+- `preferences:manage`
+- `profile:manage`
+- `credentials:read`
 
 The current consent UI describes these capabilities before the user authorizes the integration. The popup flow waits for an acknowledgement from the exact opener; if the browser severs the opener, it shows the token once for manual copy into Studio.
 
 ## Server routes
 
-All routes require the Studio bearer credential and resolve the user UUID from the signed token. Every channel lookup is scoped to that user.
+All routes require the Studio bearer credential and resolve the user UUID from the signed token. Every channel lookup and mutation is scoped to that user.
 
+- `GET /api/studio/workspace` and `GET /api/studio/credentials`
 - `GET /api/studio/channels`
+- `POST /api/studio/channels/add`, `/update`, `/reorder` and `/remove`
+- `GET /api/studio/preferences` and `POST /api/studio/preferences`
+- `GET /api/studio/profile` and `POST /api/studio/profile`
 - `GET /api/studio/chat/messages?channelId=...&limit=...`
 - `GET /api/studio/chat/poll?channelId=...&pageToken=...` (YouTube polling and persistence)
 - `POST /api/studio/chat/ingest` (Twitch IRC batch ingestion)
