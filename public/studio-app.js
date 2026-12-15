@@ -1158,7 +1158,7 @@
       if(layers.length){send();renderStudio();}
       return layers.length;
     };
-    chatFrame.src="https://www.twitch.tv/embed/ttv_boblost_/chat?parent=bob-lost-studio.onrender.com";
+    if(chatFrame)chatFrame.src="https://www.twitch.tv/embed/ttv_boblost_/chat?parent=bob-lost-studio.onrender.com";
     const chatScene=getChatScene();
     const chatLayerCount=updateChatScene(unifiedChatUrl);
     chatStatus.textContent="Twitch #ttv_boblost_ + YouTube @ttv_boblost • mensagens na mesma caixa"+(chatScene?(chatLayerCount?" • saída da cena Chat sincronizada.":" • camada da cena Chat pronta para configurar."):"");
