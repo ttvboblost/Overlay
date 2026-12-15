@@ -170,7 +170,7 @@
         state.channels=(data.channels||[]).filter(channel=>channel.platform==="twitch"||channel.platform==="youtube");
         channelSelect.replaceChildren();
         for(const channel of state.channels){const option=document.createElement("option");option.value=channel.id;option.textContent=(channel.platform==="twitch"?"Twitch • ":"YouTube • ")+(channel.custom_name||channel.display_name||channel.login);channelSelect.appendChild(option);}
-        if(!state.channels.length){setStatus("Nenhum canal configurado no MOD CENTER.");player.textContent="Adicione seus canais no MOD CENTER.";return;}
+        if(!state.channels.length){setStatus("Nenhum canal configurado no MOD CENTER.");player.textContent="Adicione seus canais no MOD CENTER.";return true;}
         const previous=state.selected;await selectChannel(state.channels.some(channel=>channel.id===previous)?previous:state.channels[0].id);
       }catch(error){setStatus("Conexão indisponível: "+error.message);player.textContent="Conecte o MOD CENTER na aba Conexões.";}
     }
