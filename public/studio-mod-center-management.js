@@ -53,19 +53,31 @@
    form.innerHTML='<label class="small">PLATAFORMA<select name="platform" style="display:block;width:100%;margin-top:5px"><option value="twitch">Twitch</option><option value="youtube">YouTube</option></select></label><label class="small">URL OU IDENTIFICADOR<input name="input" required maxlength="500" placeholder="URL do canal ou @handle" style="display:block;width:100%;margin-top:5px"></label><label class="small">NOME PERSONALIZADO<input name="custom_name" maxlength="80" placeholder="Opcional" style="display:block;width:100%;margin-top:5px"></label><button type="submit">＋ Adicionar canal</button>';
    form.addEventListener("submit",async function(event){event.preventDefault();const values=new FormData(form),submit=form.querySelector("button");submit.disabled=true;try{await post("/api/mod-center/channels/add",{platform:values.get("platform"),input:values.get("input"),custom_name:values.get("custom_name")||""});await reloadChannels();await loadWorkspaceData();if(workspace.load)await workspace.load();}catch(error){message(host,error.message);}finally{submit.disabled=false;}});
    host.appendChild(form);
-   if(!channels.length){message(host,"Nenhum canal cadastrado. Adicione um canal Twitch ou YouTube acima.");return;}
-   channels.forEach(function(channel,index){
-    const row=card();row.style.display="grid";row.style.gridTemplateColumns="minmax(0,1fr) auto";row.style.alignItems="center";row.style.gap="8px";
-    const info=document.createElement("div"),name=document.createElement("strong"),meta=document.createElement("p");name.textContent=channel.custom_name||channel.display_name||channel.login;meta.className="small";meta.textContent=(channel.platform==="twitch"?"TWITCH":"YOUTUBE")+" · "+(channel.login||channel.display_name);info.append(name,meta);
-    const actions=document.createElement("div");actions.style.display="flex";actions.style.flexWrap="wrap";actions.style.gap="4px";
-    const addAction=function(label,fn){actions.appendChild(button(label,fn));};
-    addAction(channel.favorite?"★":"☆",async function(){try{await post("/api/mod-center/channels/update",{id:channel.id,favorite:!channel.favorite});await reloadChannels();}catch(error){message(host,error.message);}});
-    addAction("↑",async function(){if(index===0)return;const ids=channels.map(function(c){return c.id;});[ids[index-1],ids[index]]=[ids[index],ids[index-1]];try{await post("/api/mod-center/channels/reorder",{ids:ids});await reloadChannels();}catch(error){message(host,error.message);}});
-    addAction("↓",async function(){if(index===channels.length-1)return;const ids=channels.map(function(c){return c.id;});[ids[index+1],ids[index]]=[ids[index],ids[index+1]];try{await post("/api/mod-center/channels/reorder",{ids:ids});await reloadChannels();}catch(error){message(host,error.message);}});
-    addAction("Editar",async function(){const value=prompt("Nome personalizado do canal:",channel.custom_name||"");if(value===null)return;try{await post("/api/mod-center/channels/update",{id:channel.id,custom_name:value});await reloadChannels();}catch(error){message(host,error.message);}});
-    addAction("Remover",async function(){if(!confirm("Remover este canal da sua lista? A conexão da plataforma será preservada."))return;try{await post("/api/mod-center/channels/remove",{id:channel.id});await reloadChannels();if(workspace.load)await workspace.load();}catch(error){message(host,error.message);}});
-    row.append(info,actions);host.appendChild(row);
-   });
+   const toolbar=document.createElement("div");toolbar.style.cssText="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin:10px 0";
+   const search=document.createElement("input");search.type="search";search.placeholder="Pesquisar canais…";search.setAttribute("aria-label","Pesquisar canais");
+   const filter=document.createElement("select");filter.setAttribute("aria-label","Filtrar canais");filter.innerHTML='<option value="all">Todos</option><option value="favorites">Favoritos</option><option value="twitch">Twitch</option><option value="youtube">YouTube</option>';
+   toolbar.append(search,filter);host.appendChild(toolbar);
+   const list=document.createElement("div");host.appendChild(list);
+   function draw(){
+    list.replaceChildren();
+    const visible=channels.filter(function(channel){const matches=filter.value==="all"||(filter.value==="favorites"&&channel.favorite)||(channel.platform===filter.value);return matches&&(String(channel.custom_name||"")+" "+String(channel.display_name||"")+" "+String(channel.login||"")).toLowerCase().includes(search.value.toLowerCase());});
+    if(!visible.length){message(list,channels.length?"Nenhum canal encontrado com esses filtros.":"Nenhum canal cadastrado. Adicione um canal acima.");return;}
+    visible.forEach(function(channel){
+     const index=channels.findIndex(function(c){return c.id===channel.id;});
+     const row=card();row.style.display="grid";row.style.gridTemplateColumns="minmax(0,1fr) auto";row.style.alignItems="center";row.style.gap="8px";
+     const info=document.createElement("div"),name=document.createElement("strong"),meta=document.createElement("p");name.textContent=(channel.favorite?"★ ":"")+(channel.custom_name||channel.display_name||channel.login);meta.className="small";meta.textContent=(channel.platform==="twitch"?"TWITCH":"YOUTUBE")+" · "+(channel.login||channel.display_name);info.append(name,meta);
+     const actions=document.createElement("div");actions.style.display="flex";actions.style.flexWrap="wrap";actions.style.gap="4px";
+     const addAction=function(label,fn){actions.appendChild(button(label,fn));};
+     addAction(channel.favorite?"★":"☆",async function(){try{await post("/api/mod-center/channels/update",{id:channel.id,favorite:!channel.favorite});await reloadChannels();}catch(error){message(host,error.message);}});
+     addAction("↑",async function(){if(index===0)return;const ids=channels.map(function(c){return c.id;});[ids[index-1],ids[index]]=[ids[index],ids[index-1]];try{await post("/api/mod-center/channels/reorder",{ids:ids});await reloadChannels();}catch(error){message(host,error.message);}});
+     addAction("↓",async function(){if(index===channels.length-1)return;const ids=channels.map(function(c){return c.id;});[ids[index+1],ids[index]]=[ids[index],ids[index+1]];try{await post("/api/mod-center/channels/reorder",{ids:ids});await reloadChannels();}catch(error){message(host,error.message);}});
+     addAction("Editar",async function(){const value=prompt("Nome personalizado do canal:",channel.custom_name||"");if(value===null)return;try{await post("/api/mod-center/channels/update",{id:channel.id,custom_name:value});await reloadChannels();}catch(error){message(host,error.message);}});
+     addAction("Remover",async function(){if(!confirm("Remover este canal da sua lista? A conexão da plataforma será preservada."))return;try{await post("/api/mod-center/channels/remove",{id:channel.id});await reloadChannels();if(workspace.load)await workspace.load();}catch(error){message(host,error.message);}});
+     addAction("Prévia",function(){const select=shell.querySelector("#modCenterChannel");if(select){select.value=channel.id;select.dispatchEvent(new Event("change",{bubbles:true}));activate("live");}});
+     row.append(info,actions);list.appendChild(row);
+    });
+   }
+   search.addEventListener("input",draw);filter.addEventListener("change",draw);draw();
   }
   function renderEvents(){
    const host=panel("events");if(!host)return;host.replaceChildren();const events=data&&data.events||[];
