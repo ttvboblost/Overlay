@@ -999,7 +999,6 @@
       const chatUrlRow=mainChatPane.querySelector(".chatdeck-url");
       if(chatUrlRow)chatUrlRow.hidden=true;
       modCenterWorkspace.mountChat(mainChatPane);
-      modCenterWorkspace.load();
     }
     const audioSummary=document.createElement("section");
     audioSummary.className="panel studio-audio-summary";
@@ -1026,7 +1025,7 @@
      const modCenterConnectionStatus=connectionPanel.querySelector("#modCenterConnectionStatus"),clipStatus=connectionPanel.querySelector("#clipConnectionStatus");
      const saveConnection=async(body)=>connectionRequest("/api/connections",{method:"POST",body:JSON.stringify(body)});
      const loadConnections=async()=>{try{const data=await connectionRequest("/api/connections");savedModCenterConnection=(data.connections||[]).find(item=>item.kind==="mod-center")||null;savedClipConnection=(data.connections||[]).find(item=>item.kind==="clips")||null;
-       modCenterConnectionStatus.textContent=savedModCenterConnection?.secretConfigured?"MOD CENTER conectado • credencial protegida "+(savedModCenterConnection.secretMasked||"••••••••"):"MOD CENTER ainda não conectado.";if(savedModCenterConnection?.secretConfigured){const healthy=await modCenterWorkspace.load();if(!healthy)modCenterConnectionStatus.textContent="Credencial salva, mas o MOD CENTER não respondeu. Reautorize ou verifique a conexão.";}
+       modCenterConnectionStatus.textContent=savedModCenterConnection?.secretConfigured?"MOD CENTER conectado • credencial protegida "+(savedModCenterConnection.secretMasked||"••••••••"):"MOD CENTER ainda não conectado.";const healthy=await modCenterWorkspace.load();if(savedModCenterConnection?.secretConfigured&&!healthy)modCenterConnectionStatus.textContent="Credencial salva, mas o MOD CENTER não respondeu. Reautorize ou verifique a conexão."
        if(savedClipConnection){connectionPanel.querySelector("#clipApiEndpoint").value=savedClipConnection.endpoint||"";clipStatus.textContent=savedClipConnection.secretConfigured?"Chave pessoal protegida: "+(savedClipConnection.secretMasked||"••••••••"):"Nenhuma chave individual salva. O serviço padrão usa a configuração do servidor.";}
      }catch(error){modCenterConnectionStatus.textContent="Não foi possível carregar as conexões: "+error.message;clipStatus.textContent=error.message;}};
      connectionPanel.querySelector("#connectModCenter").addEventListener("click",()=>{
