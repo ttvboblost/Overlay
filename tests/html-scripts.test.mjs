@@ -36,3 +36,15 @@ test("eArena chat controls mount without the removed legacy chat URL row", async
   assert.doesNotMatch(panelSetup, /eArenaSocialChatFrame|eArenaFrame/);
   assert.doesNotMatch(panelSetup, /if\s*\(chatUrlRow\)\s*\{/);
 });
+
+
+test("extracted Studio application script parses without syntax errors", async () => {
+  const source = await readFile(new URL("studio-app.js", root), "utf8");
+  assert.doesNotThrow(() => new vm.Script(source, { filename: "studio-app.js" }));
+});
+
+test("Studio HTML references the extracted application script exactly once", async () => {
+  const html = await readFile(new URL("index.html", root), "utf8");
+  const references = [...html.matchAll(/<script\\b[^>]*src=["']\\/studio-app\\.js["'][^>]*><\\/script\\s*>/gi)];
+  assert.equal(references.length, 1);
+});
