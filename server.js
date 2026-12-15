@@ -221,7 +221,7 @@ async function getClipApiCredential(user){
  if(!key&&legacyKey)key=legacyKey;
  endpointUrl.searchParams.delete("key");
  if(!key&&!custom)key=process.env.BOB_LOST_CLIPS_API_KEY||"";
- return {key,endpoint:endpointUrl.toString(),source:custom?"custom":"default",custom};
+ return {key,endpoint:endpointUrl.toString(),source:custom?"custom":"default",custom,connection};
 }
 function safeClipEndpoint(value){
  const url=new URL(value||CLIP_API_BASE);
@@ -264,6 +264,11 @@ app.get("/api/clips/:id",async(req,res)=>{
  try{const {response,data}=await requestClipsApi(user,"/api/clips/"+encodeURIComponent(id));return res.status(response.status).json(response.ok?data:{error:"clip_lookup_failed",message:"Não foi possível consultar este clip."});}
  catch(error){return res.status(502).json({error:"clip_lookup_failed",message:error.message||"Não foi possível consultar este clip."});}
 });
+app.get("/api/clip/management",async(req,res)=>{res.set("Cache-Control","no-store");const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});try{const result=await requestClipsApi(user,"/api/studio/management");return res.status(result.response.status).json(result.data);}catch(error){return res.status(502).json({error:"clips_management_unavailable",message:error.message||"Não foi possível carregar o gerenciamento de clips."});}});
+app.post("/api/clip/management/keys/:integration/reset",async(req,res)=>{res.set("Cache-Control","no-store");const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});const integration=String(req.params.integration||"").toLowerCase();if(!["nightbot","streamelements","wizebot","generic"].includes(integration))return res.status(400).json({error:"invalid_integration"});try{const before=await requestClipsApi(user,"/api/studio/management");if(!before.response.ok)return res.status(before.response.status).json(before.data);const result=await requestClipsApi(user,"/api/studio/management/keys/"+integration+"/reset",{method:"POST"});if(!result.response.ok)return res.status(result.response.status).json(result.data);const credential=await getClipApiCredential(user);let studioCredentialUpdated=true;if(result.data.replacedKeyId&&Number(result.data.replacedKeyId)===Number(before.data.currentKeyId)){if(!credential.connection||!credential.connection.id){studioCredentialUpdated=false;}else{const current=credential.connection;try{await callSyncFunction({action:"save-connection",id:String(current.id),kind:"clips",label:String(current.label||"Bob Lost Clips API"),endpoint:String(credential.endpoint||CLIP_API_BASE),publicValue:String(current.public_value||""),notes:String(current.notes||""),secretCiphertext:encryptConnectionSecret(result.data.key)},user.sid);}catch(saveError){studioCredentialUpdated=false;console.error("[CLIPS] rotated key could not be saved to Studio connection:",saveError.message);}}}return res.status(201).json({...result.data,studioCredentialUpdated});}catch(error){console.error("[CLIPS] key reset failed:",error.message);return res.status(502).json({error:"clips_key_reset_failed",message:"Não foi possível reiniciar esta API. A conexão do Studio foi mantida."});}});
+app.delete("/api/clip/management/keys/:id",async(req,res)=>{res.set("Cache-Control","no-store");const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});const id=String(req.params.id||"");if(!/^[0-9]+$/.test(id))return res.status(400).json({error:"invalid_key_id"});try{const result=await requestClipsApi(user,"/api/studio/management/keys/"+encodeURIComponent(id),{method:"DELETE"});return res.status(result.response.status).json(result.data);}catch{return res.status(502).json({error:"clips_key_revoke_failed",message:"Não foi possível revogar esta chave."});}});
+app.post("/api/clip/management/twitch/disconnect",async(req,res)=>{res.set("Cache-Control","no-store");const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});try{const result=await requestClipsApi(user,"/api/studio/management/twitch/disconnect",{method:"POST"});return res.status(result.response.status).json(result.data);}catch{return res.status(502).json({error:"clips_twitch_disconnect_failed"});}});
+app.get("/api/clip/service-health",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});try{const response=await fetch("https://bob-lost-clip.onrender.com/health",{cache:"no-store",signal:AbortSignal.timeout(8000)});const data=await response.json().catch(()=>({}));return res.status(response.ok?200:502).json({online:response.ok,service:data.service||"bob-lost-clip",checkedAt:new Date().toISOString()});}catch{return res.status(502).json({online:false,checkedAt:new Date().toISOString()});}});
 app.get("/api/clip/status",async(req,res)=>{
  res.set("Cache-Control","no-store");
  const user=readStudioSession(req);if(!user)return res.status(401).json({configured:false,error:"authentication_required"});
@@ -279,12 +284,13 @@ app.post("/api/clip",async(req,res)=>{
  if(clipInFlight.has(accountKey))return res.status(429).json({ok:false,error:"clip_in_progress",message:"Já existe uma solicitação de clipe em andamento."});
  clipRate.set(accountKey,now);clipInFlight.add(accountKey);
  try{
+  const clipName=typeof req.body?.name==="string"?req.body.name.trim().slice(0,100):"";
   const credential=await getClipApiCredential(user);
   if(!credential.custom&&!credential.key)return res.status(503).json({ok:false,error:"clip_api_not_configured",message:"O serviço padrão de clips está indisponível no momento."});
   const url=safeClipEndpoint(credential.endpoint);
   const standardHost=new URL(CLIP_API_BASE).hostname;
   if(credential.key&&url.hostname===standardHost){
-   const {response:clipResponse,data:clipData}=await requestClipsApi(user,"/api/clips",{method:"POST",body:{hasDelay:false}});
+   const {response:clipResponse,data:clipData}=await requestClipsApi(user,"/api/clips",{method:"POST",body:{hasDelay:false,...(clipName?{name:clipName}:{})}});
    const clipId=String(clipData?.clip?.id||"");
    const ok=clipResponse.status===202&&/^[A-Za-z0-9_-]{1,128}$/.test(clipId);
    return res.status(ok?200:502).json({ok,clipId:ok?clipId:null,clipUrl:ok?"https://clips.twitch.tv/"+clipId:null,message:clipData?.message||"A API não confirmou a criação do clip."});
