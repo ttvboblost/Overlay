@@ -1,4 +1,4 @@
-const CACHE_NAME = "bob-lost-studio-pwa-v92";
+const CACHE_NAME = "bob-lost-studio-pwa-v93";
 const APP_SHELL = ["/manifest.webmanifest", "/icon.svg", "/scene-editor.html", "/pwa-update.js", "/startup.html"];
 
 self.addEventListener("message", event => {
@@ -13,8 +13,10 @@ self.addEventListener("install", event => {
       if (!response.ok) throw new Error("Falha ao atualizar " + url);
       await cache.put(url, response);
     }));
-    // Do not activate automatically: keep the update pending until the user
-    // presses the visible ATUALIZAR button in the Studio.
+    // If the user is currently stuck on the startup screen, activate the fix immediately.
+    // Otherwise preserve the normal in-app ATUALIZAR confirmation flow.
+    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    if (windows.some(client => new URL(client.url).pathname === "/startup.html")) self.skipWaiting();
   })());
 });
 
