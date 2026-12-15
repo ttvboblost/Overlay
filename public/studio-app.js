@@ -421,8 +421,8 @@
       const response=await fetch("/api/clip",{method:"POST",headers:{"Accept":"application/json"}});
       const data=await response.json().catch(()=>({}));
       if(!response.ok||!data.ok)throw new Error(data.message||"Não foi possível criar o clipe.");
-      if(status){status.textContent="✓ Clip criado: "+data.clipUrl;const link=document.createElement("a");link.href=data.clipUrl;link.target="_blank";link.rel="noopener noreferrer";link.textContent=" Abrir clip";link.style.marginLeft="8px";status.appendChild(link);}
-      if(button)button.textContent="✓ CLIP CRIADO";
+      if(status){status.textContent=(data.status==="processing"?"✓ Clip solicitado: ":"✓ Clip criado: ")+data.clipUrl;const link=document.createElement("a");link.href=data.clipUrl;link.target="_blank";link.rel="noopener noreferrer";link.textContent=" Abrir clip";link.style.marginLeft="8px";status.appendChild(link);}
+      if(button)button.textContent=data.status==="processing"?"✓ CLIP SOLICITADO":"✓ CLIP CRIADO";
     }catch(error){if(status)status.textContent="Falha ao criar clip: "+(error.message||"erro desconhecido");if(button)button.textContent="✂ TENTAR CLIP NOVAMENTE";}
     finally{if(button){button.disabled=false;button.onclick=createLiveClip;}}
   }
