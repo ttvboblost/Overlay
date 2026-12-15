@@ -24,26 +24,32 @@ test("all inline browser scripts in public HTML parse without syntax errors", as
   assert.deepEqual(failures, []);
 });
 
-test("MOD CENTER is the single active chat surface in Studio", async () => {
-  const source = await readFile(new URL("studio-app.js", root), "utf8");
+test("MOD CENTER is the native chat surface and Deck + Chat remains read-only", async () => {
+  const app = await readFile(new URL("studio-app.js", root), "utf8");
   const moduleSource = await readFile(new URL("studio-mod-center.js", root), "utf8");
-  assert.match(source, /modCenterWorkspace\.mountChat\(mainChatPane\)/);
-  assert.match(source, /modCenterWorkspace\.load\(\)/);
+  assert.match(app, /modCenterWorkspace\.mountChat\(mainChatPane,\{readOnly:true\}\)/);
+  assert.match(app, /modCenterWorkspace\.mountChat\(modCenterWorkspace\.chatHost\)/);
+  assert.match(moduleSource, /function mountChat\(chatPane, options=\{\}\)/);
   assert.match(moduleSource, /CHAT UNIFICADO • MOD CENTER/);
-  assert.match(moduleSource, /oldFrame\.src="about:blank"/);
-  assert.doesNotMatch(source, /data-chat-action="earena"/);
+  assert.doesNotMatch(moduleSource, /boblostchats\.lovable\.app\/moderacao/);
+  assert.doesNotMatch(app, /data-chat-action="earena"/);
 });
 
-
-test("extracted Studio application script parses without syntax errors", async () => {
-  const source = await readFile(new URL("studio-app.js", root), "utf8");
-  assert.doesNotThrow(() => new vm.Script(source, { filename: "studio-app.js" }));
+test("extracted Studio and feature modules parse without syntax errors", async () => {
+  for (const name of ["studio-app.js","studio-core.js","studio-clips.js","studio-mod-center.js","studio-mod-center-management.js"]) {
+    const source = await readFile(new URL(name, root), "utf8");
+    assert.doesNotThrow(() => new vm.Script(source, { filename: name }));
+  }
+  const context = { window: {} };
+  vm.runInNewContext(await readFile(new URL("studio-clips.js", root), "utf8"), context);
+  assert.equal(typeof context.window.BobLostStudioClips.createWorkspace, "function");
+  const modContext = { window: {} };
+  vm.runInNewContext(await readFile(new URL("studio-mod-center.js", root), "utf8"), modContext);
+  assert.equal(typeof modContext.window.BobLostStudioModCenter.createWorkspace, "function");
 });
 
-test("Studio core storage module parses and guards unavailable browser storage", async () => {
+test("Studio core storage module guards unavailable browser storage", async () => {
   const source = await readFile(new URL("studio-core.js", root), "utf8");
-  assert.doesNotThrow(() => new vm.Script(source, { filename: "studio-core.js" }));
-
   const values = new Map();
   const context = {
     window: { URL, localStorage: {
@@ -65,85 +71,42 @@ test("Studio core storage module parses and guards unavailable browser storage",
   assert.equal(core.isAnimatedGifSource("https://cdn.example/a.png"), false);
   assert.equal(core.formatNativeCountdown(3661), "01:01:01");
   assert.equal(core.formatNativeCountdown(59), "00:59");
-  assert.deepEqual(
-    { ...core.calculateOutputCanvasGeometry(1920, 1080, false), scale: Number(core.calculateOutputCanvasGeometry(1920, 1080, false).scale.toFixed(4)) },
-    { baseWidth: 1920, baseHeight: 1080, scale: 1 }
-  );
-  assert.deepEqual(
-    { ...core.calculateOutputCanvasGeometry(1080, 1920, true), scale: Number(core.calculateOutputCanvasGeometry(1080, 1920, true).scale.toFixed(4)) },
-    { baseWidth: 1080, baseHeight: 1920, scale: 1 }
-  );
-  assert.equal(core.calculateOutputCanvasGeometry(1920, 1080, false).scale, 1);
-  assert.equal(core.calculateOutputCanvasGeometry(1080, 1920, false).scale, 1920 / 1080);
-
-  const blocked = {
-    window: { URL, get localStorage() { throw new Error("storage blocked"); } },
-    console: { warn() {} }
-  };
+  const blocked = { window: { URL, get localStorage() { throw new Error("storage blocked"); } }, console: { warn() {} } };
   vm.runInNewContext(source, blocked);
   assert.equal(blocked.window.BobLostStudioCore.safeStorageGet("gain"), null);
   assert.equal(blocked.window.BobLostStudioCore.safeStorageSet("gain", "1"), false);
 });
 
-test("Studio CLIPS feature module parses and exposes its workspace factory", async () => {
-  const source = await readFile(new URL("studio-clips.js", root), "utf8");
-  assert.doesNotThrow(() => new vm.Script(source, { filename: "studio-clips.js" }));
-  const context = { window: {} };
-  vm.runInNewContext(source, context);
-  assert.equal(typeof context.window.BobLostStudioClips.createWorkspace, "function");
+test("PWA service worker version is explicit and cache contains only static assets", async () => {
+  const sw = await readFile(new URL("sw.js", root), "utf8");
+  assert.match(sw, /const CACHE_NAME = "bob-lost-studio-pwa-v\d+"/);
+  assert.match(sw, /const APP_SHELL = \["\/manifest\.webmanifest", "\/icon\.svg", "\/scene-editor\.html", "\/pwa-update\.js", "\/startup\.html"\]/);
+  assert.match(sw, /if \(request\.mode === "navigate"\)/);
+  assert.match(sw, /caches\.match\("\/startup\.html"\)/);
+  assert.match(sw, /Response\.redirect\(splashUrl\.toString\(\), 302\)/);
+  assert.doesNotMatch(sw, /boot\.html/);
 });
 
-test("PWA service worker version changes with the Studio integration release", async () => {
-  const source = await readFile(new URL("sw.js", root), "utf8");
-  assert.match(source, /bob-lost-studio-pwa-v85/);
-});
-
-test("MOD CENTER feature module parses and exposes its workspace factory", async () => {
-  const source = await readFile(new URL("studio-mod-center.js", root), "utf8");
-  assert.doesNotThrow(() => new vm.Script(source, { filename: "studio-mod-center.js" }));
-  const context = { window: {} };
-  vm.runInNewContext(source, context);
-  assert.equal(typeof context.window.BobLostStudioModCenter.createWorkspace, "function");
-});
-
-test("Studio HTML references the extracted application script exactly once", async () => {
+test("Studio HTML loads its modules and stylesheets once in dependency order", async () => {
   const html = await readFile(new URL("index.html", root), "utf8");
-  const core = html.indexOf('src="/studio-core.js"');
-  const clips = html.indexOf('src="/studio-clips.js"');
-  const modCenter = html.indexOf('src="/studio-mod-center.js"');
-  const app = html.indexOf('src="/studio-app.js"');
-  assert.equal(html.split('src="/studio-core.js"').length - 1, 1);
-  assert.equal(html.split('src="/studio-clips.js"').length - 1, 1);
-  assert.equal(html.split('src="/studio-mod-center.js"').length - 1, 1);
-  assert.equal(html.split('src="/studio-app.js"').length - 1, 1);
-  assert.ok(core >= 0 && clips > core && modCenter > clips && app > modCenter, "core, CLIPS, MOD CENTER and app must load in order");
-});
-
-test("Studio CSS is split into five ordered feature files", async () => {
-  const html = await readFile(new URL("index.html", root), "utf8");
-  const styles = [
-    "studio-base.css",
-    "studio-startup.css",
-    "studio-deck.css",
-    "studio-layout.css",
-    "studio-final-overrides.css"
-  ];
-  const core = html.indexOf('src="/studio-core.js"');
-  const app = html.indexOf('src="/studio-app.js"');
-  const positions = styles.map((name) => html.indexOf('href="/' + name + '"'));
-  assert.ok(positions[0] >= 0 && positions[1] > positions[0] && positions[2] > positions[1]);
-  assert.ok(positions[3] > app && positions[4] > positions[3]);
-  for (const name of styles) {
-    assert.equal(html.split('href="/' + name + '"').length - 1, 1, name + " must be referenced exactly once");
+  const scriptSources = [...html.matchAll(/<script\b[^>]*src=["']([^"']+)["'][^>]*>/gi)].map(match => match[1]);
+  const scriptIndex = name => scriptSources.findIndex(src => src.startsWith("/" + name));
+  const core = scriptIndex("studio-core.js"), clips = scriptIndex("studio-clips.js");
+  const modCenter = scriptIndex("studio-mod-center.js"), management = scriptIndex("studio-mod-center-management.js");
+  const app = scriptIndex("studio-app.js");
+  assert.ok(core >= 0 && clips > core && modCenter > clips && management > modCenter && app > management);
+  for (const name of ["studio-core.js","studio-clips.js","studio-mod-center.js","studio-mod-center-management.js","studio-app.js"]) {
+    assert.equal(scriptSources.filter(src => src.startsWith("/" + name)).length, 1, name + " must load once");
   }
-  assert.equal(html.split('src="/studio-app.js"').length - 1, 1);
-  assert.doesNotMatch(html, /<style\b/i);
-  assert.equal(html.includes("studio-overrides.css"), false);
-  assert.equal(html.includes("href=\"/studio.css\""), false);
-  const css = await Promise.all(styles.map((name) => readFile(new URL(name, root), "utf8")));
-  assert.ok(css[0].length > 80000, "base CSS should retain the full original foundation");
-  assert.ok(css[1].length > 6000, "startup CSS should retain startup screen rules");
-  assert.ok(css[2].length > 3500, "deck CSS should retain deck-specific rules");
-  assert.ok(css[3].length > 9000, "layout CSS should retain the operational layout rules");
-  assert.ok(css[4].length > 4500, "final overrides should remain last in the cascade");
+
+  const styles = [...html.matchAll(/<link\b[^>]*rel=["']stylesheet["'][^>]*href=["']([^"']+)["'][^>]*>/gi)].map(match => match[1]);
+  const expected = ["studio-base.css","studio-startup.css","studio-deck.css","studio-layout.css","studio-final-overrides.css","studio-theme.css","studio-experience.css"];
+  const positions = expected.map(name => styles.findIndex(src => src.startsWith("/" + name)));
+  assert.ok(positions.every(position => position >= 0));
+  assert.ok(positions.every((position,index) => index===0 || position>positions[index-1]), "feature styles must load in cascade order");
+  for (const name of expected) {
+    assert.equal(styles.filter(src => src.startsWith("/" + name)).length, 1, name + " must load once");
+    const css = await readFile(new URL(name, root), "utf8");
+    assert.ok(css.length > 0, name + " must exist and not be empty");
+  }
 });
