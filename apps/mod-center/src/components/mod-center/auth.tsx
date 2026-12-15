@@ -29,7 +29,7 @@ export function AuthProvider({children}:{children:ReactNode}){
   sessionStorage.removeItem('mod-center-studio-return');
   let pending:{target:string;createdAt:number}|null=null;
   try{pending=JSON.parse(raw) as {target:string;createdAt:number};}catch{return;}
-  if(!pending||Date.now()-pending.createdAt>15*60_000||!pending.target.startsWith('/conexoes?')||!pending.target.includes('studioConnect=1'))return;
+  if(!pending||Date.now()-pending.createdAt>15*60_000||!pending.target.startsWith('/conexoes?')||!(pending.target.includes('studioConnect=1')||pending.target.includes('studioPlatforms=1')))return;
   if(window.location.pathname+window.location.search!==pending.target)window.location.replace(pending.target);
  },[loading,user]);
  return <AuthContext.Provider value={{user,loading}}>{children}</AuthContext.Provider>;
