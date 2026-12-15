@@ -50,3 +50,38 @@ A consolidação do código deve manter cada fonte de verdade e as associações
 ## Limites desta auditoria
 
 Esta é uma auditoria de código e esquema. Não foi feita leitura de linhas de produção, contagem de usuários, migração de banco, alteração de OAuth, troca de segredo ou deploy. A continuidade dos registros só poderá ser declarada depois de comparar os dados reais nas fontes de produção e executar os testes autenticados.
+
+
+## Verificação somente leitura dos ambientes — 2026-12-15
+
+### Studio / Supabase
+
+O projeto Supabase de produção acessível está ativo e saudável. O schema público apresenta RLS habilitado nas tabelas consultadas. Contagens observadas (somente agregadas, sem leitura de conteúdo pessoal):
+
+| Tabela | Registros |
+|---|---:|
+| studio_users | 1 |
+| studio_rooms | 1 |
+| studio_sessions | 11 |
+| studio_connections | 2 |
+| studio_support_tickets | 0 |
+| studio_support_messages | 0 |
+
+A checagem de segurança do Supabase retornou status completo e nenhum finding com severidade warning ou superior. Essas contagens são uma fotografia do momento; não provam sozinhas que todas as associações estão corretas. Não foram alterados dados.
+
+### CLIPS / Render PostgreSQL
+
+O workspace Render expõe uma instância disponível chamada `Bob-lost-clip-db`. Uma consulta read-only à instância retornou as tabelas de sistema, mas nenhuma tabela de aplicação no schema `public`. Ao mesmo tempo, os logs recentes do serviço CLIPS registram inicialização normal e um evento de criação de clip bem-sucedida associado a um usuário interno.
+
+Isso é uma divergência que precisa ser resolvida antes de declarar continuidade de dados: o serviço pode estar apontando para outro PostgreSQL via `DATABASE_URL`, ou a instância consultada pode não ser a fonte de dados atualmente usada. A conexão do serviço está configurada por variável de ambiente; a integração Render disponibiliza apenas os nomes das variáveis, não seus valores. Não foi lido nem alterado qualquer segredo. **Não concluir que o histórico CLIPS está vazio.**
+
+### MOD CENTER
+
+O repositório confirma o uso de Supabase Auth e tabelas com escopo por UUID, mas o projeto de banco do MOD CENTER não apareceu na lista de projetos Supabase acessível nesta sessão. A continuidade real de UUIDs, mensagens, canais e vault ainda não pôde ser conferida diretamente no banco de produção.
+
+### Conclusão da verificação
+
+- Studio: fonte de dados identificada e contagens básicas confirmadas.
+- CLIPS: instância PostgreSQL visível não corresponde, até prova em contrário, ao banco com dados usados pelo serviço; identificar a fonte real é gate obrigatório.
+- MOD CENTER: banco de produção não está visível na conexão Supabase atual; precisa ser auditado pela integração/projeto Lovable correspondente.
+- Nenhuma migração, escrita em banco, troca de segredo, alteração OAuth ou deploy foi executado.
