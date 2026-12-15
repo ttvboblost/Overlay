@@ -67,3 +67,39 @@
  body.deck-chat-fullscreen #chatDeckView .chatdeck-key{min-height:32px!important;padding:3px 2px!important;font-size:8px!important}
  body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control{padding:5px!important;gap:4px!important}
 }
+
+
+/* Deck + Chat: Deck preservado, prévia reduzida, Mixer abaixo e chat unificado em coluna integral. */
+@media (orientation:landscape){
+ body.deck-chat-fullscreen #chatDeckView{
+  grid-template-columns:minmax(0,26fr) minmax(0,24fr) minmax(0,50fr)!important;
+  grid-template-rows:30px minmax(0,1fr)!important;
+  grid-template-areas:"top top top" "deck monitor chat"!important;
+ }
+ body.deck-chat-fullscreen #chatDeckView>.studio-workspace-topbar{grid-area:top!important}
+ body.deck-chat-fullscreen #chatDeckView>.chatdeck-pane:not(.studio-preview-pane):not(#studioMixerPane):not(.studio-main-chat-pane){grid-area:deck!important}
+ body.deck-chat-fullscreen #chatDeckView>#studioMonitorColumn{
+  grid-area:monitor!important;display:flex!important;flex-direction:column!important;
+  min-width:0!important;min-height:0!important;height:100%!important;gap:5px!important;overflow:hidden!important;
+ }
+ body.deck-chat-fullscreen #chatDeckView>.studio-preview-pane,
+ body.deck-chat-fullscreen #chatDeckView>#studioMixerPane{
+  display:flex!important;position:relative!important;inset:auto!important;min-width:0!important;
+  min-height:0!important;width:100%!important;max-width:none!important;max-height:none!important;
+  overflow:hidden!important;padding:5px!important;
+ }
+ body.deck-chat-fullscreen #chatDeckView>.studio-preview-pane{flex:0 0 43%!important}
+ body.deck-chat-fullscreen #chatDeckView>#studioMixerPane{flex:1 1 57%!important;visibility:visible!important;opacity:1!important}
+ body.deck-chat-fullscreen #chatDeckView>.studio-main-chat-pane{
+  grid-area:chat!important;display:flex!important;visibility:visible!important;position:relative!important;
+  inset:auto!important;min-width:0!important;min-height:0!important;width:auto!important;height:100%!important;
+  max-width:none!important;max-height:none!important;overflow:hidden!important;flex-direction:column!important;
+ }
+ body.deck-chat-fullscreen #chatDeckView>.studio-main-chat-pane .studio-mod-chat{min-height:0!important;height:100%!important;flex:1 1 auto!important}
+ body.deck-chat-fullscreen #chatDeckView>.studio-main-chat-pane [data-mod-chat-list]{min-height:0!important;max-height:none!important;flex:1 1 auto!important}
+ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:none!important}
+}
+@media (orientation:landscape) and (max-height:520px){
+ body.deck-chat-fullscreen #chatDeckView{grid-template-rows:25px minmax(0,1fr)!important}
+ body.deck-chat-fullscreen #chatDeckView>.studio-preview-pane{flex-basis:40%!important}
+}
