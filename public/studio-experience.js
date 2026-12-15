@@ -13,7 +13,13 @@
 
   const shell=document.createElement("div");shell.className="production-shell";
   const sidebar=document.createElement("aside");sidebar.className="production-sidebar";
-  const goHome=()=>nav.querySelector('[data-page="overview"]')?.click();
+  const goHome=()=>{
+   if(document.body.classList.contains("deck-chat-fullscreen")){
+    const backToStudio=document.getElementById("openChatDeck");
+    if(backToStudio){backToStudio.click();return;}
+   }
+   nav.querySelector('[data-page="overview"]')?.click();
+  };
   const makeBrandHome=(brand)=>{
    brand.setAttribute("role","button");
    brand.setAttribute("tabindex","0");
