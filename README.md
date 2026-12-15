@@ -41,9 +41,11 @@ O servidor usa a porta definida em `PORT` (padrão 10000).
 - Validação no servidor de cenas, referências e URLs HTTPS.
 - Persistência do estado no Supabase.
 
-## Limitações e segurança pendentes
-- **Controle de acesso:** a versão atual do código não contém login nem validação de token administrativo no servidor ou na Edge Function. Quem conhece a chave da sala na URL pode abrir o painel e alterar a sala. A chave da URL funciona como identificador da sala, não como autenticação robusta. Não compartilhe a URL `/studio/:key`.
-- A saída `/output/:key` é somente leitura na interface, mas carrega o estado da sala e os arquivos necessários à composição.
-- Os arquivos enviados ficam em um bucket público para que a URL de saída do Streamlabs consiga carregá-los; qualquer pessoa que tenha a URL de um arquivo pode visualizá-lo.
-- Para restaurar autenticação sem expor segredos, é necessário definir o provedor/fluxo de login ou a política de token no servidor e configurar os segredos exclusivamente no ambiente do backend. Nenhuma credencial foi alterada nesta revisão.
-- A saída foi preparada para Streamlabs Mobile como item personalizado com URL e Streamlabs Desktop como Browser Source. A camada nativa `camera` não é renderizada atualmente em `/output`. Não há integração dedicada a VDO.Ninja no código atual; URLs HTTPS de terceiros podem ser adicionadas como iframe genérico, se o provedor permitir. A transparência real, áudio e iframes ainda precisam de validação prática dentro do app em Android/iOS e no Desktop; sites de terceiros podem bloquear incorporação.
+## Autenticação, privacidade e limites conhecidos
+- O painel, a página inicial e as rotas privadas do Studio exigem sessão autenticada. O login usa Google OAuth com validação de state, cookie de sessão `HttpOnly`/`Secure`/`SameSite=Lax`, assinatura HMAC e validação da sessão no backend/Edge Function.
+- A autorização de contas é feita pela tabela `studio_users`; contas inativas são recusadas e sessões podem ser revogadas. A associação inicial da identidade Google é validada pelo identificador estável `sub`, não apenas pelo endereço de e-mail.
+- A saída `/output/:key` é intencionalmente pública para que o Streamlabs consiga capturar a composição sem login. Trate a chave de saída como um segredo de compartilhamento: quem a possui pode visualizar a cena publicada.
+- A Edge Function usa `SUPABASE_SERVICE_ROLE_KEY) apenas no ambiente server-side. O backend encaminha a sessão validada; a chave administrativa do Supabase não é enviada ao navegador.
+- Os arquivos de overlay ficam em bucket público para que a saída do Streamlabs consiga carregá-los. Qualquer pessoa que obtenha a URL direta de um arquivo poderá visualizá-lo; não envie conteúdo privado para essa biblioteca.
+- A configuração de produção depende de `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SESSION_SECRET` e da configuração Supabase/Edge Function correspondente. Nunca coloque esses valores em arquivos versionados ou no frontend.
+- A saída foi preparada para Streamlabs Mobile como item personalizado com URL e Streamlabs Desktop como Browser Source. A validação prática de transparência, áudio, câmera, iframes e mudanças de cena em Android/Streamlabs ainda é um gate de aceite; provedores externos podem bloquear incorporação.
