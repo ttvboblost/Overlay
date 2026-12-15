@@ -999,6 +999,7 @@
       const chatUrlRow=mainChatPane.querySelector(".chatdeck-url");
       if(chatUrlRow)chatUrlRow.hidden=true;
       modCenterWorkspace.mountChat(mainChatPane);
+      modCenterWorkspace.mountChat(modCenterWorkspace.chatHost);
     }
     const audioSummary=document.createElement("section");
     audioSummary.className="panel studio-audio-summary";
