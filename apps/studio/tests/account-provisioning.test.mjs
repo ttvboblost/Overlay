@@ -69,3 +69,9 @@ test("does not allow a different Google subject to take over an account", async 
   const result = await provisionGoogleAccount(db, "existing@example.com", "other-sub");
   assert.equal(result.error, "google_account_mismatch");
 });
+
+test("rejects missing verified identity fields before touching the database", async () => {
+  const db = { from() { throw new Error("database must not be called"); } };
+  const result = await provisionGoogleAccount(db, "", "");
+  assert.equal(result.error, "invalid_google_identity");
+});
