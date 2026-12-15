@@ -194,7 +194,7 @@ app.get("/auth/twitch",(_req,res,next)=>{
   if(returnTo){try{const target=new URL(returnTo,"https://bob-lost-studio.onrender.com");if(target.origin==="https://bob-lost-studio.onrender.com"&&target.pathname.startsWith("/studio/"))_req.session.studioReturnTo=target.pathname+target.search;}catch{}}
   const studioOrigin=typeof _req.query.studio_origin==="string"?_req.query.studio_origin:"";
   const studioNonce=typeof _req.query.nonce==="string"?_req.query.nonce:"";
-  if(studioOrigin==="https://bob-lost-studio.onrender.com"&&/^[A-Za-z0-9_-]{20,80}$/.test(studioNonce))_req.session.studioAuth={origin:studioOrigin,nonce:studioNonce};
+  if(["https://bob-lost-studio.onrender.com","https://bob-lost-studio-staging.onrender.com"].includes(studioOrigin)&&/^[A-Za-z0-9_-]{20,80}$/.test(studioNonce))_req.session.studioAuth={origin:studioOrigin,nonce:studioNonce};
   _req.session.save(err=>{if(err)return next(err);res.redirect(authorizationUrl(state));});
  }catch(e){next(e);}
 });
@@ -202,7 +202,7 @@ app.get("/auth/twitch/callback",async(req,res,next)=>{
  try{
   if(req.query.error){
    const studioAuth=req.session.studioAuth;delete req.session.studioAuth;
-   if(studioAuth)return req.session.save(error=>{if(error)return next(error);res.redirect("/studio-authorize.html?"+new URLSearchParams({origin:studioAuth.origin,nonce:studioAuth.nonce,error:"denied"}).toString());});
+   if(studioAuth)return req.session.save(error=>{if(error)return next(error);res.redirect(studioAuth.origin+"/auth/clips/callback?"+new URLSearchParams({nonce:studioAuth.nonce,error:"denied"}).toString());});
    return res.status(400).json({error:"authorization_denied",detail:req.query.error_description??req.query.error});
   }
   const state=String(req.query.state??"");
@@ -216,27 +216,35 @@ app.get("/auth/twitch/callback",async(req,res,next)=>{
   delete req.session.oauthState;delete req.session.oauthStartedAt;delete req.session.studioReturnTo;delete req.session.studioAuth;
   await establishSession(req,user.userId);
   if(studioAuth)req.session.studioAuth=studioAuth;
-  req.session.save(error=>{if(error)return next(error);if(studioAuth)return res.redirect("/studio-authorize.html?"+new URLSearchParams({origin:studioAuth.origin,nonce:studioAuth.nonce,ready:"1"}).toString());res.redirect(studioReturnTo?"https://bob-lost-studio.onrender.com"+studioReturnTo:"/?twitch=connected");});
+  req.session.save(async error=>{if(error)return next(error);if(studioAuth){try{const key=await createStudioApiKeyForUser(user.userId),ticket=crypto.randomBytes(32).toString("hex");studioAuthTickets.set(ticket,{key,nonce:studioAuth.nonce,expiresAt:Date.now()+120000});return res.redirect(studioAuth.origin+"/auth/clips/callback?"+new URLSearchParams({nonce:studioAuth.nonce,ticket}).toString());}catch(failure){console.error("[CLIPS STUDIO AUTH]",failure);return res.redirect(studioAuth.origin+"/auth/clips/callback?"+new URLSearchParams({nonce:studioAuth.nonce,error:"key_creation_failed"}).toString());}}res.redirect(studioReturnTo?"https://bob-lost-studio.onrender.com"+studioReturnTo:"/?twitch=connected");});
  }catch(e){next(e);}
 });
 app.get("/api/auth/status",requireLogin,async(req,res,next)=>{try{res.json(await connectionStatus(req.session.userId!));}catch(e){next(e);}});
-const studioIntegrationLabels:Record<string,string>={nightbot:"Integração Nightbot",streamelements:"Integração StreamElements",wizebot:"Integração Wizebot",generic:"API HTTP"};
+const studioIntegrationLabels:Record<string,string>={nightbot:"Integração Nightbot",streamelements:"Integração StreamElements",wizebot:"Integração Wizebot",generic:"API HTTP"};\nconst studioAuthTickets=new Map<string,{key:string;nonce:string;expiresAt:number}>();
 app.get("/api/studio/management",requireApiKey,async(req,res,next)=>{try{const results=await Promise.all([pool.query("SELECT login,expires_at FROM twitch_accounts WHERE user_id=$1",[req.apiUserId]),pool.query("SELECT COUNT(*)::int AS total FROM clips WHERE user_id=$1",[req.apiUserId]),pool.query("SELECT id,label,key_prefix,created_at,last_used_at FROM api_keys WHERE user_id=$1 ORDER BY created_at DESC",[req.apiUserId])]);res.setHeader("Cache-Control","no-store");res.json({twitch:results[0].rowCount?{connected:true,login:results[0].rows[0].login,expiresAt:results[0].rows[0].expires_at}:{connected:false},clipsCount:results[1].rows[0].total,keys:results[2].rows,currentKeyId:req.apiKeyId||null});}catch(error){next(error);}});
-app.post("/api/studio/authorize",requireLogin,async(req,res,next)=>{
- const userId=req.session.userId!;
+async function createStudioApiKeyForUser(userId:number){
  const client=await pool.connect();
  try{
   const twitch=await client.query("SELECT 1 FROM twitch_accounts WHERE user_id=$1",[userId]);
-  if(!twitch.rowCount)return res.status(409).json({error:"twitch_not_connected",message:"Conecte sua conta Twitch antes de autorizar o Studio."});
+  if(!twitch.rowCount)throw Object.assign(new Error("Conecte sua conta Twitch antes de autorizar o Studio."),{status:409});
   const raw="blc_"+crypto.randomBytes(32).toString("hex");
   await client.query("BEGIN");
+  await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",[`bob-lost-clips:studio-key:${userId}`]);
   const previous=await client.query("SELECT id FROM api_keys WHERE user_id=$1 AND label='BOB LOST STUDIO' FOR UPDATE",[userId]);
   await client.query("DELETE FROM api_keys WHERE user_id=$1 AND label='BOB LOST STUDIO'",[userId]);
   const saved=await client.query("INSERT INTO api_keys(user_id,label,key_hash,key_prefix) VALUES($1,'BOB LOST STUDIO',$2,$3) RETURNING id,label,key_prefix,created_at",[userId,digest(raw),raw.slice(0,12)]);
   await client.query("COMMIT");
-  res.setHeader("Cache-Control","no-store");
-  res.status(201).json({key:raw,apiKey:saved.rows[0],replacedKeyId:previous.rows[0]?.id??null});
- }catch(error){await client.query("ROLLBACK").catch(()=>{});next(error);}finally{client.release();}
+  return {key:raw,apiKey:saved.rows[0],replacedKeyId:previous.rows[0]?.id??null};
+ }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}finally{client.release();}
+}
+app.post("/api/studio/exchange",async(req,res)=>{
+ res.setHeader("Cache-Control","no-store");const ticket=String(req.body?.ticket||""),nonce=String(req.body?.nonce||"");
+ if(!/^[a-f0-9]{64}$/.test(ticket)||!/^[A-Za-z0-9_-]{20,80}$/.test(nonce))return res.status(400).json({error:"invalid_ticket"});
+ const entry=studioAuthTickets.get(ticket);if(!entry||entry.expiresAt<Date.now()||entry.nonce!==nonce){studioAuthTickets.delete(ticket);return res.status(401).json({error:"ticket_expired"});}
+ studioAuthTickets.delete(ticket);return res.json({key:entry.key});
+});
+app.post("/api/studio/authorize",requireLogin,async(req,res,next)=>{
+ try{const result=await createStudioApiKeyForUser(req.session.userId!);res.setHeader("Cache-Control","no-store");res.status(201).json(result);}catch(error){next(error);}
 });
 
 app.post("/api/studio/management/keys/:integration/reset",requireApiKey,async(req,res,next)=>{const label=studioIntegrationLabels[String(req.params.integration||"").toLowerCase()];if(!label)return res.status(400).json({error:"invalid_integration"});const client=await pool.connect();try{const raw="blc_"+crypto.randomBytes(32).toString("hex");await client.query("BEGIN");const previous=await client.query("SELECT id FROM api_keys WHERE user_id=$1 AND label=$2 FOR UPDATE",[req.apiUserId,label]);await client.query("DELETE FROM api_keys WHERE user_id=$1 AND label=$2",[req.apiUserId,label]);const saved=await client.query("INSERT INTO api_keys(user_id,label,key_hash,key_prefix) VALUES($1,$2,$3,$4) RETURNING id,label,key_prefix,created_at",[req.apiUserId,label,digest(raw),raw.slice(0,12)]);await client.query("COMMIT");res.setHeader("Cache-Control","no-store");res.status(201).json({key:raw,apiKey:saved.rows[0],replacedKeyId:previous.rows[0]?.id??null,warning:"A chave anterior desta integração foi invalidada. Copie a nova chave agora."});}catch(error){await client.query("ROLLBACK").catch(()=>{});next(error);}finally{client.release();}});
