@@ -34,10 +34,10 @@ test("CLIPS exposes its full workspace inside Studio and uses same-origin manage
   assert.match(clips, /BobLostStudioConnectClips/);
 });
 
-test("Studio uses the MOD CENTER platform OAuth popup and returns to the same workspace", () => {
-  assert.match(management, /BobLostStudioConnectModCenterPlatforms/);
-  assert.match(management, /Conectar \/ atualizar Twitch e YouTube/);
-  assert.match(management, /window\.BobLostStudioConnectModCenterPlatforms\(\)/);
+test("Studio authorizes Twitch and YouTube directly without opening a second app", () => {
+  assert.match(management, /location\.href="\/auth\/platform\/twitch"/);
+  assert.match(management, /location\.href="\/auth\/platform\/youtube"/);
+  assert.match(server, /app\.get\("\/auth\/platform\/:platform"/);
   assert.doesNotMatch(management, /boblostchats\.lovable\.app/);
 });
 
