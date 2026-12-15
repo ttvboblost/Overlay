@@ -12,7 +12,7 @@
     const status = panel.querySelector("#modCenterLiveStatus");
     const player = panel.querySelector("#modCenterPlayer");
     const refreshButton = panel.querySelector("#modCenterRefresh");
-    const state = { channels: [], selected: "", messages: [], socket: null, queue: [], persistTimer: 0, pollTimer: 0, pageToken: "", mounted: null, connected: false, live: null, busy: false };
+    const state = { channels: [], selected: "", messages: [], socket: null, queue: [], persistTimer: 0, pollTimer: 0, liveTimer: 0, pageToken: "", mounted: null, connected: false, live: null, busy: false };
 
     async function api(path, options) {
       const response = await fetch(path, {
@@ -34,6 +34,12 @@
       if (state.socket) { try { state.socket.close(); } catch {} state.socket = null; }
       if (state.persistTimer) { clearInterval(state.persistTimer); state.persistTimer = 0; }
       if (state.pollTimer) { clearTimeout(state.pollTimer); state.pollTimer = 0; }
+      if (state.liveTimer) { clearInterval(state.liveTimer); state.liveTimer = 0; }
+      const previousChannel = selectedChannel();
+      if (state.queue.length && previousChannel && previousChannel.platform === "twitch") {
+        const batch = state.queue.splice(0, 100);
+        void api("/api/mod-center/chat/ingest", { method: "POST", body: JSON.stringify({ channelId: previousChannel.id, messages: batch }) }).catch(() => {});
+      }
       state.queue = []; state.pageToken = ""; state.connected = false;
     }
     function renderMessages() {
@@ -59,6 +65,7 @@
     async function loadHistory() {
       const channel = selectedChannel(); if (!channel) return;
       const data = await api("/api/mod-center/chat/messages?"+new URLSearchParams({channelId:channel.id,limit:"100"}));
+      if (selectedChannel()?.id !== channel.id) return;
       state.messages = (data.messages || []).slice().reverse();
       renderMessages();
     }
@@ -66,6 +73,7 @@
       const channel = selectedChannel(); if (!channel) return;
       try {
         const data = await api("/api/mod-center/live?"+new URLSearchParams({channelId:channel.id}));
+        if (selectedChannel()?.id !== channel.id) return;
         state.live = data;
         if (data.status === "live") {
           setStatus("AO VIVO • " + (data.title || channel.display_name));
@@ -115,7 +123,7 @@
         if (!state.queue.length) return;
         const batch = state.queue.splice(0,100);
         try { await api("/api/mod-center/chat/ingest",{method:"POST",body:JSON.stringify({channelId:channel.id,messages:batch})}); }
-        catch (error) { setStatus("Mensagens não registradas no MOD CENTER: "+error.message); }
+        catch (error) { state.queue.unshift(...batch); setStatus("Mensagens não registradas no MOD CENTER: "+error.message); }
       },3000);
     }
     async function pollYouTube(channel) {
@@ -124,6 +132,7 @@
         const query = new URLSearchParams({channelId:channel.id});
         if (state.pageToken) query.set("pageToken",state.pageToken);
         const data = await api("/api/mod-center/chat/poll?"+query.toString());
+        if (selectedChannel()?.id !== channel.id) return;
         state.pageToken = data.nextPageToken || "";
         if (data.messages && data.messages.length) {
           const byId = new Map(state.messages.map(message=>[message.provider_message_id,message]));
@@ -148,8 +157,11 @@
       stopRealtime();state.selected=id;state.messages=[];state.live=null;const channel=selectedChannel();
       if (!channel) return;
       channelSelect.value=id;
-      await loadHistory();await refreshLive();
+      try { await loadHistory(); } catch (error) { setStatus("Falha ao carregar o histórico: "+error.message); }
+      await refreshLive();
+      if (selectedChannel()?.id !== channel.id) return;
       if (channel.platform==="twitch") connectTwitch(channel); else pollYouTube(channel);
+      state.liveTimer = setInterval(()=>{ if(selectedChannel()?.id===channel.id) void refreshLive(); },30000);
     }
     async function loadChannels() {
       try {
