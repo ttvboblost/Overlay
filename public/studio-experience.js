@@ -1,0 +1,96 @@
+/* BOB LOST STUDIO — production workspace shell.
+   Presentation-only DOM composition. Existing controls, listeners, routes and state stay in place. */
+(()=> {
+ const start=()=>{
+  const studio=document.getElementById("studio");
+  const layout=document.getElementById("studioLayout");
+  const nav=layout?.querySelector(".dashboard-nav");
+  const pages=layout?.querySelector("#dashboardPages");
+  const header=studio?.querySelector(":scope > .top");
+  if(!studio||!layout||!nav||!pages||!header||studio.dataset.productionShell==="ready")return false;
+  studio.dataset.productionShell="ready";
+  studio.classList.add("production-studio");
+
+  const shell=document.createElement("div");shell.className="production-shell";
+  const sidebar=document.createElement("aside");sidebar.className="production-sidebar";
+  const sidebarBrand=document.createElement("div");sidebarBrand.className="production-sidebar-brand";
+  sidebarBrand.innerHTML='<span class="production-brand-mark">BL</span><span><b>BOB LOST</b><small>TRANSMISSION STUDIO</small></span>';
+  const navGroups=[
+   {title:"PRODUÇÃO",ids:["overview","scenes","overlays","audio","deck"]},
+   {title:"PLATAFORMAS",ids:["clips","modcenter","links"]},
+   {title:"SISTEMA",ids:["settings","report-bugs"]}
+  ];
+  const labels={"overview":"Visão geral","scenes":"Cenas","overlays":"Overlays","audio":"Mixer de áudio","deck":"Deck + Chat","clips":"CLIPS","modcenter":"MOD CENTER","links":"Conexões","settings":"Preferências","report-bugs":"Reportar bugs"};
+  const icons={"overview":"▦","scenes":"▣","overlays":"◫","audio":"≋","deck":"▤","clips":"✂","modcenter":"◉","links":"⌁","settings":"⚙","report-bugs":"⚑"};
+  navGroups.forEach(group=>{
+   const section=document.createElement("section");section.className="production-nav-group";
+   const heading=document.createElement("div");heading.className="production-nav-label";heading.textContent=group.title;section.appendChild(heading);
+   group.ids.forEach(id=>{
+    let button=nav.querySelector('[data-page="'+id+'"]');
+    if(id==="report-bugs")button=Array.from(nav.querySelectorAll("button")).find(b=>/Reportar Bugs/.test(b.textContent));
+    if(!button)return;
+    button.classList.add("production-nav-item");
+    button.innerHTML='<span class="production-nav-icon" aria-hidden="true">'+icons[id]+'</span><span>'+labels[id]+'</span><span class="production-nav-arrow">›</span>';
+    section.appendChild(button);
+   });
+   sidebar.appendChild(section);
+  });
+  sidebar.insertBefore(sidebarBrand,sidebar.firstChild);
+  const sidebarFoot=document.createElement("div");sidebarFoot.className="production-sidebar-foot";
+  sidebarFoot.innerHTML='<span class="production-online-indicator"></span><span>AMBIENTE DO STUDIO</span><b>●</b>';
+  sidebar.appendChild(sidebarFoot);
+
+  const workspace=document.createElement("main");workspace.className="production-workspace";
+  const workspaceHead=document.createElement("div");workspaceHead.className="production-workspace-head";
+  workspaceHead.innerHTML='<div><span class="production-eyebrow">LIVE PRODUCTION / WORKSPACE</span><h1 id="productionPageTitle">Visão geral</h1><p id="productionPageSubtitle">Sua central de transmissão em um só lugar.</p></div><div class="production-workspace-tools"></div>';
+  const tools=workspaceHead.querySelector(".production-workspace-tools");
+  const connection=document.getElementById("connection");if(connection)tools.appendChild(connection);
+  const theme=document.getElementById("studioThemeToggle");if(theme)tools.appendChild(theme);
+  const openChat=document.getElementById("openChatDeck");if(openChat)tools.appendChild(openChat);
+  const actions=header.querySelector(".top-actions");
+  if(actions){const logout=Array.from(actions.children).find(el=>el.textContent.trim()==="SAIR");if(logout)tools.appendChild(logout);}
+  const content=document.createElement("div");content.className="production-page-content";
+  content.appendChild(pages);
+  workspace.append(workspaceHead,content);
+  const mobileBrand=document.createElement("div");mobileBrand.className="production-mobile-brand";
+  mobileBrand.innerHTML='<span class="production-brand-mark">BL</span><b>BOB LOST <i>STUDIO</i></b>';
+  header.classList.add("production-topbar");
+  header.querySelector(":scope > div:first-child")?.remove();
+  header.insertBefore(mobileBrand,header.firstChild);
+  header.querySelector(".status")?.remove();
+  shell.append(sidebar,workspace);
+  layout.replaceChildren(shell);
+  studio.insertBefore(header,layout);
+
+  const overview=pages.querySelector("#page-overview");
+  if(overview&&!overview.querySelector(".production-home-hero")){
+   const hero=document.createElement("section");hero.className="production-home-hero";
+   hero.innerHTML='<div class="production-home-copy"><span class="production-eyebrow">SEU AMBIENTE DE TRANSMISSÃO</span><h2>Controle sua live.<br><em>Do seu jeito.</em></h2><p>Cenas, áudio, overlays e plataformas em uma única central de produção.</p><div class="production-home-actions"><button type="button" class="production-primary-action" data-open-page="scenes">Abrir produção <span>→</span></button><button type="button" class="production-secondary-action" id="productionOpenDeck">Abrir Deck + Chat</button></div></div><div class="production-home-art" aria-hidden="true"><div class="production-monitor"><div class="production-monitor-top"><i></i><i></i><i></i><span>STUDIO MONITOR</span></div><div class="production-monitor-screen"><div class="production-screen-grid"></div><b>LIVE</b><small>PRODUCTION READY</small></div><div class="production-monitor-base"></div></div><div class="production-orbit orbit-one"></div><div class="production-orbit orbit-two"></div></div>';
+   overview.insertBefore(hero,overview.querySelector(".studio-audio-summary"));
+   hero.querySelector('[data-open-page="scenes"]').addEventListener("click",()=>nav.querySelector('[data-page="scenes"]')?.click());
+   hero.querySelector("#productionOpenDeck").addEventListener("click",()=>document.getElementById("openChatDeck")?.click());
+   const grid=document.createElement("div");grid.className="production-module-grid";
+   const modules=[["scenes","▣","CENAS","Monte e alterne suas cenas."],["overlays","◫","OVERLAYS","Gerencie fontes e elementos."],["audio","≋","MIXER","Controle o microfone e o áudio."],["deck","▤","DECK + CHAT","Acesse os comandos da transmissão."],["clips","✂","CLIPS","Ferramentas de clipes."],["modcenter","◉","MOD CENTER","Chat e moderação unificados."]];
+   modules.forEach(([id,icon,title,desc])=>{
+    const card=document.createElement("button");card.type="button";card.className="production-module-card";
+    card.innerHTML='<span class="production-module-icon">'+icon+'</span><span class="production-module-copy"><b>'+title+'</b><small>'+desc+'</small></span><span class="production-module-arrow">↗</span>';
+    card.addEventListener("click",()=>nav.querySelector('[data-page="'+id+'"]')?.click());grid.appendChild(card);
+   });
+   overview.appendChild(grid);
+  }
+  const titleMap={overview:["Visão geral","Status da operação e atalhos da sua central."],scenes:["Cenas","Prepare a composição e controle o que aparece na transmissão."],overlays:["Overlays","Fontes, mídia, widgets e camadas da sua produção."],audio:["Mixer de áudio","Entradas, ganho e monitoramento do microfone."],clips:["CLIPS","Gerencie a captura e os atalhos de clipes."],modcenter:["MOD CENTER","Chat, canais e moderação em um só lugar."],links:["Conexões","Integrações e endereços de saída."],deck:["Deck + Chat","Comandos rápidos e chat ao vivo."],settings:["Preferências","Transições e configurações do ambiente."]};
+  const updateTitle=()=>{
+   const active=nav.querySelector(".active")?.dataset.page||"overview",data=titleMap[active]||titleMap.overview;
+   const t=document.getElementById("productionPageTitle"),sub=document.getElementById("productionPageSubtitle");
+   if(t)t.textContent=data[0];if(sub)sub.textContent=data[1];
+  };
+  nav.addEventListener("click",event=>{if(event.target.closest("button"))requestAnimationFrame(updateTitle);});
+  updateTitle();
+  return true;
+ };
+ if(!start()){
+  const observer=new MutationObserver(()=>{if(start())observer.disconnect();});
+  observer.observe(document.documentElement,{childList:true,subtree:true});
+  setTimeout(()=>observer.disconnect(),20000);
+ }
+})();
