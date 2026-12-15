@@ -49,7 +49,7 @@ test("Studio core storage module parses and guards unavailable browser storage",
 
   const values = new Map();
   const context = {
-    window: { localStorage: {
+    window: { URL, localStorage: {
       getItem: (key) => values.has(key) ? values.get(key) : null,
       setItem: (key, value) => values.set(key, String(value))
     } },
@@ -59,9 +59,18 @@ test("Studio core storage module parses and guards unavailable browser storage",
   const core = context.window.BobLostStudioCore;
   assert.equal(core.safeStorageSet("gain", "0.7"), true);
   assert.equal(core.safeStorageGet("gain"), "0.7");
+  assert.equal(core.esc(`<tag attr="x">&`), "&lt;tag attr=&quot;x&quot;&gt;&amp;");
+  assert.equal(core.validHttps("https://example.com"), true);
+  assert.equal(core.validHttps("javascript:alert(1)"), false);
+  assert.equal(core.validImageSource("data:image/png;base64,AAAA"), true);
+  assert.equal(core.validImageSource("data:text/html;base64,AAAA"), false);
+  assert.equal(core.isAnimatedGifSource("https://cdn.example/a.gif?v=1"), true);
+  assert.equal(core.isAnimatedGifSource("https://cdn.example/a.png"), false);
+  assert.equal(core.formatNativeCountdown(3661), "01:01:01");
+  assert.equal(core.formatNativeCountdown(59), "00:59");
 
   const blocked = {
-    window: { get localStorage() { throw new Error("storage blocked"); } },
+    window: { URL, get localStorage() { throw new Error("storage blocked"); } },
     console: { warn() {} }
   };
   vm.runInNewContext(source, blocked);
