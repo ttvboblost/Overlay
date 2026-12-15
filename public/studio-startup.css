@@ -1,0 +1,102 @@
+#studioStartupScreen{position:fixed;inset:0;z-index:2147483646;display:grid;place-items:center;padding:24px;background:radial-gradient(ellipse at 50% 38%,#142b48 0%,#090d16 58%,#05080e 100%);color:#f3f6fc;text-align:center}
+#studioStartupScreen.hidden{display:none!important}
+.studio-startup-card{width:min(100%,360px);display:flex;flex-direction:column;align-items:center;gap:15px}
+.studio-startup-mark{font:900 25px/1.1 system-ui,sans-serif;letter-spacing:.12em}
+.studio-startup-mark span{color:#46d7e8}
+.studio-startup-subtitle{font:600 10px/1.4 system-ui,sans-serif;letter-spacing:.24em;color:#91a2bb}
+.studio-startup-spinner{width:48px;height:48px;border:3px solid #26364e;border-top-color:#46d7e8;border-right-color:#3388ff;border-radius:50%;animation:studioStartupSpin .85s linear infinite;box-shadow:0 0 24px #3388ff35}
+@keyframes studioStartupSpin{to{transform:rotate(360deg)}}
+#studioStartupStatus{font:500 13px/1.5 system-ui,sans-serif;color:#b9c8dc}
+.studio-startup-foot{font:10px system-ui,sans-serif;color:#71839d;letter-spacing:.08em}
+@media(prefers-reduced-motion:reduce){.studio-startup-spinner{animation-duration:2.5s}}
+
+/* FINAL OVERRIDE — Deck + prévia + Mixer visíveis; somente chat oculto */
+body.deck-chat-fullscreen #chatDeckView{
+ display:grid!important;
+ grid-template-columns:minmax(150px,22fr) minmax(190px,31fr) minmax(230px,47fr)!important;
+ grid-template-rows:36px minmax(0,1fr)!important;
+ grid-auto-flow:row!important;
+ height:100dvh!important;max-height:100dvh!important;
+ overflow:hidden!important;gap:6px!important;padding:6px!important
+}
+body.deck-chat-fullscreen #chatDeckView>.studio-workspace-topbar{display:flex!important;grid-column:1/-1!important;grid-row:1!important}
+body.deck-chat-fullscreen #chatDeckView>.chatdeck-pane:not(.studio-main-chat-pane):not(.studio-preview-pane):not(#studioMixerPane){
+ display:flex!important;visibility:visible!important;grid-column:1!important;grid-row:2!important;
+ min-width:0!important;min-height:0!important;flex-direction:column!important;overflow:auto!important
+}
+body.deck-chat-fullscreen #chatDeckView>.studio-main-chat-pane{display:none!important}
+body.deck-chat-fullscreen #chatDeckView>.studio-preview-pane{
+ display:flex!important;visibility:visible!important;grid-column:2!important;grid-row:2!important;
+ min-width:0!important;min-height:0!important;flex-direction:column!important;overflow:hidden!important
+}
+body.deck-chat-fullscreen #chatDeckView>#studioMixerPane{
+ display:flex!important;visibility:visible!important;opacity:1!important;
+ grid-column:3!important;grid-row:2!important;position:relative!important;
+ min-width:0!important;min-height:0!important;width:auto!important;height:auto!important;
+ flex-direction:column!important;overflow:auto!important
+}
+body.deck-chat-fullscreen #chatDeckView>#studioMixerPane>#studioMixerTools{
+ display:flex!important;visibility:visible!important;opacity:1!important;
+ flex:1 1 auto!important;min-width:0!important;min-height:0!important;
+ width:100%!important;flex-direction:column!important;overflow:auto!important
+}
+body.deck-chat-fullscreen #chatDeckView #studioMixerControlPanel{
+ display:grid!important;visibility:visible!important;opacity:1!important;
+ flex:1 1 auto!important;min-width:0!important;min-height:0!important;width:100%!important;
+ grid-template-columns:minmax(0,1fr)!important;align-content:start!important;
+ gap:7px!important;padding:8px!important;overflow:auto!important
+}
+body.deck-chat-fullscreen #chatDeckView #studioMixerControlPanel .mixer-connection-actions{
+ display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:5px!important
+}
+body.deck-chat-fullscreen #chatDeckView #studioMixerControlPanel button{
+ display:block!important;visibility:visible!important;min-width:0!important
+}
+@media(max-width:700px),(orientation:portrait){
+ body.deck-chat-fullscreen #chatDeckView{
+  grid-template-columns:minmax(0,1fr)!important;
+  grid-template-rows:28px minmax(130px,.75fr) minmax(130px,.75fr) minmax(180px,1.5fr)!important;
+  overflow:auto!important
+ }
+ body.deck-chat-fullscreen #chatDeckView>.studio-workspace-topbar{grid-column:1!important;grid-row:1!important}
+ body.deck-chat-fullscreen #chatDeckView>.chatdeck-pane:not(.studio-main-chat-pane):not(.studio-preview-pane):not(#studioMixerPane){grid-column:1!important;grid-row:2!important}
+ body.deck-chat-fullscreen #chatDeckView>.studio-preview-pane{grid-column:1!important;grid-row:3!important}
+ body.deck-chat-fullscreen #chatDeckView>#studioMixerPane{grid-column:1!important;grid-row:4!important;min-height:180px!important}
+}
+
+
+/* Mixer: garantir painel visível sem depender de estado herdado */
+body.deck-chat-fullscreen #studioMixerPane,
+body.deck-chat-fullscreen #studioMixerPane.studio-mixer-pane{
+ display:flex!important;visibility:visible!important;opacity:1!important;
+ position:relative!important;inset:auto!important;
+ grid-column:3!important;grid-row:2!important;
+ width:auto!important;height:100%!important;min-width:0!important;min-height:0!important;
+ flex-direction:column!important;align-self:stretch!important;overflow:auto!important;
+}
+body.deck-chat-fullscreen #studioMixerPane #studioMixerTools,
+body.deck-chat-fullscreen #studioMixerPane #studioMixerControlPanel{
+ display:flex!important;visibility:visible!important;opacity:1!important;
+ position:relative!important;flex-direction:column!important;
+ width:100%!important;min-width:0!important;min-height:0!important;
+ flex:1 1 auto!important;overflow:auto!important;
+}
+body.deck-chat-fullscreen #studioMixerPane #studioMixerControlPanel .mixer-connection-actions{
+ display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;
+}
+@media(max-width:700px),(orientation:portrait){
+ body.deck-chat-fullscreen #studioMixerPane{grid-column:1!important;grid-row:4!important;min-height:180px!important;height:auto!important}
+}
+
+/* REATIVAR APENAS O MIXER ORIGINAL NA ABA DECK/CHAT */
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane{
+ display:flex!important;
+ visibility:visible!important;
+ opacity:1!important;
+}
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane #studioMixerTools,
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane #studioMixerControlPanel{
+ display:flex!important;
+ visibility:visible!important;
+ opacity:1!important;
+}
