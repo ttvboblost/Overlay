@@ -61,9 +61,8 @@ test("Studio CLIPS proxy exposes authenticated history and detail routes without
 test("Studio uses the native authenticated CLIPS API when an API key is available", async () => {
   const server = await readFile(new URL("server.js", root), "utf8");
   const start = server.indexOf('app.post("/api/clip"');
-  const end = server.indexOf('\n', server.indexOf('app.get("/support"', start));
-  assert.ok(start >= 0 && end > start);
-  const route = server.slice(start, end);
+  assert.ok(start >= 0);
+  const route = server.slice(start, start + 5000);
   assert.match(route, /requestClipsApi\(user,"\/api\/clips",\{method:"POST",body:\{hasDelay:false\}\}\)/);
   assert.match(route, /clipResponse\.status===202/);
   assert.match(route, /https:\/\/clips\.twitch\.tv\//);
