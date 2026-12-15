@@ -24,19 +24,16 @@ test("all inline browser scripts in public HTML parse without syntax errors", as
   assert.deepEqual(failures, []);
 });
 
-test("eArena chat controls remain mounted in the extracted Studio application", async () => {
+test("MOD CENTER is the single active chat surface in Studio", async () => {
   const source = await readFile(new URL("studio-app.js", root), "utf8");
-  const panelStart = source.indexOf("if(mainChatPane){");
-  assert.notEqual(panelStart, -1, "main chat pane setup must exist");
-  const panelEnd = source.indexOf("const audioSummary=", panelStart);
-  assert.ok(panelEnd > panelStart, "chat pane setup boundary must exist");
-  const panelSetup = source.slice(panelStart, panelEnd);
-  assert.match(panelSetup, /<a class="secondary" data-chat-action="earena" href="https:\/\/earenasocial\.app\//);
-  assert.match(panelSetup, /eArenaBrowserSourceUrl="https:\/\/earenasocial\.app\/\?chat=8e5d5009-8908-483e-900e-85f067e85545"/);
-  assert.match(panelSetup, /target="_blank" rel="noopener noreferrer"/);
-  assert.doesNotMatch(panelSetup, /eArenaSocialChatFrame|eArenaFrame/);
-  assert.doesNotMatch(panelSetup, /if\s*\(chatUrlRow\)\s*\{/);
+  const moduleSource = await readFile(new URL("studio-mod-center.js", root), "utf8");
+  assert.match(source, /modCenterWorkspace\.mountChat\(mainChatPane\)/);
+  assert.match(source, /modCenterWorkspace\.load\(\)/);
+  assert.match(moduleSource, /CHAT UNIFICADO • MOD CENTER/);
+  assert.match(moduleSource, /streamlabsFrame\.src="about:blank"/);
+  assert.doesNotMatch(source, /data-chat-action="earena"/);
 });
+
 
 test("extracted Studio application script parses without syntax errors", async () => {
   const source = await readFile(new URL("studio-app.js", root), "utf8");
@@ -100,11 +97,13 @@ test("Studio HTML references the extracted application script exactly once", asy
   const html = await readFile(new URL("index.html", root), "utf8");
   const core = html.indexOf('src="/studio-core.js"');
   const clips = html.indexOf('src="/studio-clips.js"');
+  const modCenter = html.indexOf('src="/studio-mod-center.js"');
   const app = html.indexOf('src="/studio-app.js"');
   assert.equal(html.split('src="/studio-core.js"').length - 1, 1);
   assert.equal(html.split('src="/studio-clips.js"').length - 1, 1);
+  assert.equal(html.split('src="/studio-mod-center.js"').length - 1, 1);
   assert.equal(html.split('src="/studio-app.js"').length - 1, 1);
-  assert.ok(core >= 0 && clips > core && app > clips, "core, CLIPS feature and app must load in order");
+  assert.ok(core >= 0 && clips > core && modCenter > clips && app > modCenter, "core, CLIPS, MOD CENTER and app must load in order");
 });
 
 test("Studio CSS is split into five ordered feature files", async () => {
