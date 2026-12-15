@@ -58,3 +58,26 @@ body.deck-chat-fullscreen #chatDeckView .studio-main-chat-pane [data-mod-chat-se
 #page-overview .studio-preview-layer{position:absolute!important;overflow:hidden!important}
 #page-overview .studio-preview-layer img,#page-overview .studio-preview-layer video,#page-overview .studio-preview-layer iframe{width:100%!important;height:100%!important;object-fit:cover!important;border:0!important}
 #page-overview .studio-preview-empty{display:grid;place-items:center;width:100%;height:100%;min-height:160px;color:#91a2aa;text-align:center}
+
+
+/* Aplicativo MOD CENTER original incorporado na aba do Studio. */
+#page-modcenter.modcenter-dashboard-page{min-width:0!important;overflow:visible!important}
+#page-modcenter .modcenter-embedded-app{
+ position:relative!important;display:block!important;width:100%!important;
+ height:calc(100dvh - 190px)!important;min-height:620px!important;
+ min-width:0!important;overflow:hidden!important;border:1px solid var(--border,#26343a)!important;
+ border-radius:14px!important;background:#080f13!important;
+}
+#page-modcenter .modcenter-embedded-app iframe{
+ display:block!important;width:100%!important;height:100%!important;min-height:620px!important;
+ border:0!important;background:#080f13!important;
+}
+#page-modcenter .modcenter-embed-loading{
+ position:absolute!important;inset:0!important;z-index:1!important;display:grid!important;
+ place-items:center!important;padding:20px!important;color:#9bb0b7!important;
+ background:#080f13!important;font-size:13px!important;pointer-events:none!important;
+}
+@media(max-width:700px){
+ #page-modcenter .modcenter-embedded-app{height:calc(100dvh - 150px)!important;min-height:650px!important;border-radius:10px!important}
+ #page-modcenter .modcenter-embedded-app iframe{min-height:650px!important}
+}
