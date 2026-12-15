@@ -962,10 +962,51 @@
       overlays:makePage("overlays","Overlays e camadas","Imagens, GIFs, widgets, textos, câmera e biblioteca."),
       audio:makePage("audio","Áudio","Entrada de áudio, captura da V8 e envio para o Streamlabs."),
       links:makePage("links","Conexões","Endereços de saída e integrações particulares desta conta."),
+      clips:makePage("clips","CLIPS","Criação, histórico e consulta dos seus clips da Twitch."),
       deck:makePage("deck","Deck e chat","Atalhos manuais e chat ao vivo."),
       settings:makePage("settings","Configurações","Estado da conexão e informações de funcionamento."),
 
     };
+    const clipsPanel=document.createElement("section");
+    clipsPanel.className="panel";
+    clipsPanel.innerHTML='<div class="row" style="justify-content:space-between;align-items:center"><div><h2>CLIPS • BOB LOST CLIPS</h2><p class="small">Crie clips da transmissão e acompanhe o histórico da sua conta Twitch.</p></div><div class="row"><button type="button" id="createClipFromPage">✂ Criar clip agora</button><button type="button" class="secondary" id="refreshClipHistory">Atualizar histórico</button></div></div><p id="clipsWorkspaceStatus" class="small" role="status" aria-live="polite">O histórico será carregado ao abrir esta aba.</p><div id="clipsHistoryList" style="display:grid;gap:10px"></div>';
+    pages.clips.appendChild(clipsPanel);
+    const clipsWorkspaceStatus=clipsPanel.querySelector("#clipsWorkspaceStatus");
+    const clipsHistoryList=clipsPanel.querySelector("#clipsHistoryList");
+    const refreshClipHistoryButton=clipsPanel.querySelector("#refreshClipHistory");
+    const createClipFromPageButton=clipsPanel.querySelector("#createClipFromPage");
+    function renderClipHistory(clips){
+      clipsHistoryList.replaceChildren();
+      if(!clips.length){const empty=document.createElement("p");empty.className="small";empty.textContent="Nenhum clip encontrado nesta conta.";clipsHistoryList.appendChild(empty);return;}
+      clips.forEach(clip=>{
+        const id=String(clip.twitch_clip_id||"");
+        if(!/^[A-Za-z0-9_-]{1,128}$/.test(id))return;
+        const card=document.createElement("article");card.className="panel";card.style.margin="0";
+        const heading=document.createElement("strong");heading.textContent=clip.display_name||id;
+        const meta=document.createElement("p");meta.className="small";meta.textContent=clip.created_at?new Date(clip.created_at).toLocaleString("pt-BR"):"Data não informada";
+        const actions=document.createElement("div");actions.className="row";
+        const open=document.createElement("a");open.className="secondary";open.href="https://clips.twitch.tv/"+encodeURIComponent(id);open.target="_blank";open.rel="noopener noreferrer";open.textContent="Abrir clip";
+        actions.appendChild(open);
+        if(typeof clip.edit_url==="string"){try{const editUrl=new URL(clip.edit_url);if(editUrl.protocol==="https:"){const edit=document.createElement("a");edit.className="secondary";edit.href=editUrl.toString();edit.target="_blank";edit.rel="noopener noreferrer";edit.textContent="Editar na Twitch";actions.appendChild(edit);}}catch{}}
+        const status=document.createElement("span");status.className="small";status.textContent="Registrado";
+        const verify=document.createElement("button");verify.type="button";verify.className="secondary";verify.textContent="Verificar disponibilidade";
+        verify.addEventListener("click",async()=>{verify.disabled=true;status.textContent="Consultando Twitch…";try{const response=await fetch("/api/clips/"+encodeURIComponent(id),{credentials:"same-origin",cache:"no-store"});const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.message||"Consulta indisponível.");status.textContent=result.ready?"Clip disponível na Twitch.":"A Twitch ainda está processando o clip.";}catch(error){status.textContent=error.message||"Não foi possível consultar o clip.";}finally{verify.disabled=false;}});
+        actions.appendChild(verify);actions.appendChild(status);card.append(heading,meta,actions);clipsHistoryList.appendChild(card);
+      });
+    }
+    async function loadClipHistory(){
+      refreshClipHistoryButton.disabled=true;clipsWorkspaceStatus.textContent="Carregando histórico de clips…";
+      try{const response=await fetch("/api/clips/history",{credentials:"same-origin",cache:"no-store"});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.message||"Não foi possível carregar o histórico.");renderClipHistory(Array.isArray(data.clips)?data.clips:[]);clipsWorkspaceStatus.textContent="Histórico atualizado. Os clips pertencem à conta vinculada a esta conexão."; }
+      catch(error){clipsHistoryList.replaceChildren();clipsWorkspaceStatus.textContent=error.message||"Não foi possível carregar o histórico. Configure sua chave na aba Conexões.";}
+      finally{refreshClipHistoryButton.disabled=false;}
+    }
+    refreshClipHistoryButton.addEventListener("click",()=>void loadClipHistory());
+    createClipFromPageButton.addEventListener("click",async()=>{
+      createClipFromPageButton.disabled=true;clipsWorkspaceStatus.textContent="Solicitando clip à Twitch…";
+      try{const response=await fetch("/api/clip",{method:"POST",credentials:"same-origin",headers:{"Accept":"application/json"}});const data=await response.json().catch(()=>({}));if(!response.ok||!data.ok)throw new Error(data.message||"Não foi possível solicitar o clip.");clipsWorkspaceStatus.textContent=(data.status==="processing"?"Clip solicitado. A Twitch está preparando o vídeo. ":"Clip criado. ")+(data.clipUrl||"");await loadClipHistory();}
+      catch(error){clipsWorkspaceStatus.textContent=error.message||"Falha ao solicitar clip.";}
+      finally{createClipFromPageButton.disabled=false;}
+    });
     // A navegação principal já contém os atalhos; não duplicar os mesmos módulos na página inicial.
     // O chat e o Deck permanecem juntos exclusivamente na aba Deck + Chat.
     const deckChatControlPane=chatDeckView.querySelector(".chatdeck-pane");
@@ -1048,7 +1089,7 @@
       const target=document.getElementById("studioAudioSummaryStatus"),source=document.getElementById("micStatus");
       if(target)target.textContent=source?.textContent||"Entrada de áudio ainda não conectada.";
     };
-    const navItems=[["overview","⌂ Início"],["scenes","🎬 Cenas"],["overlays","▧ Overlays"],["audio","🎙 Áudio"],["links","🔗 Conexões"],["deck","▦ Deck + Chat"],["settings","⚙ Ajustes"]];
+    const navItems=[["overview","⌂ Início"],["scenes","🎬 Cenas"],["overlays","▧ Overlays"],["audio","🎙 Áudio"],["clips","✂ CLIPS"],["links","🔗 Conexões"],["deck","▦ Deck + Chat"],["settings","⚙ Ajustes"]];
     navItems.forEach(([id,label])=>{const b=document.createElement("button");b.type="button";b.textContent=label;b.dataset.page=id;b.className=id==="overview"?"active":"";b.addEventListener("click",()=>navigateDashboard(id));dashboardNav.appendChild(b);});
     const reportBugTab=document.createElement("button");reportBugTab.type="button";reportBugTab.textContent="🐞 Reportar Bugs";reportBugTab.addEventListener("click",()=>location.href="/support");dashboardNav.appendChild(reportBugTab);
     studioLayout.prepend(dashboardNav);studioLayout.appendChild(pageRoot);
@@ -1098,7 +1139,7 @@
     fetch("/api/clip/status",{cache:"no-store",credentials:"same-origin"}).then(response=>response.json()).then(data=>{const target=document.getElementById("clipApiStatus");if(target)target.textContent=data.configured?(data.source==="custom"?"Configurada • URL personalizada":"Configurada • Bob Lost Clips padrão"):"Pendente • verifique a configuração do serviço padrão";}).catch(()=>{const target=document.getElementById("clipApiStatus");if(target)target.textContent="Não foi possível verificar a integração.";});
     document.getElementById("dashboardRoomKey").textContent=key;
     const connectionObserver=new MutationObserver(()=>{const value=document.getElementById("connection")?.textContent||"Aguardando conexão…";const target=document.getElementById("dashboardConnection");if(target)target.textContent=value;const workspace=document.getElementById("workspaceConnection");if(workspace)workspace.textContent=value;});connectionObserver.observe(document.getElementById("connection"),{childList:true,subtree:true,characterData:true});
-    function navigateDashboard(id){if(!pages[id])return;const wasDeck=chatDeckView.classList.contains("active");if(id==="deck"&&!wasDeck)history.pushState({bobLostDeckGuard:true},"",location.href);if(id!=="deck"&&wasDeck)deckBackPressedAt=0;Object.entries(pages).forEach(([key,page])=>page.classList.toggle("hidden",key!==id));dashboardNav.querySelectorAll("button").forEach(button=>button.classList.toggle("active",button.dataset.page===id));chatDeckView.classList.toggle("active",id==="deck");document.body.classList.toggle("deck-chat-fullscreen",id==="deck");document.getElementById("openChatDeck").textContent=id==="deck"?"VOLTAR AO STUDIO":"CHAT / DECK";if(id==="deck")renderChatDeck();if(id==="audio")refreshMicrophoneDevices();}
+    function navigateDashboard(id){if(!pages[id])return;const wasDeck=chatDeckView.classList.contains("active");if(id==="deck"&&!wasDeck)history.pushState({bobLostDeckGuard:true},"",location.href);if(id!=="deck"&&wasDeck)deckBackPressedAt=0;Object.entries(pages).forEach(([key,page])=>page.classList.toggle("hidden",key!==id));dashboardNav.querySelectorAll("button").forEach(button=>button.classList.toggle("active",button.dataset.page===id));chatDeckView.classList.toggle("active",id==="deck");document.body.classList.toggle("deck-chat-fullscreen",id==="deck");document.getElementById("openChatDeck").textContent=id==="deck"?"VOLTAR AO STUDIO":"CHAT / DECK";if(id==="deck")renderChatDeck();if(id==="audio")refreshMicrophoneDevices();if(id==="clips")loadClipHistory();}
     // Android/PWA: no Deck + Chat, um toque em Voltar arma a confirmação; o segundo retorna à dashboard sem fechar o app.
     let deckBackPressedAt=0;
     window.addEventListener("popstate",()=>{
