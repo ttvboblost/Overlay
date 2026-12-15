@@ -19,7 +19,7 @@ export function ConnectionsPage({data}:{data:Workspace}){
  const studioParams=typeof window!=='undefined'?new URLSearchParams(window.location.search):new URLSearchParams();
  const studioTargetOrigin=studioParams.get('origin')??'';const studioNonce=studioParams.get('nonce')??'';
  const isStudioPopup=studioParams.get('studioConnect')==='1';const isStudioPlatformsPopup=studioParams.get('studioPlatforms')==='1';
- const allowedStudioOrigin='https://bob-lost-studio.onrender.com';
+ const allowedStudioOrigins=['https://bob-lost-studio.onrender.com','https://bob-lost-studio-staging.onrender.com'];const allowedStudioOrigin=allowedStudioOrigins.includes(studioTargetOrigin)?studioTargetOrigin:'';
  useEffect(()=>{listStudioIntegrations().then(setStudioTokens).catch(()=>toast.error('Não foi possível carregar as conexões do Studio.'));},[]);
  async function authorizeStudio(){
   if(studioTargetOrigin!==allowedStudioOrigin||! /^[A-Za-z0-9_-]{20,80}$/.test(studioNonce)){toast.error('Abra esta autorização pelo botão de conexão no BOB LOST STUDIO.');return;}
