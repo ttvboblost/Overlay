@@ -43,9 +43,37 @@ test("extracted Studio application script parses without syntax errors", async (
   assert.doesNotThrow(() => new vm.Script(source, { filename: "studio-app.js" }));
 });
 
+test("Studio core storage module parses and guards unavailable browser storage", async () => {
+  const source = await readFile(new URL("studio-core.js", root), "utf8");
+  assert.doesNotThrow(() => new vm.Script(source, { filename: "studio-core.js" }));
+
+  const values = new Map();
+  const context = {
+    window: { localStorage: {
+      getItem: (key) => values.has(key) ? values.get(key) : null,
+      setItem: (key, value) => values.set(key, String(value))
+    } },
+    console: { warn() {} }
+  };
+  vm.runInNewContext(source, context);
+  const core = context.window.BobLostStudioCore;
+  assert.equal(core.safeStorageSet("gain", "0.7"), true);
+  assert.equal(core.safeStorageGet("gain"), "0.7");
+
+  const blocked = {
+    window: { get localStorage() { throw new Error("storage blocked"); } },
+    console: { warn() {} }
+  };
+  vm.runInNewContext(source, blocked);
+  assert.equal(blocked.window.BobLostStudioCore.safeStorageGet("gain"), null);
+  assert.equal(blocked.window.BobLostStudioCore.safeStorageSet("gain", "1"), false);
+});
+
 test("Studio HTML references the extracted application script exactly once", async () => {
   const html = await readFile(new URL("index.html", root), "utf8");
+  assert.equal(html.split('src="/studio-core.js"').length - 1, 1);
   assert.equal(html.split('src="/studio-app.js"').length - 1, 1);
+  assert.ok(core >= 0 && app > core, "shared core must load before the app");
 });
 
 test("Studio CSS is split into five ordered feature files", async () => {
@@ -57,6 +85,7 @@ test("Studio CSS is split into five ordered feature files", async () => {
     "studio-layout.css",
     "studio-final-overrides.css"
   ];
+  const core = html.indexOf('src="/studio-core.js"');
   const app = html.indexOf('src="/studio-app.js"');
   const positions = styles.map((name) => html.indexOf('href="/' + name + '"'));
   assert.ok(positions[0] >= 0 && positions[1] > positions[0] && positions[2] > positions[1]);
