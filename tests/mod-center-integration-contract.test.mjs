@@ -10,7 +10,7 @@ test("MOD CENTER bridge keeps its bearer credential on the Studio server", async
   const app = await read("public/studio-app.js");
   assert.match(server, /async function getModCenterCredential\(user\)/);
   assert.match(server, /decryptConnectionSecret\(connection\.secret_ciphertext\)/);
-  assert.match(server, /Authorization:"Bearer "\+token/);
+  assert.match(server, /Authorization":"Bearer "\+token/);
   assert.match(server, /app\.get\("\/api\/mod-center\/channels"/);
   assert.match(server, /app\.post\("\/api\/mod-center\/revoke"/);
   assert.match(app, /kind:"mod-center"/);
@@ -36,7 +36,7 @@ test("Studio unified chat is the active chat surface, not the legacy external if
   const center = await read("public/studio-mod-center.js");
   assert.match(app, /modCenterWorkspace\.mountChat\(mainChatPane\)/);
   assert.match(app, /modCenterWorkspace\.load\(\)/);
-  assert.match(center, /streamlabsFrame\.src="about:blank"/);
+  assert.match(center, /oldFrame\.src="about:blank"/);
   assert.match(center, /CHAT UNIFICADO • MOD CENTER/);
   assert.match(center, /wss:\/\/irc-ws\.chat\.twitch\.tv:443/);
 });
