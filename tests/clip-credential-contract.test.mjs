@@ -40,3 +40,31 @@ test("Studio CLIPS settings send API keys only in the protected POST body", asyn
   assert.match(app, /clipApiSecret/);
   assert.doesNotMatch(app, /kind:"clips"[^;]*clearSecret:true/);
 });
+
+test("Studio CLIPS proxy exposes authenticated history and detail routes without browser credentials", async () => {
+  const server = await readFile(new URL("server.js", root), "utf8");
+  const helperStart = server.indexOf("async function requestClipsApi");
+  const historyStart = server.indexOf('app.get("/api/clips/history"');
+  const detailStart = server.indexOf('app.get("/api/clips/:id"');
+  const statusStart = server.indexOf('app.get("/api/clip/status"');
+  assert.ok(helperStart >= 0 && historyStart > helperStart && detailStart > historyStart && statusStart > detailStart);
+  const helper = server.slice(helperStart, historyStart);
+  const routes = server.slice(historyStart, statusStart);
+  assert.match(helper, /"Authorization":"Bearer "\+credential\.key/);
+  assert.match(helper, /redirect:"error"/);
+  assert.match(routes, /readStudioSession\(req\)/);
+  assert.match(routes, /Cache-Control","no-store"/);
+  assert.match(routes, /invalid_clip_id/);
+  assert.match(routes, /encodeURIComponent\(id\)/);
+});
+
+test("Studio uses the native authenticated CLIPS API when an API key is available", async () => {
+  const server = await readFile(new URL("server.js", root), "utf8");
+  const start = server.indexOf('app.post("/api/clip"');
+  const end = server.indexOf('\n', server.indexOf('app.get("/support"', start));
+  assert.ok(start >= 0 && end > start);
+  const route = server.slice(start, end);
+  assert.match(route, /requestClipsApi\(user,"\/api\/clips",\{method:"POST",body:\{hasDelay:false\}\}\)/);
+  assert.match(route, /clipResponse\.status===202/);
+  assert.match(route, /https:\/\/clips\.twitch\.tv\//);
+});
