@@ -34,29 +34,9 @@ test("CLIPS exposes its full workspace inside Studio and uses same-origin manage
   assert.match(clips, /BobLostStudioConnectClips/);
 });
 
-test("YouTube OAuth is handled by Studio with PKCE and encrypted account storage", () => {
-  assert.match(server, /app\.post\("\/api\/public\/oauth\/youtube\/start"/);
-  assert.match(server, /app\.get\("\/api\/public\/oauth\/youtube\/return"/);
-  assert.match(server, /code_challenge_method:"S256"/);
-  assert.match(server, /code_verifier:saved\.verifier/);
-  assert.match(server, /encryptConnectionSecret\(secret\)/);
-  assert.match(server, /kind:"youtube-oauth"/);
-  assert.match(server, /app\.get\("\/api\/youtube\/connection"/);
-  assert.match(management, /\/api\/public\/oauth\/youtube\/start/);
-  assert.match(management, /window\.open\("about:blank","bobLostYouTubeOAuth"/);
+test("Studio uses the MOD CENTER platform OAuth popup and returns to the same workspace", () => {
+  assert.match(management, /BobLostStudioConnectModCenterPlatforms/);
+  assert.match(management, /Conectar \/ atualizar Twitch e YouTube/);
+  assert.match(management, /window\.BobLostStudioConnectModCenterPlatforms\(\)/);
   assert.doesNotMatch(management, /boblostchats\.lovable\.app/);
-});
-
-test("Twitch OAuth is handled by Studio with signed state and encrypted account storage", () => {
-  assert.match(server, /app\.post\("\/api\/public\/oauth\/twitch\/start"/);
-  assert.match(server, /app\.get\("\/api\/public\/oauth\/twitch\/return"/);
-  assert.match(server, /TWITCH_REDIRECT_URI/);
-  assert.match(server, /readTwitchState/);
-  assert.match(server, /JSON\.stringify\(new URL\(TWITCH_REDIRECT_URI\)\.origin\)/);
-  assert.match(server, /JSON\.stringify\(new URL\(YOUTUBE_REDIRECT_URI\)\.origin\)/);
-  assert.match(server, /kind:"twitch-oauth"/);
-  assert.match(server, /encryptConnectionSecret\(secret\)/);
-  assert.match(server, /app\.get\("\/api\/twitch\/connection"/);
-  assert.match(management, /\/api\/public\/oauth\/twitch\/start/);
-  assert.match(management, /window\.open\("about:blank","bobLostTwitchOAuth"/);
 });
