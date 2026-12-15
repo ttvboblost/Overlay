@@ -200,12 +200,13 @@
       const message=input.value.trim();if(!message)return;
       const channels=state.channels.filter(channel=>target.value==="both"||channel.platform===target.value);
       if(!channels.length){setChatStatus("Não há canais conectados para este destino.");return;}
+      if(channels.some(channel=>channel.platform==="youtube")&&message.length>200){setChatStatus("Para enviar também ao YouTube, use até 200 caracteres.");return;}
       button.disabled=true;
       try {
         const results=await Promise.allSettled(channels.map(channel=>api("/api/mod-center/chat/send",{method:"POST",body:JSON.stringify({channelId:channel.id,message})})));
         const sent=results.filter(result=>result.status==="fulfilled").length;
         const failed=results.length-sent;
-        if(sent){input.value="";setStatus(failed?"Mensagem enviada para "+sent+" canal(is); "+failed+" falharam.":"Mensagem enviada para "+sent+" canal(is).");}
+        if(sent){input.value="";setChatStatus(failed?"Mensagem enviada para "+sent+" canal(is); "+failed+" falharam.":"Mensagem enviada para "+sent+" canal(is).");}
         else setChatStatus("Falha ao enviar: "+results.map(result=>result.status==="rejected"?result.reason.message:"").filter(Boolean).join(" • "));
       } finally { button.disabled=false; }
     }
@@ -246,6 +247,7 @@
       mount.querySelector("[data-mod-chat-refresh]").addEventListener("click",()=>{void loadHistory().catch(error=>setChatStatus(error.message));});
       const targetSelect=mount.querySelector("[data-mod-chat-target]"),messageInput=mount.querySelector("[data-mod-chat-input]");
       targetSelect.addEventListener("change",()=>{messageInput.maxLength=targetSelect.value==="twitch"?500:200;});
+      messageInput.maxLength=targetSelect.value==="twitch"?500:200;
       renderMessages();
     }
     window.addEventListener("beforeunload",stopRealtime);
