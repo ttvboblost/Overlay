@@ -55,7 +55,7 @@ The earlier three-module CI run passed. The imported Studio job was added after 
 
 ## Git history limitation
 
-The current snapshot preserves source contents but not the source repositories' original commit graphs. GitHub rejected external source commits as additional parents because those commit objects are not present in the destination repository. The original repositories remain intact. The MOD CENTER source checkpoint contains a tracked `.env`; a direct history import would reintroduce that file and potentially historical credentials. History import is blocked until scrubbing and credential rotation are complete. A Git-native subtree/history import is still required before the monorepo can be called history-preserving or complete.
+The current snapshot preserves source contents but not the source repositories' original commit graphs. GitHub rejected external source commits as additional parents because those commit objects are not present in the destination repository. The original repositories remain intact. The MOD CENTER source checkpoint contains a tracked `.env`, which remains excluded from the staged tree. I inspected its current contents: only public Supabase client configuration (project URL/ID and publishable key), with no server-side secret. That file alone does not require credential rotation. Before importing the full MOD CENTER history, run a complete historical secret scan and remediate any actual secrets found. A Git-native subtree/history import is still required before the monorepo can be called history-preserving or complete.
 
 ## Next technical gates
 
