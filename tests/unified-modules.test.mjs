@@ -40,3 +40,9 @@ test("Studio uses the MOD CENTER platform OAuth popup and returns to the same wo
   assert.match(management, /window\.BobLostStudioConnectModCenterPlatforms\(\)/);
   assert.doesNotMatch(management, /boblostchats\.lovable\.app/);
 });
+
+test("MOD CENTER refresh reports failures and refreshes its management workspace", () => {
+  assert.match(management, /results\.every\(function\(result\)\{return result\.status==="fulfilled";\}\)&&Boolean\(data\)/);
+  assert.match(management, /data=null;credentials=null;/);
+  assert.match(management, /topRefresh\.addEventListener\("click",function\(\)\{void loadWorkspaceData\(\);\}\)/);
+});
