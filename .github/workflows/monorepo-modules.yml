@@ -1,0 +1,65 @@
+name: Monorepo module validation
+
+on:
+  pull_request:
+    branches: [main, "reorganization/**", "consolidation/**"]
+  push:
+    branches: ["consolidation/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  studio:
+    name: Studio root runtime
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Studio dependencies
+        run: npm install --ignore-scripts
+      - name: Test Studio root runtime
+        run: npm test
+      - name: Check Studio server syntax
+        run: node --check server.js
+
+  mod-center:
+    name: MOD CENTER app
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install MOD CENTER dependencies
+        working-directory: apps/mod-center
+        run: bun install --frozen-lockfile
+      - name: Run MOD CENTER tests
+        working-directory: apps/mod-center
+        run: bun run test
+      - name: Build MOD CENTER
+        working-directory: apps/mod-center
+        run: bun run build
+
+  clips-api:
+    name: CLIPS API
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install CLIPS dependencies
+        working-directory: services/clips-api
+        run: npm install --include=dev
+      - name: Compile CLIPS API
+        working-directory: services/clips-api
+        run: npm run build
+      - name: Validate CLIPS frontend JavaScript
+        working-directory: services/clips-api
+        run: node --check public/app.js
