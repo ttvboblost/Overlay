@@ -304,12 +304,19 @@
   }
 
   function renderStudio() {
-    if(state.scenes.length&&!state.scenes.some(scene=>scene.id===state.currentScene)){state.currentScene=state.scenes[0].id;send();}
-    applySharedSettings();
+    // Libera o shell assim que o estado inicial chega. O overlay não pode ficar preso
+    // caso alguma rotina de renderização secundária falhe.
     studio.classList.remove("hidden");
+    document.getElementById("studioLayout").classList.remove("hidden");
     document.getElementById("bootMessage").classList.add("hidden");
     const startupScreen=document.getElementById("studioStartupScreen");if(startupScreen)startupScreen.classList.add("hidden");
-    document.getElementById("studioLayout").classList.remove("hidden");
+    if(!state||typeof state!=="object")state={};
+    if(!Array.isArray(state.scenes))state.scenes=[];
+    if(!Array.isArray(state.layers))state.layers=[];
+    if(!Array.isArray(state.deck))state.deck=[];
+    if(!state.settings||typeof state.settings!=="object")state.settings={};
+    if(state.scenes.length&&!state.scenes.some(scene=>scene.id===state.currentScene)){state.currentScene=state.scenes[0].id;send();}
+    applySharedSettings();
     document.getElementById("outputUrl").textContent = outputUrl;
     const audioUrlNode=document.getElementById("audioOutputUrl");if(audioUrlNode)audioUrlNode.textContent=audioUrl;
     const scenes = document.getElementById("scenes");
@@ -893,7 +900,16 @@
         }
         else if (message.type === "saved") { pendingSave = false; const c = document.getElementById("connection"); if (c) c.textContent = "Conectado • alterações salvas"; const saveButton=document.getElementById("saveEditorNow");if(saveButton)saveButton.textContent="Salvo ✓"; }
         else if (message.type === "error") { const c = document.getElementById("connection"); if (c) c.textContent = "Falha ao sincronizar • tentando novamente"; if (mode === "studio" && !state) { const startup=document.getElementById("studioStartupScreen");if(startup)startup.classList.remove("hidden");const startupStatus=document.getElementById("studioStartupStatus");if(startupStatus)startupStatus.textContent="Servidor respondeu. Aguardando a sincronização dos seus dados…";const boot = document.getElementById("bootMessage"); boot.classList.remove("hidden"); boot.innerHTML = "<strong>O servidor respondeu, mas ainda não recuperou suas cenas.</strong>O painel continuará tentando automaticamente."; } if (mode === "studio" && state) { pendingSave = true; setTimeout(() => { if (ws && ws.readyState === WebSocket.OPEN) send(); }, 1800); } }
-      } catch {}
+      } catch (error) {
+        console.error("[STUDIO] Falha ao processar mensagem do servidor:",error);
+        if(mode==="studio"&&state){
+          document.getElementById("studio")?.classList.remove("hidden");
+          document.getElementById("studioLayout")?.classList.remove("hidden");
+          document.getElementById("studioStartupScreen")?.classList.add("hidden");
+          const boot=document.getElementById("bootMessage");
+          if(boot){boot.classList.remove("hidden");boot.innerHTML="<strong>O Studio se conectou, mas encontrou um erro ao montar um painel.</strong> A área principal foi liberada. Atualize a página se algum controle não aparecer.";}
+        }
+      }
     });
   }
   // Resgate HTTP independente do WebSocket: evita saída preta quando o Browser Source perde um broadcast.
