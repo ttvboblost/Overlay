@@ -110,6 +110,7 @@
       socket.onmessage = event => {
         for (const line of String(event.data).split("\r\n")) {
           if (line.startsWith("PING")) { socket.send(line.replace("PING","PONG")); continue; }
+          if (line.includes(" 001 ") || line.includes(" ROOMSTATE ") || line.includes(" JOIN ")) setStatus("Chat Twitch conectado.");
           const message = parseTwitch(line); if (!message) continue;
           state.queue.push(message);
           state.messages.push({provider_message_id:message.id,author_name:message.author,content:message.content,received_at:message.time});
