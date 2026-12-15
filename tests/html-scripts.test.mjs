@@ -68,6 +68,16 @@ test("Studio core storage module parses and guards unavailable browser storage",
   assert.equal(core.isAnimatedGifSource("https://cdn.example/a.png"), false);
   assert.equal(core.formatNativeCountdown(3661), "01:01:01");
   assert.equal(core.formatNativeCountdown(59), "00:59");
+  assert.deepEqual(
+    { ...core.calculateOutputCanvasGeometry(1920, 1080, false), scale: Number(core.calculateOutputCanvasGeometry(1920, 1080, false).scale.toFixed(4)) },
+    { baseWidth: 1920, baseHeight: 1080, scale: 1 }
+  );
+  assert.deepEqual(
+    { ...core.calculateOutputCanvasGeometry(1080, 1920, true), scale: Number(core.calculateOutputCanvasGeometry(1080, 1920, true).scale.toFixed(4)) },
+    { baseWidth: 1080, baseHeight: 1920, scale: 1 }
+  );
+  assert.equal(core.calculateOutputCanvasGeometry(1920, 1080, false).scale, 1);
+  assert.equal(core.calculateOutputCanvasGeometry(1080, 1920, false).scale, 1920 / 1080);
 
   const blocked = {
     window: { URL, get localStorage() { throw new Error("storage blocked"); } },
