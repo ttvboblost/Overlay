@@ -157,7 +157,7 @@ async function getModCenterCredential(user){
  const connection=(data.connections||[]).find(item=>item.kind==="mod-center");
  if(!connection?.secret_ciphertext)throw new Error("Conecte o MOD CENTER nas configurações do Studio.");
  let token="";try{token=decryptConnectionSecret(connection.secret_ciphertext);}catch{throw new Error("A credencial do MOD CENTER está inválida. Reconecte a integração.");}
- if(!/^bls_studio_[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}$/.test(token))throw new Error("A credencial do MOD CENTER está inválida. Reconecte a integração.");
+ if(!/^bls_studio_(?:v2_)?[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}$/.test(token))throw new Error("A credencial do MOD CENTER está inválida. Reconecte a integração.");
  return token;
 }
 async function callModCenterApi(user,path,method="GET",body){
