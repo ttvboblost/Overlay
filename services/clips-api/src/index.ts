@@ -11,7 +11,7 @@ import { pool, initializeDatabase } from "./db.js";
 import { authorizationUrl, authorize, connectionStatus, createClip, findClip, disconnectTwitch } from "./twitch.js";
 
 declare module "express-session" {
-  interface SessionData { userId?: number; oauthState?: string; oauthStartedAt?: number; studioReturnTo?: string; studioAuth?: { origin: string; nonce: string }; }
+  interface SessionData { userId?: number; oauthState?: string; oauthStartedAt?: number; studioReturnTo?: string; studioAuth?: { origin: string; nonce: string; direct?: boolean }; }
 }
 const app=express();
 // Render termina HTTPS no proxy; confiar nele permite gravar o cookie Secure da sessão.
@@ -194,7 +194,7 @@ app.get("/auth/twitch",(_req,res,next)=>{
   if(returnTo){try{const target=new URL(returnTo,"https://bob-lost-studio.onrender.com");if(target.origin==="https://bob-lost-studio.onrender.com"&&target.pathname.startsWith("/studio/"))_req.session.studioReturnTo=target.pathname+target.search;}catch{}}
   const studioOrigin=typeof _req.query.studio_origin==="string"?_req.query.studio_origin:"";
   const studioNonce=typeof _req.query.nonce==="string"?_req.query.nonce:"";
-  if(["https://bob-lost-studio.onrender.com","https://bob-lost-studio-staging.onrender.com"].includes(studioOrigin)&&/^[A-Za-z0-9_-]{20,80}$/.test(studioNonce))_req.session.studioAuth={origin:studioOrigin,nonce:studioNonce};
+  if(["https://bob-lost-studio.onrender.com","https://bob-lost-studio-staging.onrender.com"].includes(studioOrigin)&&/^[A-Za-z0-9_-]{20,80}$/.test(studioNonce))_req.session.studioAuth={origin:studioOrigin,nonce:studioNonce,direct:_req.query.studio_direct==="1"};
   _req.session.save(err=>{if(err)return next(err);res.redirect(authorizationUrl(state));});
  }catch(e){next(e);}
 });
@@ -202,7 +202,7 @@ app.get("/auth/twitch/callback",async(req,res,next)=>{
  try{
   if(req.query.error){
    const studioAuth=req.session.studioAuth;delete req.session.studioAuth;
-   if(studioAuth)return req.session.save(error=>{if(error)return next(error);res.redirect(studioAuth.origin+"/auth/clips/callback?"+new URLSearchParams({nonce:studioAuth.nonce,error:"denied"}).toString());});
+   if(studioAuth)return req.session.save(error=>{if(error)return next(error);if(studioAuth.direct)return res.redirect(studioAuth.origin+"/auth/clips/callback?"+new URLSearchParams({nonce:studioAuth.nonce,error:"denied"}).toString());res.redirect("/studio-authorize.html?"+new URLSearchParams({origin:studioAuth.origin,nonce:studioAuth.nonce,error:"denied"}).toString());});
    return res.status(400).json({error:"authorization_denied",detail:req.query.error_description??req.query.error});
   }
   const state=String(req.query.state??"");
@@ -216,7 +216,7 @@ app.get("/auth/twitch/callback",async(req,res,next)=>{
   delete req.session.oauthState;delete req.session.oauthStartedAt;delete req.session.studioReturnTo;delete req.session.studioAuth;
   await establishSession(req,user.userId);
   if(studioAuth)req.session.studioAuth=studioAuth;
-  req.session.save(async error=>{if(error)return next(error);if(studioAuth){try{const key=await createStudioApiKeyForUser(user.userId),ticket=crypto.randomBytes(32).toString("hex");studioAuthTickets.set(ticket,{key,nonce:studioAuth.nonce,expiresAt:Date.now()+120000});return res.redirect(studioAuth.origin+"/auth/clips/callback?"+new URLSearchParams({nonce:studioAuth.nonce,ticket}).toString());}catch(failure){console.error("[CLIPS STUDIO AUTH]",failure);return res.redirect(studioAuth.origin+"/auth/clips/callback?"+new URLSearchParams({nonce:studioAuth.nonce,error:"key_creation_failed"}).toString());}}res.redirect(studioReturnTo?"https://bob-lost-studio.onrender.com"+studioReturnTo:"/?twitch=connected");});
+  req.session.save(async error=>{if(error)return next(error);if(studioAuth){if(studioAuth.direct){try{const key=await createStudioApiKeyForUser(user.userId),ticket=crypto.randomBytes(32).toString("hex");studioAuthTickets.set(ticket,{key,nonce:studioAuth.nonce,expiresAt:Date.now()+120000});return res.redirect(studioAuth.origin+"/auth/clips/callback?"+new URLSearchParams({nonce:studioAuth.nonce,ticket}).toString());}catch(failure){console.error("[CLIPS STUDIO AUTH]",failure);return res.redirect(studioAuth.origin+"/auth/clips/callback?"+new URLSearchParams({nonce:studioAuth.nonce,error:"key_creation_failed"}).toString());}}return res.redirect("/studio-authorize.html?"+new URLSearchParams({origin:studioAuth.origin,nonce:studioAuth.nonce,ready:"1"}).toString());}res.redirect(studioReturnTo?"https://bob-lost-studio.onrender.com"+studioReturnTo:"/?twitch=connected");});
  }catch(e){next(e);}
 });
 app.get("/api/auth/status",requireLogin,async(req,res,next)=>{try{res.json(await connectionStatus(req.session.userId!));}catch(e){next(e);}});
