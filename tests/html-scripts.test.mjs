@@ -71,6 +71,8 @@ test("Studio core storage module parses and guards unavailable browser storage",
 
 test("Studio HTML references the extracted application script exactly once", async () => {
   const html = await readFile(new URL("index.html", root), "utf8");
+  const core = html.indexOf('src="/studio-core.js"');
+  const app = html.indexOf('src="/studio-app.js"');
   assert.equal(html.split('src="/studio-core.js"').length - 1, 1);
   assert.equal(html.split('src="/studio-app.js"').length - 1, 1);
   assert.ok(core >= 0 && app > core, "shared core must load before the app");
