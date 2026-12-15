@@ -93,6 +93,11 @@ test("Studio CLIPS feature module parses and exposes its workspace factory", asy
   assert.equal(typeof context.window.BobLostStudioClips.createWorkspace, "function");
 });
 
+test("PWA service worker version changes with the Studio integration release", async () => {
+  const source = await readFile(new URL("sw.js", root), "utf8");
+  assert.match(source, /bob-lost-studio-pwa-v85/);
+});
+
 test("MOD CENTER feature module parses and exposes its workspace factory", async () => {
   const source = await readFile(new URL("studio-mod-center.js", root), "utf8");
   assert.doesNotThrow(() => new vm.Script(source, { filename: "studio-mod-center.js" }));
