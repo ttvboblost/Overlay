@@ -1,0 +1,33 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+const [html, modCenter, clips] = await Promise.all([
+  readFile(new URL("../public/index.html", import.meta.url), "utf8"),
+  readFile(new URL("../public/studio-mod-center.js", import.meta.url), "utf8"),
+  readFile(new URL("../public/studio-clips.js", import.meta.url), "utf8"),
+]);
+
+test("Studio shell loads MOD CENTER and CLIPS as local modules", () => {
+  assert.match(html, /<script src="\/studio-mod-center\.js(?:\?[^"]*)?"><\/script>/);
+  assert.match(html, /<script src="\/studio-clips\.js(?:\?[^"]*)?"><\/script>/);
+  assert.doesNotMatch(html, /<iframe[^>]+(?:boblostchats\.lovable\.app|bob-lost-clip\.onrender\.com)/i);
+});
+
+test("MOD CENTER exposes its workspace inside the Studio runtime", () => {
+  assert.match(modCenter, /createWorkspace/);
+  assert.match(modCenter, /Chat unificado/);
+  assert.match(modCenter, /data-mod-view="live"/);
+  assert.match(modCenter, /data-mod-view="chat"/);
+  assert.match(modCenter, /credentials:\s*"same-origin"/);
+});
+
+test("CLIPS exposes its full workspace inside Studio and uses same-origin management routes", () => {
+  assert.match(clips, /createWorkspace/);
+  for (const view of ["overview", "create", "integrations", "history", "account"]) {
+    assert.match(clips, new RegExp(`data-clips-view="${view}"`));
+  }
+  assert.match(clips, /request\("\/api\/clip\/management"/);
+  assert.match(clips, /request\("\/api\/clips\/history"/);
+  assert.match(clips, /BobLostStudioConnectClips/);
+});
