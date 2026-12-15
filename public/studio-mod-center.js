@@ -90,7 +90,7 @@
           setStatus(channel.display_name+" • Offline");
           player.textContent = "Este canal não está ao vivo no momento.";
         }
-      } catch (error) { setStatus(error.message); player.textContent = "Não foi possível carregar a prévia."; }
+      } catch (error) { if (selectedChannel()?.id !== channel.id) return; setStatus(error.message); player.textContent = "Não foi possível carregar a prévia."; }
     }
     function parseTwitch(line) {
       const match = line.match(/^@([^ ]+) :([^! ]+)(?:![^ ]+)? PRIVMSG #[a-z0-9_]+ :(.*)$/i);
@@ -118,7 +118,7 @@
           renderMessages();
         }
       };
-      socket.onerror = () => setStatus("Falha na conexão com o chat Twitch.");
+      socket.onerror = () => { if (state.socket===socket) setStatus("Falha na conexão com o chat Twitch."); };
       socket.onclose = () => { if (state.socket===socket) setStatus("Chat Twitch desconectado."); };
       state.persistTimer = setInterval(async () => {
         if (!state.queue.length) return;
@@ -143,7 +143,7 @@
         }
         setStatus(data.live ? "YouTube conectado • mensagens ao vivo" : "YouTube sem transmissão ativa");
         state.pollTimer = setTimeout(()=>pollYouTube(channel),Math.max(3000,data.pollingIntervalMillis||5000));
-      } catch (error) { setStatus("Falha no chat YouTube: "+error.message); state.pollTimer=setTimeout(()=>pollYouTube(channel),10000); }
+      } catch (error) { if (selectedChannel()?.id !== channel.id) return; setStatus("Falha no chat YouTube: "+error.message); state.pollTimer=setTimeout(()=>pollYouTube(channel),10000); }
     }
     async function removeMessage(message) {
       const channel = selectedChannel(); if (!channel || !confirm("Excluir esta mensagem na plataforma?")) return;
