@@ -256,10 +256,10 @@
         state.liveTimer=setInterval(()=>{if(selectedPreviewChannel())void refreshLive();},30000);
         setChatStatus("Chat unificado ativo • "+state.channels.length+" canal(is).");
         return true;
-      }catch(error){state.channels=[];state.messages=[];state.queue=[];state.selectedPreview="";channelSelect.replaceChildren();renderMessages();setStatus("Conexão indisponível: "+error.message);player.textContent="Conecte o MOD CENTER na aba Conexões.";return false;}
+      }catch(error){state.channels=[];state.messages=[];state.queue=[];state.selectedPreview="";channelSelect.replaceChildren();renderMessages();setStatus("Conexão indisponível: "+error.message);player.textContent="Autorize Twitch ou YouTube na aba Conexões do Studio.";return false;}
     }
     function disconnect() {
-      state.channels=[];state.queue=[];stopRealtime();state.messages=[];state.selectedPreview="";channelSelect.replaceChildren();player.textContent="Conecte o MOD CENTER na aba Conexões.";renderMessages();setStatus("MOD CENTER desconectado.");
+      state.channels=[];state.queue=[];stopRealtime();state.messages=[];state.selectedPreview="";channelSelect.replaceChildren();player.textContent="Autorize Twitch ou YouTube na aba Conexões do Studio.";renderMessages();setStatus("MOD CENTER desconectado.");
     }
     channelSelect.addEventListener("change",()=>selectPreviewChannel(channelSelect.value));
     refreshButton.addEventListener("click",()=>{void loadChannels();});
