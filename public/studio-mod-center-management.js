@@ -116,7 +116,7 @@
   function renderAbout(){const host=panel("about");if(!host)return;host.replaceChildren();const item=card();const title=document.createElement("h3"),text=document.createElement("p");title.textContent="MOD CENTER · Community Control";text.className="small";text.textContent="Central privada de gerenciamento e moderação para Twitch e YouTube. Os canais, mensagens, eventos e preferências continuam no workspace original, com isolamento por usuário.";item.append(title,text);host.appendChild(item);}
   function renderWorkspace(){renderEvents();renderModeration();renderSettings();renderConnections();renderAbout();}
   async function loadWorkspaceData(){try{data=await api("/api/mod-center/workspace");credentials=null;if(data.isAdmin){try{credentials=await api("/api/mod-center/credentials");}catch(error){credentials={error:error.message};}}renderWorkspace();return data;}catch(error){Object.keys(titles).forEach(function(id){const host=panel(id);if(host){host.replaceChildren();message(host,error.message);}});return null;}}
-  async function loadManagement(){await Promise.allSettled([reloadChannels(),loadWorkspaceData()]);}
+  async function loadManagement(){await Promise.allSettled([reloadChannels(),loadWorkspaceData()]);return Boolean(data);}
   const baseMount=workspace.mountChat;
   workspace.mountChat=function(chatPane){
    const mount=baseMount(chatPane),list=mount&&mount.querySelector("[data-mod-chat-list]");
@@ -142,7 +142,7 @@
   const baseStop=workspace.stop;
   workspace.stop=function(){chatObservers.forEach(function(observer){observer.disconnect();});chatObservers=[];if(baseStop)baseStop();};
   const baseLoad=workspace.load;
-  workspace.load=async function(){if(baseLoad)await baseLoad();await loadManagement();};
+  workspace.load=async function(){const baseHealthy=baseLoad?await baseLoad():true;const managementHealthy=await loadManagement();return baseHealthy!==false&&managementHealthy;};
   return workspace;
  };
 })(window);
