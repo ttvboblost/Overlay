@@ -33,9 +33,9 @@
     button.innerHTML='<span class="production-nav-icon" aria-hidden="true">'+icons[id]+'</span><span>'+labels[id]+'</span><span class="production-nav-arrow">›</span>';
     section.appendChild(button);
    });
-   sidebar.appendChild(section);
+   nav.appendChild(section);
   });
-  sidebar.insertBefore(sidebarBrand,sidebar.firstChild);
+  sidebar.insertBefore(sidebarBrand,sidebar.firstChild);\n  sidebar.appendChild(nav);
   const sidebarFoot=document.createElement("div");sidebarFoot.className="production-sidebar-foot";
   sidebarFoot.innerHTML='<span class="production-online-indicator"></span><span>AMBIENTE DO STUDIO</span><b>●</b>';
   sidebar.appendChild(sidebarFoot);
