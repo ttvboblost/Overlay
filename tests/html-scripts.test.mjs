@@ -48,3 +48,20 @@ test("Studio HTML references the extracted application script exactly once", asy
   const references = [...html.matchAll(/<script\\b[^>]*src=["']\\/studio-app\\.js["'][^>]*><\\/script\\s*>/gi)];
   assert.equal(references.length, 1);
 });
+
+
+test("Studio styles are externalized in their original cascade positions", async () => {
+  const html = await readFile(new URL("index.html", root), "utf8");
+  const base = html.indexOf('href="/studio.css"');
+  const app = html.indexOf('src="/studio-app.js"');
+  const overrides = html.indexOf('href="/studio-overrides.css"');
+  assert.ok(base >= 0 && app > base && overrides > app, "base CSS, app script and final overrides must keep their order");
+  assert.equal((html.match(/href="\\/studio\\.css"/g) || []).length, 1);
+  assert.equal((html.match(/href="\\/studio-overrides\\.css"/g) || []).length, 1);
+  assert.equal((html.match(/src="\\/studio-app\\.js"/g) || []).length, 1);
+  assert.doesNotMatch(html, /<style\\b/i);
+  const baseCss = await readFile(new URL("studio.css", root), "utf8");
+  const overridesCss = await readFile(new URL("studio-overrides.css", root), "utf8");
+  assert.ok(baseCss.length > 90000);
+  assert.ok(overridesCss.length > 10000);
+});
