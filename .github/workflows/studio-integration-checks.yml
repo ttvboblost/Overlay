@@ -1,0 +1,29 @@
+name: Studio integration branch checks
+
+on:
+  push:
+    branches:
+      - integration/unified-studio-mod-center-clips
+    paths:
+      - "apps/studio/**"
+      - ".github/workflows/studio-integration-checks.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  studio:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/studio
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --ignore-scripts
+      - run: node --check server.js
+      - run: node --check public/studio-app.js
+      - run: node --check public/studio-mod-center.js
+      - run: npm test
