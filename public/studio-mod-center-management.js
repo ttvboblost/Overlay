@@ -100,7 +100,7 @@
    label.className="small";label.textContent="NOME DE EXIBIÇÃO";input.name="display_name";input.required=true;input.maxLength=80;input.value=data&&data.profile&&data.profile.display_name||"";input.style.display="block";input.style.width="100%";input.style.margin="8px 0 12px";save.type="submit";save.textContent="Salvar perfil";form.append(label,input,save);
    form.addEventListener("submit",async function(event){event.preventDefault();try{await post("/api/mod-center/profile",{display_name:input.value});await loadWorkspaceData();message(host,"Perfil atualizado.");}catch(error){message(host,error.message);}});host.appendChild(form);
    if(data&&data.isAdmin){
-    const admin=card(),heading=document.createElement("h3"),note=document.createElement("p");heading.textContent="Credenciais de API · Administrador";note.className="small";note.textContent="Os segredos permanecem protegidos no ambiente Lovable. O Studio consulta apenas o estado de configuração e o Client ID público.";admin.append(heading,note);
+    const admin=card(),heading=document.createElement("h3"),note=document.createElement("p");heading.textContent="Credenciais de API · Administrador";note.className="small";note.textContent="Os segredos OAuth ficam protegidos no servidor do Bob Lost Studio. Esta tela mostra apenas o estado de configuração.";admin.append(heading,note);
     if(credentials&&!credentials.error){
      const tw=document.createElement("p"),yt=document.createElement("p");tw.className=yt.className="small";tw.textContent="Twitch: "+(credentials.twitchConfigured?"Configurada":"Não configurada");yt.textContent="YouTube: "+(credentials.youtubeConfigured?"Configurada":"Não configurada");admin.append(tw,yt);
      if(credentials.youtubeClientId){const id=document.createElement("p");id.className="small";id.textContent="YouTube Client ID: "+credentials.youtubeClientId;admin.appendChild(id);}
@@ -117,22 +117,17 @@
     const item=connections.find(function(connection){return connection.platform===platform;});
     const card=cardElement(),heading=document.createElement("h3"),status=document.createElement("p");
     heading.textContent=platform==="twitch"?"Twitch":"YouTube";status.className="small";
-    status.textContent=item?(item.status==="connected"?"Conectada · "+(item.account_name||"Conta autorizada"):"Autorização cadastrada"):"Não conectada";
+    status.textContent=item?(item.status==="connected"?"Conectada · "+(item.account_name||"Conta autorizada"):"Não conectada"):"Não conectada";
     card.append(heading,status);cards.appendChild(card);
    });
-   const actionCard=cardElement(),note=document.createElement("p"),connect=button("Conectar / atualizar Twitch e YouTube",function(){
-    if(typeof window.BobLostStudioConnectModCenterPlatforms!=="function"){message(actionCard,"Abra Conexões no Studio para iniciar a autorização segura.");return;}
-    connect.disabled=true;connect.textContent="Abrindo autorização…";
-    const popup=window.BobLostStudioConnectModCenterPlatforms();
-    if(!popup){connect.disabled=false;connect.textContent="Tentar novamente";message(actionCard,"Permita pop-ups para autorizar as plataformas.");return;}
-    message(actionCard,"Conclua a autorização na janela segura. O Studio atualizará os canais e o chat ao retornar.");
-    const timer=setInterval(function(){if(popup.closed){clearInterval(timer);connect.disabled=false;connect.textContent="Conectar / atualizar Twitch e YouTube";loadWorkspaceData();}},500);
-   });
-   note.className="small";note.textContent="A autorização é feita pelo fluxo seguro já vinculado ao MOD CENTER. A janela retorna ao Studio; canais, chat e moderação permanecem nesta interface.";
-   actionCard.append(note,connect);cards.appendChild(actionCard);host.appendChild(cards);
+   host.appendChild(cards);
+   const actions=cardElement(),note=document.createElement("p");note.className="small";note.textContent="A autorização é iniciada no próprio Bob Lost Studio. Ao concluir, você retorna ao Studio e os canais ficam disponíveis nesta central.";
+   const twitch=button("Autorizar / atualizar Twitch",function(){location.href="/auth/platform/twitch";});
+   const youtube=button("Autorizar / atualizar YouTube",function(){location.href="/auth/platform/youtube";});
+   actions.append(note,twitch,youtube);host.appendChild(actions);
   }
   function cardElement(){const el=document.createElement("article");el.className="mod-management-card";el.style.cssText="border:1px solid var(--mod-border,rgba(255,255,255,.1));border-radius:12px;padding:14px;min-width:0";return el;}
-  function renderAbout(){const host=panel("about");if(!host)return;host.replaceChildren();const item=card();const title=document.createElement("h3"),text=document.createElement("p");title.textContent="MOD CENTER · Community Control";text.className="small";text.textContent="Central privada de gerenciamento e moderação para Twitch e YouTube. Os canais, mensagens, eventos e preferências continuam no workspace original, com isolamento por usuário.";item.append(title,text);host.appendChild(item);}
+  function renderAbout(){const host=panel("about");if(!host)return;host.replaceChildren();const item=card();const title=document.createElement("h3"),text=document.createElement("p");title.textContent="MOD CENTER · Community Control";text.className="small";text.textContent="Central privada de gerenciamento e moderação para Twitch e YouTube. Os canais, mensagens, eventos e preferências são gerenciados dentro do Bob Lost Studio, com isolamento por conta.";item.append(title,text);host.appendChild(item);}
   function renderWorkspace(){renderEvents();renderModeration();renderSettings();renderConnections();renderAbout();}
   async function loadWorkspaceData(){try{data=await api("/api/mod-center/workspace");credentials=null;if(data.isAdmin){try{credentials=await api("/api/mod-center/credentials");}catch(error){credentials={error:error.message};}}renderWorkspace();return data;}catch(error){data=null;credentials=null;Object.keys(titles).forEach(function(id){const host=panel(id);if(host){host.replaceChildren();message(host,error.message);}});return null;}}
   async function loadManagement(){const results=await Promise.allSettled([reloadChannels(),loadWorkspaceData()]);return results.every(function(result){return result.status==="fulfilled";})&&Boolean(data);}
