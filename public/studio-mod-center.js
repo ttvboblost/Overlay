@@ -23,7 +23,7 @@
     const state = {
       channels: [], selectedPreview: "", messages: [], socket: null, queue: [],
       persistTimer: 0, pollTimers: new Map(), pageTokens: new Map(), liveTimer: 0,
-      mounts: [], stopped: false
+      mounts: [], stopped: false, paused: false
     };
 
     async function api(path, options) {
@@ -156,7 +156,7 @@
       state.persistTimer = setInterval(flushTwitchQueue,3000);
     }
     async function pollYouTube(channel) {
-      if (!state.channels.some(item=>item.id===channel.id)) return;
+      if (state.paused || !state.channels.some(item=>item.id===channel.id)) return;
       try {
         const query = new URLSearchParams({channelId:channel.id});
         const pageToken=state.pageTokens.get(channel.id);if(pageToken)query.set("pageToken",pageToken);
@@ -166,10 +166,11 @@
         if (data.messages && data.messages.length) {
           addMessages(data.messages.map(message=>({provider_message_id:message.id,author_name:message.author,content:message.content,received_at:message.time,platform:"youtube",studio_channel_id:channel.id,kind:message.kind})));
         }
+        if(state.paused)return;
         const delay=Math.max(3000,data.pollingIntervalMillis||5000);
         state.pollTimers.set(channel.id,setTimeout(()=>pollYouTube(channel),delay));
       } catch (error) {
-        if (!state.channels.some(item=>item.id===channel.id)) return;
+        if (state.paused || !state.channels.some(item=>item.id===channel.id)) return;
         setChatStatus("Falha no chat YouTube: "+error.message);
         state.pollTimers.set(channel.id,setTimeout(()=>pollYouTube(channel),10000));
       }
@@ -182,6 +183,21 @@
       state.pollTimers.clear(); state.pageTokens.clear();
       if(state.liveTimer){clearInterval(state.liveTimer);state.liveTimer=0;}
       flushTwitchQueue();
+    }
+    function setPaused(paused) {
+      state.paused=Boolean(paused);
+      if(state.paused){
+        if(state.socket){try{state.socket.close();}catch{}state.socket=null;}
+        if(state.persistTimer){clearInterval(state.persistTimer);state.persistTimer=0;}
+        for(const timer of state.pollTimers.values())clearTimeout(timer);
+        state.pollTimers.clear();flushTwitchQueue();
+        setChatStatus("Recebimento pausado • histórico preservado.");
+      }else{
+        connectTwitch(state.channels.filter(channel=>channel.platform==="twitch"));
+        for(const channel of state.channels.filter(channel=>channel.platform==="youtube"))void pollYouTube(channel);
+        setChatStatus("Recebimento retomado • chat unificado ativo.");
+      }
+      for(const mount of state.mounts){const control=mount.querySelector("[data-mod-chat-pause]");if(control){control.textContent=state.paused?"▶ Retomar":"Ⅱ Pausar";control.setAttribute("aria-pressed",String(state.paused));}}
     }
     async function removeMessage(message) {
       if (!message.studio_channel_id || !message.provider_message_id || !confirm("Excluir esta mensagem na plataforma?")) return;
@@ -223,7 +239,7 @@
         for(const channel of state.channels){const option=document.createElement("option");option.value=channel.id;option.textContent=(channel.platform==="twitch"?"Twitch • ":"YouTube • ")+(channel.custom_name||channel.display_name||channel.login);channelSelect.appendChild(option);}
         for(const mount of state.mounts){const target=mount.querySelector("[data-mod-chat-target]");if(target){const hasTwitch=state.channels.some(channel=>channel.platform==="twitch"),hasYouTube=state.channels.some(channel=>channel.platform==="youtube");target.replaceChildren();for(const [value,label] of [["both","Twitch + YouTube"],["twitch","Somente Twitch"],["youtube","Somente YouTube"]]){if(value==="both"||(value==="twitch"&&hasTwitch)||(value==="youtube"&&hasYouTube)){const option=document.createElement("option");option.value=value;option.textContent=label;target.appendChild(option);}}target.value=hasTwitch&&hasYouTube?"both":hasTwitch?"twitch":"youtube";}}
         if(!state.channels.length){state.messages=[];renderMessages();setStatus("Nenhum canal configurado no MOD CENTER.");player.textContent="Adicione seus canais no MOD CENTER.";return true;}
-        state.messages=[];renderMessages();
+        state.messages=[];state.paused=false;renderMessages();
         const previous=state.selectedPreview;state.selectedPreview=state.channels.some(channel=>channel.id===previous)?previous:state.channels[0].id;
         await loadHistory();await refreshLive();
         connectTwitch(state.channels.filter(channel=>channel.platform==="twitch"));
@@ -243,10 +259,11 @@
       const oldHint=chatPane.querySelector(".studio-chat-hint");if(oldHint)oldHint.remove();
       const oldFrame=chatPane.querySelector("#streamlabsChatFrame");if(oldFrame){oldFrame.src="about:blank";oldFrame.style.setProperty("display","none","important");}
       const mount=document.createElement("section");mount.className="studio-mod-chat";mount.style.cssText="display:flex;flex-direction:column;gap:9px;min-height:420px;height:100%";
-      mount.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><strong>CHAT UNIFICADO • MOD CENTER</strong><button type="button" class="secondary" data-mod-chat-refresh>↻</button></div><div data-mod-chat-status class="small" aria-live="polite">Conectando ao MOD CENTER…</div><label class="small">ENVIAR PARA<select data-mod-chat-target style="width:100%;margin-top:5px"><option value="both">Twitch + YouTube</option></select></label><div data-mod-chat-list style="flex:1;min-height:260px;max-height:58vh;overflow:auto;background:rgba(0,0,0,.16);border-radius:10px;padding:6px"></div><form data-mod-chat-form style="display:flex;gap:7px"><input data-mod-chat-input maxlength="500" placeholder="Escreva no chat…" style="min-width:0;flex:1"><button data-mod-chat-send type="submit">Enviar</button></form>';
+      mount.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><strong>CHAT UNIFICADO • MOD CENTER</strong><button type="button" class="secondary" data-mod-chat-pause aria-pressed="false">Ⅱ Pausar</button><button type="button" class="secondary" data-mod-chat-refresh>↻</button></div><div data-mod-chat-status class="small" aria-live="polite">Conectando ao MOD CENTER…</div><label class="small">ENVIAR PARA<select data-mod-chat-target style="width:100%;margin-top:5px"><option value="both">Twitch + YouTube</option></select></label><div data-mod-chat-list style="flex:1;min-height:260px;max-height:58vh;overflow:auto;background:rgba(0,0,0,.16);border-radius:10px;padding:6px"></div><form data-mod-chat-form style="display:flex;gap:7px"><input data-mod-chat-input maxlength="500" placeholder="Escreva no chat…" style="min-width:0;flex:1"><button data-mod-chat-send type="submit">Enviar</button></form>';
       chatPane.appendChild(mount);state.mounts.push(mount);
       mount.querySelector("[data-mod-chat-form]").addEventListener("submit",sendMessage);
       mount.querySelector("[data-mod-chat-refresh]").addEventListener("click",()=>{void loadHistory().catch(error=>setChatStatus(error.message));});
+      mount.querySelector("[data-mod-chat-pause]").addEventListener("click",()=>setPaused(!state.paused));
       const targetSelect=mount.querySelector("[data-mod-chat-target]"),messageInput=mount.querySelector("[data-mod-chat-input]");
       targetSelect.addEventListener("change",()=>{messageInput.maxLength=targetSelect.value==="twitch"?500:200;});
       messageInput.maxLength=targetSelect.value==="twitch"?500:200;
@@ -254,7 +271,7 @@
       return mount;
     }
     window.addEventListener("beforeunload",stopRealtime);
-    return { page, mountChat, chatHost, load:loadChannels, stop:disconnect };
+    return { page, mountChat, chatHost, load:loadChannels, stop:disconnect, setPaused };
   }
 
   global.BobLostStudioModCenter = { createWorkspace };
