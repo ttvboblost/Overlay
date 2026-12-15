@@ -135,8 +135,8 @@ The isolated Studio and MOD CENTER branches now contain the first secure integra
 - Twitch messages enter the shared message table through anonymous IRC read plus authenticated server-side persistence; YouTube messages are polled and persisted through the existing encrypted YouTube vault.
 
 ### Validation completed
-- Studio branch GitHub Actions: 27 tests passed, no failures.
-- MOD CENTER branch GitHub Actions: 5 test files / 16 tests passed; production client, SSR and Nitro build passed.
+- Studio branch GitHub Actions: 28 tests passed, no failures.
+- MOD CENTER branch GitHub Actions: 6 test files / 20 tests passed; production client, SSR and Nitro build passed.
 - No new Supabase table or migration was retained; the existing encrypted connection vault is reused.
 
 ### Still required before release
