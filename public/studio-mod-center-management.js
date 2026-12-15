@@ -113,8 +113,10 @@
    const host=panel("connections");if(!host)return;host.replaceChildren();const cards=document.createElement("div");cards.style.display="grid";cards.style.gridTemplateColumns="repeat(auto-fit,minmax(190px,1fr))";cards.style.gap="10px";
    ["twitch","youtube"].forEach(function(platform){const connection=(data&&data.connections||[]).find(function(item){return item.platform===platform;});const item=card(),name=document.createElement("h3"),status=document.createElement("p");name.textContent=platform==="twitch"?"Twitch":"YouTube";status.className="small";status.textContent=connection&&connection.status==="connected"?"Conectada · "+(connection.account_name||"Conta autorizada"):"Não conectada";item.append(name,status);cards.appendChild(item);});
    const note=document.createElement("p");note.className="small";note.style.marginTop="12px";note.textContent="A conexão OAuth, os testes e a revogação de contas permanecem no fluxo seguro do MOD CENTER. As credenciais nunca são exibidas no Studio.";
-   const link=document.createElement("a");link.href="https://boblostchats.lovable.app/conexoes";link.target="_blank";link.rel="noopener noreferrer";link.className="secondary";link.textContent="Gerenciar autorizações";link.style.display="inline-block";link.style.marginTop="8px";link.style.padding="9px 12px";
-   host.append(cards,note,link);
+   const studioConnection=button("Abrir Conexões do Studio",function(){const target=document.querySelector('[data-page="links"]');if(target)target.click();});
+   studioConnection.style.marginTop="8px";
+   const link=document.createElement("a");link.href="https://boblostchats.lovable.app/conexoes";link.target="_blank";link.rel="noopener noreferrer";link.className="secondary";link.textContent="Gerenciar autorizações Twitch/YouTube";link.style.display="inline-block";link.style.marginTop="8px";link.style.padding="9px 12px";
+   host.append(cards,note,studioConnection,link);
   }
   function renderAbout(){const host=panel("about");if(!host)return;host.replaceChildren();const item=card();const title=document.createElement("h3"),text=document.createElement("p");title.textContent="MOD CENTER · Community Control";text.className="small";text.textContent="Central privada de gerenciamento e moderação para Twitch e YouTube. Os canais, mensagens, eventos e preferências continuam no workspace original, com isolamento por usuário.";item.append(title,text);host.appendChild(item);}
   function renderWorkspace(){renderEvents();renderModeration();renderSettings();renderConnections();renderAbout();}
