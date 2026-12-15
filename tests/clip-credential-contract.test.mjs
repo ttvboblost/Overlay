@@ -87,10 +87,10 @@ test("Studio has a dedicated modular CLIPS workspace backed by authenticated pro
 test("CLIPS authorization uses a dedicated popup and server-side credential revocation", async () => {
   const server = await read("server.js");
   const app = await read("public/studio-app.js");
-  assert.match(app, /studio-authorize\\.html/);
+  assert.match(app, /studio-authorize\.html/);
   assert.match(app, /BOB_LOST_CLIPS_INTEGRATION/);
   assert.match(app, /publicValue:"studio-oauth"/);
-  assert.match(server, /app\\.post\\("\\/api\\/clip\\/management\\/revoke"/);
-  assert.match(server, /requestClipsApi\\(user,"\\/api\\/studio\\/management\\/revoke"/);
-  assert.match(app, /\\/api\\/clip\\/management\\/revoke/);
+  assert.match(server, /app\.post\("\/api\/clip\/management\/revoke"/);
+  assert.match(server, /requestClipsApi\(user,"\/api\/studio\/management\/revoke"/);
+  assert.match(app, /\/api\/clip\/management\/revoke/);
 });
