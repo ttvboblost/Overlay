@@ -278,7 +278,10 @@
       }
       mount.querySelector("[data-mod-chat-refresh]").addEventListener("click",()=>{void loadHistory().catch(error=>setChatStatus(error.message));});
       const channelSelect=mount.querySelector("[data-mod-chat-channel]");
-      if(channelSelect)channelSelect.addEventListener("change",renderMessages);
+      if(channelSelect){
+        channelSelect.addEventListener("change",renderMessages);
+        for(const channel of state.channels){const option=document.createElement("option");option.value=channel.id;option.textContent=(channel.platform==="twitch"?"Twitch • ":"YouTube • ")+(channel.custom_name||channel.display_name||channel.login);channelSelect.appendChild(option);}
+      }
       renderMessages();
       return mount;
     }
