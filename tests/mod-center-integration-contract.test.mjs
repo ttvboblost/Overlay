@@ -80,3 +80,20 @@ test("Studio renders the full MOD CENTER workspace locally instead of a cross-si
   assert.match(management, /\/api\/mod-center\/profile/);
   assert.match(app, /studio-mod-center-management\.js\?v=5/);
 });
+
+test("MOD CENTER platform OAuth stays in a consent popup and returns to Studio", async () => {
+  const route = await read("apps/mod-center/src/routes/_authenticated/conexoes.tsx");
+  const guard = await read("apps/mod-center/src/routes/_authenticated/route.tsx");
+  const auth = await read("apps/mod-center/src/components/mod-center/auth.tsx");
+  const connections = await read("apps/mod-center/src/components/mod-center/connections.tsx");
+  const app = await read("public/studio-app.js");
+  const management = await read("public/studio-mod-center-management.js");
+  assert.match(route, /studioPlatforms==='1'/);
+  assert.match(guard, /studioPlatforms/);
+  assert.match(auth, /studioPlatforms=1/);
+  assert.match(connections, /Conectar plataformas/);
+  assert.match(connections, /BOB_LOST_STUDIO_PLATFORMS_CONNECTED/);
+  assert.match(app, /studioPlatforms:"1"/);
+  assert.match(app, /BOB_LOST_STUDIO_PLATFORMS_ACK/);
+  assert.doesNotMatch(management, /boblostchats\.lovable\.app/);
+});
