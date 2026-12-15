@@ -55,3 +55,14 @@ test("Studio Sync explicitly allows the private MOD CENTER connection kind", asy
   assert.match(sync, /"mod-center"/);
   assert.match(sync, /secret_ciphertext/);
 });
+
+test("MOD CENTER opens a standalone consent page and supports explicit rejection", async () => {
+  const route = await read("apps/mod-center/src/routes/_authenticated/conexoes.tsx");
+  const connections = await read("apps/mod-center/src/components/mod-center/connections.tsx");
+  const app = await read("public/studio-app.js");
+  assert.match(route, /search\.studioConnect==='1'\?<[A-Za-z]+Page data=\{data\}\/>/);
+  assert.match(connections, /if\(isStudioPopup\)return <main/);
+  assert.match(connections, /Recusar e voltar ao Studio/);
+  assert.match(connections, /BOB_LOST_STUDIO_INTEGRATION_REJECTED/);
+  assert.match(app, /Autorização recusada\. Nenhuma conexão foi alterada\./);
+});
