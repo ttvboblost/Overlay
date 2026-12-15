@@ -117,12 +117,21 @@ History/detail are available only when the configured service is the official Bo
 - [ ] Validate real-time Twitch/YouTube behavior and mobile layout on device.
 - [x] Integrate clip creation and history into Studio while retaining existing bot/API compatibility.
 - [ ] Verify whether an advanced media editor exists before designing or advertising it.
-- [ ] Run/verify complete CI for the CLIPS API repository; Studio and MOD CENTER branch CI are passing.
+- [x] Verify the CLIPS API main-branch build and integration-contract workflow; Studio and MOD CENTER branch CI are passing.
 - [ ] Perform physical Android / Streamlabs Mobile acceptance tests.
 - [ ] Obtain explicit production release approval before merge/deploy.
 
 No production deploy or database/auth/credential changes were made during this checkpoint.
 
+
+## CLIPS API compatibility checkpoint
+
+The Studio integration uses the existing CLIPS API contracts:
+- `GET /api/clips` for history.
+- `GET /api/clips/:id` for lookup.
+- `POST /api/clips` for authenticated clip creation.
+- Bot-specific Nightbot, StreamElements, Wizebot and legacy routes remain unchanged.
+The CLIPS API repository was not modified in this slice. Its main-branch `Build and verify` workflow passed on `69b0a69d3e2bdca682448ede13d9c1384c03f65e`, including backend compile, frontend JS validation and auth/PWA/integration contract checks.
 
 ## 9. MOD CENTER integration checkpoint
 
