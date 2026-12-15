@@ -48,18 +48,29 @@ test("Studio HTML references the extracted application script exactly once", asy
   assert.equal(html.split('src="/studio-app.js"').length - 1, 1);
 });
 
-test("Studio styles are externalized in their original cascade positions", async () => {
+test("Studio CSS is split into five ordered feature files", async () => {
   const html = await readFile(new URL("index.html", root), "utf8");
-  const base = html.indexOf('href="/studio.css"');
+  const styles = [
+    "studio-base.css",
+    "studio-startup.css",
+    "studio-deck.css",
+    "studio-layout.css",
+    "studio-final-overrides.css"
+  ];
   const app = html.indexOf('src="/studio-app.js"');
-  const overrides = html.indexOf('href="/studio-overrides.css"');
-  assert.ok(base >= 0 && app > base && overrides > app, "base CSS, app script and final overrides must keep their order");
-  assert.equal(html.split('href="/studio.css"').length - 1, 1);
-  assert.equal(html.split('href="/studio-overrides.css"').length - 1, 1);
+  const positions = styles.map((name) => html.indexOf('href="/' + name + '"'));
+  assert.ok(positions[0] >= 0 && positions[1] > positions[0] && positions[2] > positions[1]);
+  assert.ok(positions[3] > app && positions[4] > positions[3]);
+  for (const name of styles) {
+    assert.equal(html.split('href="/' + name + '"').length - 1, 1, name + " must be referenced exactly once");
+  }
   assert.equal(html.split('src="/studio-app.js"').length - 1, 1);
-  assert.doesNotMatch(html, /<style\b/i);
-  const baseCss = await readFile(new URL("studio.css", root), "utf8");
-  const overridesCss = await readFile(new URL("studio-overrides.css", root), "utf8");
-  assert.ok(baseCss.length > 90000);
-  assert.ok(overridesCss.length > 10000);
+  assert.doesNotMatch(html, /<style\\b/i);
+  assert.doesNotMatch(html, /studio-overrides\\.css|href="\\/studio\\.css"/);
+  const css = await Promise.all(styles.map((name) => readFile(new URL(name, root), "utf8")));
+  assert.ok(css[0].length > 80000, "base CSS should retain the full original foundation");
+  assert.ok(css[1].length > 6000, "startup CSS should retain startup screen rules");
+  assert.ok(css[2].length > 3500, "deck CSS should retain deck-specific rules");
+  assert.ok(css[3].length > 9000, "layout CSS should retain the operational layout rules");
+  assert.ok(css[4].length > 4500, "final overrides should remain last in the cascade");
 });
