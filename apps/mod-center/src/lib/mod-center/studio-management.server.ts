@@ -154,5 +154,6 @@ export async function readStudioCredentialsStatus(userId: string) {
     youtubeConfigured: Boolean(process.env['YOUTUBE_CLIENT_ID'] && process.env['YOUTUBE_CLIENT_SECRET']),
     youtubeClientId: process.env['YOUTUBE_CLIENT_ID'] ?? '',
     twitchRedirect: 'https://connector-gateway.lovable.dev/api/v1/app-users/oauth2/callback',
+    youtubeRedirect: 'https://boblostchats.lovable.app/api/public/oauth/youtube/return',
   };
 }
