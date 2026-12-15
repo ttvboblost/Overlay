@@ -217,3 +217,48 @@
  .production-studio .modcenter-chat-host{min-height:0}
  .production-studio .modcenter-chat-host .studio-mod-chat{min-height:450px!important;padding:9px}
 }
+
+
+/* Bob Lost Clips — complete management workspace */
+.production-studio .clips-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.production-studio .clips-metric{display:flex;flex-direction:column;gap:8px;min-width:0;padding:16px;border:1px solid var(--prod-line);border-radius:12px;background:linear-gradient(145deg,var(--prod-panel),var(--prod-panel-2))}
+.production-studio .clips-metric>span{font-size:8px;font-weight:900;letter-spacing:.13em;color:var(--prod-muted)}
+.production-studio .clips-metric strong{font-size:clamp(17px,2vw,23px);font-weight:850;color:var(--prod-text);overflow-wrap:anywhere}
+.production-studio .clips-metric small{font-size:9px;color:var(--prod-muted)}
+.production-studio .clips-overview-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.production-studio .clips-overview-panel,.production-studio .clips-api-guide,.production-studio .clips-account-panel{padding:18px;border:1px solid var(--prod-line);border-radius:13px;background:var(--prod-panel)}
+.production-studio .clips-overview-panel h3,.production-studio .clips-api-guide h3{margin:8px 0;color:var(--prod-text);font-size:15px}
+.production-studio .clips-overview-panel p,.production-studio .clips-api-guide p{color:var(--prod-muted);font-size:10px;line-height:1.65}
+.production-studio .clips-field-label{display:block;margin:10px 0 6px;color:var(--prod-muted);font-size:10px;font-weight:750}
+.production-studio .clips-create-card input,.production-studio .clips-key-output textarea{display:block;width:min(100%,520px);min-height:40px;margin:0 0 10px;padding:10px 12px;border:1px solid var(--prod-line);border-radius:9px;background:var(--prod-bg);color:var(--prod-text);font:inherit;font-size:11px}
+.production-studio .clips-notice{padding:12px 14px;border:1px solid var(--prod-line);border-radius:10px;background:var(--prod-panel);color:var(--prod-muted);font-size:10px;line-height:1.6}
+.production-studio .clips-notice.is-error,.production-studio .module-status-line.is-error{border-color:#d65d68;color:#ff9da6}
+.production-studio .clips-integrations-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}
+.production-studio .clips-integration-card{display:flex;flex-direction:column;gap:12px;min-width:0;padding:15px;border:1px solid var(--prod-line);border-radius:12px;background:var(--prod-panel)}
+.production-studio .clips-integration-head{display:flex;align-items:center;gap:10px;min-width:0}
+.production-studio .clips-integration-mark{display:grid;place-items:center;flex:0 0 36px;height:36px;border:1px solid var(--prod-line);border-radius:10px;background:var(--prod-panel-2);color:var(--prod-text);font-size:12px;font-weight:900}
+.production-studio .clips-integration-name{display:flex;flex:1;flex-direction:column;gap:3px;min-width:0}
+.production-studio .clips-integration-name strong{color:var(--prod-text);font-size:11px}
+.production-studio .clips-integration-name small,.production-studio .clips-integration-meta{color:var(--prod-muted);font-size:9px}
+.production-studio .clips-key-state{color:var(--prod-muted);font-size:8px;white-space:nowrap}
+.production-studio .clips-integration-meta{margin:0;line-height:1.6;overflow-wrap:anywhere}
+.production-studio .clips-integration-actions,.production-studio .clips-key-output{display:flex;gap:7px;flex-wrap:wrap}
+.production-studio .clips-integration-actions button,.production-studio .clips-key-output button{min-height:33px;padding:7px 10px;font-size:9px}
+.production-studio .clips-key-output{flex-direction:column;padding-top:10px;border-top:1px solid var(--prod-line)}
+.production-studio .clips-key-output p{margin:0;color:var(--prod-muted);font-size:9px;line-height:1.6}
+.production-studio .clips-key-output textarea{width:100%;resize:vertical}
+.production-studio .clips-api-guide code,.production-studio .clips-api-guide pre{display:block;padding:10px;border:1px solid var(--prod-line);border-radius:8px;background:var(--prod-bg);color:var(--prod-text);font-size:9px;white-space:pre-wrap;overflow-wrap:anywhere}
+.production-studio .clips-account-panel{display:flex;align-items:center;gap:13px;flex-wrap:wrap}
+.production-studio .clips-account-icon{display:grid;place-items:center;width:43px;height:43px;border-radius:12px;background:#9146ff20;color:#a978ff;font-size:21px}
+.production-studio .clips-account-info{flex:1;min-width:180px}
+.production-studio .clips-account-info strong{color:var(--prod-text);font-size:12px}
+.production-studio .clips-account-info p{margin:4px 0 0;color:var(--prod-muted);font-size:9px}
+.production-studio .clips-account-actions{display:flex;gap:7px;flex-wrap:wrap}
+.production-studio .clips-account-actions button{font-size:9px}
+@media(max-width:760px){
+ .production-studio .clips-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+ .production-studio .clips-metric{padding:12px}
+ .production-studio .clips-overview-grid,.production-studio .clips-integrations-grid{grid-template-columns:1fr}
+ .production-studio .clips-account-panel{align-items:flex-start}
+ .production-studio .clips-account-actions{width:100%}
+}
