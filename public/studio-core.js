@@ -50,8 +50,20 @@
       : String(minutes).padStart(2, "0") + ":" + String(secs).padStart(2, "0");
   }
 
+  function calculateOutputCanvasGeometry(width, height, portrait = false) {
+    const baseWidth = portrait ? 1080 : 1920;
+    const baseHeight = portrait ? 1920 : 1080;
+    const safeWidth = Math.max(1, Number(width) || 1);
+    const safeHeight = Math.max(1, Number(height) || 1);
+    return {
+      baseWidth,
+      baseHeight,
+      scale: Math.max(safeWidth / baseWidth, safeHeight / baseHeight)
+    };
+  }
+
   global.BobLostStudioCore = Object.freeze({
     safeStorageGet, safeStorageSet, esc, validHttps, validImageSource,
-    isAnimatedGifSource, formatNativeCountdown
+    isAnimatedGifSource, formatNativeCountdown, calculateOutputCanvasGeometry
   });
 })(window);
