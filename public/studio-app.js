@@ -1056,7 +1056,7 @@
      });
      connectionPanel.querySelector("#clearModCenter").addEventListener("click",async()=>{
        const button=connectionPanel.querySelector("#clearModCenter");button.disabled=true;
-       try{let remoteRevoked=true;if(savedModCenterConnection?.id){try{await connectionRequest("/api/mod-center/revoke",{method:"POST",body:"{}"});}catch(error){if(error.status===401)remoteRevoked=false;else throw error;}await connectionRequest("/api/connections/"+encodeURIComponent(savedModCenterConnection.id),{method:"DELETE"});}savedModCenterConnection=null;modCenterConnectionStatus.textContent=remoteRevoked?"Conexão revogada no MOD CENTER e removida do Studio.":"A credencial já estava inválida ou revogada; conexão local removida.";modCenterWorkspace.stop();}
+       try{let remoteRevoked=true;if(savedModCenterConnection?.id){try{await connectionRequest("/api/mod-center/revoke",{method:"POST",body:"{}"});}catch(error){if(error.status===401||error.status===409)remoteRevoked=false;else throw error;}await connectionRequest("/api/connections/"+encodeURIComponent(savedModCenterConnection.id),{method:"DELETE"});}savedModCenterConnection=null;modCenterConnectionStatus.textContent=remoteRevoked?"Conexão revogada no MOD CENTER e removida do Studio.":"A credencial já estava inválida ou revogada; conexão local removida.";modCenterWorkspace.stop();}
        catch(error){modCenterConnectionStatus.textContent="Não foi possível revogar a conexão: "+error.message;}
        finally{button.disabled=false;await loadConnections();}
      });
