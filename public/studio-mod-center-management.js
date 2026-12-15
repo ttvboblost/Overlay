@@ -109,7 +109,7 @@
     const prefs=data&&data.preferences||{highlight_links:true,highlight_caps:true};
     Array.from(list.children).forEach(function(item){
      const text=item.textContent||"",platform=text.indexOf("TWITCH")>=0?"twitch":text.indexOf("YOUTUBE")>=0?"youtube":"";
-     const relevant=(prefs.highlight_links&&/https?:\\/\\//i.test(text))||(prefs.highlight_caps&&text.length>15&&text===text.toUpperCase()&&/[A-ZÀ-Ü]/.test(text));
+     const relevant=(prefs.highlight_links&&(text.includes("http://")||text.includes("https://")))||(prefs.highlight_caps&&text.length>15&&text===text.toUpperCase()&&/[A-ZÀ-Ü]/.test(text));
      const visible=(filter.value==="all"||(filter.value==="relevant"?relevant:platform===filter.value))&&text.toLowerCase().includes(search.value.toLowerCase());
      item.hidden=!visible;item.style.background=relevant?"rgba(128,245,210,.07)":"";
     });
