@@ -20,7 +20,8 @@ The script intentionally remains a classic script. The shared core is loaded syn
 - HTML escaping;
 - HTTPS and image-source validation;
 - animated-GIF source detection;
-- native countdown formatting.
+- native countdown formatting;
+- responsive output-canvas geometry calculation for landscape 16:9 and portrait 9:16.
 
 The IIFE exposes a frozen `window.BobLostStudioCore` namespace. The app reads those helpers once at startup. Unit tests cover ordinary and blocked storage, URL/image validation, escaping, GIF detection and countdown formatting.
 
