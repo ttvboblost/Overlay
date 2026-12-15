@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
 const root = new URL("../", import.meta.url);
+const read = path => readFile(new URL(path, root), "utf8");
 
 test("CLIPS credentials are read from the per-account encrypted connection", async () => {
   const server = await readFile(new URL("server.js", root), "utf8");
@@ -65,7 +66,7 @@ test("Studio uses the native authenticated CLIPS API when an API key is availabl
   const start = server.indexOf('app.post("/api/clip"');
   assert.ok(start >= 0);
   const route = server.slice(start, start + 5000);
-  assert.match(route, /requestClipsApi\(user,"\/api\/clips",\{method:"POST",body:\{hasDelay:false\}\}\)/);
+  assert.match(route, /requestClipsApi\(user,"\/api\/clips",\{method:"POST",body:\{hasDelay:false,\.\.\.\(clipName\?\{name:clipName\}:\{\}\)\}\}\)/);
   assert.match(route, /clipResponse\.status===202/);
   assert.match(route, /https:\/\/clips\.twitch\.tv\//);
 });
@@ -77,9 +78,9 @@ test("Studio has a dedicated modular CLIPS workspace backed by authenticated pro
   assert.match(app, /clipsModule\.createWorkspace\(makePage\)/);
   assert.match(app, /\["clips","✂ CLIPS"\]/);
   assert.match(app, /if\(id==="clips"\)clipsWorkspace\.loadHistory\(\)/);
-  assert.match(module, /global\.fetch\("\/api\/clips\/history"/);
-  assert.match(module, /global\.fetch\("\/api\/clips\/"\s*\+\s*encodeURIComponent\(id\)/);
-  assert.match(module, /global\.fetch\("\/api\/clip"/);
+  assert.match(module, /request\("\/api\/clips\/history"\)/);
+  assert.match(module, /request\("\/api\/clips\/"\s*\+\s*encodeURIComponent\(id\)/);
+  assert.match(module, /request\("\/api\/clip"/);
   assert.match(module, /Criar clip agora/);
 });
 
