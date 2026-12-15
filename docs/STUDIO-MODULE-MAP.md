@@ -111,12 +111,36 @@ History/detail are available only when the configured service is the official Bo
 - [x] Pass Studio Node tests, production dependency audit, server syntax check and Deno Edge Function type-check on the code checkpoint.
 - [x] Extract standalone CLIPS feature module with dependency-light factory and tests.
 - [ ] Continue feature-factory extraction for the remaining Studio runtime.
-- [ ] Implement and test MOD CENTER pairing, token scope, revocation and RLS.
-- [ ] Integrate the unified chat and actual live player without replacing local scene preview.
+- [x] Implement MOD CENTER pairing, scoped credential, server-side API bridge and revocation on isolated branches.
+- [ ] Validate real pairing, permissions, channel ownership and revocation against connected accounts.
+- [x] Mount the MOD CENTER unified chat and actual live player without replacing local scene preview on isolated branches.
+- [ ] Validate real-time Twitch/YouTube behavior and mobile layout on device.
 - [x] Integrate clip creation and history into Studio while retaining existing bot/API compatibility.
 - [ ] Verify whether an advanced media editor exists before designing or advertising it.
-- [ ] Run complete CI for all three repositories.
+- [ ] Run/verify complete CI for the CLIPS API repository; Studio and MOD CENTER branch CI are passing.
 - [ ] Perform physical Android / Streamlabs Mobile acceptance tests.
 - [ ] Obtain explicit production release approval before merge/deploy.
 
 No production deploy or database/auth/credential changes were made during this checkpoint.
+
+
+## 9. MOD CENTER integration checkpoint
+
+The isolated Studio and MOD CENTER branches now contain the first secure integration slice:
+- MOD CENTER issues a per-user signed bearer credential with a 180-day lifetime, stores it encrypted in its existing `app_user_connections` vault, and supports rotation/revocation.
+- Pairing is initiated from Studio through an authenticated popup. MOD CENTER validates the exact Studio origin and a one-time nonce before handing the credential back. Studio encrypts it in its existing per-account connection store; it is not persisted in browser storage.
+- Studio server proxies channels, message history, Twitch ingestion, YouTube polling, send, moderation, live status and remote revocation. The browser never calls the MOD CENTER API with the bearer credential.
+- The MOD CENTER service validates user/channel ownership on every request. Chat messages are persisted in the existing `chat_messages` table; there is no second chat database.
+- Studio's Deck + Chat surface now mounts the MOD CENTER chat module. A separate MOD CENTER page provides the actual broadcast player. The Studio scene-composition preview remains independent.
+- Twitch messages enter the shared message table through anonymous IRC read plus authenticated server-side persistence; YouTube messages are polled and persisted through the existing encrypted YouTube vault.
+
+### Validation completed
+- Studio branch GitHub Actions: 27 tests passed, no failures.
+- MOD CENTER branch GitHub Actions: 5 test files / 16 tests passed; production client, SSR and Nitro build passed.
+- No new Supabase table or migration was retained; the existing encrypted connection vault is reused.
+
+### Still required before release
+- Real popup pairing and Google-login return on Android Chrome.
+- Live Twitch/YouTube ingestion, send, delete, player and revocation tests with authorized channels.
+- Physical Streamlabs Mobile acceptance and visual verification.
+- Review/merge and production deployment only after explicit user approval.
