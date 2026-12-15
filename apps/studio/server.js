@@ -222,7 +222,6 @@ app.delete("/api/platform-connections/:platform",async(req,res)=>{
  catch(error){return res.status(502).json({error:"platform_disconnect_failed"});}
 });
 // Legacy MOD CENTER bridge disabled: platform authorization is native to Studio.\n
-const modCenterSendRate=new Map();
 function modCenterNativeUnavailable(_req,res){return res.status(501).json({error:"native_mod_center_migration_in_progress",message:"A integração externa foi desativada. Os recursos nativos estão sendo migrados para o Studio."});}
 app.post("/api/mod-center/revoke",modCenterNativeUnavailable);
 app.get("/api/mod-center/channels",modCenterNativeUnavailable);
