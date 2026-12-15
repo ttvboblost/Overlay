@@ -98,11 +98,11 @@
    form.addEventListener("submit",async function(event){event.preventDefault();try{await post("/api/mod-center/profile",{display_name:input.value});await loadWorkspaceData();message(host,"Perfil atualizado.");}catch(error){message(host,error.message);}});host.appendChild(form);
    if(data&&data.isAdmin){
     const admin=card(),heading=document.createElement("h3"),note=document.createElement("p");heading.textContent="Credenciais de API · Administrador";note.className="small";note.textContent="Os segredos permanecem protegidos no ambiente Lovable. O Studio consulta apenas o estado de configuração e o Client ID público.";admin.append(heading,note);
-    if(credentials){
+    if(credentials&&!credentials.error){
      const tw=document.createElement("p"),yt=document.createElement("p");tw.className=yt.className="small";tw.textContent="Twitch: "+(credentials.twitchConfigured?"Configurada":"Não configurada");yt.textContent="YouTube: "+(credentials.youtubeConfigured?"Configurada":"Não configurada");admin.append(tw,yt);
      if(credentials.youtubeClientId){const id=document.createElement("p");id.className="small";id.textContent="YouTube Client ID: "+credentials.youtubeClientId;admin.appendChild(id);}
      const copy=document.createElement("button");copy.type="button";copy.className="secondary";copy.textContent="Copiar Redirect URI Twitch";copy.addEventListener("click",function(){if(navigator.clipboard&&credentials.twitchRedirect)navigator.clipboard.writeText(credentials.twitchRedirect).then(()=>message(admin,"Redirect URI copiado."),()=>message(admin,"Não foi possível copiar o endereço."));});admin.appendChild(copy);
-    }else message(admin,"Não foi possível consultar o estado das credenciais.");
+    }else message(admin,credentials&&credentials.error?credentials.error:"Não foi possível consultar o estado das credenciais.");
     const guide=document.createElement("a");guide.href="https://boblostchats.lovable.app/configuracoes/credenciais";guide.target="_blank";guide.rel="noopener noreferrer";guide.className="secondary";guide.textContent="Abrir configuração segura de credenciais";guide.style.cssText="display:inline-block;padding:9px 12px;margin-top:10px";admin.appendChild(guide);host.appendChild(admin);
    }
   }
