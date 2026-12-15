@@ -74,11 +74,22 @@ export async function addStudioChannel(userId: string, input: string, platform: 
       if (!channelId) throw new Error('Vídeo ou canal YouTube não encontrado.');
       id = channelId;
     }
-    const key = parsed.kind === 'handle' ? 'forHandle' : 'id';
-    const data = await (await youtubeFetch(userId, `channels?part=snippet&${key}=${encodeURIComponent(id)}`)).json() as {
-      items?: Array<{ id: string; snippet: { title: string; customUrl?: string; thumbnails?: { default?: { url?: string } } } }>;
-    };
-    const channel = data.items?.[0];
+    let channel: { id: string; snippet: { title: string; customUrl?: string; thumbnails?: { default?: { url?: string } } } } | undefined;
+    if (parsed.kind === 'query') {
+      const search = await (await youtubeFetch(userId, `search?part=snippet&type=channel&maxResults=1&q=${encodeURIComponent(parsed.value)}`)).json() as {
+        items?: Array<{ id: { channelId?: string }; snippet: { title: string; thumbnails?: { default?: { url?: string } } } }>;
+      };
+      const match = search.items?.[0];
+      if (match?.id.channelId) {
+        channel = { id: match.id.channelId, snippet: { title: match.snippet.title, thumbnails: match.snippet.thumbnails } };
+      }
+    } else {
+      const key = parsed.kind === 'handle' ? 'forHandle' : 'id';
+      const data = await (await youtubeFetch(userId, `channels?part=snippet&${key}=${encodeURIComponent(id)}`)).json() as {
+        items?: Array<{ id: string; snippet: { title: string; customUrl?: string; thumbnails?: { default?: { url?: string } } } }>;
+      };
+      channel = data.items?.[0];
+    }
     if (!channel) throw new Error('Canal YouTube não encontrado. Use o @handle ou a URL /channel/.');
     resolved = {
       platform: 'youtube', provider_id: channel.id, login: channel.snippet.customUrl ?? '',

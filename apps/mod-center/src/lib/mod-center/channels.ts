@@ -1,5 +1,5 @@
 export type Platform = 'twitch' | 'youtube';
-export type ChannelInput = { platform: Platform; kind: 'login' | 'id' | 'handle' | 'video'; value: string };
+export type ChannelInput = { platform: Platform; kind: 'login' | 'id' | 'handle' | 'video' | 'query'; value: string };
 export function parseChannelInput(input: string, fallback: Platform): ChannelInput {
  const raw = input.trim();
  if (!raw) throw new Error('Informe um canal.');
@@ -23,7 +23,7 @@ export function parseChannelInput(input: string, fallback: Platform): ChannelInp
  if (/^UC[\w-]{22}$/.test(raw)) return {platform:'youtube',kind:'id',value:raw};
  if (raw.startsWith('@')) return {platform:'youtube',kind:'handle',value:raw};
  if (fallback==='twitch' && /^[a-z0-9_]{1,25}$/i.test(raw)) return {platform:'twitch',kind:'login',value:raw.toLowerCase()};
- if (fallback==='youtube' && /^[\p{L}\p{N}_.-]{3,30}$/u.test(raw)) return {platform:'youtube',kind:'handle',value:`@${raw}`};
+ if (fallback==='youtube' && /^[\p{L}\p{N}][\p{L}\p{N} ._'-]{1,79}$/u.test(raw)) return {platform:'youtube',kind:'query',value:raw};
  throw new Error('Identificador de canal inválido.');
 }
 export type LiveDetails = { status:'live'|'offline'|'unavailable'; title:string; category:string; videoId:string; chatId:string; url:string; checkedAt:string; error?:string };
