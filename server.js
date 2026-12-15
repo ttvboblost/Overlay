@@ -181,6 +181,7 @@ async function modCenterProxy(req,res,path,method="GET",body){
   return res.status(200).json(data);
  }catch(error){const message=error instanceof Error?error.message:"Falha ao acessar o MOD CENTER.";const status=message.includes("Conecte o MOD CENTER")||message.includes("credencial")?409:502;return res.status(status).json({error:"mod_center_unavailable",message});}
 }
+app.post("/api/mod-center/revoke",(req,res)=>modCenterProxy(req,res,"/revoke","POST",{}));
 app.get("/api/mod-center/channels",(req,res)=>modCenterProxy(req,res,"/channels"));
 app.get("/api/mod-center/chat/messages",(req,res)=>{const channelId=String(req.query.channelId||"");const limit=Math.max(1,Math.min(100,Number(req.query.limit)||100));const since=String(req.query.since||"");if(!/^[0-9a-f-]{36}$/i.test(channelId))return res.status(400).json({error:"invalid_channel"});const query=new URLSearchParams({channelId,limit:String(limit)});if(since)query.set("since",since);return modCenterProxy(req,res,"/chat/messages?"+query.toString());});
 app.get("/api/mod-center/chat/poll",(req,res)=>{const channelId=String(req.query.channelId||"");const pageToken=String(req.query.pageToken||"");if(!/^[0-9a-f-]{36}$/i.test(channelId)||pageToken.length>4096)return res.status(400).json({error:"invalid_channel"});const query=new URLSearchParams({channelId});if(pageToken)query.set("pageToken",pageToken);return modCenterProxy(req,res,"/chat/poll?"+query.toString());});
