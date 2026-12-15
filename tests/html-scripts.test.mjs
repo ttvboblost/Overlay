@@ -24,19 +24,19 @@ test("all inline browser scripts in public HTML parse without syntax errors", as
   assert.deepEqual(failures, []);
 });
 
-test("eArena chat controls mount without the removed legacy chat URL row", async () => {
-  const html = await readFile(new URL("index.html", root), "utf8");
-  const panelStart = html.indexOf('if(mainChatPane){');
+test("eArena chat controls remain mounted in the extracted Studio application", async () => {
+  const source = await readFile(new URL("studio-app.js", root), "utf8");
+  const panelStart = source.indexOf("if(mainChatPane){");
   assert.notEqual(panelStart, -1, "main chat pane setup must exist");
-  const panelEnd = html.indexOf('const audioSummary=', panelStart);
-  const panelSetup = html.slice(panelStart, panelEnd);
+  const panelEnd = source.indexOf("const audioSummary=", panelStart);
+  assert.ok(panelEnd > panelStart, "chat pane setup boundary must exist");
+  const panelSetup = source.slice(panelStart, panelEnd);
   assert.match(panelSetup, /<a class="secondary" data-chat-action="earena" href="https:\/\/earenasocial\.app\//);
   assert.match(panelSetup, /eArenaBrowserSourceUrl="https:\/\/earenasocial\.app\/\?chat=8e5d5009-8908-483e-900e-85f067e85545"/);
   assert.match(panelSetup, /target="_blank" rel="noopener noreferrer"/);
   assert.doesNotMatch(panelSetup, /eArenaSocialChatFrame|eArenaFrame/);
   assert.doesNotMatch(panelSetup, /if\s*\(chatUrlRow\)\s*\{/);
 });
-
 
 test("extracted Studio application script parses without syntax errors", async () => {
   const source = await readFile(new URL("studio-app.js", root), "utf8");
@@ -45,10 +45,8 @@ test("extracted Studio application script parses without syntax errors", async (
 
 test("Studio HTML references the extracted application script exactly once", async () => {
   const html = await readFile(new URL("index.html", root), "utf8");
-  const references = [...html.matchAll(/<script\\b[^>]*src=["']\\/studio-app\\.js["'][^>]*><\\/script\\s*>/gi)];
-  assert.equal(references.length, 1);
+  assert.equal(html.split('src="/studio-app.js"').length - 1, 1);
 });
-
 
 test("Studio styles are externalized in their original cascade positions", async () => {
   const html = await readFile(new URL("index.html", root), "utf8");
@@ -56,10 +54,10 @@ test("Studio styles are externalized in their original cascade positions", async
   const app = html.indexOf('src="/studio-app.js"');
   const overrides = html.indexOf('href="/studio-overrides.css"');
   assert.ok(base >= 0 && app > base && overrides > app, "base CSS, app script and final overrides must keep their order");
-  assert.equal((html.match(/href="\\/studio\\.css"/g) || []).length, 1);
-  assert.equal((html.match(/href="\\/studio-overrides\\.css"/g) || []).length, 1);
-  assert.equal((html.match(/src="\\/studio-app\\.js"/g) || []).length, 1);
-  assert.doesNotMatch(html, /<style\\b/i);
+  assert.equal(html.split('href="/studio.css"').length - 1, 1);
+  assert.equal(html.split('href="/studio-overrides.css"').length - 1, 1);
+  assert.equal(html.split('src="/studio-app.js"').length - 1, 1);
+  assert.doesNotMatch(html, /<style\b/i);
   const baseCss = await readFile(new URL("studio.css", root), "utf8");
   const overridesCss = await readFile(new URL("studio-overrides.css", root), "utf8");
   assert.ok(baseCss.length > 90000);
