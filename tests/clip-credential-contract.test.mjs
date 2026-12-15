@@ -82,3 +82,19 @@ test("Studio has a dedicated modular CLIPS workspace backed by authenticated pro
   assert.match(module, /global\.fetch\("\/api\/clip"/);
   assert.match(module, /Criar clip agora/);
 });
+
+test("CLIPS authorization uses a Twitch session popup and one-time Studio API credential", async () => {
+  const clips = await read("server.js");
+  const app = await read("public/studio-app.js");
+  const authorizePage = await read("public/studio-authorize.js");
+  assert.match(clips, /studioAuth\?: \{ origin: string; nonce: string \}/);
+  assert.match(clips, /studio-authorize\.html/);
+  assert.match(clips, /app\.post\("\/api\/studio\/authorize",requireLogin/);
+  assert.match(clips, /label='BOB LOST STUDIO'/);
+  assert.match(clips, /app\.post\("\/api\/studio\/management\/revoke",requireApiKey/);
+  assert.match(authorizePage, /BOB_LOST_CLIPS_INTEGRATION/);
+  assert.match(authorizePage, /event\.origin!==expectedOrigin/);
+  assert.match(app, /studio-authorize\.html/);
+  assert.match(app, /publicValue:"studio-oauth"/);
+  assert.match(app, /\/api\/clip\/management\/revoke/);
+});
