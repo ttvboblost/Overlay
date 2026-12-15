@@ -141,12 +141,13 @@ The CSS layer is now split into five standalone files that correspond to the fiv
 The first three load before the main application; the final two load after it, preserving the original cascade positions. The former consolidated `studio.css` and `studio-overrides.css` files were removed after the HTML references were switched.
 
 A first synchronous JavaScript core boundary was also introduced:
-- `public/studio-core.js` owns the safe localStorage read/write helpers.
+- `public/studio-core.js` owns safe localStorage read/write helpers, HTML escaping, HTTPS/image validation, animated-GIF detection and countdown formatting.
 - `public/index.html` loads it before `studio-app.js`.
 - The app obtains the helpers from the frozen `window.BobLostStudioCore` namespace, preserving classic-script startup order and avoiding a deferred ES-module timing change.
+- Each of the five new CSS files was compared with its corresponding original style block; all five matched exactly.
 - Tests exercise both normal storage and browsers where storage access throws.
 
-This is intentionally a small first extraction. The rest of the application remains inside its original closure until its shared state and event dependencies are mapped; no broad module split has been forced.
+This is intentionally a small first extraction. The rest of the application remains inside its original closure until its shared state and event dependencies are mapped; no broad module split has been forced. The expanded core helper tests and the five-file CSS ordering test passed in GitHub Actions on code checkpoint `4c69ff70e0bb427852398bae707a2ef25e00fe5f`.
 
 ## Safety status
 No production code was deployed. No database or user records were modified. No credentials were read out or changed. No authentication system was weakened. This audit records unresolved gaps rather than presenting them as completed functionality.
