@@ -3,7 +3,7 @@
   const mode = pathParts[0] === "audio" ? "audio" : pathParts[0] === "output" ? "output" : "studio";
   const key = pathParts[1] || "boblost-demo";
   // Shared helpers are provided by studio-core.js, loaded synchronously before this app.
-  const { safeStorageGet, safeStorageSet } = window.BobLostStudioCore || {};
+  const { safeStorageGet, safeStorageSet, esc, validHttps, validImageSource, isAnimatedGifSource, formatNativeCountdown } = window.BobLostStudioCore || {};
   let adminToken="";
   const studio = document.getElementById("studio");
   const output = document.getElementById("output");
@@ -251,9 +251,7 @@
   }
 
 
-  const esc = (value) => String(value).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-  const validHttps = (value) => { try { const u = new URL(value); return u.protocol === "https:"; } catch { return false; } };
-  const validImageSource = value => validHttps(value) || (typeof value === "string" && /^data:image\/(?:gif|png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(value) && value.length <= 700000);
+  // HTML escaping and source validation live in studio-core.js.
   let stateSaveTimer=null;const send = () => { if (!state) return; pendingSave = true; const c = document.getElementById("connection"); if (c) c.textContent = ws && ws.readyState === WebSocket.OPEN ? "Preparando salvamento…" : "Alterações aguardando conexão…"; clearTimeout(stateSaveTimer); stateSaveTimer=setTimeout(()=>{stateSaveTimer=null;if(ws&&ws.readyState===WebSocket.OPEN){try{ws.send(JSON.stringify({type:"update",state}));}catch(error){if(c)c.textContent="Falha ao enviar • aguardando reconexão";}}},150); }; const sendTimerState=()=>{if(!state)return;clearTimeout(stateSaveTimer);stateSaveTimer=null;if(!ws||ws.readyState!==WebSocket.OPEN){send();return;}pendingSave=true;const c=document.getElementById("connection");if(c)c.textContent="Salvando cronômetro…";try{ws.send(JSON.stringify({type:"update",state}));}catch(error){if(c)c.textContent="Falha ao salvar cronômetro • aguardando reconexão";send();}};
   const outputUrl = location.origin + "/output/" + key;
 
@@ -710,7 +708,6 @@
       console.warn("Transition audio output failed:",error);
     }
   }
-  function isAnimatedGifSource(url){return /^data:image\/gif(?:;|,)/i.test(url)||/\.gif(?:[?#]|$)/i.test(url);}
   function trimTransparentImage(img){
     if(!img||img.dataset.bobTrimmed==="1"||!img.naturalWidth||!img.naturalHeight)return;
     img.dataset.bobTrimmed="1";
@@ -767,7 +764,6 @@
       }
     }
   }
-  function formatNativeCountdown(seconds){const total=Math.max(0,Math.floor(Number(seconds)||0)),hours=Math.floor(total/3600),minutes=Math.floor((total%3600)/60),secs=total%60;return hours>0?String(hours).padStart(2,"0")+":"+String(minutes).padStart(2,"0")+":"+String(secs).padStart(2,"0"):String(minutes).padStart(2,"0")+":"+String(secs).padStart(2,"0");}
   function updateNativeCountdowns(){
     const now=Date.now();
     // A conclusão é gravada no estado da cena uma única vez; a camada permanece salva
