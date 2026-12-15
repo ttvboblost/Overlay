@@ -49,6 +49,7 @@ describe('contrato seguro da integração Studio', () => {
   it('mantém a entrega do token limitada ao popup autorizado e oferece cópia manual', async () => {
     const code = await source('../components/mod-center/connections.tsx');
     expect(code).toContain("studioTargetOrigin!==allowedStudioOrigin");
+    expect(code).toContain("https://bob-lost-studio-staging.onrender.com");
     expect(code).toContain("event.origin!==allowedStudioOrigin");
     expect(code).toContain("event.data?.type!=='BOB_LOST_STUDIO_INTEGRATION_ACK'");
     expect(code).toContain('setStudioOneTimeToken(result.token)');
