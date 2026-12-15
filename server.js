@@ -162,7 +162,7 @@ async function getModCenterCredential(user){
 }
 async function callModCenterApi(user,path,method="GET",body){
  const token=await getModCenterCredential(user);
- const response=await fetch(MOD_CENTER_API_BASE+path,{method,headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json","Accept":"application/json"},...(body===undefined?{}:{body:JSON.stringify(body)})});
+ const response=await fetch(MOD_CENTER_API_BASE+path,{method,headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json","Accept":"application/json"},signal:AbortSignal.timeout(15000),...(body===undefined?{}:{body:JSON.stringify(body)})});
  const data=await response.json().catch(()=>({error:"invalid_upstream_response"}));
  return {response,data};
 }
