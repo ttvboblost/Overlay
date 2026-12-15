@@ -14,8 +14,8 @@ Total staged source files: **236**. A recursive Git tree/blob-SHA comparison con
 
 ## Deliberate exclusions
 
-- `apps/mod-center/.env`: excluded. Environment-specific configuration must be supplied through deployment secrets/configuration, never copied into the consolidated source tree.
-- No build outputs, dependency installation folders, runtime databases, access tokens, or production secrets were imported.
+- `apps/mod-center/.env`: excluded from the staged source tree. I inspected the tracked file in the private source repository: it contains only the Supabase project URL/ID and a public publishable client key, not a server-side secret. These values are intentionally public client configuration, but the environment file itself remains excluded so deployments use their own configuration.
+- This inspection does not prove that every historical commit is secret-free. Before importing the complete MOD CENTER history, scan all historical blobs/commits for actual secrets and remediate any findings. The current `.env` alone does not justify rotating credentials.
 
 ## Runtime and deployment boundaries
 
