@@ -288,7 +288,7 @@ app.get("/api/mod-center/chat/poll",async(req,res)=>{
  const channelId=String(req.query.channelId||""),pageToken=String(req.query.pageToken||"");if(!/^[0-9a-f-]{36}$/i.test(channelId)||pageToken.length>4096)return res.status(400).json({error:"invalid_channel"});
  try{
   const {channel,account}=await nativeChannelContext(user,channelId);if(channel.platform!=="youtube")return res.status(400).json({error:"wrong_platform"});
-  const live=await nativeFetch("youtube",account.tokens,"liveBroadcasts",{method:"GET"});const active=(live.items||[]).find(item=>item.snippet?.channelId===channel.provider_id&&item.snippet?.liveChatId);
+  const live=await nativeFetch("youtube",account.tokens,"liveBroadcasts?part=id,snippet,status&broadcastStatus=active&broadcastType=all",{method:"GET"});const active=(live.items||[]).find(item=>item.snippet?.channelId===channel.provider_id&&item.snippet?.liveChatId);
   if(!active)return res.json({live:false,messages:[],nextPageToken:"",pollingIntervalMillis:15000});
   const params=new URLSearchParams({liveChatId:active.snippet.liveChatId,part:"snippet,authorDetails",maxResults:"200"});if(pageToken)params.set("pageToken",pageToken);
   const data=await nativeFetch("youtube",account.tokens,"liveChat/messages?"+params.toString());
