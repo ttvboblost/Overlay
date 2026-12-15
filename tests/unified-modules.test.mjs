@@ -2,10 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-const [html, modCenter, clips] = await Promise.all([
+const [html, modCenter, clips, server, management] = await Promise.all([
   readFile(new URL("../public/index.html", import.meta.url), "utf8"),
   readFile(new URL("../public/studio-mod-center.js", import.meta.url), "utf8"),
   readFile(new URL("../public/studio-clips.js", import.meta.url), "utf8"),
+  readFile(new URL("../server.js", import.meta.url), "utf8"),
+  readFile(new URL("../public/studio-mod-center-management.js", import.meta.url), "utf8"),
 ]);
 
 test("Studio shell loads MOD CENTER and CLIPS as local modules", () => {
@@ -30,4 +32,17 @@ test("CLIPS exposes its full workspace inside Studio and uses same-origin manage
   assert.match(clips, /request\("\/api\/clip\/management"/);
   assert.match(clips, /request\("\/api\/clips\/history"/);
   assert.match(clips, /BobLostStudioConnectClips/);
+});
+
+test("YouTube OAuth is handled by Studio with PKCE and encrypted account storage", () => {
+  assert.match(server, /app\.post\("\/api\/public\/oauth\/youtube\/start"/);
+  assert.match(server, /app\.get\("\/api\/public\/oauth\/youtube\/return"/);
+  assert.match(server, /code_challenge_method:"S256"/);
+  assert.match(server, /code_verifier:saved\.verifier/);
+  assert.match(server, /encryptConnectionSecret\(secret\)/);
+  assert.match(server, /kind:"youtube-oauth"/);
+  assert.match(server, /app\.get\("\/api\/youtube\/connection"/);
+  assert.match(management, /\/api\/public\/oauth\/youtube\/start/);
+  assert.match(management, /window\.open\("about:blank","bobLostYouTubeOAuth"/);
+  assert.doesNotMatch(management, /boblostchats\.lovable\.app/);
 });
