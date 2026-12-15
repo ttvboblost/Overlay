@@ -149,5 +149,14 @@ A first synchronous JavaScript core boundary was also introduced:
 
 This is intentionally a small first extraction. The rest of the application remains inside its original closure until its shared state and event dependencies are mapped; no broad module split has been forced. The expanded core helper tests, responsive landscape/portrait canvas geometry tests and five-file CSS ordering test passed in GitHub Actions on code checkpoint `c157c6ec6ca6998b9e30ac7d1508d37c400340c7`. The same run passed dependency audit, server syntax validation and Deno type-check.
 
+
+### Follow-up: CLIPS credential handling
+
+The Studio connection screen now accepts a per-account CLIPS API key in a password field. The server encrypts it using the existing AES-256-GCM connection-secret mechanism and stores it in the existing `studio_connections.secret_ciphertext` field. The clip proxy decrypts the value only on the server and sends it to the configured CLIPS endpoint; browser JavaScript never receives the key.
+
+For compatibility, a legacy `key=` query parameter in a saved CLIPS endpoint is masked in the connection response, extracted server-side, and migrated to the encrypted secret field when that connection is saved again. Connection list/save/reveal responses are marked `Cache-Control: no-store`. The standard endpoint continues to use the server-managed environment key when no per-account key is stored.
+
+Regression coverage was added in `tests/clip-credential-contract.test.mjs`. GitHub Actions passed the complete Studio workflow on code checkpoint `f8f87174385cf52abb9dd06c0a4a711edebd536c`, including `npm test`, dependency audit, server syntax and Deno Edge Function type-check. No database schema migration was needed.
+
 ## Safety status
 No production code was deployed. No database or user records were modified. No credentials were read out or changed. No authentication system was weakened. This audit records unresolved gaps rather than presenting them as completed functionality.
