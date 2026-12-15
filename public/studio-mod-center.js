@@ -79,7 +79,7 @@
     async function loadHistory() {
       const channels = state.channels.slice();
       const results = await Promise.allSettled(channels.map(async channel => {
-        const data = await api("/api/mod-center/chat/messages?"+new URLSearchParams({channelId:channel.id,limit:"100"}));
+        const data = await api("/api/mod-center/chat/messages?"+new URLSearchParams({channelId:channel.id,limit:"500"}));
         return (data.messages || []).map(message => ({...message,studio_channel_id:channel.id}));
       }));
       const successful = results.filter(result=>result.status==="fulfilled").flatMap(result=>result.value);
