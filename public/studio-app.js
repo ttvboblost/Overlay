@@ -1114,7 +1114,9 @@
      });
      window.addEventListener("message",async event=>{
        if(event.origin!=="https://boblostchats.lovable.app"||!pendingModCenterNonce||event.source!==pendingModCenterPopup)return;
-       const data=event.data;if(!data||data.type!=="BOB_LOST_STUDIO_INTEGRATION"||data.nonce!==pendingModCenterNonce)return;
+       const data=event.data;if(!data||data.nonce!==pendingModCenterNonce)return;
+       if(data.type==="BOB_LOST_STUDIO_INTEGRATION_REJECTED"){pendingModCenterNonce="";pendingModCenterPopup=null;modCenterConnectionStatus.textContent="Autorização recusada. Nenhuma conexão foi alterada.";return;}
+       if(data.type!=="BOB_LOST_STUDIO_INTEGRATION")return;
        const required=["channels:read","channels:manage","chat:read","chat:send","chat:moderate","live:read","workspace:read","preferences:manage","profile:manage","credentials:read"];
        if(typeof data.token!=="string"||!/^bls_studio_(?:v2_)?[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}$/.test(data.token)||!Array.isArray(data.scopes)||!required.every(scope=>data.scopes.includes(scope))){modCenterConnectionStatus.textContent="A autorização recebida não é válida.";pendingModCenterNonce="";return;}
        const nonce=pendingModCenterNonce;pendingModCenterNonce="";pendingModCenterPopup=null;
