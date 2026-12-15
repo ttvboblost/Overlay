@@ -14,37 +14,35 @@ Total staged source files: **236**. A recursive Git tree/blob-SHA comparison con
 
 ## Deliberate exclusions
 
-- `apps/mod-center/.env`: excluded from the staged source tree. I inspected the tracked file in the private source repository: it contains only the Supabase project URL/ID and a public publishable client key, not a server-side secret. These values are intentionally public client configuration, but the environment file itself remains excluded so deployments use their own configuration.
-- This inspection does not prove that every historical commit is secret-free. Before importing the complete MOD CENTER history, scan all historical blobs/commits for actual secrets and remediate any findings. The current `.env` alone does not justify rotating credentials.
+- `apps/mod-center/.env`: excluded from the staged source tree. Its current contents were inspected in the private source repository: only Supabase project URL/ID and a public publishable client key, not a server-side secret. The file remains excluded so deployments use their own configuration.
+- The current-file inspection does not prove that every historical commit is secret-free. A full historical scan remains required before any optional history import.
 
 ## Runtime and deployment boundaries
 
-- The original Studio root files remain in place so the existing Render root/build/start contract is not silently changed by this staging branch.
-- `apps/studio/` is a snapshot of the Studio source at the recorded source ref.
-- MOD CENTER and CLIPS retain their own package manifests, lock/config files, environment requirements, and runtime entry points in their new directories.
-- No root workspace manager or dependency hoisting is enabled yet. Studio uses npm/Node, MOD CENTER uses its own Bun/Vite/TanStack toolchain, and CLIPS uses npm/TypeScript/Express.
-- A single repository does not mean a single process, database, authentication provider, secret store, or deployment. Those boundaries remain separate.
+- Original Studio root files remain in place so the existing Render root/build/start contract is not silently changed.
+- `apps/studio/` is a source snapshot at the recorded Studio ref.
+- MOD CENTER and CLIPS retain their own package manifests, lock/config files, environment requirements and runtime entry points in their new directories.
+- No root workspace manager or dependency hoisting is enabled. Studio uses npm/Node, MOD CENTER uses Bun/Vite/TanStack, and CLIPS uses npm/TypeScript/Express.
+- One repository does not mean one process, database, authentication provider, secret store or deployment.
 
 ## CI validation
 
-Workflow `.github/workflows/monorepo-modules.yml` validates four independent jobs:
-- Studio root runtime: dependency installation, test suite and server syntax check passed.
-- Imported Studio module: independent dependency installation, test suite, server syntax and environment-file exclusion across all three imported modules passed.
-- MOD CENTER: frozen Bun install, Vitest suite and production build passed.
-- CLIPS API: dependency installation, TypeScript compilation and frontend JavaScript syntax check passed.
+Workflow `.github/workflows/monorepo-modules.yml` validates four independent jobs: Studio root, imported Studio, MOD CENTER and CLIPS API. Latest four-job run for commit `6bf223959d84a75fa2f1421682a0bcd10434d7a7`: **success**, all four jobs passed.
 
-Latest pull-request run: `49591987931` — **success**, all four jobs passed. The CI scans all three imported module directories and found no `.env` or non-template environment files.
+## History and continuity
 
-## History preservation status
+The staged snapshots do not import MOD CENTER and CLIPS Git commit ancestry. The owner has confirmed that full Git history is optional; continuity of existing user accounts and product data is mandatory. The three original repositories remain intact as reference and rollback sources.
 
-The staged directories preserve the source file contents from the recorded refs, but this API-based snapshot does **not** import the original Git commit graphs. An attempt to attach the source repository commit SHAs as additional parents was rejected by GitHub because those commit objects are not present in the destination repository. The original repositories remain the authoritative history and rollback sources. Before declaring consolidation complete, perform a Git-native history-preserving subtree import (or equivalent) from all three repositories and verify the resulting commit ancestry. Do not delete, archive, or overwrite the source repositories.
+Do not confuse Git history with product history. Existing users, clips, bot API keys, Twitch tokens, sessions, Studio rooms, scene state, MOD CENTER channels, chat messages, events, preferences, OAuth connections and ownership must remain associated with the same underlying accounts. Their source databases must not be replaced or reset as part of this source consolidation.
+
+See `docs/ACCOUNT-CONTINUITY-AUDIT.md` for the identity models and safe continuity rules. This audit is code/schema-level only; live database row counts and authenticated continuity tests remain pending.
 
 ## Validation still required
 
-1. Import the original commit graphs with Git-native tooling and verify ancestry.
-2. Complete deeper runtime smoke tests for each service from its intended working directory.
-3. Verify Render/Lovable deployment roots and environment configuration independently; do not change production services during this branch.
+1. Runtime smoke tests for each module from its staged directory.
+2. Verify Render/Lovable deployment roots and environment configuration independently; do not change production services during this branch.
+3. Compare production account/data ownership and sample records before any future data movement.
 4. Perform Android Chrome pairing/chat/moderation tests and Streamlabs Mobile output acceptance.
 5. Run authenticated CLIPS/Twitch and bot endpoint acceptance tests.
-6. Complete the planned Studio visual redesign before the final user-facing release.
-7. Obtain explicit approval before merge, production deploy, service cutover, database migration, or credential rotation.
+6. Complete the planned Studio visual redesign.
+7. Obtain explicit approval before merge, production deploy, service cutover, database migration or credential rotation.
