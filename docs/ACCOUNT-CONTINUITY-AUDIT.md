@@ -85,3 +85,10 @@ O repositório confirma o uso de Supabase Auth e tabelas com escopo por UUID, ma
 - CLIPS: instância PostgreSQL visível não corresponde, até prova em contrário, ao banco com dados usados pelo serviço; identificar a fonte real é gate obrigatório.
 - MOD CENTER: banco de produção não está visível na conexão Supabase atual; precisa ser auditado pela integração/projeto Lovable correspondente.
 - Nenhuma migração, escrita em banco, troca de segredo, alteração OAuth ou deploy foi executado.
+
+
+## Política de acesso público com autenticação — decisão do proprietário
+
+O produto é aberto para cadastro público, mas o painel não é anônimo. Qualquer pessoa pode iniciar o acesso com Google; no primeiro login, uma conta individual é provisionada automaticamente após validação do ID token, audiência, emissor, e-mail verificado e identificador Google estável. Novos usuários recebem o papel `user` e uma sala privada própria. A conta proprietária existente mantém seu papel e seus vínculos. Contas desativadas continuam bloqueadas e o vínculo de um Google subject existente não pode ser substituído por outro.
+
+A autenticação protege o painel, as APIs e os dados de cada usuário. Somente a projeção pública de saída de cada sala continua sem login para o OBS/Streamlabs. O acesso público ao cadastro não concede acesso a salas, conexões, assets ou credenciais de terceiros.
