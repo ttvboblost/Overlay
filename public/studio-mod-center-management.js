@@ -136,6 +136,7 @@
   function renderWorkspace(){renderEvents();renderModeration();renderSettings();renderConnections();renderAbout();}
   async function loadWorkspaceData(){try{data=await api("/api/mod-center/workspace");credentials=null;if(data.isAdmin){try{credentials=await api("/api/mod-center/credentials");}catch(error){credentials={error:error.message};}}renderWorkspace();return data;}catch(error){data=null;credentials=null;Object.keys(titles).forEach(function(id){const host=panel(id);if(host){host.replaceChildren();message(host,error.message);}});return null;}}
   async function loadManagement(){const results=await Promise.allSettled([reloadChannels(),loadWorkspaceData()]);return results.every(function(result){return result.status==="fulfilled";})&&Boolean(data);}
+  const topRefresh=shell.querySelector("#modCenterRefreshTop");if(topRefresh)topRefresh.addEventListener("click",function(){void loadWorkspaceData();});
   const baseMount=workspace.mountChat;
   workspace.mountChat=function(chatPane,options={}){
    const mount=baseMount(chatPane,options),list=mount&&mount.querySelector("[data-mod-chat-list]");
