@@ -44,7 +44,7 @@ test("Studio implements native channels, channel management, unified chat and mo
     '/api/mod-center/chat/delete',
     '/api/mod-center/live'
   ]) assert.ok(server.includes(route), "missing native route "+route);
-  assert.match(server, /moderator\/manage:chat_messages/);
+  assert.match(server, /moderator:manage:chat_messages/);
   assert.match(center, /CHAT UNIFICADO/);
   assert.match(center, /connectTwitch\(state\.channels\.filter\(channel=>channel\.platform==="twitch"\)\)/);
   assert.match(center, /pollYouTube\(channel\)/);
@@ -62,7 +62,7 @@ test("Unified chat and the Deck + Chat read-only surface remain inside Studio", 
   assert.match(app, /modCenterWorkspace\.mountChat\(mainChatPane,\{readOnly:true\}\)/);
   assert.match(app, /saveDeckChatChannels/);
   assert.match(center, /mountChat\(chatPane, options=\{\}\)/);
-  assert.match(center, /data-read-only/);
+  assert.match(center, /dataset\.readOnly/);
   assert.match(html, /chatDeckView/);
   assert.match(html, /studio-mod-center-management\.js/);
 });
