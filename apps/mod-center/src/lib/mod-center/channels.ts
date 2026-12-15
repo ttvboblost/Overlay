@@ -1,5 +1,5 @@
 export type Platform = 'twitch' | 'youtube';
-export type ChannelInput = { platform: Platform; kind: 'login' | 'id' | 'handle' | 'video'; value: string };
+export type ChannelInput = { platform: Platform; kind: 'login' | 'id' | 'handle' | 'video' | 'query'; value: string };
 export function parseChannelInput(input: string, fallback: Platform): ChannelInput {
  const raw = input.trim();
  if (!raw) throw new Error('Informe um canal.');
