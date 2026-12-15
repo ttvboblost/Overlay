@@ -75,7 +75,7 @@ export async function createStudioIntegrationToken(userId: string, label = 'BOB 
     id: data.id,
     label: label.trim().slice(0, 80) || 'BOB LOST STUDIO',
     token_prefix: token.slice(0, 24),
-    scopes: [...scopes],
+    scopes: token.startsWith('bls_studio_v2_') ? [...scopes] : [...legacyScopes],
     created_at: data.created_at,
     last_used_at: null,
     expires_at: new Date(Date.parse(data.created_at) + tokenLifetimeMs).toISOString(),
@@ -167,7 +167,7 @@ export async function verifyStudioIntegrationToken(request: Request, requiredSco
   let stored = '';
   try { stored = await decryptConnectionKey(data.connection_key_ciphertext); } catch { throw new Error('Acesso não autorizado.'); }
   if (!await tokenMatches(stored, token)) throw new Error('Acesso não autorizado.');
-  const legacyScopes = ['channels:read', 'chat:read', 'chat:send', 'chat:moderate', 'live:read'];
+  const legacyScopes = ['channels:read', 'chat:read', 'chat:send', 'chat:moderate', 'live:read'] as const;
   const permittedScopes = token.startsWith('bls_studio_v2_') ? scopes : legacyScopes;
   if (!permittedScopes.includes(requiredScope as never)) throw new Error('Escopo adicional necessário. Reautorize o BOB LOST STUDIO em Conexões do MOD CENTER.');
   if (Date.now() - Date.parse(data.updated_at) > 60_000) {
