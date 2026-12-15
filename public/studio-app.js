@@ -1013,8 +1013,6 @@
 
     if(mainChatPane){
       mainChatPane.classList.add("studio-main-chat-pane");
-      const chatUrlRow=mainChatPane.querySelector(".chatdeck-url");
-      if(chatUrlRow)chatUrlRow.hidden=true;
       const chatHeading=mainChatPane.querySelector("h2");
       if(chatHeading)chatHeading.textContent="CHAT UNIFICADO • MOD CENTER";
       modCenterWorkspace.mountChat(mainChatPane,{readOnly:true});
@@ -1098,8 +1096,6 @@
     pages.scenes.appendChild(scenePanel);pages.scenes.appendChild(deckPanel);pages.scenes.appendChild(previewCardPanel);pages.scenes.appendChild(addLayerPanel);
     pages.overlays.append(nativeCameraPanel,libraryPanel,layersPanel);
     const audioControl=document.querySelector("#chatDeckView .audio-control");
-    const chatConfigRow=document.getElementById("streamlabsChatUrl")?.closest(".chatdeck-url")||null;
-    const chatConfigStatus=document.getElementById("chatDeckStatus");
     if(audioControl){audioControl.removeAttribute("hidden");audioControl.style.setProperty("display","flex","important");audioControl.style.setProperty("visibility","visible","important");studioMixerPane.appendChild(audioControl);const startButton=audioControl.querySelector("#micStart"),refreshButton=audioControl.querySelector("#refreshMicDevices"),muteButton=audioControl.querySelector("#micMute"),stopButton=audioControl.querySelector("#micStop");[startButton,refreshButton,muteButton,stopButton].forEach(button=>{if(button)button.onclick=null;});if(startButton)startButton.addEventListener("click",async()=>{startButton.disabled=true;try{await startStudioMicrophone();}finally{if(!micStream?.active)startButton.disabled=false;}});
     if(refreshButton)refreshButton.addEventListener("click",()=>refreshMicrophoneDevices(true));
     if(muteButton)muteButton.addEventListener("click",toggleStudioMute);
@@ -1112,8 +1108,7 @@
     // A conexão do chat permanece no painel Deck + Chat, acima do iframe, para configurar e reconectar sem sair da tela.
     // chatDeckView permanece como filho direto de #studio para permitir isolamento total em tela cheia.
     const linkIntro=document.createElement("p");linkIntro.className="small";linkIntro.textContent="Use o link geral como fonte visual no Streamlabs e o link exclusivo de áudio como uma fonte separada. O áudio não está embutido na saída visual.";pages.links.appendChild(linkIntro);
-    // O endereço do chat fica editável na aba Conexões; o mesmo iframe continua sendo exibido na aba Chat.
-    if(chatConfigRow){chatConfigRow.hidden=false;chatConfigRow.style.setProperty("display","grid","important");pages.links.appendChild(chatConfigRow);const chatLinkTitle=document.createElement("h3");chatLinkTitle.textContent="LINK DO CHAT AO VIVO • STREAMLABS";chatLinkTitle.style.cssText="font-size:13px;margin:14px 0 6px;color:#dce8f7";pages.links.appendChild(chatLinkTitle);const chatLinkHelp=document.createElement("p");chatLinkHelp.className="small";chatLinkHelp.textContent="Cole o endereço oficial do widget e toque em ABRIR. O chat será atualizado no painel Chat.";pages.links.appendChild(chatLinkHelp);}
+    // O chat é integrado diretamente pelo MOD CENTER; não há URL externa de chat nas Conexões.
     const settingsPanel=document.createElement("section");settingsPanel.className="panel";settingsPanel.innerHTML='<h2>Estado do estúdio</h2><p class="small">A conexão e a sincronização aparecem no indicador do cabeçalho. As cenas, camadas e configurações desta sala são sincronizadas com o servidor.</p><div class="field"><label>ESTADO DA CONEXÃO</label><div id="dashboardConnection" class="url">Aguardando conexão…</div></div><div class="field"><label>API BOB LOST CLIPS</label><div id="clipApiStatus" class="url">Verificando integração…</div><p class="small">A URL configurada em Conexões será usada ao criar um clipe; sem URL, o Bob Lost Clips padrão será utilizado.</p></div><div class="field"><label>IDENTIFICADOR DA SALA</label><div class="url" id="dashboardRoomKey"></div></div>';pages.settings.appendChild(settingsPanel);
     fetch("/api/clip/status",{cache:"no-store",credentials:"same-origin"}).then(response=>response.json()).then(data=>{const target=document.getElementById("clipApiStatus");if(target)target.textContent=data.configured?(data.source==="custom"?"Configurada • URL personalizada":"Configurada • Bob Lost Clips padrão"):"Pendente • verifique a configuração do serviço padrão";}).catch(()=>{const target=document.getElementById("clipApiStatus");if(target)target.textContent="Não foi possível verificar a integração.";});
     document.getElementById("dashboardRoomKey").textContent=key;
