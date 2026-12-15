@@ -20,10 +20,13 @@ jobs:
           node-version: 22
       - name: Install Studio dependencies
         run: npm install --ignore-scripts
+      - name: Check Studio and MOD CENTER browser script syntax
+        run: |
+          node --check server.js
+          node --check public/studio-mod-center.js
+          node --check public/studio-mod-center-management.js
       - name: Test Studio root runtime
         run: npm test
-      - name: Check Studio server syntax
-        run: node --check server.js
 
   studio-staged:
     name: Studio imported module
