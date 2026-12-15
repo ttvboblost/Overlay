@@ -55,13 +55,13 @@ The earlier three-module CI run passed. The imported Studio job was added after 
 
 ## Git history limitation
 
-The current snapshot preserves source contents but not the source repositories' original commit graphs. GitHub rejected external source commits as additional parents because those commit objects are not present in the destination repository. The original repositories remain intact. A Git-native subtree/history import is still required before the monorepo can be called history-preserving or complete.
+The current snapshot preserves source contents but not the source repositories' original commit graphs. GitHub rejected external source commits as additional parents because those commit objects are not present in the destination repository. The original repositories remain intact. The MOD CENTER source checkpoint contains a tracked `.env`; a direct history import would reintroduce that file and potentially historical credentials. History import is blocked until scrubbing and credential rotation are complete. A Git-native subtree/history import is still required before the monorepo can be called history-preserving or complete.
 
 ## Next technical gates
 
 1. Confirm all four CI jobs pass, including the independently staged Studio copy.
 2. Compare every staged file path/content against each recorded source checkpoint.
-3. Import the original commit graphs with Git-native tooling and verify ancestry.
+3. Import CLIPS history with Git-native tooling. For MOD CENTER, first scrub `.env` and any secrets from every historical commit and rotate exposed credentials; a direct subtree import is prohibited because the source checkpoint tracks `.env`. Studio's original Git history already exists in this `Overlay` repository.
 4. Test each module's runtime from the new directory paths, including Lovable/Supabase config and Render service roots.
 5. Complete Android Chrome pairing, real Twitch/YouTube chat/moderation and Streamlabs Mobile output tests.
 6. Complete CLIPS authenticated integration tests and verify bot endpoint compatibility.
