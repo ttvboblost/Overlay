@@ -1001,9 +1001,10 @@
     workspaceTopbar.innerHTML='<div class="workspace-brand"><span class="workspace-crown">♛</span><span>BOB LOST <b>STUDIO</b></span></div>';
     const studioPreviewPane=document.createElement("section");studioPreviewPane.className="chatdeck-pane studio-preview-pane";studioPreviewPane.innerHTML="<h2>PRÉVIA DE VÍDEO</h2>";studioPreviewPane.appendChild(studioPreviewCard);
     const studioMixerPane=document.createElement("section");studioMixerPane.id="studioMixerPane";studioMixerPane.className="chatdeck-pane studio-mixer-pane";studioMixerPane.innerHTML="<h2>MIXER DE ÁUDIO</h2>";
+    const studioMonitorColumn=document.createElement("div");studioMonitorColumn.id="studioMonitorColumn";studioMonitorColumn.className="studio-monitor-column";studioMonitorColumn.append(studioPreviewPane,studioMixerPane);
 
     if(deckChatControlPane)deckChatControlPane.querySelector("h2").textContent="STREAM DECK";
-    chatDeckView.prepend(workspaceTopbar);chatDeckView.append(studioPreviewPane,studioMixerPane);
+    chatDeckView.prepend(workspaceTopbar);chatDeckView.append(studioMonitorColumn);
     // Mantém os comandos do microfone ligados diretamente aos botões após mover o Mixer de lugar.
     const micStartButton=document.getElementById("micStart"),micRefreshButton=document.getElementById("refreshMicDevices"),micMuteButton=document.getElementById("micMute");
     if(micStartButton){micStartButton.onclick=null;}
@@ -1014,6 +1015,10 @@
       mainChatPane.classList.add("studio-main-chat-pane");
       const chatUrlRow=mainChatPane.querySelector(".chatdeck-url");
       if(chatUrlRow)chatUrlRow.hidden=true;
+      const legacyFrame=mainChatPane.querySelector("#streamlabsChatFrame");
+      if(legacyFrame){legacyFrame.src="about:blank";legacyFrame.remove();}
+      const chatHeading=mainChatPane.querySelector("h2");
+      if(chatHeading)chatHeading.textContent="CHAT UNIFICADO • MOD CENTER";
       modCenterWorkspace.mountChat(mainChatPane);
       modCenterWorkspace.mountChat(modCenterWorkspace.chatHost);
     }
