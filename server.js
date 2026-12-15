@@ -191,6 +191,7 @@ app.get("/api/public/oauth/youtube/return",async(req,res)=>{
  }
 });
 
+app.get("/api/youtube/connection",async(req,res)=>{res.set("Cache-Control","no-store");const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});try{const data=await callSyncFunction({action:"list-connections"},user.sid);const item=(data.connections||[]).find(connection=>connection.kind==="youtube-oauth");return res.json({connected:Boolean(item?.secret_ciphertext),channelId:item?.public_value||"",channelName:item?.notes||""});}catch(error){return res.status(502).json({error:"youtube_connection_unavailable"});}});
 app.get("/api/auth/me",async(req,res)=>{
  res.set("Cache-Control","no-store");
  const user=readStudioSession(req);
