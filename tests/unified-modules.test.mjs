@@ -2,12 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-const [html, modCenter, clips, server, management] = await Promise.all([
+const [html, modCenter, clips, server, management, studioApp, clipsServer] = await Promise.all([
   readFile(new URL("../public/index.html", import.meta.url), "utf8"),
   readFile(new URL("../public/studio-mod-center.js", import.meta.url), "utf8"),
   readFile(new URL("../public/studio-clips.js", import.meta.url), "utf8"),
   readFile(new URL("../server.js", import.meta.url), "utf8"),
-  readFile(new URL("../public/studio-mod-center-management.js", import.meta.url), "utf8"),
+  readFile(new URL("../public/studio-mod-center-management.js", import.meta.url), "utf8"),\n  readFile(new URL("../public/studio-app.js", import.meta.url), "utf8"),\n  readFile(new URL("../services/clips-api/src/index.ts", import.meta.url), "utf8"),
 ]);
 
 test("Studio shell loads MOD CENTER and CLIPS as local modules", () => {
@@ -39,6 +39,16 @@ test("Studio authorizes Twitch and YouTube directly without opening a second app
   assert.match(management, /location\.href="\/auth\/platform\/youtube"/);
   assert.match(server, /app\.get\("\/auth\/platform\/:platform"/);
   assert.doesNotMatch(management, /boblostchats\.lovable\.app/);
+});
+
+test("CLIPS authorization returns directly to Studio without opening the Clips app", () => {
+  assert.match(studioApp, /location\.href="\/auth\/clips"/);
+  assert.match(server, /app\.get\("\/auth\/clips"/);
+  assert.match(server, /app\.get\("\/auth\/clips\/callback"/);
+  assert.match(server, /api\/studio\/exchange/);
+  assert.match(clipsServer, /studioAuthTickets/);
+  assert.match(clipsServer, /app\.post\("\/api\/studio\/exchange"/);
+  assert.doesNotMatch(studioApp, /window\.open\([^\n]*bob-lost-clip\.onrender\.com/);
 });
 
 test("MOD CENTER refresh reports failures and refreshes its management workspace", () => {
