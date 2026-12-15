@@ -284,12 +284,13 @@ app.post("/api/clip",async(req,res)=>{
  if(clipInFlight.has(accountKey))return res.status(429).json({ok:false,error:"clip_in_progress",message:"Já existe uma solicitação de clipe em andamento."});
  clipRate.set(accountKey,now);clipInFlight.add(accountKey);
  try{
+  const clipName=typeof req.body?.name==="string"?req.body.name.trim().slice(0,100):"";
   const credential=await getClipApiCredential(user);
   if(!credential.custom&&!credential.key)return res.status(503).json({ok:false,error:"clip_api_not_configured",message:"O serviço padrão de clips está indisponível no momento."});
   const url=safeClipEndpoint(credential.endpoint);
   const standardHost=new URL(CLIP_API_BASE).hostname;
   if(credential.key&&url.hostname===standardHost){
-   const {response:clipResponse,data:clipData}=await requestClipsApi(user,"/api/clips",{method:"POST",body:{hasDelay:false}});
+   const {response:clipResponse,data:clipData}=await requestClipsApi(user,"/api/clips",{method:"POST",body:{hasDelay:false,...(clipName?{name:clipName}:{})}});
    const clipId=String(clipData?.clip?.id||"");
    const ok=clipResponse.status===202&&/^[A-Za-z0-9_-]{1,128}$/.test(clipId);
    return res.status(ok?200:502).json({ok,clipId:ok?clipId:null,clipUrl:ok?"https://clips.twitch.tv/"+clipId:null,message:clipData?.message||"A API não confirmou a criação do clip."});
