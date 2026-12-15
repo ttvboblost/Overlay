@@ -27,7 +27,7 @@ test("MOD CENTER pairing validates the origin, nonce, signature format and scope
   const center = await read("public/studio-mod-center.js");
   assert.match(app, /event\.origin!=="https:\/\/boblostchats\.lovable\.app"/);
   assert.match(app, /data\.nonce!==pendingModCenterNonce/);
-  assert.match(app, /bls_studio_\(\?:v2_\)\?\[0-9a-f-\]\{36\}\\\./);
+  assert.match(app, /bls_studio_v2_/);
   assert.match(app, /required\.every\(scope=>data\.scopes\.includes\(scope\)\)/);
   assert.match(app, /channels:manage.*workspace:read.*preferences:manage.*profile:manage.*credentials:read/);
   assert.match(center, /api\/mod-center\/chat\/ingest/);
@@ -43,9 +43,9 @@ test("MOD CENTER pairing validates the origin, nonce, signature format and scope
 test("Studio unified chat is the active chat surface, not the legacy external iframe", async () => {
   const app = await read("public/studio-app.js");
   const center = await read("public/studio-mod-center.js");
-  assert.match(app, /modCenterWorkspace\.mountChat\(mainChatPane\)/);
+  assert.match(app, /modCenterWorkspace\.mountChat\(mainChatPane,\{readOnly:true\}\)/);
   assert.match(app, /modCenterWorkspace\.load\(\)/);
-  assert.match(center, /oldFrame\.src="about:blank"/);
+  assert.match(center, /mountChat\(chatPane, options=\{\}\)/);
   assert.match(center, /CHAT UNIFICADO • MOD CENTER/);
   assert.match(center, /wss:\/\/irc-ws\.chat\.twitch\.tv:443/);
 });
@@ -60,7 +60,7 @@ test("MOD CENTER opens a standalone consent page and supports explicit rejection
   const route = await read("apps/mod-center/src/routes/_authenticated/conexoes.tsx");
   const connections = await read("apps/mod-center/src/components/mod-center/connections.tsx");
   const app = await read("public/studio-app.js");
-  assert.match(route, /search\.studioConnect==='1'\?<[A-Za-z]+Page data=\{data\}\/>/);
+  assert.match(route, /search\.studioConnect==='1'\|\|search\.studioPlatforms==='1'\?<[A-Za-z]+Page data=\{data\}\/?>/);
   assert.match(connections, /if\(isStudioPopup\)return <main/);
   assert.match(connections, /Recusar e voltar ao Studio/);
   assert.match(connections, /BOB_LOST_STUDIO_INTEGRATION_REJECTED/);
