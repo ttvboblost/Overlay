@@ -87,7 +87,6 @@ test("Studio has a dedicated modular CLIPS workspace backed by authenticated pro
 test("CLIPS authorization uses a Twitch session popup and one-time Studio API credential", async () => {
   const clips = await read("server.js");
   const app = await read("public/studio-app.js");
-  const authorizePage = await read("public/studio-authorize.js");
   assert.match(clips, /studioAuth\?: \{ origin: string; nonce: string \}/);
   assert.match(clips, /studio-authorize\.html/);
   assert.match(clips, /app\.post\("\/api\/studio\/authorize",requireLogin/);
