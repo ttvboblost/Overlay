@@ -221,7 +221,7 @@ async function getClipApiCredential(user){
  if(!key&&legacyKey)key=legacyKey;
  endpointUrl.searchParams.delete("key");
  if(!key&&!custom)key=process.env.BOB_LOST_CLIPS_API_KEY||"";
- return {key,endpoint:endpointUrl.toString(),source:custom?"custom":"default",custom};
+ return {key,endpoint:endpointUrl.toString(),source:custom?"custom":"default",custom,connection};
 }
 function safeClipEndpoint(value){
  const url=new URL(value||CLIP_API_BASE);
