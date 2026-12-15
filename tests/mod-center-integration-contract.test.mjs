@@ -32,6 +32,10 @@ test("MOD CENTER pairing validates the origin, nonce, signature format and scope
   assert.match(center, /api\/mod-center\/chat\/poll/);
   assert.match(center, /api\/mod-center\/chat\/send/);
   assert.match(center, /api\/mod-center\/chat\/delete/);
+  assert.match(center, /Twitch \+ YouTube/);
+  assert.match(center, /target\.value==="both"/);
+  assert.match(center, /connectTwitch\(state\.channels\.filter\(channel=>channel\.platform==="twitch"\)\)/);
+  assert.match(center, /pollYouTube\(channel\)/);
 });
 
 test("Studio unified chat is the active chat surface, not the legacy external iframe", async () => {
