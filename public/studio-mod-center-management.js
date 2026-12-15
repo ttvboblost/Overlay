@@ -123,9 +123,9 @@
   async function loadWorkspaceData(){try{data=await api("/api/mod-center/workspace");credentials=null;if(data.isAdmin){try{credentials=await api("/api/mod-center/credentials");}catch(error){credentials={error:error.message};}}renderWorkspace();return data;}catch(error){Object.keys(titles).forEach(function(id){const host=panel(id);if(host){host.replaceChildren();message(host,error.message);}});return null;}}
   async function loadManagement(){await Promise.allSettled([reloadChannels(),loadWorkspaceData()]);return Boolean(data);}
   const baseMount=workspace.mountChat;
-  workspace.mountChat=function(chatPane){
-   const mount=baseMount(chatPane),list=mount&&mount.querySelector("[data-mod-chat-list]");
-   if(!mount||!list||mount.dataset.modEnhancements==="ready")return mount;
+  workspace.mountChat=function(chatPane,options={}){
+   const mount=baseMount(chatPane,options),list=mount&&mount.querySelector("[data-mod-chat-list]");
+   if(!mount||!list||options.readOnly||mount.dataset.modEnhancements==="ready")return mount;
    mount.dataset.modEnhancements="ready";
    const toolbar=document.createElement("div");toolbar.style.cssText="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px;align-items:center";
    const search=document.createElement("input");search.type="search";search.placeholder="Buscar mensagens…";search.setAttribute("aria-label","Buscar mensagens do MOD CENTER");search.style.minWidth="0";

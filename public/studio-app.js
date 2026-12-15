@@ -1013,13 +1013,9 @@
 
     if(mainChatPane){
       mainChatPane.classList.add("studio-main-chat-pane");
-      const chatUrlRow=mainChatPane.querySelector(".chatdeck-url");
-      if(chatUrlRow)chatUrlRow.hidden=true;
-      const legacyFrame=mainChatPane.querySelector("#streamlabsChatFrame");
-      if(legacyFrame){legacyFrame.src="about:blank";legacyFrame.remove();}
       const chatHeading=mainChatPane.querySelector("h2");
       if(chatHeading)chatHeading.textContent="CHAT UNIFICADO • MOD CENTER";
-      modCenterWorkspace.mountChat(mainChatPane);
+      modCenterWorkspace.mountChat(mainChatPane,{readOnly:true});
       modCenterWorkspace.mountChat(modCenterWorkspace.chatHost);
     }
     const audioSummary=document.createElement("section");
@@ -1100,8 +1096,6 @@
     pages.scenes.appendChild(scenePanel);pages.scenes.appendChild(deckPanel);pages.scenes.appendChild(previewCardPanel);pages.scenes.appendChild(addLayerPanel);
     pages.overlays.append(nativeCameraPanel,libraryPanel,layersPanel);
     const audioControl=document.querySelector("#chatDeckView .audio-control");
-    const chatConfigRow=document.getElementById("streamlabsChatUrl")?.closest(".chatdeck-url")||null;
-    const chatConfigStatus=document.getElementById("chatDeckStatus");
     if(audioControl){audioControl.removeAttribute("hidden");audioControl.style.setProperty("display","flex","important");audioControl.style.setProperty("visibility","visible","important");studioMixerPane.appendChild(audioControl);const startButton=audioControl.querySelector("#micStart"),refreshButton=audioControl.querySelector("#refreshMicDevices"),muteButton=audioControl.querySelector("#micMute"),stopButton=audioControl.querySelector("#micStop");[startButton,refreshButton,muteButton,stopButton].forEach(button=>{if(button)button.onclick=null;});if(startButton)startButton.addEventListener("click",async()=>{startButton.disabled=true;try{await startStudioMicrophone();}finally{if(!micStream?.active)startButton.disabled=false;}});
     if(refreshButton)refreshButton.addEventListener("click",()=>refreshMicrophoneDevices(true));
     if(muteButton)muteButton.addEventListener("click",toggleStudioMute);
@@ -1114,8 +1108,7 @@
     // A conexão do chat permanece no painel Deck + Chat, acima do iframe, para configurar e reconectar sem sair da tela.
     // chatDeckView permanece como filho direto de #studio para permitir isolamento total em tela cheia.
     const linkIntro=document.createElement("p");linkIntro.className="small";linkIntro.textContent="Use o link geral como fonte visual no Streamlabs e o link exclusivo de áudio como uma fonte separada. O áudio não está embutido na saída visual.";pages.links.appendChild(linkIntro);
-    // O endereço do chat fica editável na aba Conexões; o mesmo iframe continua sendo exibido na aba Chat.
-    if(chatConfigRow){chatConfigRow.hidden=false;chatConfigRow.style.setProperty("display","grid","important");pages.links.appendChild(chatConfigRow);const chatLinkTitle=document.createElement("h3");chatLinkTitle.textContent="LINK DO CHAT AO VIVO • STREAMLABS";chatLinkTitle.style.cssText="font-size:13px;margin:14px 0 6px;color:#dce8f7";pages.links.appendChild(chatLinkTitle);const chatLinkHelp=document.createElement("p");chatLinkHelp.className="small";chatLinkHelp.textContent="Cole o endereço oficial do widget e toque em ABRIR. O chat será atualizado no painel Chat.";pages.links.appendChild(chatLinkHelp);}
+    // O chat é integrado diretamente pelo MOD CENTER; não há URL externa de chat nas Conexões.
     const settingsPanel=document.createElement("section");settingsPanel.className="panel";settingsPanel.innerHTML='<h2>Estado do estúdio</h2><p class="small">A conexão e a sincronização aparecem no indicador do cabeçalho. As cenas, camadas e configurações desta sala são sincronizadas com o servidor.</p><div class="field"><label>ESTADO DA CONEXÃO</label><div id="dashboardConnection" class="url">Aguardando conexão…</div></div><div class="field"><label>API BOB LOST CLIPS</label><div id="clipApiStatus" class="url">Verificando integração…</div><p class="small">A URL configurada em Conexões será usada ao criar um clipe; sem URL, o Bob Lost Clips padrão será utilizado.</p></div><div class="field"><label>IDENTIFICADOR DA SALA</label><div class="url" id="dashboardRoomKey"></div></div>';pages.settings.appendChild(settingsPanel);
     fetch("/api/clip/status",{cache:"no-store",credentials:"same-origin"}).then(response=>response.json()).then(data=>{const target=document.getElementById("clipApiStatus");if(target)target.textContent=data.configured?(data.source==="custom"?"Configurada • URL personalizada":"Configurada • Bob Lost Clips padrão"):"Pendente • verifique a configuração do serviço padrão";}).catch(()=>{const target=document.getElementById("clipApiStatus");if(target)target.textContent="Não foi possível verificar a integração.";});
     document.getElementById("dashboardRoomKey").textContent=key;
@@ -1136,32 +1129,7 @@
       history.pushState({bobLostDeckGuard:true},"",location.href);
       navigator.vibrate?.(35);
     });
-    // CHAT UNIFICADO: Twitch IRC + YouTube Live Chat na mesma lista.
-    const chatStatus=document.getElementById("chatDeckStatus");
-    const chatFrame=document.getElementById("streamlabsChatFrame");
-    const unifiedChatUrl="https://streamlabs.com/widgets/chat-box/v1/0A933B763F68953FF522424E14AAF1EA55A997ED5D0E48BCC90736EA32427DF247782C36E26B628C341DB7C9EF2A305DE037ECACF1B0941D82B29B76A66320AADE70D23E1F8CFE15156DA18B793FB5AD9628C16C73B60F3B131807406908FD717F1281CD36F0BD00954ABA2CBAF0BECC949FAC5A2FCB1950AA316D03B7";
-    const getChatScene=()=>state?.scenes?.find(item=>String(item.name||"").trim().toLowerCase()==="chat")||null;
-    const getChatSceneLayers=()=>{
-      const scene=getChatScene();
-      if(!scene)return [];
-      return (state.layers||[]).filter(layer=>String(layer.sceneId)===String(scene.id)&&layer.type==="iframe");
-    };
-    const updateChatScene=url=>{
-      const scene=getChatScene();
-      if(!scene)return 0;
-      let layers=getChatSceneLayers();
-      if(url&&!layers.length){
-        const layer={id:crypto.randomUUID?crypto.randomUUID():"chat-"+Date.now(),type:"iframe",sceneId:scene.id,src:url,text:"",name:"Chat Unificado",color:"#ffffff",fontSize:56,cameraDeviceId:"",mirror:false,visible:true,locked:false,x:50,y:50,width:100,height:100};
-        state.layers.push(layer);layers=[layer];
-      }
-      layers.forEach((layer,index)=>{layer.src=url;layer.name="Chat Unificado";layer.x=0;layer.y=0;layer.width=100;layer.height=100;layer.visible=index===0;});
-      if(layers.length){send();renderStudio();}
-      return layers.length;
-    };
-    if(chatFrame)chatFrame.src="https://www.twitch.tv/embed/ttv_boblost_/chat?parent=bob-lost-studio.onrender.com";
-    const chatScene=getChatScene();
-    const chatLayerCount=updateChatScene(unifiedChatUrl);
-    chatStatus.textContent="Twitch #ttv_boblost_ + YouTube @ttv_boblost • mensagens na mesma caixa"+(chatScene?(chatLayerCount?" • saída da cena Chat sincronizada.":" • camada da cena Chat pronta para configurar."):"");
+    // Chat do Deck é fornecido exclusivamente pelo MOD CENTER; nenhuma URL ou camada externa é criada aqui.
     document.getElementById("micDevice").onchange=()=>{if(micStream)stopStudioMicrophone("Entrada alterada. Inicie a ligação novamente para usar este microfone.");};document.getElementById("micEchoCancellation")?.addEventListener("change",()=>{if(micStream)stopStudioMicrophone("Anti-eco alterado. Inicie a ligação novamente para aplicar.");});navigator.mediaDevices?.addEventListener?.("devicechange",refreshMicrophoneDevices);
     document.getElementById("openChatDeck").onclick=()=>navigateDashboard(chatDeckView.classList.contains("active")?"overview":"deck");
     document.getElementById("uploadAsset").onclick = uploadAsset;
