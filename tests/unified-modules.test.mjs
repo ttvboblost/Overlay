@@ -7,7 +7,9 @@ const [html, modCenter, clips, server, management, studioApp, clipsServer] = awa
   readFile(new URL("../public/studio-mod-center.js", import.meta.url), "utf8"),
   readFile(new URL("../public/studio-clips.js", import.meta.url), "utf8"),
   readFile(new URL("../server.js", import.meta.url), "utf8"),
-  readFile(new URL("../public/studio-mod-center-management.js", import.meta.url), "utf8"),\n  readFile(new URL("../public/studio-app.js", import.meta.url), "utf8"),\n  readFile(new URL("../services/clips-api/src/index.ts", import.meta.url), "utf8"),
+  readFile(new URL("../public/studio-mod-center-management.js", import.meta.url), "utf8"),
+  readFile(new URL("../public/studio-app.js", import.meta.url), "utf8"),
+  readFile(new URL("../services/clips-api/src/index.ts", import.meta.url), "utf8"),
 ]);
 
 test("Studio shell loads MOD CENTER and CLIPS as local modules", () => {
