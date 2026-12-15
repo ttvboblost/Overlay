@@ -135,6 +135,62 @@ app.get("/auth/google/callback",async(req,res)=>{
   return res.status(401).type("text").send("Não foi possível concluir o login Google. Tente novamente.");
  }
 });
+
+const YOUTUBE_REDIRECT_URI=process.env.YOUTUBE_REDIRECT_URI||"https://bob-lost-studio.onrender.com/api/public/oauth/youtube/return";
+const YOUTUBE_STATE_COOKIE="bob_youtube_oauth_state";
+function signYouTubeState(payload){
+ const encoded=Buffer.from(JSON.stringify(payload)).toString("base64url");
+ const signature=crypto.createHmac("sha256",process.env.SESSION_SECRET).update("youtube-oauth:"+encoded).digest("base64url");
+ return encoded+"."+signature;
+}
+function readYouTubeState(value){
+ const parts=String(value||"").split(".");
+ if(parts.length!==2||!process.env.SESSION_SECRET)return null;
+ const expected=crypto.createHmac("sha256",process.env.SESSION_SECRET).update("youtube-oauth:"+parts[0]).digest("base64url");
+ if(!safeEqual(parts[1],expected))return null;
+ try{return JSON.parse(Buffer.from(parts[0],"base64url").toString("utf8"));}catch{return null;}
+}
+app.post("/api/public/oauth/youtube/start",(req,res)=>{
+ res.set("Cache-Control","no-store");
+ const user=readStudioSession(req);
+ if(!user)return res.status(401).json({error:"authentication_required"});
+ if(!process.env.YOUTUBE_CLIENT_ID||!process.env.YOUTUBE_CLIENT_SECRET||!process.env.SESSION_SECRET||process.env.SESSION_SECRET.length<32)return res.status(503).json({error:"youtube_oauth_not_configured",message:"A autorização do YouTube ainda não está configurada no servidor."});
+ const state=crypto.randomBytes(32).toString("base64url");
+ const verifier=crypto.randomBytes(48).toString("base64url");
+ const challenge=crypto.createHash("sha256").update(verifier).digest("base64url");
+ const expiresAt=Math.floor(Date.now()/1000)+600;
+ const signed=signYouTubeState({state,verifier,sub:user.sub,expiresAt});
+ res.cookie(YOUTUBE_STATE_COOKIE,signed,{httpOnly:true,secure:true,sameSite:"lax",path:"/api/public/oauth/youtube",maxAge:10*60*1000});
+ const params=new URLSearchParams({client_id:process.env.YOUTUBE_CLIENT_ID,redirect_uri:YOUTUBE_REDIRECT_URI,response_type:"code",scope:"https://www.googleapis.com/auth/youtube.force-ssl",access_type:"offline",prompt:"consent",state,code_challenge:challenge,code_challenge_method:"S256"});
+ return res.json({authorizationUrl:"https://accounts.google.com/o/oauth2/v2/auth?"+params.toString()});
+});
+app.get("/api/public/oauth/youtube/return",async(req,res)=>{
+ res.set("Cache-Control","no-store");
+ const clear=()=>res.clearCookie(YOUTUBE_STATE_COOKIE,{httpOnly:true,secure:true,sameSite:"lax",path:"/api/public/oauth/youtube"});
+ const popup=(ok,message)=>res.status(ok?200:400).type("html").send("<!doctype html><meta charset=utf-8><title>YouTube</title><p>"+(ok?"YouTube conectado.":"Não foi possível conectar o YouTube.")+"</p><script>try{if(window.opener)window.opener.postMessage({type:'modOAuth"+(ok?"Complete":"Failed")+"',connectorId:'youtube',message:"+JSON.stringify(message)+"},'https://bob-lost-studio.onrender.com')}catch(e){}setTimeout(()=>window.close(),500)</script>");
+ const user=readStudioSession(req),saved=readYouTubeState(cookieValue(req,YOUTUBE_STATE_COOKIE)),state=String(req.query.state||""),code=String(req.query.code||"");
+ clear();
+ if(req.query.error)return popup(false,"Autorização cancelada ou recusada.");
+ if(!user||!saved||saved.sub!==user.sub||saved.expiresAt<Math.floor(Date.now()/1000)||!safeEqual(saved.state,state)||!code)return popup(false,"A solicitação expirou ou não pôde ser validada. Tente novamente.");
+ if(!process.env.YOUTUBE_CLIENT_ID||!process.env.YOUTUBE_CLIENT_SECRET)return popup(false,"Credenciais do YouTube não configuradas no servidor.");
+ try{
+  const tokenResponse=await fetch("https://oauth2.googleapis.com/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({client_id:process.env.YOUTUBE_CLIENT_ID,client_secret:process.env.YOUTUBE_CLIENT_SECRET,code,code_verifier:saved.verifier,grant_type:"authorization_code",redirect_uri:YOUTUBE_REDIRECT_URI}),signal:AbortSignal.timeout(15000)});
+  const tokens=await tokenResponse.json().catch(()=>({}));
+  if(!tokenResponse.ok||!tokens.access_token||!tokens.refresh_token)throw new Error("O Google não retornou os tokens necessários. Revogue o acesso anterior e tente novamente.");
+  const channelResponse=await fetch("https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true",{headers:{Authorization:"Bearer "+tokens.access_token},signal:AbortSignal.timeout(15000)});
+  const channelData=await channelResponse.json().catch(()=>({}));
+  if(!channelResponse.ok||!Array.isArray(channelData.items)||!channelData.items.length)throw new Error("Não foi possível identificar o canal do YouTube autorizado.");
+  const channel=channelData.items[0],secret=JSON.stringify({access_token:tokens.access_token,refresh_token:tokens.refresh_token,expires_at:Date.now()+Number(tokens.expires_in||3600)*1000,scope:tokens.scope||""});
+  const existing=await callSyncFunction({action:"list-connections"},user.sid);
+  const previous=(existing.connections||[]).find(item=>item.kind==="youtube-oauth");
+  await callSyncFunction({action:"save-connection",id:previous?.id||"",kind:"youtube-oauth",label:"YouTube",endpoint:"https://www.googleapis.com/youtube/v3",publicValue:String(channel.id||""),notes:String(channel.snippet?.title||""),secretCiphertext:encryptConnectionSecret(secret),clearSecret:false},user.sid);
+  return popup(true,"Canal "+String(channel.snippet?.title||"YouTube")+" autorizado.");
+ }catch(error){
+  console.error("[YOUTUBE OAUTH] callback failed:",error instanceof Error?error.message:"unknown");
+  return popup(false,error instanceof Error?error.message:"Falha ao concluir a autorização.");
+ }
+});
+
 app.get("/api/auth/me",async(req,res)=>{
  res.set("Cache-Control","no-store");
  const user=readStudioSession(req);
