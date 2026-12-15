@@ -1050,6 +1050,7 @@
        deckChatChannelOptions.replaceChildren();
        if(!channels.length){const empty=document.createElement("p");empty.className="small";empty.textContent="Nenhum canal disponível. Conecte o MOD CENTER e cadastre os canais por lá.";deckChatChannelOptions.appendChild(empty);return;}
        channels.forEach(channel=>{const label=document.createElement("label");label.style.cssText="display:flex;align-items:center;gap:9px;padding:9px 10px;border:1px solid var(--border,#344);border-radius:9px";const checkbox=document.createElement("input");checkbox.type="checkbox";checkbox.value=String(channel.id);checkbox.checked=selected.includes(String(channel.id));checkbox.style.cssText="width:18px;height:18px;flex:0 0 auto";const name=document.createElement("span");name.textContent=(channel.platform==="twitch"?"TWITCH • ":"YOUTUBE • ")+(channel.custom_name||channel.display_name||channel.login||"Canal");label.append(checkbox,name);deckChatChannelOptions.appendChild(label);});
+       modCenterWorkspace.setDeckChannels(selected);
        if(deckChatChannelStatus)deckChatChannelStatus.textContent=selected.length+" canal(is) selecionado(s).";
      }
      connectionPanel.querySelector("#saveDeckChatChannels").addEventListener("click",async()=>{
