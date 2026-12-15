@@ -150,6 +150,42 @@ app.post("/auth/logout",async(req,res)=>{
 
 
 app.post("/api/studio-sync",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});const payload=req.body&&typeof req.body==="object"?req.body:{};if(!["load","create-upload","list-assets","delete-asset"].includes(payload.action))return res.status(400).json({error:"invalid_action"});try{const data=await callSyncFunction({...payload,roomKey:String(payload.roomKey||"")},user.sid);return res.json(data);}catch(error){console.error("Studio sync proxy error:",error.message);return res.status(502).json({error:"sync_failed",message:"Falha ao acessar os arquivos do Studio."});}});
+const MOD_CENTER_API_BASE="https://boblostchats.lovable.app/api/studio";
+const modCenterSendRate=new Map();
+async function getModCenterCredential(user){
+ const data=await callSyncFunction({action:"list-connections"},user.sid);
+ const connection=(data.connections||[]).find(item=>item.kind==="mod-center");
+ if(!connection?.secret_ciphertext)throw new Error("Conecte o MOD CENTER nas configurações do Studio.");
+ let token="";try{token=decryptConnectionSecret(connection.secret_ciphertext);}catch{throw new Error("A credencial do MOD CENTER está inválida. Reconecte a integração.");}
+ if(!/^bls_studio_[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}$/.test(token))throw new Error("A credencial do MOD CENTER está inválida. Reconecte a integração.");
+ return token;
+}
+async function callModCenterApi(user,path,method="GET",body){
+ const token=await getModCenterCredential(user);
+ const response=await fetch(MOD_CENTER_API_BASE+path,{method,headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json","Accept":"application/json"},...(body===undefined?{}:{body:JSON.stringify(body)})});
+ const data=await response.json().catch(()=>({error:"invalid_upstream_response"}));
+ return {response,data};
+}
+async function modCenterProxy(req,res,path,method="GET",body){
+ res.set("Cache-Control","no-store");
+ const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});
+ try{
+  if(method==="POST"&&path==="/chat/send"){
+   const now=Date.now(),key=user.email||user.sub,previous=modCenterSendRate.get(key)||[];
+   const recent=previous.filter(time=>now-time<60_000);
+   if(recent.length>=12)return res.status(429).json({error:"rate_limited",message:"Aguarde antes de enviar novas mensagens."});
+   recent.push(now);modCenterSendRate.set(key,recent);
+  }
+  const {response,data}=await callModCenterApi(user,path,method,body);
+  if(!response.ok)return res.status(response.status>=400&&response.status<500?response.status:502).json({error:data.error||"mod_center_request_failed",message:typeof data.message==="string"?data.message:"O MOD CENTER não conseguiu concluir a solicitação."});
+  return res.status(200).json(data);
+ }catch(error){const message=error instanceof Error?error.message:"Falha ao acessar o MOD CENTER.";const status=message.includes("Conecte o MOD CENTER")||message.includes("credencial")?409:502;return res.status(status).json({error:"mod_center_unavailable",message});}
+}
+app.get("/api/mod-center/channels",(req,res)=>modCenterProxy(req,res,"/channels"));
+app.get("/api/mod-center/chat/messages",(req,res)=>{const channelId=String(req.query.channelId||"");const limit=Math.max(1,Math.min(100,Number(req.query.limit)||100));const since=String(req.query.since||"");if(!/^[0-9a-f-]{36}$/i.test(channelId))return res.status(400).json({error:"invalid_channel"});const query=new URLSearchParams({channelId,limit:String(limit)});if(since)query.set("since",since);return modCenterProxy(req,res,"/chat/messages?"+query.toString());});
+app.post("/api/mod-center/chat/send",(req,res)=>{const body=req.body&&typeof req.body==="object"?req.body:{};if(!/^[0-9a-f-]{36}$/i.test(String(body.channelId||""))||typeof body.message!=="string"||!body.message.trim()||body.message.length>500)return res.status(400).json({error:"invalid_message"});return modCenterProxy(req,res,"/chat/send","POST",{channelId:body.channelId,message:body.message});});
+app.post("/api/mod-center/chat/delete",(req,res)=>{const body=req.body&&typeof req.body==="object"?req.body:{};if(!/^[0-9a-f-]{36}$/i.test(String(body.channelId||""))||typeof body.messageId!=="string"||!body.messageId.trim()||body.messageId.length>200)return res.status(400).json({error:"invalid_message"});return modCenterProxy(req,res,"/chat/delete","POST",{channelId:body.channelId,messageId:body.messageId});});
+app.get("/api/mod-center/live",(req,res)=>{const channelId=String(req.query.channelId||"");if(!/^[0-9a-f-]{36}$/i.test(channelId))return res.status(400).json({error:"invalid_channel"});return modCenterProxy(req,res,"/live?"+new URLSearchParams({channelId}).toString());});
 app.get("/api/connections",async(req,res)=>{const user=readStudioSession(req);res.set("Cache-Control","no-store");if(!user)return res.status(401).json({error:"authentication_required"});try{const data=await callSyncFunction({action:"list-connections"},user.sid);const connections=(data.connections||[]).map(item=>{let secret="",secretInvalid=false,endpoint=item.endpoint||"",legacyKey="";try{secret=decryptConnectionSecret(item.secret_ciphertext);}catch{secretInvalid=true;}if(item.kind==="clips"&&endpoint){try{const parsed=new URL(endpoint);legacyKey=parsed.searchParams.get("key")||"";parsed.searchParams.delete("key");endpoint=parsed.toString();}catch{endpoint="";}}const {secret_ciphertext,...safe}=item;const effectiveSecret=secret||legacyKey;return {...safe,endpoint,secretConfigured:Boolean(effectiveSecret)||secretInvalid,secretMasked:effectiveSecret?"••••"+effectiveSecret.slice(-4):secretInvalid?"Chave inválida":""};});return res.json({connections});}catch(error){console.error("[CONNECTIONS] list failed:",error.message);return res.status(502).json({error:"connections_unavailable"});}});
 app.post("/api/connections",async(req,res)=>{const user=readStudioSession(req);res.set("Cache-Control","no-store");if(!user)return res.status(401).json({error:"authentication_required"});const body=req.body&&typeof req.body==="object"?req.body:{};try{let endpoint=String(body.endpoint||""),legacyKey="";if(String(body.kind||"")==="clips"&&endpoint){let parsed;try{parsed=new URL(endpoint);}catch{return res.status(400).json({error:"invalid_clip_endpoint",message:"Use uma URL HTTPS válida."});}if(parsed.protocol!=="https:")return res.status(400).json({error:"invalid_clip_endpoint",message:"Use uma URL HTTPS válida."});try{safeClipEndpoint(parsed.toString());}catch{return res.status(400).json({error:"invalid_clip_endpoint",message:"O endereço da API de clips não é permitido."});}legacyKey=parsed.searchParams.get("key")||"";parsed.searchParams.delete("key");endpoint=parsed.toString();}const payload={action:"save-connection",id:String(body.id||""),kind:String(body.kind||""),label:String(body.label||""),endpoint,publicValue:String(body.publicValue||""),notes:String(body.notes||""),clearSecret:body.clearSecret===true};if(typeof body.secret==="string"&&body.secret.length)payload.secretCiphertext=encryptConnectionSecret(body.secret);else if(body.clearSecret!==true&&String(body.kind||"")==="clips"){if(legacyKey)payload.secretCiphertext=encryptConnectionSecret(legacyKey);else if(body.id){const current=await callSyncFunction({action:"list-connections"},user.sid);const existing=(current.connections||[]).find(item=>item.id===String(body.id)&&item.kind==="clips");if(existing?.endpoint&&!existing.secret_ciphertext){try{const oldUrl=new URL(existing.endpoint),oldKey=oldUrl.searchParams.get("key")||"";if(oldKey)payload.secretCiphertext=encryptConnectionSecret(oldKey);}catch{}}}}const saved=await callSyncFunction(payload,user.sid);if(user.roomKey)publicChatConfigCache.delete(user.roomKey);return res.json(saved);}catch(error){console.error("[CONNECTIONS] save failed:",error.message);return res.status(400).json({error:"connection_save_failed",message:"Não foi possível salvar essa conexão."});}});
 app.post("/api/connections/:id/reveal",async(req,res)=>{const user=readStudioSession(req);res.set("Cache-Control","no-store");if(!user)return res.status(401).json({error:"authentication_required"});try{const data=await callSyncFunction({action:"get-connection",id:req.params.id},user.sid);return res.json({secret:decryptConnectionSecret(data.connection?.secret_ciphertext)});}catch(error){return res.status(404).json({error:"connection_not_found"});}});
