@@ -154,3 +154,9 @@ The isolated Studio and MOD CENTER branches now contain the first secure integra
 - Live Twitch/YouTube ingestion, send, delete, player and revocation tests with authorized channels.
 - Physical Streamlabs Mobile acceptance and visual verification.
 - Review/merge and production deployment only after explicit user approval.
+
+
+## PWA update checkpoint
+
+- Service worker cache version is v85.
+- HTML, JavaScript and CSS are revalidated instead of being held in the previous one-hour browser cache, so the installed PWA can load the latest shell and feature modules after the update notice.
