@@ -60,7 +60,7 @@ Do not split functions that close over `state`, `ws`, microphone streams, camera
 - The session carries a Google subject (`sub`), email, role and room key.
 - Studio connection records are scoped by the authenticated Studio account email in the sync function.
 - Connection secrets are encrypted by the Studio server with AES-256-GCM using a key derived from `SESSION_SECRET`. The browser sees masked status, not the stored ciphertext/plaintext credential.
-- The current CLIPS proxy uses the authenticated Studio session. A custom CLIPS endpoint is read from that user's Studio connection record; the default endpoint uses the server environment credential. No CLIPS API key is embedded in the app script.
+- The CLIPS proxy uses the authenticated Studio session. A per-account API key is encrypted by the Studio server and stored in the existing connection secret field; the proxy decrypts it only server-side. The default endpoint may use the server environment credential when no per-account key exists. Legacy `key=` query parameters are hidden from the connection UI and migrated to the encrypted field when the connection is saved. The browser receives only a masked key status, never the credential.
 
 ### MOD CENTER
 - Server functions require a Bearer JWT. The middleware validates claims; protected operations additionally call `authorizeUser`, which verifies the authenticated user, confirmed email, `is_authorized()` and (where needed) role.
