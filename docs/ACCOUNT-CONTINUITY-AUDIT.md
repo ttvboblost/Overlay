@@ -92,3 +92,10 @@ O repositório confirma o uso de Supabase Auth e tabelas com escopo por UUID, ma
 O produto é aberto para cadastro público, mas o painel não é anônimo. Qualquer pessoa pode iniciar o acesso com Google; no primeiro login, uma conta individual é provisionada automaticamente após validação do ID token, audiência, emissor, e-mail verificado e identificador Google estável. Novos usuários recebem o papel `user` e uma sala privada própria. A conta proprietária existente mantém seu papel e seus vínculos. Contas desativadas continuam bloqueadas e o vínculo de um Google subject existente não pode ser substituído por outro.
 
 A autenticação protege o painel, as APIs e os dados de cada usuário. Somente a projeção pública de saída de cada sala continua sem login para o OBS/Streamlabs. O acesso público ao cadastro não concede acesso a salas, conexões, assets ou credenciais de terceiros.
+
+
+### Confirmação adicional de propriedade — 2026-12-15
+
+Consultas agregadas somente leitura confirmaram que a única conta existente está ativa e tem papel `owner`; a única sala existente tem proprietário associado e há um único proprietário distinto. Nenhum endereço de e-mail ou conteúdo de sala foi retornado na consulta. Isso confirma a base atual do proprietário sem alterar seus registros.
+
+A configuração Render do CLIPS contém a variável `DATABASE_URL` (o valor não foi lido). O código executa `initializeDatabase()` e só inicia o servidor após a inicialização do PostgreSQL concluir com sucesso; essa inicialização cria as tabelas `users`, `twitch_accounts`, `api_keys`, `clips` e a tabela de sessões. Como a instância Render visível consultada não apresenta essas tabelas, ela não corresponde ao destino efetivo de `DATABASE_URL`, ou há uma divergência de instância/destino. O valor da URL e credenciais não foram acessados. A identificação exata do destino continua pendente antes de qualquer movimentação de dados.
