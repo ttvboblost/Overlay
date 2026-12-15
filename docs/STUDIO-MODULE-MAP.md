@@ -61,7 +61,7 @@ Do not split functions that close over `state`, `ws`, microphone streams, camera
 - Studio connection records are scoped by the authenticated Studio account email in the sync function.
 - Connection secrets are encrypted by the Studio server with AES-256-GCM using a key derived from `SESSION_SECRET`. The browser sees masked status, not the stored ciphertext/plaintext credential.
 - The CLIPS proxy uses the authenticated Studio session. A per-account API key is encrypted by the Studio server and stored in the existing connection secret field; the proxy decrypts it only server-side. The default endpoint may use the server environment credential when no per-account key exists. Legacy `key=` query parameters are hidden from the connection UI and migrated to the encrypted field when the connection is saved. The browser receives only a masked key status, never the credential.
-- When the configured endpoint is the official Bob Lost Clips host and an API key is available, Studio creates clips through the native authenticated `POST /api/clips` route using a server-side Bearer header. Studio also exposes authenticated `GET /api/clips/history` and `GET /api/clips/:id` proxies for a future CLIPS page. Non-standard custom hosts retain the existing bot-compatible GET endpoint for clip creation; history/detail proxy is intentionally limited to the official CLIPS host.
+- When the configured endpoint is the official Bob Lost Clips host and an API key is available, Studio creates clips through the native authenticated `POST /api/clips` route using a server-side Bearer header. Studio also exposes authenticated `GET /api/clips/history` and `GET /api/clips/:id` proxies used by the new Studio CLIPS workspace. Non-standard custom hosts retain the existing bot-compatible GET endpoint for clip creation; history/detail proxy is intentionally limited to the official CLIPS host.
 
 ### MOD CENTER
 - Server functions require a Bearer JWT. The middleware validates claims; protected operations additionally call `authorizeUser`, which verifies the authenticated user, confirmed email, `is_authorized()` and (where needed) role.
@@ -92,7 +92,17 @@ Keep two distinct views:
 
 The broadcast player must not replace the scene-composition preview. It can be reused as a live-watch panel once the authenticated account/channel bridge is in place.
 
-## 7. Release gates
+## 7. CLIPS workspace checkpoint
+
+The Studio dashboard now has a dedicated **CLIPS** page. It:
+- creates a clip through the authenticated Studio proxy;
+- loads the authenticated account's clip history;
+- opens the Twitch clip and, when present, its edit URL;
+- checks clip availability through the per-clip proxy.
+
+History/detail are available only when the configured service is the official Bob Lost Clips host and an API key is available. Custom non-standard endpoints retain the existing clip-command flow but do not expose the native history API.
+
+## 8. Release gates
 
 - [x] Externalize the main Studio script without changing its source contents.
 - [x] Split the five original CSS blocks into five ordered files; each extracted file matches its original style block exactly.
