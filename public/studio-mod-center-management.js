@@ -41,7 +41,7 @@
    return data;
   }
   function post(path,body){return api(path,{method:"POST",body:JSON.stringify(body)});}
-  let data=null,channels=[],chatObservers=[];
+  let data=null,channels=[],chatObservers=[],credentials=null;
   function panel(id){return shell.querySelector('[data-mod-management-host="'+id+'"]');}
   function message(host,text){const p=document.createElement("p");p.className="small";p.textContent=text;host.appendChild(p);}
   function button(text,fn){const b=document.createElement("button");b.type="button";b.className="secondary";b.textContent=text;b.addEventListener("click",fn);return b;}
@@ -96,6 +96,15 @@
    const host=panel("settings");if(!host)return;host.replaceChildren();const form=card(),label=document.createElement("label"),input=document.createElement("input"),save=document.createElement("button");
    label.className="small";label.textContent="NOME DE EXIBIÇÃO";input.name="display_name";input.required=true;input.maxLength=80;input.value=data&&data.profile&&data.profile.display_name||"";input.style.display="block";input.style.width="100%";input.style.margin="8px 0 12px";save.type="submit";save.textContent="Salvar perfil";form.append(label,input,save);
    form.addEventListener("submit",async function(event){event.preventDefault();try{await post("/api/mod-center/profile",{display_name:input.value});await loadWorkspaceData();message(host,"Perfil atualizado.");}catch(error){message(host,error.message);}});host.appendChild(form);
+   if(data&&data.isAdmin){
+    const admin=card(),heading=document.createElement("h3"),note=document.createElement("p");heading.textContent="Credenciais de API · Administrador";note.className="small";note.textContent="Os segredos permanecem protegidos no ambiente Lovable. O Studio consulta apenas o estado de configuração e o Client ID público.";admin.append(heading,note);
+    if(credentials){
+     const tw=document.createElement("p"),yt=document.createElement("p");tw.className=yt.className="small";tw.textContent="Twitch: "+(credentials.twitchConfigured?"Configurada":"Não configurada");yt.textContent="YouTube: "+(credentials.youtubeConfigured?"Configurada":"Não configurada");admin.append(tw,yt);
+     if(credentials.youtubeClientId){const id=document.createElement("p");id.className="small";id.textContent="YouTube Client ID: "+credentials.youtubeClientId;admin.appendChild(id);}
+     const copy=document.createElement("button");copy.type="button";copy.className="secondary";copy.textContent="Copiar Redirect URI Twitch";copy.addEventListener("click",function(){if(navigator.clipboard&&credentials.twitchRedirect)navigator.clipboard.writeText(credentials.twitchRedirect).then(()=>message(admin,"Redirect URI copiado."),()=>message(admin,"Não foi possível copiar o endereço."));});admin.appendChild(copy);
+    }else message(admin,"Não foi possível consultar o estado das credenciais.");
+    const guide=document.createElement("a");guide.href="https://boblostchats.lovable.app/configuracoes/credenciais";guide.target="_blank";guide.rel="noopener noreferrer";guide.className="secondary";guide.textContent="Abrir configuração segura de credenciais";guide.style.cssText="display:inline-block;padding:9px 12px;margin-top:10px";admin.appendChild(guide);host.appendChild(admin);
+   }
   }
   function renderConnections(){
    const host=panel("connections");if(!host)return;host.replaceChildren();const cards=document.createElement("div");cards.style.display="grid";cards.style.gridTemplateColumns="repeat(auto-fit,minmax(190px,1fr))";cards.style.gap="10px";
@@ -106,7 +115,7 @@
   }
   function renderAbout(){const host=panel("about");if(!host)return;host.replaceChildren();const item=card();const title=document.createElement("h3"),text=document.createElement("p");title.textContent="MOD CENTER · Community Control";text.className="small";text.textContent="Central privada de gerenciamento e moderação para Twitch e YouTube. Os canais, mensagens, eventos e preferências continuam no workspace original, com isolamento por usuário.";item.append(title,text);host.appendChild(item);}
   function renderWorkspace(){renderEvents();renderModeration();renderSettings();renderConnections();renderAbout();}
-  async function loadWorkspaceData(){try{data=await api("/api/mod-center/workspace");renderWorkspace();return data;}catch(error){Object.keys(titles).forEach(function(id){const host=panel(id);if(host){host.replaceChildren();message(host,error.message);}});return null;}}
+  async function loadWorkspaceData(){try{data=await api("/api/mod-center/workspace");credentials=null;if(data.isAdmin){try{credentials=await api("/api/mod-center/credentials");}catch(error){credentials={error:error.message};}}renderWorkspace();return data;}catch(error){Object.keys(titles).forEach(function(id){const host=panel(id);if(host){host.replaceChildren();message(host,error.message);}});return null;}}
   async function loadManagement(){await Promise.allSettled([reloadChannels(),loadWorkspaceData()]);}
   const baseMount=workspace.mountChat;
   workspace.mountChat=function(chatPane){
