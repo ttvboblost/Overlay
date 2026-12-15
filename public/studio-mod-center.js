@@ -14,7 +14,7 @@
     embeddedApp.className = "modcenter-embedded-app";
     embeddedApp.setAttribute("aria-label", "Aplicativo completo MOD CENTER");
     const embeddedFrame = document.createElement("iframe");
-    embeddedFrame.src = "https://boblostchats.lovable.app/dashboard";
+    embeddedFrame.src = "https://boblostchats.lovable.app/moderacao";
     embeddedFrame.title = "MOD CENTER completo — Bob Lost Studio";
     embeddedFrame.loading = "eager";
     embeddedFrame.referrerPolicy = "strict-origin-when-cross-origin";
@@ -284,6 +284,15 @@
       state.channels=[];state.queue=[];stopRealtime();state.messages=[];state.selectedPreview="";channelSelect.replaceChildren();player.textContent="Conecte o MOD CENTER na aba Conexões.";renderMessages();setStatus("MOD CENTER desconectado.");
     }
     channelSelect.addEventListener("change",()=>selectPreviewChannel(channelSelect.value));
+    window.addEventListener("message",function(event){
+      if(event.origin!=="https://boblostchats.lovable.app"||event.source!==embeddedFrame.contentWindow)return;
+      const data=event.data;
+      if(!data||data.type!=="BOB_LOST_MOD_CENTER_CHANNEL_SELECTED"||typeof data.channelId!=="string")return;
+      if(state.channels.some(channel=>channel.id===data.channelId)){
+        channelSelect.value=data.channelId;
+        void selectPreviewChannel(data.channelId);
+      }
+    });
     refreshButton.addEventListener("click",()=>{void loadChannels();});
     function mountChat(chatPane, options={}) {
       const readOnly=Boolean(options.readOnly);
@@ -311,7 +320,8 @@
       return mount;
     }
     window.addEventListener("beforeunload",stopRealtime);
-    return { page, mountChat, chatHost, load:loadChannels, stop:disconnect, setPaused, getChannels:()=>state.channels.slice(), setDeckChannels(ids){try{localStorage.setItem("bobLostDeckChatChannelIds",JSON.stringify((ids||[]).map(String)));}catch{}renderMessages();} };
+    function mountPreview(host){if(!host)return null;host.replaceChildren();host.appendChild(panel);return panel;}
+    return { page, mountChat, mountPreview, chatHost, load:loadChannels, stop:disconnect, setPaused, getChannels:()=>state.channels.slice(), setDeckChannels(ids){try{localStorage.setItem("bobLostDeckChatChannelIds",JSON.stringify((ids||[]).map(String)));}catch{}renderMessages();} };
   }
 
   global.BobLostStudioModCenter = { createWorkspace };
