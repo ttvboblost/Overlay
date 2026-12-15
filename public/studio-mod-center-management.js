@@ -41,7 +41,7 @@
    return data;
   }
   function post(path,body){return api(path,{method:"POST",body:JSON.stringify(body)});}
-  let data=null,channels=[];
+  let data=null,channels=[],chatObservers=[];
   function panel(id){return shell.querySelector('[data-mod-management-host="'+id+'"]');}
   function message(host,text){const p=document.createElement("p");p.className="small";p.textContent=text;host.appendChild(p);}
   function button(text,fn){const b=document.createElement("button");b.type="button";b.className="secondary";b.textContent=text;b.addEventListener("click",fn);return b;}
@@ -103,31 +103,23 @@
    mount.dataset.modEnhancements="ready";
    const toolbar=document.createElement("div");toolbar.style.cssText="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px;align-items:center";
    const search=document.createElement("input");search.type="search";search.placeholder="Buscar mensagens…";search.setAttribute("aria-label","Buscar mensagens do MOD CENTER");search.style.minWidth="0";
-   const controls=document.createElement("div");controls.style.cssText="display:flex;gap:5px;flex-wrap:wrap";
    const filter=document.createElement("select");filter.setAttribute("aria-label","Filtrar mensagens");filter.innerHTML='<option value="all">Todas</option><option value="twitch">Twitch</option><option value="youtube">YouTube</option><option value="relevant">Relevantes</option>';
-   const pause=document.createElement("button");pause.type="button";pause.className="secondary";pause.textContent="Ⅱ Pausar";
-   controls.append(filter,pause);toolbar.append(search,controls);mount.insertBefore(toolbar,list);
-   let paused=false,applying=false,snapshot=list.innerHTML;
+   toolbar.append(search,filter);mount.insertBefore(toolbar,list);
    function apply(){
     const prefs=data&&data.preferences||{highlight_links:true,highlight_caps:true};
     Array.from(list.children).forEach(function(item){
      const text=item.textContent||"",platform=text.indexOf("TWITCH")>=0?"twitch":text.indexOf("YOUTUBE")>=0?"youtube":"";
-     const relevant=(prefs.highlight_links&&/https?:\/\//i.test(text))||(prefs.highlight_caps&&text.length>15&&text===text.toUpperCase()&&/[A-ZÀ-Ü]/.test(text));
+     const relevant=(prefs.highlight_links&&/https?:\\/\\//i.test(text))||(prefs.highlight_caps&&text.length>15&&text===text.toUpperCase()&&/[A-ZÀ-Ü]/.test(text));
      const visible=(filter.value==="all"||(filter.value==="relevant"?relevant:platform===filter.value))&&text.toLowerCase().includes(search.value.toLowerCase());
      item.hidden=!visible;item.style.background=relevant?"rgba(128,245,210,.07)":"";
     });
    }
    search.addEventListener("input",apply);filter.addEventListener("change",apply);
-   pause.addEventListener("click",function(){paused=!paused;pause.textContent=paused?"▶ Retomar":"Ⅱ Pausar";if(!paused)apply();else snapshot=list.innerHTML;});
-   const observer=new MutationObserver(function(){
-    if(applying)return;
-    if(paused){if(list.innerHTML!==snapshot){applying=true;list.innerHTML=snapshot;applying=false;}return;}
-    snapshot=list.innerHTML;apply();
-   });
-   observer.observe(list,{childList:true,subtree:true,characterData:true});
-   apply();
+   const observer=new MutationObserver(apply);observer.observe(list,{childList:true,subtree:true,characterData:true});chatObservers.push(observer);apply();
    return mount;
   };
+  const baseStop=workspace.stop;
+  workspace.stop=function(){chatObservers.forEach(function(observer){observer.disconnect();});chatObservers=[];if(baseStop)baseStop();};
   const baseLoad=workspace.load;
   workspace.load=async function(){if(baseLoad)await baseLoad();await loadManagement();};
   return workspace;
