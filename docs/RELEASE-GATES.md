@@ -1,19 +1,28 @@
 # BOB LOST STUDIO — Release gates
 
-This checklist is the release contract for the unified source tree. A green CI run is necessary but does not mean production acceptance.
+This checklist is the release contract for the unified source tree. Passing CI is necessary but does not mean production acceptance.
 
 ## 1. Source and repository integrity
 
 - [x] Keep the three original repositories intact as rollback/source-of-truth references.
 - [x] Stage Studio, MOD CENTER and CLIPS source in one repository tree.
 - [x] Keep each module's package manager and runtime isolated.
-- [ ] Import CLIPS history with Git-native tooling and verify ancestry.
-- [ ] Before importing MOD CENTER history, scan all historical commits/blobs for actual secrets and remediate any findings. The current tracked `.env` was inspected and contains only public Supabase client configuration; it remains excluded from the staged tree and does not, by itself, require credential rotation.
-- [x] Preserve Studio's existing Git history in the current `Overlay` repository.
-- [x] Compare source file manifests and blob hashes against the recorded source checkpoints; all 237 source-tree entries were accounted for (236 imported, one intentional `.env` exclusion).
+- [x] Preserve source contents at the recorded checkpoints (236 files; one intentional MOD CENTER `.env` exclusion).
+- [x] Owner accepts that complete historical Git commit ancestry is optional; original repositories remain available as references and rollback sources.
 - [ ] Decide and execute the final repository rename/creation to the product's approved repository name.
 
-## 2. Automated validation
+## 2. Account and product-data continuity
+
+- [x] Document each product's current identity provider, stable user key and data source in `docs/ACCOUNT-CONTINUITY-AUDIT.md`.
+- [ ] Verify production account continuity using the same existing Google identities in Studio and MOD CENTER.
+- [ ] Verify CLIPS users remain linked by their existing Twitch user IDs and existing internal user IDs.
+- [ ] Verify historical clips, bot API keys, Twitch tokens, sessions and ownership remain intact.
+- [ ] Verify Studio rooms, Google subject bindings, sessions and per-user connections remain intact.
+- [ ] Verify MOD CENTER UUIDs, channels, messages, events, preferences, RLS and OAuth vault records remain intact.
+- [ ] Confirm no duplicate user is created when the same owner accesses the consolidated modules.
+- [ ] Reconcile production row counts and sample records before/after any future data movement.
+
+## 3. Automated validation
 
 - [x] Studio root tests and server syntax.
 - [x] MOD CENTER tests and production build.
@@ -22,7 +31,7 @@ This checklist is the release contract for the unified source tree. A green CI r
 - [x] Automated environment-file scan across all three imported module directories.
 - [ ] Add runtime smoke tests for each module from its intended working directory.
 
-## 3. Integration acceptance
+## 4. Integration acceptance
 
 ### Studio ↔ MOD CENTER
 
@@ -52,16 +61,16 @@ This checklist is the release contract for the unified source tree. A green CI r
 - [ ] Confirm API keys remain hashed and Twitch tokens remain encrypted.
 - [ ] Confirm per-user ownership boundaries and rate limits.
 
-## 4. Production and data safety
+## 5. Production and data safety
 
 - [ ] Map each production service to its final module root, build command and start command.
 - [ ] Verify environment-variable names and secret references without copying secret values into Git.
-- [ ] Verify Supabase project, RLS, OAuth redirect URLs and storage ownership.
+- [ ] Verify Supabase projects, RLS, OAuth redirect URLs and storage ownership.
 - [ ] Verify CLIPS PostgreSQL connection, backups and session persistence.
 - [ ] Plan rollback to the three original production services.
 - [ ] Obtain explicit owner approval before merging, deploying, changing service roots, migrating data, rotating credentials or changing auth.
-- [ ] Perform production cutover only after all integration and device gates pass.
+- [ ] Perform production cutover only after all integration, account-continuity and device gates pass.
 
 ## Non-negotiable boundaries
 
-A source snapshot or passing CI does not authorize production cutover. Do not merge or deploy as part of automated preparation. Do not migrate databases, accounts, OAuth sessions, encrypted tokens or user data as part of source consolidation.
+A source snapshot or passing CI does not authorize production cutover. Do not migrate databases, accounts, OAuth sessions, encrypted tokens or user data as part of source consolidation without a separately validated plan. Keep the three existing production services available until acceptance is complete.
