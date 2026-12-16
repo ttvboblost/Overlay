@@ -102,9 +102,12 @@
           }
           player.replaceChildren();
           if (src) { const frame=document.createElement("iframe");frame.src=src;frame.title="Prévia da transmissão "+channel.display_name;frame.allow="autoplay; fullscreen; picture-in-picture";frame.allowFullscreen=true;frame.referrerPolicy="no-referrer";frame.style.cssText="width:100%;height:100%;border:0";player.appendChild(frame); }
-        } else {
+        } else if (data.status === "offline") {
           setLiveStatus(channel.display_name+" • Offline");
-          player.textContent = "Este canal não está ao vivo no momento.";
+          player.textContent = "A plataforma confirmou que este canal não está ao vivo.";
+        } else {
+          setLiveStatus("Não foi possível confirmar o estado da transmissão.");
+          player.textContent = "A plataforma retornou um estado inesperado. Toque em Atualizar para tentar novamente.";
         }
       } catch (error) { if (selectedPreviewChannel()?.id !== channel.id) return; setLiveStatus(error.message); player.textContent = "Não foi possível carregar a prévia."; }
     }
