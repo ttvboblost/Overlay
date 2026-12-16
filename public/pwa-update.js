@@ -11,6 +11,9 @@
   let lastOAuthResultAt = 0;
   try { oauthChannel = new BroadcastChannel("bob-lost-studio-platform-oauth"); } catch (_) {}
 
+  function placeUpdateButton(button) { const target=document.querySelector("#page-settings .dashboard-page, #page-settings"); if(target){ if(button.parentElement!==target)target.appendChild(button); button.hidden=false; } else { button.hidden=true; } }
+  const updateButtonObserver=new MutationObserver(()=>{const button=document.getElementById("blsPwaUpdateButton");if(button)placeUpdateButton(button);});
+  updateButtonObserver.observe(document.documentElement,{childList:true,subtree:true});
   function updateButton() {
     let button = document.getElementById("blsPwaUpdateButton");
     if (!button) {
@@ -18,7 +21,7 @@
       button.id = "blsPwaUpdateButton";
       button.type = "button";
       button.textContent = "↻ Verificar atualizações";
-      button.style.cssText = "position:fixed;right:12px;bottom:12px;z-index:10000;padding:9px 12px;border:1px solid #80f5d2;border-radius:10px;background:#10272a;color:#d9fff4;font:600 12px system-ui;box-shadow:0 4px 18px #0006";
+      button.style.cssText = "position:static;display:inline-flex;align-items:center;justify-content:center;max-width:100%;margin:12px 0;padding:9px 12px;border:1px solid var(--border-strong,#39434b);border-radius:9px;background:var(--surface-2,#202733);color:var(--text,#e8ecef);font:600 12px system-ui;box-shadow:none";
       button.addEventListener("click", async () => {
         button.disabled = true;
         button.textContent = "Verificando…";
@@ -37,7 +40,7 @@
         }
         if (!registration?.waiting) button.disabled = false;
       });
-      document.body.appendChild(button);
+      placeUpdateButton(button);
     }
     return button;
   }
