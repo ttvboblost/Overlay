@@ -19,26 +19,31 @@
   const views={live:shell.querySelector('.module-view[data-mod-panel="live"]')};
   // A Prévia / Chat já é criada pelo módulo-base. Não recriar seu botão nem seu painel.
   Object.keys(titles).filter(function(id){return id!=="live";}).forEach(function(id){
-   const button=document.createElement("button");button.type="button";button.className="module-side-link";button.dataset.modView=id;
+   let button=nav.querySelector('[data-mod-view="'+id+'"]');
+   if(!button){button=document.createElement("button");button.type="button";button.className="module-side-link";button.dataset.modView=id;}
    button.dataset.modViewId="modcenter-"+id;
    const icon=document.createElement("span");icon.textContent=({channels:"◉",events:"◷",moderation:"⚑",settings:"⚙",connections:"⌁",about:"ⓘ"})[id];
    const label=document.createElement("span");label.textContent=titles[id][0];button.append(icon,label);nav.appendChild(button);
-   const panel=document.createElement("section");panel.className="module-view hidden";panel.dataset.modPanel=id;panel.dataset.modPanelId="modcenter-"+id;
+   let panel=main.querySelector('[data-mod-panel="'+id+'"]');
+   if(!panel){panel=document.createElement("section");panel.className="module-view hidden";panel.dataset.modPanel=id;}
+   panel.dataset.modPanelId="modcenter-"+id;
    const heading=document.createElement("div");heading.className="module-section-heading";
    const wrap=document.createElement("div"),kicker=document.createElement("span"),title=document.createElement("h3"),desc=document.createElement("p");
    kicker.className="module-kicker";kicker.textContent="MOD CENTER / "+id.toUpperCase();title.textContent=titles[id][0];desc.textContent=titles[id][1];
    wrap.append(kicker,title,desc);heading.appendChild(wrap);panel.appendChild(heading);
-   const host=document.createElement("div");host.dataset.modManagementHost=id;panel.appendChild(host);main.appendChild(panel);views[id]=panel;
+   let host=panel.querySelector('[data-mod-management-host="'+id+'"]');
+   if(!host){host=document.createElement("div");host.dataset.modManagementHost=id;panel.appendChild(host);}
+   if(!panel.parentElement)main.appendChild(panel);views[id]=panel;
   });
   if(!views.live)throw new Error("Painel principal do MOD CENTER não encontrado.");
   const titleEl=shell.querySelector("#modCenterModuleTitle"),descEl=shell.querySelector("#modCenterModuleDescription");
-  function activate(id){
+  function activate(id,navigateOuter=true){
    if(!Object.prototype.hasOwnProperty.call(titles,id))return false;
    // Os atalhos do drawer são rotas internas do MOD CENTER. Primeiro abre a página
    // principal do módulo; só depois seleciona a subview solicitada.
    const outerRoute=document.querySelector('.dashboard-nav [data-page="modcenter"]');
-   if(outerRoute&&!outerRoute.classList.contains("active"))outerRoute.click();
-   else if(page&&page.classList.contains("hidden")){
+   if(navigateOuter&&outerRoute&&!outerRoute.classList.contains("active"))outerRoute.click();
+   else if(navigateOuter&&page&&page.classList.contains("hidden")){
     const root=page.parentElement;
     if(root)root.querySelectorAll(":scope > .dashboard-page").forEach(function(item){item.classList.toggle("hidden",item!==page);});
     page.classList.remove("hidden");
@@ -75,7 +80,7 @@
    return data;
   }
   function post(path,body){return api(path,{method:"POST",body:JSON.stringify(body)});}
-  function normalizePreferences(value){const source=value&&typeof value==="object"&&!Array.isArray(value)?value:{};const read=(key,fallback=false)=>{const item=source?.[key];if(typeof item==="boolean")return item;if(item===1||item==="true")return true;if(item===0||item==="false")return false;return fallback;};return{highlight_links:read("highlight_links",false),highlight_caps:read("highlight_caps",false),notifications:read("notifications",false)};}
+  function normalizePreferences(value){const source=value&&typeof value==="object"&&!Array.isArray(value)?value:{};const read=(key,fallback=false)=>{const item=source?.[key];if(typeof item==="boolean")return item;if(item===1||item==="true")return true;if(item===0||item==="false")return false;return fallback;};return{highlight_links:read("highlight_links",false),highlight_caps:read("highlight_caps",false),notifications:read("notifications",false),show_events:read("show_events",false),auto_moderation:read("auto_moderation",false),blocked_words:Array.isArray(source.blocked_words)?source.blocked_words.filter(item=>typeof item==="string"):[],trusted_users:Array.isArray(source.trusted_users)?source.trusted_users.filter(item=>typeof item==="string"):[]};}
   let data=null,channels=[],chatObservers=[],credentials=null;
   function panel(id){return shell.querySelector('[data-mod-management-host="'+id+'"]');}
   function message(host,text){const p=document.createElement("p");p.className="small";p.textContent=text;host.appendChild(p);}
@@ -249,7 +254,7 @@
   workspace.activateView=activate;
   workspace.getActiveView=function(){return shell.dataset.activeModView||"live";};
   workspace.load=async function(){const baseHealthy=baseLoad?await baseLoad():true;const managementHealthy=await loadManagement();return baseHealthy!==false&&managementHealthy;};
-  activate("live");
+  activate("live",false);
   return workspace;
  };
 })(window);
