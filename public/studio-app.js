@@ -144,15 +144,11 @@
         option.textContent=(isExternalAudioInput(device)?"🎧 ":"")+(device.label||("Entrada de áudio "+(index+1)+" (nome oculto pelo Android)"));
         option.dataset.external=isExternalAudioInput(device)?"true":"false";select.appendChild(option);
       });
-      const preferred=micDevices.find(isExternalAudioInput);
       if(previous&&micDevices.some(d=>d.deviceId===previous))select.value=previous;
-      else if(preferred)select.value=preferred.deviceId;
       else if(micDevices.length)select.value=micDevices[0].deviceId;
-      if(status)status.textContent=preferred
-        ? "Entrada externa detectada: "+preferred.label+". Selecione-a e inicie a ligação."
-        : micDevices.length
-          ? "O Android listou "+micDevices.length+" entrada(s). Confira se a entrada da V8/Speakerphone está selecionada."
-          : "Nenhuma entrada de microfone listada. Verifique a conexão da V8/Speakerphone.";
+      if(status)status.textContent=micDevices.length
+        ? micDevices.length+" entrada(s) de áudio disponíveis. Selecione manualmente a que deseja usar."
+        : "Nenhuma entrada de áudio disponível. Conecte um microfone e atualize as entradas.";
     }catch(error){
       if(status)status.textContent="Não foi possível atualizar as entradas: "+(error.name==="NotAllowedError"?"permissão de microfone negada. Autorize o microfone para este site nas permissões do Chrome.":error.message);
     }
