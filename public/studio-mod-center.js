@@ -69,7 +69,7 @@
           const channelName=document.createElement("span");channelName.textContent=channel?(channel.custom_name||channel.display_name||channel.login):"";meta.append(platform,channelName);
           const author=document.createElement("strong");author.textContent=message.author_name||"Usuário";
           const content=document.createElement("p");content.style.cssText="margin:3px 0 0;white-space:pre-wrap;overflow-wrap:anywhere";content.textContent=message.content||"";body.append(meta,author,content);
-          if(!mount.dataset.readOnly)item.append(body,(()=>{const remove=document.createElement("button");remove.type="button";remove.className="secondary";remove.textContent="Excluir";remove.title="Excluir mensagem na plataforma";remove.style.cssText="padding:4px 7px;align-self:start";remove.addEventListener("click",()=>removeMessage(message));return remove;})());
+          if(!mount.dataset.readOnly){const actions=document.createElement("div");actions.style.cssText="display:flex;flex-wrap:wrap;gap:4px;align-self:start";const remove=document.createElement("button");remove.type="button";remove.className="secondary";remove.textContent="Excluir";remove.title="Excluir mensagem na plataforma";remove.style.cssText="padding:4px 7px";remove.addEventListener("click",()=>removeMessage(message));actions.appendChild(remove);if(message.author_platform_id){for(const [label,action] of [["Timeout","timeout"],["Banir","ban"]]){const control=document.createElement("button");control.type="button";control.className="secondary";control.textContent=label;control.style.cssText="padding:4px 7px";control.addEventListener("click",()=>moderateMessage(message,action));actions.appendChild(control);}}item.append(body,actions);}
           else item.append(body);
           list.appendChild(item);
         }
@@ -120,7 +120,7 @@
       if (!tags.id || !tags["tmi-sent-ts"]) return null;
       const stamp = Number(tags["tmi-sent-ts"]);
       if (!Number.isFinite(stamp)) return null;
-      return { channelLogin:match[3].toLowerCase(), id:tags.id, author:tags["display-name"] || tags.login || match[2], content:match[4], time:new Date(stamp).toISOString(), kind:"chat" };
+      return { channelLogin:match[3].toLowerCase(), id:tags.id, userId:tags["user-id"] || "", author:tags["display-name"] || tags.login || match[2], content:match[4], time:new Date(stamp).toISOString(), kind:"chat" };
     }
     function flushTwitchQueue() {
       if (!state.queue.length) return;
@@ -213,6 +213,14 @@
         state.messages=state.messages.filter(item=>!(item.studio_channel_id===message.studio_channel_id&&item.provider_message_id===message.provider_message_id));
         renderMessages();
       } catch(error) { setChatStatus(error.message); }
+    }
+    async function moderateMessage(message,action) {
+      if(!message.studio_channel_id||!message.author_platform_id)return;
+      if(!confirm((action==="timeout"?"Aplicar timeout de 10 minutos":"Banir")+" "+(message.author_name||"este usuário")+" neste canal?"))return;
+      try{
+        await api("/api/mod-center/moderation/action",{method:"POST",body:JSON.stringify({channelId:message.studio_channel_id,targetUserId:message.author_platform_id,action,duration:600,reason:"Moderação pelo Bob Lost Studio"})});
+        setChatStatus((action==="timeout"?"Timeout aplicado em ":"Ban aplicado em ")+(message.author_name||"usuário")+".");
+      }catch(error){setChatStatus("Falha na moderação: "+error.message);}
     }
     async function sendMessage(event) {
       event.preventDefault();
