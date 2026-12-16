@@ -1103,7 +1103,7 @@
     const closeStudioMenu=()=>{document.body.classList.remove("studio-menu-open");menuButton.setAttribute("aria-expanded","false");menuButton.setAttribute("aria-label","Abrir menu do Studio");};
     menuButton.addEventListener("click",()=>{const open=!document.body.classList.contains("studio-menu-open");document.body.classList.toggle("studio-menu-open",open);menuButton.setAttribute("aria-expanded",String(open));menuButton.setAttribute("aria-label",open?"Fechar menu do Studio":"Abrir menu do Studio");});
     menuBackdrop.addEventListener("click",closeStudioMenu);
-    dashboardNav.addEventListener("click",event=>{const button=event.target.closest("button");if(button&&button.dataset.page!=="modcenter")closeStudioMenu();});
+    dashboardNav.addEventListener("click",event=>{const button=event.target.closest("button");if(button)closeStudioMenu();});
     if(modCenterNav)modCenterNav.addEventListener("click",event=>{if(event.target.closest("[data-mod-view]"))closeStudioMenu();});
     document.addEventListener("keydown",event=>{if(event.key==="Escape")closeStudioMenu();});
     const linkFields=Array.from(scenePanel.querySelectorAll(".field")).filter(field=>/LINK GERAL|LINK EXCLUSIVO/.test(field.querySelector("label")?.textContent||""));
