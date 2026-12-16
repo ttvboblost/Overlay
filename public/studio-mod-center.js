@@ -286,7 +286,8 @@
         const targetSelect=mount.querySelector("[data-mod-chat-target]"),messageInput=mount.querySelector("[data-mod-chat-input]");
         const syncMessageLimit=()=>{const selected=targetSelect.value==="both"?state.channels:targetSelect.value==="twitch"||targetSelect.value==="youtube"?state.channels.filter(channel=>channel.platform===targetSelect.value):state.channels.filter(channel=>channel.id===targetSelect.value.replace(/^channel:/,""));messageInput.maxLength=selected.some(channel=>channel.platform==="youtube")?200:500;};targetSelect.addEventListener("change",syncMessageLimit);syncMessageLimit();
       }
-      mount.querySelector("[data-mod-chat-refresh]").addEventListener("click",()=>{void loadHistory().catch(error=>setChatStatus(error.message));});
+      const refreshChatButton=mount.querySelector("[data-mod-chat-refresh]");
+      if(refreshChatButton)refreshChatButton.addEventListener("click",()=>{void loadHistory().catch(error=>setChatStatus(error.message));});
       const configureChannels=mount.querySelector("[data-mod-chat-configure]");if(configureChannels)configureChannels.addEventListener("click",()=>{const nav=document.querySelector('.dashboard-nav [data-page="links"]');if(nav)nav.click();});
       const channelSelect=mount.querySelector("[data-mod-chat-channel]");
       if(channelSelect){
