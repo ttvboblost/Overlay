@@ -32,5 +32,7 @@ test("MOD CENTER exposes native platform moderation actions", async () => {
   assert.match(management, /Limpar chat Twitch/);
   assert.match(server, /moderator:manage:banned_users/);
   assert.match(server, /query\.set\("user_id",targetUserId\)/);
+  assert.match(server, /forHandle:handle\.slice\(1\)/);
+  assert.match(server, /correspondência exata para esse canal Twitch/);
 
 });
