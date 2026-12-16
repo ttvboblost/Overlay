@@ -171,7 +171,7 @@
         if (!state.channels.some(item=>item.id===channel.id)) return;
         if(data.nextPageToken)state.pageTokens.set(channel.id,data.nextPageToken);else state.pageTokens.delete(channel.id);
         if (data.messages && data.messages.length) {
-          addMessages(data.messages.map(message=>({provider_message_id:message.id,author_name:message.author,content:message.content,received_at:message.time,platform:"youtube",studio_channel_id:channel.id,kind:message.kind})));
+          addMessages(data.messages.map(message=>({provider_message_id:message.id,author_name:message.author,content:message.content,author_platform_id:message.userId,received_at:message.time,platform:"youtube",studio_channel_id:channel.id,kind:message.kind})));
         }
         if(state.paused)return;
         const delay=Math.max(3000,data.pollingIntervalMillis||5000);
