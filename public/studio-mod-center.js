@@ -66,7 +66,7 @@
           const channel=channelMap.get(message.studio_channel_id),item=document.createElement("article");
           item.style.cssText="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:9px 10px;border-bottom:1px solid rgba(145,162,170,.14);font-size:13px";
           const body=document.createElement("div"),meta=document.createElement("div");meta.style.cssText="display:flex;gap:7px;align-items:center;flex-wrap:wrap;font-size:10px;color:#91a2aa";
-          const platform=document.createElement("span");const isTwitch=channel?.platform==="twitch";platform.textContent=isTwitch?"▣ Twitch":channel?"▶ YouTube":"Chat";platform.style.cssText="display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border-radius:5px;background:"+(isTwitch?"#9147ff24":"#ff303024")+";color:"+(isTwitch?"#bf9aff":"#ff7777")+";font-weight:800;letter-spacing:.02em";
+          const platform=document.createElement("span");const isTwitch=channel?.platform==="twitch";platform.textContent=isTwitch?"▣":channel?"▶":"•";platform.style.cssText="display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border-radius:5px;background:"+(isTwitch?"#9147ff24":"#ff303024")+";color:"+(isTwitch?"#bf9aff":"#ff7777")+";font-weight:800;letter-spacing:.02em";
           const channelName=document.createElement("span");channelName.textContent=channel?(channel.custom_name||channel.display_name||channel.login):"";meta.append(platform,channelName);
           const author=document.createElement("strong");author.textContent=message.author_name||"Usuário";
           const authorLine=document.createElement("div");authorLine.style.cssText="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-top:3px";authorLine.appendChild(author);
