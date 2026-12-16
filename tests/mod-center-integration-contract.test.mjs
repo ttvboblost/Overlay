@@ -15,6 +15,7 @@ test("Twitch and YouTube OAuth are native to the deployed Studio server", async 
   assert.match(server, /saveNativePlatformConnection/);
   assert.match(server, /new BroadcastChannel\("bob-lost-studio-platform-oauth"\)/);
   assert.match(server, /Sessão do Studio não encontrada/);
+  assert.match(server, /safeReason=String\(reason\|\|"erro desconhecido"\).*replace/);
   assert.match(server, /Solicitação OAuth inválida ou expirada/);
   assert.match(server, /encryptConnectionSecret\(JSON\.stringify\(tokens\)\)/);
   assert.match(server, /app\.get\("\/api\/platform-connections"/);
