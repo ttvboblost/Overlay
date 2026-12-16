@@ -265,41 +265,41 @@
 
 
 /* MOD CENTER — prévia e moderação no mesmo espaço de trabalho. */
-.production-studio #page-modcenter .modcenter-live-chat-view{
+#page-modcenter .modcenter-live-chat-view{
  display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1.12fr)!important;
  align-items:stretch!important;gap:12px!important;min-width:0!important;
 }
-.production-studio #page-modcenter .modcenter-live-chat-view>.panel,
-.production-studio #page-modcenter .modcenter-chat-host{
+#page-modcenter .modcenter-live-chat-view>.panel,
+#page-modcenter .modcenter-chat-host{
  min-width:0!important;min-height:0!important;margin:0!important;
 }
-.production-studio #page-modcenter .modcenter-live-chat-view>.panel{
+#page-modcenter .modcenter-live-chat-view>.panel{
  display:flex!important;flex-direction:column!important;gap:8px!important;
  padding:12px!important;overflow:hidden!important;
 }
-.production-studio #page-modcenter #modCenterPlayer{
+#page-modcenter #modCenterPlayer{
  flex:1 1 auto!important;min-height:150px!important;max-height:58vh!important;
  width:100%!important;aspect-ratio:16/9!important;
 }
-.production-studio #page-modcenter .modcenter-chat-host{
+#page-modcenter .modcenter-chat-host{
  display:flex!important;flex-direction:column!important;overflow:hidden!important;
  border:1px solid var(--prod-line,#26343a)!important;border-radius:12px!important;
  background:var(--prod-panel,#0c1519)!important;padding:10px!important;
 }
-.production-studio #page-modcenter .modcenter-chat-host>.studio-mod-chat{
+#page-modcenter .modcenter-chat-host>.studio-mod-chat{
  flex:1 1 auto!important;min-height:0!important;height:100%!important;
 }
-.production-studio #page-modcenter .modcenter-chat-host [data-mod-chat-list]{
+#page-modcenter .modcenter-chat-host [data-mod-chat-list]{
  flex:1 1 auto!important;min-height:180px!important;max-height:none!important;
  overflow:auto!important;
 }
-.production-studio #page-modcenter .modcenter-chat-host [data-mod-chat-form]{
+#page-modcenter .modcenter-chat-host [data-mod-chat-form]{
  flex:0 0 auto!important;
 }
-.production-studio #page-modcenter .modcenter-chat-host [data-mod-chat-target]{
+#page-modcenter .modcenter-chat-host [data-mod-chat-target]{
  max-width:100%!important;
 }
-.production-studio #page-modcenter .modcenter-module .module-sidebar-nav{
+#page-modcenter .modcenter-module .module-sidebar-nav{
  gap:6px!important;
 }
 
@@ -412,11 +412,11 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:none!import
 
 /* Prévia/chat responsivos no MOD CENTER. */
 @media(max-width:760px),(orientation:portrait){
- .production-studio #page-modcenter .modcenter-live-chat-view{
+ #page-modcenter .modcenter-live-chat-view{
   grid-template-columns:minmax(0,1fr)!important;gap:9px!important;
  }
- .production-studio #page-modcenter .modcenter-live-chat-view>.panel{padding:9px!important}
- .production-studio #page-modcenter #modCenterPlayer{min-height:0!important;max-height:34vh!important;flex:0 0 auto!important}
- .production-studio #page-modcenter .modcenter-chat-host{min-height:48vh!important}
- .production-studio #page-modcenter .modcenter-chat-host [data-mod-chat-list]{min-height:220px!important}
+ #page-modcenter .modcenter-live-chat-view>.panel{padding:9px!important}
+ #page-modcenter #modCenterPlayer{min-height:0!important;max-height:34vh!important;flex:0 0 auto!important}
+ #page-modcenter .modcenter-chat-host{min-height:48vh!important}
+ #page-modcenter .modcenter-chat-host [data-mod-chat-list]{min-height:220px!important}
 }
