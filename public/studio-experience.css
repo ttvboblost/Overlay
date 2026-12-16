@@ -580,7 +580,7 @@ body.deck-chat-fullscreen #chatDeckView .studio-main-chat-pane [data-mod-chat-se
  flex:1 1 auto!important;min-height:0!important;height:auto!important;max-height:none!important;overflow:auto!important;
 }
 #page-modcenter .modcenter-module .module-sidebar{display:none!important}
-@media(max-width:760px),(orientation:portrait){
+@media screen and (orientation:portrait){
  #page-modcenter .modcenter-live-chat-view{
   grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(180px,38vh) minmax(280px,1fr)!important;
   height:auto!important;min-height:0!important;

@@ -131,3 +131,9 @@ test("menu hambúrguer do Studio permanece acessível em todas as orientações 
   assert.match(html, /studio-app\.js\?v=21/);
   assert.match(html, /studio-experience\.css\?v=8/);
 });
+
+test("CI typechecks both the legacy and active Studio sync Edge Functions", async () => {
+  const workflow = await readFile(new URL("../.github/workflows/studio-tests.yml", import.meta.url), "utf8");
+  assert.match(workflow, /deno check --config supabase\/functions\/studio-sync\/deno\.json supabase\/functions\/studio-sync\/index\.ts/);
+  assert.match(workflow, /deno check --config supabase\/functions\/studio-sync-v2\/deno\.json supabase\/functions\/studio-sync-v2\/index\.ts/);
+});
