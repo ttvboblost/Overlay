@@ -5,40 +5,5 @@ main{width:min(100%,390px);text-align:center}.mark{font-size:clamp(25px,7vw,34px
 .visual{position:relative;width:76px;height:76px;margin:38px auto 25px}.spinner{position:absolute;inset:0;border:3px solid #263a55;border-top-color:#55d9ef;border-right-color:#438cff;border-radius:50%;animation:spin .9s linear infinite;box-shadow:0 0 35px #438cff35}.core{position:absolute;inset:22px;border-radius:12px;background:linear-gradient(145deg,#55d9ef,#438cff);box-shadow:0 0 24px #438cff70}
 h1{margin:0;font-size:18px;font-weight:750}p{margin:10px 0 0;color:#b5c4d8;font-size:13px;line-height:1.65}.track{height:4px;margin:26px auto 0;max-width:260px;overflow:hidden;border-radius:99px;background:#25354c}.track:after{content:"";display:block;width:38%;height:100%;border-radius:99px;background:linear-gradient(90deg,#438cff,#55d9ef);animation:load 1.7s ease-in-out infinite}small{display:block;margin-top:22px;color:#7389a5;font-size:10px;font-weight:700;letter-spacing:.14em}
 @keyframes spin{to{transform:rotate(360deg)}}@keyframes load{0%{transform:translateX(-110%)}100%{transform:translateX(370%)}}@media(prefers-reduced-motion:reduce){.spinner,.track:after{animation-duration:4s}}
-</style></head><body><main role="status" aria-live="polite"><div class="mark">BOB LOST <span>STUDIO</span></div><div class="kicker">CENTRAL DE PRODUÇÃO</div><div class="visual" aria-hidden="true"><div class="spinner"></div><div class="core"></div></div><h1>Preparando seu Studio</h1><p id="message">Aguardando o servidor ficar pronto. Isso pode levar alguns instantes.</p><div class="track" aria-hidden="true"></div><small>INICIALIZANDO AMBIENTE • RENDER</small></main>
-<script src="/pwa-update.js"></script>
-<script>
-(async()=>{
- const params=new URLSearchParams(location.search);
- const requested=params.get("returnTo")||"/";
- const parsed=new URL(requested,location.origin);
- const safeTarget=parsed.origin===location.origin&&parsed.pathname!=="/startup.html"?parsed.pathname+parsed.search+parsed.hash:"/";
- const message=document.getElementById("message");
- let attempts=0;
- while(true){
-  attempts++;
-  try{
-   message.textContent=attempts===1?"Verificando a abertura do seu Studio…":"Aguardando o painel ficar disponível…";
-   const response=await fetch(safeTarget,{cache:"no-store",credentials:"same-origin",redirect:"follow"});
-   if(response.ok){
-    message.textContent="Studio disponível. Abrindo seu ambiente…";
-    location.replace(safeTarget);
-    return;
-   }
-   if(response.status===401||response.status===403||response.status===404){
-    message.textContent=response.status===403
-     ?"O servidor recusou o acesso a esta sala. Entre novamente pela sua conta ou confirme a autorização."
-     :response.status===404
-      ?"O endereço solicitado não foi encontrado. Volte ao início e abra o Studio pela sua conta."
-      :"Sua sessão precisa ser renovada. Abrindo a tela de acesso…";
-    if(response.status===401){location.replace("/login?next="+encodeURIComponent(safeTarget));return;}
-    return;
-   }
-   message.textContent="O servidor ainda está preparando seu painel (HTTP "+response.status+"). Tentando novamente…";
-  }catch(error){
-   message.textContent="Aguardando a conexão com o servidor. Tentando novamente…";
-  }
-  await new Promise(resolve=>setTimeout(resolve,2200));
- }
-})();
-</script></body></html>
+</style></head><body><main role="status" aria-live="polite"><div class="mark">BOB LOST <span>STUDIO</span></div><div class="kicker">CENTRAL DE PRODUÇÃO</div><div class="visual" aria-hidden="true"><div class="spinner"></div><div class="core"></div></div><h1>Preparando seu Studio</h1><p id="message">Aguardando o servidor ficar pronto. Isso pode levar alguns instantes.</p><div class="track" id="track" aria-hidden="true"></div><a id="retry" href="#" style="display:none;margin:22px auto 0;padding:12px 18px;width:max-content;border:1px solid #55d9ef;border-radius:10px;color:#eafaff;text-decoration:none;font-size:13px;font-weight:700">Tentar novamente</a><a id="login" href="#" style="display:none;margin:10px auto 0;color:#9edff0;font-size:12px;text-decoration:underline">Ir para o login</a><small>INICIALIZANDO AMBIENTE • RENDER</small></main>
+<script>(async()=>{const params=new URLSearchParams(location.search),requested=params.get("returnTo")||"/",parsed=new URL(requested,location.origin),safeTarget=parsed.origin===location.origin&&parsed.pathname!=="/startup.html"?parsed.pathname+parsed.search+parsed.hash:"/",message=document.getElementById("message"),retry=document.getElementById("retry"),login=document.getElementById("login"),track=document.getElementById("track");let attempts=0,busy=false;const showError=(detail)=>{message.textContent=detail||"O servidor não conseguiu validar sua sessão. Entre novamente para continuar.";track.style.display="none";retry.style.display="block";login.style.display="block";login.href="/login?next="+encodeURIComponent(safeTarget);};const run=async()=>{if(busy)return;busy=true;retry.style.display="none";login.style.display="none";track.style.display="block";while(attempts<5){attempts++;try{const response=await fetch(safeTarget,{cache:"no-store",credentials:"same-origin",redirect:"follow"});const finalUrl=new URL(response.url);if(response.redirected&&finalUrl.origin===location.origin){message.textContent="Redirecionamento recebido. Abrindo…";location.replace(finalUrl.href);return;}if(response.ok){message.textContent="Servidor pronto. Abrindo seu ambiente…";location.replace(safeTarget);return;}if(response.status===503){const body=await response.text().catch(()=>"");showError(body.includes("validar sua sessão")?"O servidor não conseguiu validar sua sessão. Tente entrar novamente.":"O servidor está temporariamente indisponível. Tente novamente em instantes.");busy=false;return;}if(response.status===401||response.status===403){showError("Sua sessão precisa ser renovada. Entre novamente para acessar o Studio.");busy=false;return;}}catch(_){}message.textContent="Acordando o servidor e preparando sua conexão…";await new Promise(resolve=>setTimeout(resolve,1800));}showError("Não foi possível abrir o Studio após várias tentativas. Tente novamente ou entre com Google.");busy=false;};retry.addEventListener("click",event=>{event.preventDefault();attempts=0;run();});run();})();</script></body></html>

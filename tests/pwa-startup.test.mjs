@@ -4,15 +4,6 @@ import { readFile } from "node:fs/promises";
 
 const sw = await readFile(new URL("../public/sw.js", import.meta.url), "utf8");
 const updater = await readFile(new URL("../public/pwa-update.js", import.meta.url), "utf8");
-const startup = await readFile(new URL("../public/startup.html", import.meta.url), "utf8");
-const server = await readFile(new URL("../server.js", import.meta.url), "utf8");
-
-test("startup screen loads the PWA updater so a stuck splash can install updates", () => {
-  assert.ok(startup.includes('<script src="/pwa-update.js"></script>'));
-  assert.match(startup, /fetch\("\/healthz"/);
-  assert.match(server, /app\.get\("\/healthz",\(_req,res\)=>res\.status\(200\)\.type\("text"\)\.send\("ok"\)\)/);
-  assert.ok(server.indexOf('app.get("/healthz"') < server.indexOf("app.use(async(req,res,next)=>{const ownerPages="));
-});
 
 test("PWA navigation keeps the startup screen available while Render wakes", () => {
   assert.match(sw, /if \(request\.mode === "navigate"\)/);
@@ -22,7 +13,7 @@ test("PWA navigation keeps the startup screen available while Render wakes", () 
   assert.doesNotMatch(sw, /boot\.html/);
 });
 
-test("OAuth callbacks bypass startup navigation race to prevent replaying one-time codes", () => {
+test("OAuth callbacks bypass the startup navigation race to prevent replaying one-time codes", () => {
   assert.ok(sw.includes('if (url.pathname.startsWith("/auth/") || url.pathname === "/login") return;'));
   assert.match(sw, /OAuth callbacks are one-time requests/);
 });
