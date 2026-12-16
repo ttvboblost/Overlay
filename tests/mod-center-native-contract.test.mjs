@@ -21,8 +21,11 @@ test("MOD CENTER is implemented in Studio without Lovable runtime dependencies",
 });
 
 test("MOD CENTER exposes native platform moderation actions", async () => {
-  const server = await read("../server.js");
-  const management = await read("../public/studio-mod-center-management.js");
+  const [server, management, module] = await Promise.all([
+    read("../server.js"),
+    read("../public/studio-mod-center-management.js"),
+    read("../public/studio-mod-center.js")
+  ]);
   for (const route of [
     "/api/mod-center/moderation/action",
     "/api/mod-center/moderation/clear"
