@@ -100,7 +100,7 @@
     const listenerText=audioListenerCount>0?audioListenerCount+" receptor(es) de áudio conectado(s)":"aguardando o receptor de áudio do Streamlabs";
     const socketText=ws?.readyState===WebSocket.OPEN?"servidor WSS conectado":"servidor reconectando";
     const muteText=track?.enabled===false?" • MUTADO":"";
-    status.textContent= "MIC A01: "+name+" • "+(document.getElementById("micEchoCancellation")?.checked?"ANTI-ECO ATIVO":"ANTI-ECO DESATIVADO")+" • "+(document.getElementById("micNoiseSuppression")?.checked?"SUPRESSÃO DE RUÍDO ATIVA":"SUPRESSÃO DE RUÍDO DESATIVADA")+" • BOOST "+Math.round(micInputGain*100)+"% • PCM 24 kHz enviado • "+(audioBytesSent/1024).toFixed(1)+" KB enviados • "+listenerText+" • "+socketText+muteText;
+    status.textContent= "MIC A01: "+name+" • GANHO "+Math.round(micInputGain*100)+"% • PCM 24 kHz enviado • "+(audioBytesSent/1024).toFixed(1)+" KB enviados • "+listenerText+" • "+socketText+muteText;
   }
   function startMicPcmTransport(){
     if(!micStream)throw new Error("A entrada de áudio não está ativa.");
