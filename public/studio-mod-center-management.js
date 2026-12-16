@@ -21,19 +21,19 @@
   Object.keys(titles).filter(function(id){return id!=="live";}).forEach(function(id){
    let button=nav.querySelector('[data-mod-view="'+id+'"]');
    if(!button){button=document.createElement("button");button.type="button";button.className="module-side-link";button.dataset.modView=id;}
-   button.dataset.modViewId="modcenter-"+id;
+   button.dataset.modViewId="modcenter-"+id;button.dataset.modTab=id;
    const icon=document.createElement("span");icon.textContent=({channels:"◉",events:"◷",moderation:"⚑",settings:"⚙",connections:"⌁",about:"ⓘ"})[id];
-   const label=document.createElement("span");label.textContent=titles[id][0];button.append(icon,label);nav.appendChild(button);
+   const label=document.createElement("span");label.textContent=titles[id][0];button.replaceChildren(icon,label);nav.appendChild(button);
    let panel=main.querySelector('[data-mod-panel="'+id+'"]');
    if(!panel){panel=document.createElement("section");panel.className="module-view hidden";panel.dataset.modPanel=id;}
    panel.dataset.modPanelId="modcenter-"+id;
-   const heading=document.createElement("div");heading.className="module-section-heading";
+   const heading=panel.querySelector(".module-section-heading")||document.createElement("div");heading.className="module-section-heading";
    const wrap=document.createElement("div"),kicker=document.createElement("span"),title=document.createElement("h3"),desc=document.createElement("p");
    kicker.className="module-kicker";kicker.textContent="MOD CENTER / "+id.toUpperCase();title.textContent=titles[id][0];desc.textContent=titles[id][1];
-   wrap.append(kicker,title,desc);heading.appendChild(wrap);panel.appendChild(heading);
+   wrap.append(kicker,title,desc);heading.replaceChildren(wrap);if(!heading.parentElement)panel.appendChild(heading);
    let host=panel.querySelector('[data-mod-management-host="'+id+'"]');
-   if(!host){host=document.createElement("div");host.dataset.modManagementHost=id;panel.appendChild(host);}
-   if(!panel.parentElement)main.appendChild(panel);views[id]=panel;
+   if(!host){host=document.createElement("div");host.dataset.modManagementHost=id;}
+   panel.appendChild(host);if(!panel.parentElement)main.appendChild(panel);views[id]=panel;
   });
   if(!views.live)throw new Error("Painel principal do MOD CENTER não encontrado.");
   const titleEl=shell.querySelector("#modCenterModuleTitle"),descEl=shell.querySelector("#modCenterModuleDescription");
@@ -106,9 +106,9 @@
     if(!visible.length){message(list,channels.length?"Nenhum canal encontrado com esses filtros.":"Nenhum canal cadastrado. Adicione um canal acima.");return;}
     visible.forEach(function(channel){
      const index=channels.findIndex(function(c){return c.id===channel.id;});
-     const row=card();row.style.display="grid";row.style.gridTemplateColumns="minmax(0,1fr) auto";row.style.alignItems="center";row.style.gap="8px";
+     const row=card();row.style.display="grid";row.style.gridTemplateColumns="minmax(0,1fr)";row.style.alignItems="center";row.style.gap="8px";
      const info=document.createElement("div"),name=document.createElement("strong"),meta=document.createElement("p"),last=document.createElement("p");name.textContent=(channel.favorite?"★ ":"")+(channel.custom_name||channel.display_name||channel.login);meta.className="small";meta.textContent=(channel.platform==="twitch"?"TWITCH":"YOUTUBE")+" · "+(channel.login||channel.display_name);last.className="small";last.textContent=channel.last_accessed_at?"Último acesso: "+new Date(channel.last_accessed_at).toLocaleString("pt-BR"):"Ainda não selecionado";info.append(name,meta,last);
-     const actions=document.createElement("div");actions.style.display="flex";actions.style.flexWrap="wrap";actions.style.gap="4px";
+     const actions=document.createElement("div");actions.style.display="flex";actions.style.flexWrap="wrap";actions.style.justifyContent="flex-start";actions.style.gap="4px";actions.style.minWidth="0";actions.style.maxWidth="100%";
      const addAction=function(label,fn){actions.appendChild(button(label,fn));};
      addAction(channel.favorite?"★":"☆",async function(){try{await post("/api/mod-center/channels/update",{id:channel.id,favorite:!channel.favorite});await reloadChannels();}catch(error){message(host,error.message);}});
      addAction("↑",async function(){if(index===0)return;const ids=channels.map(function(c){return c.id;});[ids[index-1],ids[index]]=[ids[index],ids[index-1]];try{await post("/api/mod-center/channels/reorder",{ids:ids});await reloadChannels();}catch(error){message(host,error.message);}});
