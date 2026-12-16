@@ -5,52 +5,52 @@ import { readFile } from "node:fs/promises";
 const root = new URL("../", import.meta.url);
 const read = path => readFile(new URL(path, root), "utf8");
 
-test("MOD CENTER bridge keeps its bearer credential on the Studio server", async () => {
+test("Twitch and YouTube authorization is native to Studio", async () => {
   const server = await read("server.js");
   const app = await read("public/studio-app.js");
-  assert.match(server, /async function getModCenterCredential\(user\)/);
-  assert.match(server, /decryptConnectionSecret\(connection\.secret_ciphertext\)/);
-  assert.match(server, /Authorization":"Bearer "\+token/);
-  assert.match(server, /app\.get\("\/api\/mod-center\/channels"/);
-  assert.match(server, /app\.post\("\/api\/mod-center\/revoke"/);
-  assert.match(server, /data\.connection\?\.kind!=="clips"/);
-  assert.ok(server.includes("if(/\\.(?:html|js|css)$/.test(filePath)"));
-  assert.match(app, /kind:"mod-center"/);
-  assert.match(app, /secret:data\.token/);
-  assert.match(app, /modCenterManualToken/);
-  assert.match(app, /event\.source\?\.postMessage/);
-  assert.doesNotMatch(app, /localStorage\.setItem\([^\n]*data\.token/);
+  assert.match(server, /app\.get\("\/auth\/platform\/:platform"/);
+  assert.match(server, /app\.get\("\/auth\/platform\/:platform\/callback"/);
+  assert.match(server, /makePlatformState\(platform,user\)/);
+  assert.match(server, /readPlatformState\(req\.query\.state,platform,user\)/);
+  assert.match(server, /saveNativePlatformConnection/);
+  assert.match(server, /encryptConnectionSecret\(JSON\.stringify\(tokenBundle\)\)/);
+  assert.match(server, /app\.get\("\/api\/platform-connections"/);
+  assert.match(app, /connectNativeTwitch/);
+  assert.match(app, /connectNativeYouTube/);
+  assert.ok(app.includes('location.href="/auth/platform/"+platform'));
+  assert.doesNotMatch(server, /boblostchats\.lovable\.app/);
+  assert.doesNotMatch(app, /boblostchats\.lovable\.app/);
 });
 
-test("MOD CENTER pairing validates the origin, nonce, signature format and scopes", async () => {
-  const app = await read("public/studio-app.js");
+test("Studio provides native channel, unified chat, moderation and live endpoints", async () => {
+  const server = await read("server.js");
   const center = await read("public/studio-mod-center.js");
-  assert.match(app, /event\.origin!=="https:\/\/boblostchats\.lovable\.app"/);
-  assert.match(app, /data\.nonce!==pendingModCenterNonce/);
-  assert.match(app, /bls_studio_\[0-9a-f-\]\{36\}\\\./);
-  assert.match(app, /required\.every\(scope=>data\.scopes\.includes\(scope\)\)/);
-  assert.match(center, /api\/mod-center\/chat\/ingest/);
-  assert.match(center, /api\/mod-center\/chat\/poll/);
-  assert.match(center, /api\/mod-center\/chat\/send/);
-  assert.match(center, /api\/mod-center\/chat\/delete/);
-  assert.match(center, /Twitch \+ YouTube/);
-  assert.match(center, /target\.value==="both"/);
+  assert.match(server, /app\.get\("\/api\/mod-center\/channels"/);
+  assert.match(server, /app\.get\("\/api\/mod-center\/chat\/messages"/);
+  assert.match(server, /app\.get\("\/api\/mod-center\/chat\/poll"/);
+  assert.match(server, /app\.post\("\/api\/mod-center\/chat\/send"/);
+  assert.match(server, /app\.post\("\/api\/mod-center\/chat\/delete"/);
+  assert.match(server, /app\.get\("\/api\/mod-center\/live"/);
+  assert.match(server, /moderator:manage:chat_messages/);
+  assert.match(center, /CHAT UNIFICADO/);
   assert.match(center, /connectTwitch\(state\.channels\.filter\(channel=>channel\.platform==="twitch"\)\)/);
   assert.match(center, /pollYouTube\(channel\)/);
+  assert.match(center, /target\.value==="both"/);
 });
 
-test("Studio unified chat is the active chat surface, not the legacy external iframe", async () => {
+test("Studio unified chat stays embedded and the main Connections tab retains Clips", async () => {
   const app = await read("public/studio-app.js");
-  const center = await read("public/studio-mod-center.js");
+  const html = await read("public/index.html");
   assert.match(app, /modCenterWorkspace\.mountChat\(mainChatPane\)/);
-  assert.match(app, /modCenterWorkspace\.load\(\)/);
-  assert.match(center, /oldFrame\.src="about:blank"/);
-  assert.match(center, /CHAT UNIFICADO • MOD CENTER/);
-  assert.match(center, /wss:\/\/irc-ws\.chat\.twitch\.tv:443/);
+  assert.match(app, /clipConnectionForm/);
+  assert.match(html, /chatDeckView/);
+  assert.match(html, /Deck/);
 });
 
-test("Studio Sync explicitly allows the private MOD CENTER connection kind", async () => {
-  const sync = await read("supabase/functions/studio-sync/index.ts");
-  assert.match(sync, /"mod-center"/);
-  assert.match(sync, /secret_ciphertext/);
+test("Studio native connection secrets use the encrypted Studio connection store", async () => {
+  const server = await read("server.js");
+  const sync = await read("supabase/functions/studio-sync-v2/index.ts");
+  assert.match(server, /secretCiphertext:encryptConnectionSecret/);
+  assert.match(server, /decryptConnectionSecret\(row\.secret_ciphertext\)/);
+  assert.match(sync, /"twitch","youtube"/);
 });
