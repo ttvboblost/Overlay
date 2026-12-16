@@ -8,6 +8,7 @@
   const nav=shell.querySelector(".module-sidebar-nav"),main=shell.querySelector(".module-main");
   const deckSelectionLabel=global.location&&global.location.hostname.includes("staging")?"Canais exibidos no Deck + Chat [STAGING]":"Canais exibidos no Deck + Chat";
   const titles={
+   live:["Prévia / Chat","Acompanhe a transmissão e modere Twitch e YouTube na mesma tela."],
    channels:["Canais","Cadastre, organize, favorite e gerencie seus canais."],
    events:["Eventos","Histórico de conexões, mensagens e moderação."],
    moderation:["Moderação","Preferências e sinais para acompanhar o chat."],
@@ -29,12 +30,41 @@
   });
   const titleEl=shell.querySelector("#modCenterModuleTitle"),descEl=shell.querySelector("#modCenterModuleDescription");
   function activate(id){
-   shell.querySelectorAll("[data-mod-panel]").forEach(function(el){el.classList.toggle("hidden",el.dataset.modPanel!==id);});
-   shell.querySelectorAll("[data-mod-view]").forEach(function(el){el.classList.toggle("active",el.dataset.modView===id);});
-   if(titleEl)titleEl.textContent=(titles[id]||({live:["Prévia ao vivo","Acompanhe a transmissão e selecione o canal monitorado."],chat:["Chat unificado","Leia, envie e gerencie mensagens dos canais conectados."]})[id])[0];
-   if(descEl)descEl.textContent=(titles[id]||({live:["Prévia ao vivo","Acompanhe a transmissão e selecione o canal monitorado."],chat:["Chat unificado","Leia, envie e gerencie mensagens dos canais conectados."]})[id])[1];
+   if(!Object.prototype.hasOwnProperty.call(titles,id))return false;
+   // Os atalhos do drawer são rotas internas do MOD CENTER. Primeiro abre a página
+   // principal do módulo; só depois seleciona a subview solicitada.
+   const outerRoute=document.querySelector('.dashboard-nav [data-page="modcenter"]');
+   if(outerRoute&&!outerRoute.classList.contains("active"))outerRoute.click();
+   else if(page&&page.classList.contains("hidden")){
+    const root=page.parentElement;
+    if(root)root.querySelectorAll(":scope > .dashboard-page").forEach(function(item){item.classList.toggle("hidden",item!==page);});
+    page.classList.remove("hidden");
+   }
+   shell.querySelectorAll("[data-mod-panel]").forEach(function(el){
+    const selected=el.dataset.modPanel===id;
+    el.classList.toggle("hidden",!selected);
+    el.style.display=selected?"block":"none";
+    el.setAttribute("aria-hidden",String(!selected));
+   });
+   shell.querySelectorAll("[data-mod-view]").forEach(function(el){
+    const selected=el.dataset.modView===id;
+    el.classList.toggle("active",selected);
+    el.setAttribute("aria-current",selected?"page":"false");
+   });
+   if(titleEl)titleEl.textContent=titles[id][0];
+   if(descEl)descEl.textContent=titles[id][1];
+   shell.dataset.activeModView=id;
+   return true;
   }
-  nav.addEventListener("click",function(event){const button=event.target.closest("[data-mod-view]");if(button&&titles[button.dataset.modView]){event.preventDefault();activate(button.dataset.modView);void loadManagement();}});
+  nav.addEventListener("click",function(event){
+   const button=event.target.closest("[data-mod-view]");
+   if(!button||!nav.contains(button))return;
+   const id=button.dataset.modView;
+   if(!Object.prototype.hasOwnProperty.call(titles,id))return;
+   event.preventDefault();
+   activate(id);
+   if(id!=="live")void loadManagement();
+  });
   async function api(path,options){
    const response=await fetch(path,Object.assign({credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json"}},options||{}));
    const data=await response.json().catch(function(){return {};});
@@ -213,7 +243,10 @@
   const baseStop=workspace.stop;
   workspace.stop=function(){chatObservers.forEach(function(observer){observer.disconnect();});chatObservers=[];if(baseStop)baseStop();};
   const baseLoad=workspace.load;
+  workspace.activateView=activate;
+  workspace.getActiveView=function(){return shell.dataset.activeModView||"live";};
   workspace.load=async function(){const baseHealthy=baseLoad?await baseLoad():true;const managementHealthy=await loadManagement();return baseHealthy!==false&&managementHealthy;};
+  activate("live");
   return workspace;
  };
 })(window);
