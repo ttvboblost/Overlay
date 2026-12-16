@@ -128,7 +128,7 @@
       if (!tags.id || !tags["tmi-sent-ts"]) return null;
       const stamp = Number(tags["tmi-sent-ts"]);
       if (!Number.isFinite(stamp)) return null;
-      const badges=String(tags.badges||"").split(",").filter(Boolean).map(value=>{const parts=value.split("/");return {name:parts[0],version:parts[1]||""};});const bits=Math.max(0,Number(tags.bits)||0);if(bits&&!badges.some(badge=>badge.name==="bits"))badges.push({name:"bits",version:String(bits)});return { channelLogin:match[3].toLowerCase(), id:tags.id, userId:tags["user-id"] || "", author:tags["display-name"] || tags.login || match[2], content:match[4], time:new Date(stamp).toISOString(), kind:"chat",badges,bits };
+      const badges=String(tags.badges||"").split(",").filter(Boolean).map(value=>{const parts=value.split("/");return {name:parts[0],version:parts[1]||""};});const badgeInfo=String(tags["badge-info"]||"").split(",").find(value=>value.startsWith("subscriber/"));const addBadge=(name,version="")=>{if(!badges.some(badge=>badge.name===name))badges.push({name,version});};if(tags.subscriber==="1")addBadge("subscriber",badgeInfo?.split("/")[1]||"");if(tags.mod==="1")addBadge("moderator");if(tags.vip==="1")addBadge("vip");if(tags["user-type"]==="admin")addBadge("admin");const bits=Math.max(0,Number(tags.bits)||0);if(bits)addBadge("bits",String(bits));return { channelLogin:match[3].toLowerCase(), id:tags.id, userId:tags["user-id"] || "", author:tags["display-name"] || tags.login || match[2], content:match[4], time:new Date(stamp).toISOString(), kind:"chat",badges,bits };
     }
     function flushTwitchQueue() {
       if (!state.queue.length) return;
