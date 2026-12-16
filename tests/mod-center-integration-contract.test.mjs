@@ -70,7 +70,12 @@ test("Unified chat and the Deck + Chat read-only surface remain inside Studio", 
   assert.match(app, /modCenterWorkspace\.mountChat\(mainChatPane,\{readOnly:true\}\)/);
   assert.match(app, /savedRaw=savedDeckChatConnection\?\(savedDeckChatConnection\.public_value\?\?savedDeckChatConnection\.publicValue\?\?"\[\]"\):null/);
   assert.match(app, /if\(!channels\.length\)\{modCenterWorkspace\.setDeckChannels\(\[\]\)/);
-  assert.match(await read("public/studio-mod-center.js"), /deckSelected=\[\]/);
+  const centerSource = await read("public/studio-mod-center.js");
+  assert.match(centerSource, /deckSelected=state\.deckChannelIds/);
+  assert.match(centerSource, /deckChannelIds: \[\]/);
+  assert.match(centerSource, /setDeckChannels\(ids\)\{state\.deckChannelIds=Array\.from\(new Set\(\(ids\|\|\[\]\)\.map\(String\)\)\);renderMessages\(\);\}/);
+  assert.doesNotMatch(centerSource, /bobLostDeckChatChannelIds/);
+  assert.match(management, /if\(workspace\.setDeckChannels\)workspace\.setDeckChannels\(selected\)/);
   assert.match(management, /else\{selected=channels\.map\(function\(channel\)\{return String\(channel\.id\);\}\);\}/);
   assert.doesNotMatch(management, /localStorage\.getItem\("bobLostDeckChatChannelIds"\)/);
   assert.match(app, /saveDeckChatChannels/);
