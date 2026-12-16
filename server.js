@@ -191,24 +191,26 @@ app.post("/api/mod-center/channels/add",async(req,res)=>{
   const account=await getNativePlatform(user,platform);
   let found;
   if(platform==="twitch"){
-   const query=input.replace(/^https?:\\/\\/(www\\.)?twitch\\.tv\\//i,"").replace(/^@/,"").split(/[/?#]/)[0];
+   let query=input;
+   try{const parsed=new URL(input);if(parsed.hostname.toLowerCase().endsWith("twitch.tv"))query=parsed.pathname.split("/").filter(Boolean)[0]||"";}catch{}
+   query=query.replace(/^@/,"").split(/[/?#]/)[0];
    const data=await nativeFetch("twitch",account.tokens,"search/channels?"+new URLSearchParams({query,first:"10"}));
    const match=(data.data||[]).find(item=>String(item.broadcaster_login||"").toLowerCase()===query.toLowerCase());
    if(!match)throw new Error("Não encontrei correspondência exata para esse canal Twitch. Use o @ ou o link correto.");
    found={id:match.id,login:match.broadcaster_login,name:match.display_name};
   }else{
-   const raw=input.replace(/^https?:\\/\\/(www\\.)?youtube\\.com\\//i,"").replace(/^m\\.youtube\\.com\\//i,"");
-   const idMatch=raw.match(/(?:^|\\/)channel\\/(UC[A-Za-z0-9_-]{20,})/);
-   const handleMatch=raw.match(/(?:^|\\/)@([A-Za-z0-9._-]{2,})/);
+   let raw=input;
+   try{const parsed=new URL(input);if(parsed.hostname.toLowerCase().includes("youtube.com"))raw=parsed.pathname.split("/").filter(Boolean).join("/");}catch{}
+   const segments=raw.split("/").filter(Boolean),channelIndex=segments.indexOf("channel"),channelId=channelIndex>=0?segments[channelIndex+1]:"",handle=segments.find(part=>part.startsWith("@"));
    let item;
-   if(idMatch){
-    const details=await nativeFetch("youtube",account.tokens,"channels?"+new URLSearchParams({part:"snippet",id:idMatch[1]}));
+   if(channelId&&channelId.startsWith("UC")){
+    const details=await nativeFetch("youtube",account.tokens,"channels?"+new URLSearchParams({part:"snippet",id:channelId}));
     item=details.items?.[0]||null;
-   }else if(handleMatch){
-    const details=await nativeFetch("youtube",account.tokens,"channels?"+new URLSearchParams({part:"snippet",forHandle:handleMatch[1]}));
+   }else if(handle){
+    const details=await nativeFetch("youtube",account.tokens,"channels?"+new URLSearchParams({part:"snippet",forHandle:handle.slice(1)}));
     item=details.items?.[0]||null;
    }else{
-    const query=raw.split(/[/?#]/)[0].replace(/^@/,"");
+    const query=segments[0]||raw.replace(/^@/,"");
     const data=await nativeFetch("youtube",account.tokens,"search?"+new URLSearchParams({part:"snippet",type:"channel",maxResults:"10",q:query}));
     const matches=data.items||[];
     item=matches.find(entry=>String(entry.snippet?.title||"").trim().toLowerCase()===query.toLowerCase()||String(entry.snippet?.customUrl||"").replace(/^@/,"").toLowerCase()===query.toLowerCase())||null;
