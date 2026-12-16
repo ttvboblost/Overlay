@@ -14,6 +14,8 @@ test("Twitch and YouTube OAuth are native to the deployed Studio server", async 
   assert.match(server, /readPlatformState\(req\.query\.state,platform,user\)/);
   assert.match(server, /saveNativePlatformConnection/);
   assert.match(server, /new BroadcastChannel\("bob-lost-studio-platform-oauth"\)/);
+  assert.match(server, /Sessão do Studio não encontrada/);
+  assert.match(server, /Solicitação OAuth inválida ou expirada/);
   assert.match(server, /encryptConnectionSecret\(JSON\.stringify\(tokens\)\)/);
   assert.match(server, /app\.get\("\/api\/platform-connections"/);
   assert.match(app, /connectNativeTwitch/);
@@ -67,6 +69,7 @@ test("Unified chat and the Deck + Chat read-only surface remain inside Studio", 
   assert.match(app, /saveDeckChatChannels/);
   assert.match(center, /mountChat\(chatPane, options=\{\}\)/);
   assert.match(center, /dataset\.readOnly/);
+  assert.match(center, /if\(refreshChatButton\)refreshChatButton\.addEventListener/);
   assert.match(html, /chatDeckView/);
   assert.match(html, /studio-mod-center-management\.js/);
 });
@@ -75,10 +78,13 @@ test("The shared Deck preview and PWA OAuth-safe update flow stay inside Studio"
   const app = await read("public/studio-app.js");
   const updater = await read("public/pwa-update.js");
   const worker = await read("public/sw.js");
-  assert.match(app, /modCenterWorkspace\.mountPreview\(studioPreviewCard\.querySelector\("#studioModCenterPreviewHost"\)\)/);
+  assert.match(app, /modCenterWorkspace\.mountPreview\(studioModCenterPreviewHost\)/);
+  assert.match(app, /modCenterWorkspace\.mountPreview\(modCenterPreviewHost\)/);
   assert.match(app, /modCenterWorkspace\.mountChat\(mainChatPane,\{readOnly:true\}\)/);
   assert.match(updater, /bls-platform-oauth-start/);
   assert.match(updater, /event\.key !== "bls-platform-oauth-result"/);
+  assert.match(updater, /oauthTimeout = window\.setTimeout\(finishOAuth, 600000\)/);
+  assert.match(updater, /lastOAuthResultKey/);
   assert.match(updater, /if \(oauthInProgress\) return/);
   assert.match(worker, /event\.data\.type === "SKIP_WAITING"/);
   assert.doesNotMatch(worker, /self\.skipWaiting\(\);\s*\}\)\(\);/);
