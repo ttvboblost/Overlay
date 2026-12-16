@@ -22,7 +22,7 @@
     const player = panel.querySelector("#modCenterPlayer");
     const refreshButton = panel.querySelector("#modCenterRefresh");
     const state = {
-      channels: [], selectedPreview: "", selectedPreviewIds: [], messages: [], socket: null, queue: [],
+      channels: [], deckChannels: [], selectedPreview: "", selectedPreviewIds: [], messages: [], socket: null, queue: [],
       persistTimer: 0, pollTimers: new Map(), pageTokens: new Map(), liveTimer: 0,
       mounts: [], deckChannelIds: [], stopped: false, paused: false
     };
@@ -56,7 +56,7 @@ function packageLabel(group){
       return state.channels.filter(channel=>selected.has(channel.id));
     }
     function selectedPreviewChannel() { return selectedPreviewChannels()[0]||null; }
-    function ownedChannels(){return state.channels.filter(channel=>channel.is_owner===true);}
+    function ownedChannels(){return state.deckChannels.slice();}
     function setLiveStatus(message) { status.textContent = message; }
     function setChatStatus(message) {
       for(const mount of state.mounts){const target=mount.querySelector("[data-mod-chat-status]");if(target)target.textContent=message;}
@@ -321,6 +321,9 @@ function packageLabel(group){
       try {
         const data=await api("/api/mod-center/channels");
         state.channels=Array.from(new Map((data.channels||[]).filter(channel=>channel.platform==="twitch"||channel.platform==="youtube").map(channel=>[channel.platform+":"+String(channel.provider_id||channel.id),channel])).values());
+        let ownedData={channels:[]};
+        try{ownedData=await api("/api/mod-center/channels/owned");}catch(error){console.warn("[DECK OWN CHANNELS]",error.message);}
+        state.deckChannels=Array.from(new Map((ownedData.channels||[]).filter(channel=>channel.platform==="twitch"||channel.platform==="youtube").map(channel=>[channel.platform+":"+String(channel.provider_id||channel.id),channel])).values());
         channelSelect.replaceChildren();
         for(const group of channelPackages(state.channels)){const option=document.createElement("option");option.value=group.key;option.textContent=packageLabel(group);channelSelect.appendChild(option);}
         for(const mount of state.mounts){
@@ -342,7 +345,7 @@ function packageLabel(group){
         await renderDeckPreview();
         setChatStatus("Chat unificado ativo • pacote "+packageLabel(initial)+".");
         return true;
-      }catch(error){state.channels=[];state.messages=[];state.queue=[];state.selectedPreview="";state.selectedPreviewIds=[];channelSelect.replaceChildren();renderMessages();setStatus("Conexão indisponível: "+error.message);player.textContent="Autorize Twitch ou YouTube na aba Conexões do Studio.";await renderDeckPreview();return false;}
+      }catch(error){state.channels=[];state.deckChannels=[];state.messages=[];state.queue=[];state.selectedPreview="";state.selectedPreviewIds=[];channelSelect.replaceChildren();renderMessages();setStatus("Conexão indisponível: "+error.message);player.textContent="Autorize Twitch ou YouTube na aba Conexões do Studio.";await renderDeckPreview();return false;}
     }
     function disconnect() {
       state.channels=[];state.queue=[];stopRealtime();state.messages=[];state.selectedPreview="";state.selectedPreviewIds=[];channelSelect.replaceChildren();player.textContent="Autorize Twitch ou YouTube na aba Conexões do Studio.";renderMessages();setStatus("MOD CENTER desconectado.");
@@ -377,7 +380,7 @@ function packageLabel(group){
     }
     window.addEventListener("beforeunload",stopRealtime);
     function mountPreview(host){if(!host)return null;host.replaceChildren();host.appendChild(panel);if(host===liveView)host.appendChild(chatHost);return panel;}
-    return { page, mountChat, mountPreview, mountDeckPreview(host){state.deckPreviewHost=host;void renderDeckPreview();return host;}, chatHost, load:loadChannels, stop:disconnect, setPaused, getChannels:()=>state.channels.slice(), setDeckChannels(){state.deckChannelIds=ownedChannels().map(channel=>channel.id);renderMessages();} };
+    return { page, mountChat, mountPreview, mountDeckPreview(host){state.deckPreviewHost=host;void renderDeckPreview();return host;}, chatHost, load:loadChannels, stop:disconnect, setPaused, getChannels:()=>state.channels.slice(), getDeckChannels:()=>ownedChannels(), setDeckChannels(){state.deckChannelIds=ownedChannels().map(channel=>channel.id);renderMessages();} };
   }
 
   global.BobLostStudioModCenter = { createWorkspace };
