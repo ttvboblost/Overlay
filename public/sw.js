@@ -1,4 +1,4 @@
-const CACHE_NAME = "bob-lost-studio-pwa-v106";
+const CACHE_NAME = "bob-lost-studio-pwa-v107";
 const APP_SHELL = ["/manifest.webmanifest", "/icon.svg", "/scene-editor.html", "/pwa-update.js", "/startup.html"];
 
 self.addEventListener("message", event => {
@@ -13,8 +13,7 @@ self.addEventListener("install", event => {
       if (!response.ok) throw new Error("Falha ao atualizar " + url);
       await cache.put(url, response);
     }));
-    // New Studio builds take control automatically; no user click is required.
-    await self.skipWaiting();
+    // Wait for the in-app update button; OAuth must not be interrupted.
   })());
 });
 
