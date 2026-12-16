@@ -163,3 +163,23 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(168,184,166,.18)!
  .production-workspace-tools{max-width:50%!important}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+/* Ajustes finos mobile landscape e navegação do MOD CENTER. */
+@media screen and (orientation:landscape) and (max-height:560px){
+ #studioMenuDrawer{padding-top:max(24px,calc(env(safe-area-inset-top,0px) + 16px))!important}
+ #studioMenuDrawer .studio-menu-heading{margin-top:2px!important;padding-top:5px!important}
+ #page-modcenter .module-dashboard{padding-top:10px!important}
+ #page-modcenter .module-sidebar{padding-top:9px!important}
+ #page-modcenter .module-main-header{align-items:flex-start!important;flex-wrap:wrap!important;gap:8px!important;padding-left:46px!important}
+ #page-modcenter .module-main-header>div{flex:1 1 220px!important;min-width:0!important}
+ #page-modcenter .module-main-header .module-refresh{flex:0 0 auto!important}
+ .production-workspace-head{align-items:flex-start!important;flex-wrap:wrap!important;gap:8px!important;padding-top:8px!important}
+ .production-workspace-head>div:first-child{flex:1 1 180px!important;min-width:0!important}
+ .production-workspace-tools{flex:1 1 100%!important;justify-content:flex-start!important;max-width:100%!important;min-width:0!important;overflow-x:auto!important;padding-bottom:2px!important}
+ .production-workspace-head h1{font-size:clamp(17px,2.6vw,23px)!important;line-height:1.2!important}
+}
+#page-modcenter,#page-modcenter .module-dashboard,#page-modcenter .module-main,#page-modcenter .module-view{min-width:0!important;max-width:100%!important}
+#page-modcenter [data-mod-management-host]{min-width:0!important;max-width:100%!important;overflow:visible!important}
+#page-modcenter [data-mod-management-host] .panel{min-width:0!important;max-width:100%!important;overflow:visible!important}
+#page-modcenter [data-mod-management-host] button{max-width:100%!important;white-space:normal!important}
+#page-modcenter [data-mod-management-host] input,#page-modcenter [data-mod-management-host] select{min-width:0!important;max-width:100%!important}
