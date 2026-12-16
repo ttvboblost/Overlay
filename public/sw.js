@@ -1,4 +1,4 @@
-const CACHE_NAME = "bob-lost-studio-pwa-v91";
+const CACHE_NAME = "bob-lost-studio-pwa-v95";
 const APP_SHELL = ["/manifest.webmanifest", "/icon.svg", "/scene-editor.html", "/pwa-update.js", "/startup.html"];
 
 self.addEventListener("message", event => {
@@ -30,6 +30,10 @@ self.addEventListener("fetch", event => {
   const request = event.request;
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== self.location.origin || url.pathname.startsWith("/ws/")) return;
+
+  // OAuth callbacks are one-time requests: never race them against the startup splash,
+  // which could replay a consumed Google authorization code and trigger invalid_grant.
+  if (url.pathname.startsWith("/auth/") || url.pathname === "/login") return;
 
   if (request.mode === "navigate") {
     event.respondWith((async () => {
