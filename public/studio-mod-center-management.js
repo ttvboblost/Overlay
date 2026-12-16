@@ -238,7 +238,7 @@
    if(channels.length){
     const tools=card(),heading=document.createElement("h3"),note=document.createElement("p"),channel=document.createElement("select"),target=document.createElement("input"),duration=document.createElement("input"),reason=document.createElement("input"),actions=document.createElement("div");
     heading.textContent="Ações de moderação";note.className="small";note.textContent="Informe o ID do usuário na plataforma. Ações dependem das permissões da conta autorizada.";
-    channels.forEach(function(item){const option=document.createElement("option");option.value=item.id;option.textContent=(item.platform==="twitch"?"Twitch · ":"YouTube · ")+(item.custom_name||item.display_name);channel.appendChild(option);});
+    groupChannels(channels).forEach(function(group){const groupNode=document.createElement("optgroup");groupNode.label=group.name;group.channels.forEach(function(item){const option=document.createElement("option");option.value=item.id;option.textContent=(item.platform==="twitch"?"Twitch":"YouTube")+" · "+(item.display_name||item.login);groupNode.appendChild(option);});channel.appendChild(groupNode);});
     target.placeholder="ID do usuário na Twitch ou canal ID do YouTube";target.autocomplete="off";target.maxLength=128;target.required=true;target.style.width="100%";
     duration.type="number";duration.min="1";duration.max="1209600";duration.value="600";duration.placeholder="Duração em segundos";duration.style.width="100%";
     reason.placeholder="Motivo (opcional)";reason.maxLength=500;reason.style.width="100%";actions.style.display="flex";actions.style.flexWrap="wrap";actions.style.gap="8px";
