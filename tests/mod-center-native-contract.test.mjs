@@ -18,6 +18,8 @@ test("MOD CENTER is implemented in Studio without Lovable runtime dependencies",
   assert.match(server, /\/api\/mod-center\/workspace/);
   assert.match(server, /\/auth\/platform\/:platform/);
   assert.match(server, /wxhmdvbsktdtdtzeweru\.supabase\.co/);
+  assert.match(server, /MOD_CENTER_SCOPE=process\.env\.STUDIO_STAGING/);
+  assert.match(server, /nativePlatformLabel\(platform\)/);
 });
 
 test("MOD CENTER exposes native platform moderation actions", async () => {
