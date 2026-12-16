@@ -7,7 +7,7 @@ const updater = await readFile(new URL("../public/pwa-update.js", import.meta.ur
 const startup = await readFile(new URL("../public/startup.html", import.meta.url), "utf8");
 
 test("startup screen loads the PWA updater so a stuck splash can install updates", () => {
-  assert.match(startup, /<script src="\\/pwa-update\\.js"><\\/script>/);
+  assert.ok(startup.includes('<script src="/pwa-update.js"></script>'));
 });
 
 test("PWA navigation keeps the startup screen available while Render wakes", () => {
