@@ -1,5 +1,5 @@
-const CACHE_NAME = "bob-lost-studio-pwa-v118";
-const APP_SHELL = ["/manifest.webmanifest", "/icon.svg", "/scene-editor.html", "/pwa-update.js", "/startup.html"];
+const CACHE_NAME = "bob-lost-studio-pwa-v119";
+const APP_SHELL = ["/manifest.webmanifest", "/icon.svg", "/scene-editor.html", "/pwa-update.js"];
 
 self.addEventListener("message", event => {
   if (event.data && event.data.type === "SKIP_WAITING") self.skipWaiting();
@@ -35,25 +35,20 @@ self.addEventListener("fetch", event => {
 
   if (request.mode === "navigate") {
     event.respondWith((async () => {
-      const cachedSplash = await caches.match("/startup.html");
-      if (!cachedSplash) return fetch(request);
-      if (url.pathname === "/startup.html") return cachedSplash;
-      const returnTo = url.pathname + url.search;
-      const splashUrl = new URL("/startup.html", self.location.origin);
-      splashUrl.searchParams.set("returnTo", returnTo);
-      const splashRedirect = () => Response.redirect(splashUrl.toString(), 302);
+      const cache = await caches.open(CACHE_NAME);
+      const cached = await cache.match("/") || await cache.match("/index.html");
+      const network = fetch(request).then(response => {
+        if (response && response.ok && new URL(response.url).pathname === url.pathname && response.headers.get("content-type")?.includes("text/html")) {
+          cache.put("/", response.clone()).catch(() => {});
+        }
+        return response;
+      }).catch(() => null);
+      if (!cached) return (await network) || Response.error();
       let timer;
-      const fallback = new Promise(resolve => {
-        timer = setTimeout(() => resolve(splashRedirect()), 1800);
-      });
-      try {
-        const response = await Promise.race([fetch(request), fallback]);
-        clearTimeout(timer);
-        return response.ok ? response : splashRedirect();
-      } catch (error) {
-        clearTimeout(timer);
-        return splashRedirect();
-      }
+      const timeout = new Promise(resolve => { timer = setTimeout(() => resolve(cached), 2200); });
+      const response = await Promise.race([network, timeout]);
+      clearTimeout(timer);
+      return response && response.ok ? response : cached;
     })());
     return;
   }
