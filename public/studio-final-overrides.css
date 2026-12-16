@@ -100,3 +100,40 @@ body.deck-chat-fullscreen #chatDeckView .studio-preview-pane .panel{display:flex
  body.deck-chat-fullscreen #chatDeckView .studio-preview-pane #modCenterPlayer{min-height:80px!important}
  body.deck-chat-fullscreen #chatDeckView #studioMixerPane{min-height:180px!important;max-height:30vh!important}
 }
+
+
+/* Menu global também precisa ficar acima da camada fullscreen do Deck + Chat. */
+#studioHamburgerButton{
+ position:relative!important;z-index:2147483003!important;
+ display:inline-flex!important;align-items:center;justify-content:center;
+ flex:0 0 34px!important;width:34px!important;height:28px!important;
+ margin:0 8px 0 0!important;padding:5px!important;
+ border:1px solid var(--border,#344052)!important;border-radius:8px!important;
+ background:var(--surface-2,#202631)!important;color:var(--text,#fff)!important;
+ cursor:pointer!important
+}
+#studioHamburgerButton span{display:block!important;width:17px!important;height:2px!important;margin:2px 0!important;background:currentColor!important;border-radius:2px!important}
+#studioMenuDrawer{
+ position:fixed!important;z-index:2147483002!important;
+ top:env(safe-area-inset-top,0px)!important;left:0!important;bottom:0!important;
+ width:min( min(86vw,340px), 340px )!important;max-width:340px!important;
+ overflow-y:auto!important;overscroll-behavior:contain!important;
+ padding:18px 14px calc(20px + env(safe-area-inset-bottom,0px))!important;
+ background:var(--surface-1,#151a22)!important;color:var(--text,#fff)!important;
+ border-right:1px solid var(--border,#354052)!important;
+ box-shadow:18px 0 48px #0009!important;
+ transform:translateX(-110%)!important;visibility:hidden!important;
+ transition:transform .2s ease,visibility .2s ease!important
+}
+#studioMenuBackdrop,.studio-menu-backdrop{
+ position:fixed!important;inset:0!important;z-index:2147483001!important;
+ display:none!important;width:100vw!important;height:100dvh!important;
+ border:0!important;background:#0009!important
+}
+body.studio-menu-open #studioMenuDrawer{transform:translateX(0)!important;visibility:visible!important}
+body.studio-menu-open #studioMenuBackdrop,body.studio-menu-open .studio-menu-backdrop{display:block!important}
+body.deck-chat-fullscreen #studioHamburgerButton{position:relative!important;z-index:2147483003!important}
+#studioMenuDrawer .dashboard-nav{display:flex!important;flex-direction:column!important;gap:8px!important;width:100%!important}
+#studioMenuDrawer .dashboard-nav button{display:flex!important;width:100%!important;min-height:44px!important;align-items:center!important;text-align:left!important}
+#studioMenuDrawer .production-nav-group{display:grid!important;gap:5px!important;width:100%!important}
+#studioMenuDrawer .studio-menu-modcenter-nav{display:flex!important;flex-direction:column!important}
