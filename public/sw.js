@@ -13,11 +13,7 @@ self.addEventListener("install", event => {
       if (!response.ok) throw new Error("Falha ao atualizar " + url);
       await cache.put(url, response);
     }));
-    // If the user is currently stuck on the startup screen, activate the fix immediately.
-    // Otherwise preserve the normal in-app ATUALIZAR confirmation flow.
-    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    if (windows.some(client => new URL(client.url).pathname === "/startup.html")) self.skipWaiting();
-  })());
+    // Ative imediatamente a versão publicada para atualizar o PWA instalado.\n    self.skipWaiting();\n  })());
 });
 
 self.addEventListener("activate", event => {
