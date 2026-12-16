@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-title" content="BOB LOST STUDIO">
 <title>BOB LOST STUDIO</title>
 <link rel="stylesheet" href="/studio-base.css">
-<link rel="stylesheet" href="/studio-startup.css">
+
 <link rel="stylesheet" href="/studio-deck.css?v=2">
 <link rel="stylesheet" href="/studio-layout.css">
 <link rel="stylesheet" href="/studio-final-overrides.css?v=8">
@@ -26,20 +26,9 @@
 
 </head>
 <body>
-<div id="studioStartupScreen" role="status" aria-live="polite">
-  <div class="studio-startup-card">
-    <div class="studio-startup-mark">BOB LOST <span>STUDIO</span></div>
-    <div class="studio-startup-subtitle">CENTRAL DE PRODUÇÃO</div>
-    <div class="studio-startup-spinner" aria-hidden="true"></div>
-    <div id="studioStartupStatus">Conectando ao servidor…</div>
-    <div class="studio-startup-foot">PREPARANDO SEU AMBIENTE</div>
-  </div>
-</div>
-
-
 <div id="studio" class="app hidden">
   <header class="top"><div><div class="brand">BOB LOST <span>STUDIO</span></div><div class="status">Central de produção • uma única URL de saída</div></div><div class="top-actions"><div id="connection" class="status">Conectando…</div><button id="openChatDeck" class="secondary" type="button">CHAT / DECK</button></div></header>
-  <div id="bootMessage" class="boot-message"><strong>Carregando o BOB LOST STUDIO…</strong>Conectando ao servidor e recuperando suas cenas. O painel aparecerá assim que a sincronização inicial terminar.</div>
+  <div id="bootMessage" class="boot-message hidden"><strong>Carregando o BOB LOST STUDIO…</strong>Conectando ao servidor e recuperando suas cenas. O painel aparecerá assim que a sincronização inicial terminar.</div>
   <div id="studioLayout" class="layout hidden">
     <section class="panel">
       <h2>Troca de cenas</h2><div id="scenes" class="scenes"></div><div class="row" style="margin-top:10px"><button id="newScene" class="secondary">＋ Nova cena</button><button id="duplicateScene" class="secondary">Duplicar</button><button id="renameScene" class="secondary">Renomear</button><button id="deleteScene" class="danger">Excluir cena</button></div>
@@ -114,7 +103,7 @@
 <script src="/studio-clips.js?v=5"></script>
 <script src="/studio-mod-center.js?v=21"></script>
 <script src="/studio-mod-center-management.js?v=15"></script>
-<script src="/studio-app.js?v=27"></script>
+<script src="/studio-app.js?v=28"></script>
 <script src="/studio-theme-controller.js"></script>
 <script src="/studio-experience.js?v=5" defer></script>
 <div id="sceneTransitionOverlay" aria-hidden="true"><div class="stinger-shape"></div></div><script>
@@ -122,6 +111,7 @@
  if(/^\/(output|audio|countdown)\//.test(location.pathname))return;
  try{
   const response=await fetch("/api/auth/me",{credentials:"same-origin",cache:"no-store"});
+  if(response.status===401){location.replace("/login?next="+encodeURIComponent(location.pathname+location.search));return;}
   if(!response.ok)return;
   const data=await response.json(),actions=document.querySelector(".top-actions");
   if(!actions)return;
