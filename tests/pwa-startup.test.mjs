@@ -14,7 +14,7 @@ test("PWA navigation keeps the startup screen available while Render wakes", () 
 });
 
 test("OAuth callbacks bypass startup navigation race to prevent replaying one-time codes", () => {
-  assert.match(sw, /url\\.pathname\\.startsWith\\("\\/auth\\\/"\\) \\|\\| url\\.pathname === "\\/login"/);
+  assert.ok(sw.includes('if (url.pathname.startsWith("/auth/") || url.pathname === "/login") return;'));
   assert.match(sw, /OAuth callbacks are one-time requests/);
 });
 
