@@ -54,7 +54,9 @@
    nav.appendChild(section);
   });
   sidebar.insertBefore(sidebarBrand,sidebar.firstChild);
-  sidebar.appendChild(nav);
+  const menuDrawer=document.getElementById("studioMenuDrawer");
+  if(menuDrawer){menuDrawer.appendChild(nav);sidebar.classList.add("has-hamburger-menu");}
+  else sidebar.appendChild(nav);
   const sidebarFoot=document.createElement("div");sidebarFoot.className="production-sidebar-foot";
   sidebarFoot.innerHTML='<span class="production-online-indicator"></span><span>AMBIENTE DO STUDIO</span><b>●</b>';
   sidebar.appendChild(sidebarFoot);
