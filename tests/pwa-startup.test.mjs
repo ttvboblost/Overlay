@@ -13,6 +13,11 @@ test("PWA navigation keeps the startup screen available while Render wakes", () 
   assert.doesNotMatch(sw, /boot\.html/);
 });
 
+test("OAuth callbacks bypass startup navigation race to prevent replaying one-time codes", () => {
+  assert.match(sw, /url\\.pathname\\.startsWith\\("\\/auth\\\/"\\) \\|\\| url\\.pathname === "\\/login"/);
+  assert.match(sw, /OAuth callbacks are one-time requests/);
+});
+
 test("service worker caches only the explicit static app shell", () => {
   assert.match(sw, /const APP_SHELL = \["\/manifest\.webmanifest", "\/icon\.svg", "\/scene-editor\.html", "\/pwa-update\.js", "\/startup\.html"\]/);
   assert.match(sw, /if \(APP_SHELL\.includes\(url\.pathname\)\)/);
