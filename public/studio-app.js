@@ -161,7 +161,6 @@
       try{micStream=await navigator.mediaDevices.getUserMedia({audio,video:false});}
       catch(deviceError){if(!audio.deviceId)throw deviceError;delete audio.deviceId;micStream=await navigator.mediaDevices.getUserMedia({audio,video:false});}
       await refreshMicrophoneDevices();
-      await refreshMicrophoneDevices();
       await startMicPcmTransport();
       const activeTrack=micStream.getAudioTracks()[0];activeTrack?.addEventListener("ended",()=>stopStudioMicrophone("A entrada de áudio foi desconectada pelo Android."),{once:true});
       const data=new Uint8Array(micAnalyser.frequencyBinCount);
