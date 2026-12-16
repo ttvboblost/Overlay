@@ -104,6 +104,7 @@
     if(existing){try{selected=JSON.parse(existing.public_value??"[]").map(String);}catch{selected=channels.map(function(channel){return String(channel.id);});}}
     else{selected=channels.map(function(channel){return String(channel.id);});}
    }catch(error){message(box,"Não foi possível recuperar a seleção atual: "+error.message);}
+   if(workspace.setDeckChannels)workspace.setDeckChannels(selected);
    if(!channels.length){message(list,"Cadastre pelo menos um canal para selecionar o que aparece no Deck.");return;}
    channels.forEach(function(channel){
     const label=document.createElement("label");label.style.cssText="display:flex;align-items:center;gap:9px;padding:8px 0;border-bottom:1px solid rgba(145,162,170,.12)";
