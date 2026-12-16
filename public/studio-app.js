@@ -1057,7 +1057,7 @@
      pages.links.appendChild(connectionPanel);
      const connectionRequest=async(url,options={})=>{const response=await fetch(url,{credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json",...(options.headers||{})},...options});const data=await response.json().catch(()=>({}));if(!response.ok){const error=new Error(data.message||data.error||"Falha na conexão");error.status=response.status;throw error;}return data;};
      let savedClipConnection=null,savedDeckChatConnection=null;
-     const deckChatConnectionLabel=location.hostname.includes("staging")?"Canais exibidos no Deck + Chat [STAGING]":deckChatConnectionLabel;
+     const deckChatConnectionLabel=location.hostname.includes("staging")?"Canais exibidos no Deck + Chat [STAGING]":"Canais exibidos no Deck + Chat";
       const clipStatus=connectionPanel.querySelector("#clipConnectionStatus"),platformLoginStatus=connectionPanel.querySelector("#platformLoginStatus");
       const twitchStatus=connectionPanel.querySelector("#nativeTwitchStatus"),youtubeStatus=connectionPanel.querySelector("#nativeYouTubeStatus");
       const deckChatChannelOptions=connectionPanel.querySelector("#deckChatChannelOptions"),deckChatChannelStatus=connectionPanel.querySelector("#deckChatChannelStatus");
