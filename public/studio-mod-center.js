@@ -14,9 +14,7 @@
     shell.querySelector('[data-mod-panel="live"]').appendChild(panel);
     const liveView=shell.querySelector('[data-mod-panel="live"]');
     const chatHost=document.createElement("div");chatHost.className="modcenter-chat-host";chatHost.setAttribute("aria-label","Chat unificado");
-    const viewTitles={live:["Prévia / Chat","Acompanhe a transmissão e modere Twitch e YouTube na mesma tela."]};
     liveView.appendChild(chatHost);
-    shell.querySelectorAll("[data-mod-view]").forEach(button=>button.addEventListener("click",()=>{shell.querySelectorAll("[data-mod-view]").forEach(el=>el.classList.toggle("active",el===button));shell.querySelector("#modCenterModuleTitle").textContent=viewTitles.live[0];shell.querySelector("#modCenterModuleDescription").textContent=viewTitles.live[1];}));
     shell.querySelector("#modCenterRefreshTop").addEventListener("click",()=>{void loadChannels();});
 
     const channelSelect = panel.querySelector("#modCenterChannel");
