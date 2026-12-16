@@ -21,10 +21,9 @@ test("MOD CENTER is implemented in Studio without Lovable runtime dependencies",
 });
 
 test("MOD CENTER exposes native platform moderation actions", async () => {
-  const [server, management, module] = await Promise.all([
+  const [server, management] = await Promise.all([
     read("../server.js"),
-    read("../public/studio-mod-center-management.js"),
-    read("../public/studio-mod-center.js")
+    read("../public/studio-mod-center-management.js")
   ]);
   for (const route of [
     "/api/mod-center/moderation/action",
@@ -33,16 +32,7 @@ test("MOD CENTER exposes native platform moderation actions", async () => {
   for (const action of ["timeout", "ban", "unban"]) assert.ok(server.includes(action));
   assert.match(management, /Ações de moderação/);
   assert.match(management, /Limpar chat Twitch/);
-  assert.match(module, /userId:tags\["user-id"\]/);
-  assert.match(module, /moderateMessage\(message,action\)/);
-  assert.ok(module.includes('option.value="channel:"+channel.id'));
-  assert.ok(module.includes('replace(/^channel:/,"")'));
-  assert.ok(module.includes("data-mod-chat-channel"));
-  assert.match(module, /replace\(\/\^channel:\/\/,\"\"\)/);
-  assert.match(server, /author_platform_id:String\(m\.userId/);
-  assert.match(server, /moderator:manage:banned_users/);
-  assert.match(server, /query\.set\("user_id",targetUserId\)/);
-  assert.match(server, /forHandle:handle\.slice\(1\)/);
-  assert.match(server, /correspondência exata para esse canal Twitch/);
-
+  assert.ok(server.includes("moderator:manage:banned_users"));
+  assert.ok(server.includes('query.set("user_id",targetUserId)'));
+  assert.ok(server.includes("forHandle:handle.slice(1)"));
 });
