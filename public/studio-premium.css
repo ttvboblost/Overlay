@@ -183,3 +183,61 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(168,184,166,.18)!
 #page-modcenter [data-mod-management-host] .panel{min-width:0!important;max-width:100%!important;overflow:visible!important}
 #page-modcenter [data-mod-management-host] button{max-width:100%!important;white-space:normal!important}
 #page-modcenter [data-mod-management-host] input,#page-modcenter [data-mod-management-host] select{min-width:0!important;max-width:100%!important}
+
+
+/* Navegação estável no WebView Android: gaveta rolável e cabeçalhos sem corte em landscape. */
+#studioMenuDrawer{
+  box-sizing:border-box!important;
+  padding-top:max(18px,calc(env(safe-area-inset-top,0px) + 12px))!important;
+  padding-bottom:max(16px,calc(env(safe-area-inset-bottom,0px) + 12px))!important;
+  overflow-x:hidden!important;
+  overflow-y:auto!important;
+  overscroll-behavior:contain!important;
+  -webkit-overflow-scrolling:touch!important;
+}
+#studioMenuDrawer .dashboard-nav,
+#studioMenuDrawer .studio-menu-modcenter-nav{
+  flex:0 0 auto!important;
+  min-height:max-content!important;
+  overflow:visible!important;
+}
+#page-modcenter .module-main,
+#page-modcenter .module-main-header,
+#page-modcenter .module-view,
+#page-modcenter [data-mod-management-host]{
+  min-width:0!important;
+  max-width:100%!important;
+  overflow:visible!important;
+}
+#page-modcenter .module-main-header{
+  padding-top:clamp(8px,2vh,18px)!important;
+  padding-bottom:12px!important;
+}
+@media screen and (orientation:landscape) and (max-height:560px){
+  #studioMenuDrawer{
+    top:0!important;
+    height:100dvh!important;
+    max-height:100dvh!important;
+    padding-top:max(28px,calc(env(safe-area-inset-top,0px) + 20px))!important;
+  }
+  #studioMenuDrawer .studio-menu-heading{
+    margin-top:0!important;
+    padding-top:5px!important;
+  }
+  #page-modcenter .module-dashboard{
+    align-items:start!important;
+    min-height:0!important;
+    padding-top:6px!important;
+  }
+  #page-modcenter .module-sidebar{
+    position:relative!important;
+    top:auto!important;
+    min-height:0!important;
+    max-height:none!important;
+    overflow:visible!important;
+  }
+  #page-modcenter .module-main-header{
+    padding-left:8px!important;
+    padding-right:8px!important;
+  }
+}
