@@ -254,6 +254,19 @@ function packageLabel(group){
       }catch(error){setChatStatus("Falha na moderação: "+error.message);}
     }
     function channelsForSend(mount,target){const base=mount.dataset.scope==="deck"?ownedChannels():mount.dataset.scope==="modcenter"?selectedPreviewChannels():state.channels;return target.value==="both"?base.filter(channel=>["twitch","youtube"].includes(channel.platform)):base.filter(channel=>channel.platform===target.value);}
+    function syncChatTargets(){
+      for(const mount of state.mounts){
+        const target=mount.querySelector("[data-mod-chat-target]");if(!target)continue;
+        const base=mount.dataset.scope==="deck"?ownedChannels():selectedPreviewChannels();
+        const hasTwitch=base.some(channel=>channel.platform==="twitch"),hasYouTube=base.some(channel=>channel.platform==="youtube"),previous=target.value;
+        target.replaceChildren();
+        for(const [value,label] of [["twitch","Twitch"],["youtube","YouTube"],["both","Twitch + YouTube"]]){
+          if((value==="twitch"&&hasTwitch)||(value==="youtube"&&hasYouTube)||(value==="both"&&hasTwitch&&hasYouTube)){const option=document.createElement("option");option.value=value;option.textContent=label;target.appendChild(option);}
+        }
+        target.value=Array.from(target.options).some(option=>option.value===previous)?previous:hasTwitch&&hasYouTube?"both":hasTwitch?"twitch":"youtube";
+        const input=mount.querySelector("[data-mod-chat-input]");if(input)input.maxLength=target.value==="both"||target.value==="youtube"?200:500;
+      }
+    }
     async function sendMessage(event) {
       event.preventDefault();
       const mount=event.currentTarget.closest(".studio-mod-chat");
@@ -279,6 +292,7 @@ function packageLabel(group){
       state.selectedPreview=state.selectedPreviewIds[0]||"";
       channelSelect.value=group?.key||"";
       renderMessages();
+      syncChatTargets();
       await refreshLive();
     }
     async function renderDeckPreview(){
@@ -312,7 +326,7 @@ function packageLabel(group){
         state.messages=[];state.paused=false;renderMessages();
         const previous=state.selectedPreviewIds.slice();
         const groups=channelPackages(state.channels),priorGroup=groups.find(group=>group.channels.some(channel=>previous.includes(channel.id))),initial=priorGroup||groups[0];
-        state.selectedPreviewIds=initial.channels.map(channel=>channel.id);state.selectedPreview=state.selectedPreviewIds[0]||"";channelSelect.value=initial.key;
+        state.selectedPreviewIds=initial.channels.map(channel=>channel.id);state.selectedPreview=state.selectedPreviewIds[0]||"";channelSelect.value=initial.key;syncChatTargets();
         await loadHistory();await refreshLive();
         connectTwitch(state.channels.filter(channel=>channel.platform==="twitch"));
         for(const channel of state.channels.filter(channel=>channel.platform==="youtube"))void pollYouTube(channel);
