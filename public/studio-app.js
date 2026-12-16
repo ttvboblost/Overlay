@@ -69,7 +69,7 @@
   safeStorageSet("bobLostMicGain","3");
   let audioRxContext=null,audioRxGain=null,audioRxNextTime=0,audioRxBytes=0,audioRxPackets=0;
   const AUDIO_PCM_RATE=24000;
-  const isExternalAudioInput=device=>/bluetooth|\bbt\b|hands.?free|headset|v8|usb|external|wired|line.?in|speakerphone/i.test(device?.label||"");
+  const isExternalAudioInput=device=>/bluetooth|\bbt\b|hands.?free|headset|v8|usb|external|wired|line.?in/i.test(device?.label||"");
   function stopMicPcmTransport(){
     if(micMeterRaf!==null){cancelAnimationFrame(micMeterRaf);micMeterRaf=null;}
     if(audioStatsTimer){clearInterval(audioStatsTimer);audioStatsTimer=null;}
