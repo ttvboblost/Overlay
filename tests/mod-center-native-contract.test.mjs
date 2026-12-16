@@ -30,6 +30,9 @@ test("MOD CENTER exposes native platform moderation actions", async () => {
   for (const action of ["timeout", "ban", "unban"]) assert.ok(server.includes(action));
   assert.match(management, /Ações de moderação/);
   assert.match(management, /Limpar chat Twitch/);
+  assert.match(module, /userId:tags\["user-id"\]/);
+  assert.match(module, /moderateMessage\(message,action\)/);
+  assert.match(server, /author_platform_id:String\(m\.userId/);
   assert.match(server, /moderator:manage:banned_users/);
   assert.match(server, /query\.set\("user_id",targetUserId\)/);
   assert.match(server, /forHandle:handle\.slice\(1\)/);
