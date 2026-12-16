@@ -128,8 +128,8 @@ test("menu hambúrguer do Studio permanece acessível em todas as orientações 
   assert.match(css, /body\.deck-chat-fullscreen\.studio-menu-open #studio>\.studio-menu-backdrop:not\(#chatDeckView\)\{display:block!important\}/);
   assert.match(css, /@media screen and \(orientation:portrait\)/);
   assert.doesNotMatch(css, /@media\(max-width:760px\),\(orientation:portrait\)/);
-  assert.match(html, /studio-app\\.js\\?v=\\d+/);
-  assert.match(html, /studio-experience\\.css\\?v=\\d+/);
+  assert.ok(html.includes("studio-app.js?v="));
+  assert.ok(html.includes("studio-experience.css?v="));
 });
 
 test("CI typechecks both the legacy and active Studio sync Edge Functions", async () => {
