@@ -256,8 +256,16 @@ function packageLabel(group){
     function channelsForSend(mount,target){const base=mount.dataset.scope==="deck"?ownedChannels():mount.dataset.scope==="modcenter"?selectedPreviewChannels():state.channels;return target.value==="both"?base.filter(channel=>["twitch","youtube"].includes(channel.platform)):base.filter(channel=>channel.platform===target.value);}
     function syncChatTargets(){
       for(const mount of state.mounts){
+        const scope=mount.dataset.scope||"modcenter";
+        const filter=mount.querySelector("[data-mod-chat-channel]");
+        if(filter&&scope==="modcenter"){
+          const previous=filter.value,base=selectedPreviewChannels();filter.replaceChildren();
+          const all=document.createElement("option");all.value="all";all.textContent="Todos os canais do pacote";filter.appendChild(all);
+          for(const group of channelPackages(base)){const groupNode=document.createElement("optgroup");groupNode.label=group.name;for(const channel of group.channels){const option=document.createElement("option");option.value=channel.id;option.textContent=(channel.platform==="twitch"?"Twitch":"YouTube")+" · "+(channel.display_name||channel.login);groupNode.appendChild(option);}filter.appendChild(groupNode);}
+          filter.value=base.some(channel=>channel.id===previous)?previous:"all";
+        }
         const target=mount.querySelector("[data-mod-chat-target]");if(!target)continue;
-        const base=mount.dataset.scope==="deck"?ownedChannels():selectedPreviewChannels();
+        const base=scope==="deck"?ownedChannels():scope==="modcenter"?selectedPreviewChannels():state.channels;
         const hasTwitch=base.some(channel=>channel.platform==="twitch"),hasYouTube=base.some(channel=>channel.platform==="youtube"),previous=target.value;
         target.replaceChildren();
         for(const [value,label] of [["twitch","Twitch"],["youtube","YouTube"],["both","Twitch + YouTube"]]){
