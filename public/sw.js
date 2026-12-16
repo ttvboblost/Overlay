@@ -39,7 +39,7 @@ self.addEventListener("fetch", event => {
       const roomRequest = (await cache.keys()).find(request => new URL(request.url).pathname.startsWith("/studio/"));
       const cached = await cache.match("/") || await cache.match("/index.html") || (roomRequest ? await cache.match(roomRequest) : null);
       const network = fetch(request).then(response => {
-        if (response && response.ok && new URL(response.url).pathname === url.pathname && response.headers.get("content-type")?.includes("text/html")) {
+        if (response && response.ok && (new URL(response.url).pathname === url.pathname || (url.pathname === "/" && new URL(response.url).pathname.startsWith("/studio/"))) && response.headers.get("content-type")?.includes("text/html")) {
           cache.put("/", response.clone()).catch(() => {});
         }
         return response;
