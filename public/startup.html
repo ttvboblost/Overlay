@@ -7,4 +7,38 @@ h1{margin:0;font-size:18px;font-weight:750}p{margin:10px 0 0;color:#b5c4d8;font-
 @keyframes spin{to{transform:rotate(360deg)}}@keyframes load{0%{transform:translateX(-110%)}100%{transform:translateX(370%)}}@media(prefers-reduced-motion:reduce){.spinner,.track:after{animation-duration:4s}}
 </style></head><body><main role="status" aria-live="polite"><div class="mark">BOB LOST <span>STUDIO</span></div><div class="kicker">CENTRAL DE PRODUÇÃO</div><div class="visual" aria-hidden="true"><div class="spinner"></div><div class="core"></div></div><h1>Preparando seu Studio</h1><p id="message">Aguardando o servidor ficar pronto. Isso pode levar alguns instantes.</p><div class="track" aria-hidden="true"></div><small>INICIALIZANDO AMBIENTE • RENDER</small></main>
 <script src="/pwa-update.js"></script>
-<script>(async()=>{const params=new URLSearchParams(location.search),requested=params.get("returnTo")||"/",parsed=new URL(requested,location.origin),safeTarget=parsed.origin===location.origin&&parsed.pathname!=="/startup.html"?parsed.pathname+parsed.search+parsed.hash:"/",message=document.getElementById("message");let attempts=0;while(true){attempts++;try{const response=await fetch("/healthz",{cache:"no-store",credentials:"same-origin"});if(response.ok){message.textContent="Servidor pronto. Abrindo seu ambiente…";location.replace(safeTarget);return;}}catch(_){}message.textContent=attempts<4?"Acordando o servidor e preparando sua conexão…":"O servidor ainda está inicializando. A tela será atualizada automaticamente.";await new Promise(resolve=>setTimeout(resolve,1800));}})();</script></body></html>
+<script>
+(async()=>{
+ const params=new URLSearchParams(location.search);
+ const requested=params.get("returnTo")||"/";
+ const parsed=new URL(requested,location.origin);
+ const safeTarget=parsed.origin===location.origin&&parsed.pathname!=="/startup.html"?parsed.pathname+parsed.search+parsed.hash:"/";
+ const message=document.getElementById("message");
+ let attempts=0;
+ while(true){
+  attempts++;
+  try{
+   message.textContent=attempts===1?"Verificando a abertura do seu Studio…":"Aguardando o painel ficar disponível…";
+   const response=await fetch(safeTarget,{cache:"no-store",credentials:"same-origin",redirect:"follow"});
+   if(response.ok){
+    message.textContent="Studio disponível. Abrindo seu ambiente…";
+    location.replace(safeTarget);
+    return;
+   }
+   if(response.status===401||response.status===403||response.status===404){
+    message.textContent=response.status===403
+     ?"O servidor recusou o acesso a esta sala. Entre novamente pela sua conta ou confirme a autorização."
+     :response.status===404
+      ?"O endereço solicitado não foi encontrado. Volte ao início e abra o Studio pela sua conta."
+      :"Sua sessão precisa ser renovada. Abrindo a tela de acesso…";
+    if(response.status===401){location.replace("/login?next="+encodeURIComponent(safeTarget));return;}
+    return;
+   }
+   message.textContent="O servidor ainda está preparando seu painel (HTTP "+response.status+"). Tentando novamente…";
+  }catch(error){
+   message.textContent="Aguardando a conexão com o servidor. Tentando novamente…";
+  }
+  await new Promise(resolve=>setTimeout(resolve,2200));
+ }
+})();
+</script></body></html>
