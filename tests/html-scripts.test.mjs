@@ -137,3 +137,14 @@ test("CI typechecks both the legacy and active Studio sync Edge Functions", asyn
   assert.match(workflow, /deno check --config supabase\/functions\/studio-sync\/deno\.json supabase\/functions\/studio-sync\/index\.ts/);
   assert.match(workflow, /deno check --config supabase\/functions\/studio-sync-v2\/deno\.json supabase\/functions\/studio-sync-v2\/index\.ts/);
 });
+
+
+test("MOD CENTER internal navigation is moved into the global hamburger drawer", async () => {
+  const app = await readFile(new URL("studio-app.js", root), "utf8");
+  const css = await readFile(new URL("studio-experience.css", root), "utf8");
+  assert.match(app, /modCenterWorkspace\.page\?\.querySelector\("\.module-sidebar-nav"\)/);
+  assert.match(app, /menuDrawer\.appendChild\(modCenterNav\)/);
+  assert.match(app, /menuDrawer\.classList\.toggle\("studio-menu-modcenter-active",id==="modcenter"\)/);
+  assert.match(app, /button\.dataset\.page!=="modcenter"\)closeStudioMenu\(\)/);
+  assert.match(css, /studio-menu-modcenter-active \.studio-menu-modcenter-nav\{display:grid!important\}/);
+});

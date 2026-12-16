@@ -637,3 +637,11 @@ body.deck-chat-fullscreen #studio>#studioHamburgerButton:not(#chatDeckView){disp
 body.deck-chat-fullscreen #studio>.studio-menu-backdrop:not(#chatDeckView){display:none!important}
 body.deck-chat-fullscreen.studio-menu-open #studio>.studio-menu-backdrop:not(#chatDeckView){display:block!important}
 body.deck-chat-fullscreen #studio>.studio-menu-drawer:not(#chatDeckView){display:flex!important}
+
+
+/* As abas internas do MOD CENTER vivem no mesmo menu hambúrguer do Studio. */
+.studio-menu-modcenter-heading{display:none;align-items:center;padding:12px 10px 4px;border-top:1px solid var(--prod-line);color:var(--prod-muted);font-size:9px;font-weight:900;letter-spacing:.16em}
+.studio-menu-drawer .studio-menu-modcenter-nav{display:none;grid-template-columns:1fr;gap:5px;width:100%;padding:0;margin:0}
+.studio-menu-drawer.studio-menu-modcenter-active .studio-menu-modcenter-heading{display:flex}
+.studio-menu-drawer.studio-menu-modcenter-active .studio-menu-modcenter-nav{display:grid!important}
+.studio-menu-drawer .studio-menu-modcenter-nav button{width:100%;min-height:40px;text-align:left;justify-content:flex-start}
