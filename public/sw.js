@@ -16,7 +16,7 @@ self.addEventListener("install", event => {
     // If the old worker has trapped every open window on startup.html, release
     // that obsolete splash immediately. Normal app updates still respect the OAuth guard.
     const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    const trappedOnStartup = windows.length > 0 && windows.every(client => new URL(client.url).pathname === "/startup.html");
+    const trappedOnStartup = windows.length > 0 && windows.every(client => ["/", "/startup.html"].includes(new URL(client.url).pathname));
     if (trappedOnStartup) self.skipWaiting();
   })());
 });
