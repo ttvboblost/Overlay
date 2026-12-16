@@ -71,6 +71,19 @@ test("Unified chat and the Deck + Chat read-only surface remain inside Studio", 
   assert.match(html, /studio-mod-center-management\.js/);
 });
 
+test("The shared Deck preview and PWA OAuth-safe update flow stay inside Studio", async () => {
+  const app = await read("public/studio-app.js");
+  const updater = await read("public/pwa-update.js");
+  const worker = await read("public/sw.js");
+  assert.match(app, /modCenterWorkspace\.mountPreview\(studioPreviewCard\.querySelector\("#studioModCenterPreviewHost"\)\)/);
+  assert.match(app, /modCenterWorkspace\.mountChat\(mainChatPane,\{readOnly:true\}\)/);
+  assert.match(updater, /bls-platform-oauth-start/);
+  assert.match(updater, /event\.key !== "bls-platform-oauth-result"/);
+  assert.match(updater, /if \(oauthInProgress\) return/);
+  assert.match(worker, /event\.data\.type === "SKIP_WAITING"/);
+  assert.doesNotMatch(worker, /self\.skipWaiting\(\);\s*\}\)\(\);/);
+});
+
 test("Platform tokens are encrypted in the Studio account connection store", async () => {
   const server = await read("server.js");
   const sync = await read("supabase/functions/studio-sync-v2/index.ts");
