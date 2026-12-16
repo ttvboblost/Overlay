@@ -411,7 +411,7 @@ body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:none!import
 }
 
 /* Prévia/chat responsivos no MOD CENTER. */
-@media(max-width:760px),(orientation:portrait){
+@media screen and (orientation:portrait){
  #page-modcenter .modcenter-live-chat-view{
   grid-template-columns:minmax(0,1fr)!important;gap:9px!important;
  }
@@ -624,3 +624,16 @@ body.deck-chat-fullscreen #chatDeckView .studio-main-chat-pane [data-mod-chat-se
  body.deck-chat-fullscreen #chatDeckView>.studio-main-chat-pane{grid-column:1/-1!important;grid-row:3!important}
  body.deck-chat-fullscreen #chatDeckView>.chatdeck-pane:not(.studio-preview-pane):not(.studio-main-chat-pane):not(#studioMixerPane){grid-column:1!important;grid-row:2!important}
 }
+
+
+/* Menu principal: fica acima da interface, inclusive quando o Deck ocupa a tela toda. */
+.studio-hamburger-button{z-index:2147483647!important}
+.studio-menu-backdrop{z-index:2147483645!important}
+.studio-menu-drawer{z-index:2147483646!important}
+#studio>.top{padding-left:58px!important}
+
+/* O layout fullscreen oculta os demais filhos do Studio; o menu é a exceção intencional. */
+body.deck-chat-fullscreen #studio>#studioHamburgerButton:not(#chatDeckView){display:flex!important}
+body.deck-chat-fullscreen #studio>.studio-menu-backdrop:not(#chatDeckView){display:none!important}
+body.deck-chat-fullscreen.studio-menu-open #studio>.studio-menu-backdrop:not(#chatDeckView){display:block!important}
+body.deck-chat-fullscreen #studio>.studio-menu-drawer:not(#chatDeckView){display:flex!important}

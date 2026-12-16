@@ -113,3 +113,21 @@ test("Studio HTML loads its modules and stylesheets once in dependency order", a
     assert.ok(css.length > 0, name + " must exist and not be empty");
   }
 });
+
+
+test("menu hambúrguer do Studio permanece acessível em todas as orientações e no Deck fullscreen", async () => {
+  const app = await readFile(new URL("studio-app.js", root), "utf8");
+  const css = await readFile(new URL("studio-experience.css", root), "utf8");
+  const html = await readFile(new URL("index.html", root), "utf8");
+  assert.match(app, /id="studioHamburgerButton"/);
+  assert.match(app, /id="studioMenuDrawer"/);
+  assert.match(app, /aria-controls/);
+  assert.match(app, /document\.body\.classList\.toggle\("studio-menu-open",open\)/);
+  assert.match(css, /z-index:2147483647!important/);
+  assert.match(css, /body\.deck-chat-fullscreen #studio>#studioHamburgerButton:not\(#chatDeckView\)\{display:flex!important\}/);
+  assert.match(css, /body\.deck-chat-fullscreen\.studio-menu-open #studio>\.studio-menu-backdrop:not\(#chatDeckView\)\{display:block!important\}/);
+  assert.match(css, /@media screen and \(orientation:portrait\)/);
+  assert.doesNotMatch(css, /@media\(max-width:760px\),\(orientation:portrait\)/);
+  assert.match(html, /studio-app\.js\?v=21/);
+  assert.match(html, /studio-experience\.css\?v=8/);
+});

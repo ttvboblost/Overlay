@@ -1093,15 +1093,15 @@
     navItems.forEach(([id,label])=>{const b=document.createElement("button");b.type="button";b.textContent=label;b.dataset.page=id;b.className=id==="overview"?"active":"";b.addEventListener("click",()=>navigateDashboard(id));dashboardNav.appendChild(b);});
     const reportBugTab=document.createElement("button");reportBugTab.type="button";reportBugTab.textContent="🐞 Reportar Bugs";reportBugTab.addEventListener("click",()=>location.href="/support");dashboardNav.appendChild(reportBugTab);
     // Navegação global em menu hambúrguer, acessível inclusive no Deck + Chat.
-    const menuButton=document.createElement("button");menuButton.type="button";menuButton.id="studioHamburgerButton";menuButton.className="studio-hamburger-button";menuButton.setAttribute("aria-label","Abrir menu do Studio");menuButton.setAttribute("aria-expanded","false");menuButton.innerHTML='<span></span><span></span><span></span>';
+    const menuButton=document.createElement("button");menuButton.type="button";menuButton.id="studioHamburgerButton";menuButton.className="studio-hamburger-button";menuButton.setAttribute("aria-label","Abrir menu do Studio");menuButton.setAttribute("aria-controls","studioMenuDrawer");menuButton.setAttribute("aria-expanded","false");menuButton.title="Menu principal";menuButton.innerHTML='<span></span><span></span><span></span>';
     const menuBackdrop=document.createElement("button");menuBackdrop.type="button";menuBackdrop.className="studio-menu-backdrop";menuBackdrop.setAttribute("aria-label","Fechar menu");
-    const menuDrawer=document.createElement("aside");menuDrawer.className="studio-menu-drawer";menuDrawer.setAttribute("aria-label","Todas as áreas do Studio");
+    const menuDrawer=document.createElement("aside");menuDrawer.id="studioMenuDrawer";menuDrawer.className="studio-menu-drawer";menuDrawer.setAttribute("aria-label","Todas as áreas do Studio");
     const menuHeading=document.createElement("div");menuHeading.className="studio-menu-heading";menuHeading.innerHTML='<strong>BOB LOST STUDIO</strong><span>MENU PRINCIPAL</span>';
     menuDrawer.append(menuHeading,dashboardNav);
     studio.append(menuButton,menuBackdrop,menuDrawer);
     studioLayout.appendChild(pageRoot);
-    const closeStudioMenu=()=>{document.body.classList.remove("studio-menu-open");menuButton.setAttribute("aria-expanded","false");};
-    menuButton.addEventListener("click",()=>{const open=!document.body.classList.contains("studio-menu-open");document.body.classList.toggle("studio-menu-open",open);menuButton.setAttribute("aria-expanded",String(open));});
+    const closeStudioMenu=()=>{document.body.classList.remove("studio-menu-open");menuButton.setAttribute("aria-expanded","false");menuButton.setAttribute("aria-label","Abrir menu do Studio");};
+    menuButton.addEventListener("click",()=>{const open=!document.body.classList.contains("studio-menu-open");document.body.classList.toggle("studio-menu-open",open);menuButton.setAttribute("aria-expanded",String(open));menuButton.setAttribute("aria-label",open?"Fechar menu do Studio":"Abrir menu do Studio");});
     menuBackdrop.addEventListener("click",closeStudioMenu);
     dashboardNav.addEventListener("click",event=>{if(event.target.closest("button"))closeStudioMenu();});
     document.addEventListener("keydown",event=>{if(event.key==="Escape")closeStudioMenu();});
