@@ -16,18 +16,21 @@
    connections:["Conexões","Estado das autorizações Twitch e YouTube."],
    about:["Sobre","Informações e recursos do MOD CENTER."]
   };
-  const views={};
-  Object.keys(titles).forEach(function(id){
+  const views={live:shell.querySelector('.module-view[data-mod-panel="live"]')};
+  // A Prévia / Chat já é criada pelo módulo-base. Não recriar seu botão nem seu painel.
+  Object.keys(titles).filter(function(id){return id!=="live";}).forEach(function(id){
    const button=document.createElement("button");button.type="button";button.className="module-side-link";button.dataset.modView=id;
+   button.dataset.modViewId="modcenter-"+id;
    const icon=document.createElement("span");icon.textContent=({channels:"◉",events:"◷",moderation:"⚑",settings:"⚙",connections:"⌁",about:"ⓘ"})[id];
    const label=document.createElement("span");label.textContent=titles[id][0];button.append(icon,label);nav.appendChild(button);
-   const panel=document.createElement("section");panel.className="module-view hidden";panel.dataset.modPanel=id;
+   const panel=document.createElement("section");panel.className="module-view hidden";panel.dataset.modPanel=id;panel.dataset.modPanelId="modcenter-"+id;
    const heading=document.createElement("div");heading.className="module-section-heading";
    const wrap=document.createElement("div"),kicker=document.createElement("span"),title=document.createElement("h3"),desc=document.createElement("p");
    kicker.className="module-kicker";kicker.textContent="MOD CENTER / "+id.toUpperCase();title.textContent=titles[id][0];desc.textContent=titles[id][1];
    wrap.append(kicker,title,desc);heading.appendChild(wrap);panel.appendChild(heading);
    const host=document.createElement("div");host.dataset.modManagementHost=id;panel.appendChild(host);main.appendChild(panel);views[id]=panel;
   });
+  if(!views.live)throw new Error("Painel principal do MOD CENTER não encontrado.");
   const titleEl=shell.querySelector("#modCenterModuleTitle"),descEl=shell.querySelector("#modCenterModuleDescription");
   function activate(id){
    if(!Object.prototype.hasOwnProperty.call(titles,id))return false;
@@ -72,7 +75,7 @@
    return data;
   }
   function post(path,body){return api(path,{method:"POST",body:JSON.stringify(body)});}
-  function normalizePreferences(value){const source=value&&typeof value==="object"&&!Array.isArray(value)?value:{};const read=(key,fallback=true)=>{const item=source[key];if(typeof item==="boolean")return item;if(item===1||item==="true")return true;if(item===0||item==="false")return false;return fallback;};return{highlight_links:read("highlight_links"),highlight_caps:read("highlight_caps"),notifications:read("notifications")};}
+  function normalizePreferences(value){const source=value&&typeof value==="object"&&!Array.isArray(value)?value:{};const read=(key,fallback=false)=>{const item=source?.[key];if(typeof item==="boolean")return item;if(item===1||item==="true")return true;if(item===0||item==="false")return false;return fallback;};return{highlight_links:read("highlight_links",false),highlight_caps:read("highlight_caps",false),notifications:read("notifications",false)};}
   let data=null,channels=[],chatObservers=[],credentials=null;
   function panel(id){return shell.querySelector('[data-mod-management-host="'+id+'"]');}
   function message(host,text){const p=document.createElement("p");p.className="small";p.textContent=text;host.appendChild(p);}
@@ -151,7 +154,7 @@
    [["all","Todos"],["twitch","Twitch"],["youtube","YouTube"]].forEach(function(pair){const b=button(pair[1],function(){filter=pair[0];draw();});filters.appendChild(b);});host.append(filters,list);draw();
   }
   function renderModeration(){
-   const host=panel("moderation");if(!host)return;host.replaceChildren();const prefs=normalizePreferences(data?.preferences);
+   const host=panel("moderation");if(!host)return;host.replaceChildren();const prefs=normalizePreferences(data?.preferences??{});
    const form=card();form.innerHTML='<label style="display:flex;gap:10px;align-items:center;margin:12px 0"><input type="checkbox" name="highlight_links"> Destacar mensagens com links</label><label style="display:flex;gap:10px;align-items:center;margin:12px 0"><input type="checkbox" name="highlight_caps"> Destacar excesso de maiúsculas</label><label style="display:flex;gap:10px;align-items:center;margin:12px 0"><input type="checkbox" name="notifications"> Avisos de conexão</label><button type="submit">Salvar preferências</button>';
    ["highlight_links","highlight_caps","notifications"].forEach(function(key){form.elements[key].checked=Boolean(prefs[key]);});
    form.addEventListener("submit",async function(event){event.preventDefault();const body={};["highlight_links","highlight_caps","notifications"].forEach(function(key){body[key]=form.elements[key].checked;});try{await post("/api/mod-center/preferences",body);await loadWorkspaceData();message(host,"Preferências salvas.");}catch(error){message(host,error.message);}});
@@ -231,7 +234,7 @@
     const prefs=normalizePreferences(data?.preferences);
     Array.from(list.children).forEach(function(item){
      const text=item.textContent||"",platform=text.indexOf("TWITCH")>=0?"twitch":text.indexOf("YOUTUBE")>=0?"youtube":"";
-     const relevant=(prefs.highlight_links&&(text.includes("http://")||text.includes("https://")))||(prefs.highlight_caps&&text.length>15&&text===text.toUpperCase()&&/[A-ZÀ-Ü]/.test(text));
+     const relevant=((prefs?.highlight_links??false)&&(text.includes("http://")||text.includes("https://")))||((prefs?.highlight_caps??false)&&text.length>15&&text===text.toUpperCase()&&/[A-ZÀ-Ü]/.test(text));
      const visible=(filter.value==="all"||(filter.value==="relevant"?relevant:platform===filter.value))&&text.toLowerCase().includes(search.value.toLowerCase());
      item.hidden=!visible;item.style.background=relevant?"rgba(128,245,210,.07)":"";
     });
