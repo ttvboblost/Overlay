@@ -108,6 +108,13 @@
     if (event.origin === location.origin) receiveOAuth(event);
   });
   if (oauthChannel) oauthChannel.addEventListener("message", receiveOAuth);
+  // Fallback for Android/PWA OAuth flows where the browser opens the callback
+  // without preserving window.opener or a BroadcastChannel connection.
+  window.addEventListener("storage", event => {
+    if (event.key !== "bls-platform-oauth-result" || !event.newValue) return;
+    try { receiveOAuth({ data: JSON.parse(event.newValue) }); }
+    catch (_) { /* Ignore malformed or stale OAuth callback data. */ }
+  });
 
   navigator.serviceWorker.addEventListener("controllerchange", () => {
     if (reloadingForUpdate || !updateRequested) return;
