@@ -52,6 +52,7 @@
    // O painel live pode ser movido para modCenterPreviewHost por navigateDashboard().
    // Por isso a navegação usa as referências registradas em views, não apenas descendants de shell.
    Object.keys(views).forEach(function(viewId){
+    if(viewId!==id)clearPanelErrors(viewId);
     const el=views[viewId];
     if(!el)return;
     const selected=viewId===id;
@@ -92,10 +93,12 @@
   function normalizePreferences(value){const source=value&&typeof value==="object"&&!Array.isArray(value)?value:{};const read=(key,fallback=false)=>{const item=source?.[key];if(typeof item==="boolean")return item;if(item===1||item==="true")return true;if(item===0||item==="false")return false;return fallback;};return{highlight_links:read("highlight_links",false),highlight_caps:read("highlight_caps",false),notifications:read("notifications",false),show_events:read("show_events",false),auto_moderation:read("auto_moderation",false),blocked_words:Array.isArray(source.blocked_words)?source.blocked_words.filter(item=>typeof item==="string"):[],trusted_users:Array.isArray(source.trusted_users)?source.trusted_users.filter(item=>typeof item==="string"):[]};}
   let data=null,channels=[],chatObservers=[],credentials=null;
   function panel(id){return shell.querySelector('[data-mod-management-host="'+id+'"]');}
-  function message(host,text){const p=document.createElement("p");p.className="small";p.textContent=text;host.appendChild(p);}
+  function message(host,text){if(!host)return null;const p=document.createElement("p");p.className="small";p.dataset.modError="true";p.setAttribute("role","status");p.textContent=String(text??"Ocorreu um erro.");host.appendChild(p);return p;}
+  function clearPanelErrors(id){const host=panel(id);host?.querySelectorAll?.("[data-mod-error]").forEach(function(item){item.remove();});}
+  function showPanelError(id,error){const host=panel(id);if(!host)return;clearPanelErrors(id);message(host,error?.message||error||"Não foi possível carregar esta aba.");}
   function button(text,fn){const b=document.createElement("button");b.type="button";b.className="secondary";b.textContent=text;b.addEventListener("click",fn);return b;}
   function card(){const el=document.createElement("section");el.className="panel";el.style.marginBottom="10px";return el;}
-  async function reloadChannels(){const result=await api("/api/mod-center/channels");channels=result.channels||[];renderChannels();return channels;}
+  async function reloadChannels(){try{const result=await api("/api/mod-center/channels");const rows=Array.isArray(result?.channels)?result.channels:[];channels=rows.filter(function(item){return item&&typeof item==="object"&&!Array.isArray(item);});renderChannels();return channels;}catch(error){channels=Array.isArray(channels)?channels:[];showPanelError("channels",error);return channels;}}
   function renderChannels(){
    const host=panel("channels");if(!host)return;host.replaceChildren();
    const form=card();form.style.display="grid";form.style.gridTemplateColumns="repeat(auto-fit,minmax(145px,1fr))";form.style.gap="9px";
@@ -106,7 +109,7 @@
    const search=document.createElement("input");search.type="search";search.placeholder="Pesquisar canais…";search.setAttribute("aria-label","Pesquisar canais");
    const filter=document.createElement("select");filter.setAttribute("aria-label","Filtrar canais");filter.innerHTML='<option value="all">Todos</option><option value="favorites">Favoritos</option><option value="twitch">Twitch</option><option value="youtube">YouTube</option>';
    toolbar.append(search,filter);host.appendChild(toolbar);
-   const recent=channels.filter(function(channel){return channel.last_accessed_at;}).sort(function(a,b){return String(b.last_accessed_at).localeCompare(String(a.last_accessed_at));}).slice(0,5);
+   const recent=channels.filter(function(channel){return channel?.last_accessed_at;}).sort(function(a,b){return String(b.last_accessed_at).localeCompare(String(a.last_accessed_at));}).slice(0,5);
    if(recent.length){const recentBox=card(),recentTitle=document.createElement("strong"),recentItems=document.createElement("div");recentTitle.textContent="CANAIS RECENTES";recentItems.style.cssText="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px";recent.forEach(function(channel){const b=button(channel.custom_name||channel.display_name||channel.login,function(){const select=shell.querySelector("#modCenterChannel");if(select){select.value=channel.id;select.dispatchEvent(new Event("change",{bubbles:true}));activate("live");}});recentItems.appendChild(b);});recentBox.append(recentTitle,recentItems);host.appendChild(recentBox);}
    const list=document.createElement("div");host.appendChild(list);
    function draw(){
@@ -114,7 +117,8 @@
     const visible=channels.filter(function(channel){const matches=filter.value==="all"||(filter.value==="favorites"&&channel.favorite)||(channel.platform===filter.value);return matches&&(String(channel.custom_name||"")+" "+String(channel.display_name||"")+" "+String(channel.login||"")).toLowerCase().includes(search.value.toLowerCase());});
     if(!visible.length){message(list,channels.length?"Nenhum canal encontrado com esses filtros.":"Nenhum canal cadastrado. Adicione um canal acima.");return;}
     visible.forEach(function(channel){
-     const index=channels.findIndex(function(c){return c.id===channel.id;});
+     if(!channel||typeof channel!=="object")return;
+     const index=channels.findIndex(function(c){return c?.id===channel.id;});
      const row=card();row.style.display="grid";row.style.gridTemplateColumns="minmax(0,1fr)";row.style.alignItems="center";row.style.gap="8px";
      const info=document.createElement("div"),name=document.createElement("strong"),meta=document.createElement("p"),last=document.createElement("p");name.textContent=(channel.favorite?"★ ":"")+(channel.custom_name||channel.display_name||channel.login);meta.className="small";meta.textContent=(channel.platform==="twitch"?"TWITCH":"YOUTUBE")+" · "+(channel.login||channel.display_name);last.className="small";last.textContent=channel.last_accessed_at?"Último acesso: "+new Date(channel.last_accessed_at).toLocaleString("pt-BR"):"Ainda não selecionado";info.append(name,meta,last);
      const actions=document.createElement("div");actions.style.display="flex";actions.style.flexWrap="wrap";actions.style.justifyContent="flex-start";actions.style.gap="4px";actions.style.minWidth="0";actions.style.maxWidth="100%";
@@ -129,37 +133,49 @@
      row.append(info,actions);list.appendChild(row);
     });
    }
-   search.addEventListener("input",draw);filter.addEventListener("change",draw);draw();void renderDeckChannelSelection(host);
+   search.addEventListener("input",draw);filter.addEventListener("change",draw);draw();renderDeckChannelSelection(host).catch(function(error){showPanelError("channels",error);});
   }
   async function renderDeckChannelSelection(host){
-   const box=card(),heading=document.createElement("h3"),note=document.createElement("p"),list=document.createElement("div"),save=button("Salvar canais do Deck + Chat",async function(){
-    const ids=Array.from(list.querySelectorAll("input[type=checkbox]:checked")).map(function(input){return input.value;});
-    save.disabled=true;
+   if(!host)return;
+   try{
+    const box=card(),heading=document.createElement("h3"),note=document.createElement("p"),list=document.createElement("div");
+    heading.textContent=deckSelectionLabel;note.className="small";note.textContent="Selecione quais canais aparecem no painel de chat do Deck. O Deck permanece somente leitura, sem caixa para enviar mensagens.";
+    const save=button("Salvar canais do Deck + Chat",async function(){
+     const ids=Array.from(list.querySelectorAll('input[type="checkbox"]:checked')).map(function(input){return String(input.value);});
+     save.disabled=true;
+     try{
+      const result=await api("/api/connections");
+      const rows=Array.isArray(result?.connections)?result.connections:[];
+      const existing=rows.find(function(item){return item&&item.kind==="chat"&&item.label===deckSelectionLabel;});
+      await post("/api/connections",{id:existing?.id||"",kind:"chat",label:deckSelectionLabel,endpoint:"",publicValue:JSON.stringify(ids),notes:"Seleção de canais do chat somente leitura do Deck + Chat."});
+      try{workspace.setDeckChannels?.(ids);}catch(error){console.warn("[MOD CENTER] Não foi possível atualizar os canais do Deck:",error);}
+      clearPanelErrors("channels");
+      message(box,ids.length?ids.length+" canal(is) salvo(s) para o Deck + Chat.":"Nenhum canal selecionado; o chat do Deck ficará vazio.");
+     }catch(error){message(box,"Não foi possível salvar: "+(error?.message||String(error)));}
+     finally{save.disabled=false;}
+    });
+    box.append(heading,note,list,save);host.appendChild(box);
+    let selected=channels.filter(Boolean).map(function(channel){return String(channel.id??"");}).filter(Boolean);
     try{
      const result=await api("/api/connections");
-     const existing=(result.connections||[]).find(function(item){return item.kind==="chat"&&item.label===deckSelectionLabel;});
-     await post("/api/connections",{id:existing&&existing.id||"",kind:"chat",label:deckSelectionLabel,endpoint:"",publicValue:JSON.stringify(ids),notes:"Seleção de canais do chat somente leitura do Deck + Chat."});
-     if(workspace.setDeckChannels)workspace.setDeckChannels(ids);
-     message(box,ids.length?ids.length+" canal(is) salvo(s) para o Deck + Chat.":"Nenhum canal selecionado; o chat do Deck ficará vazio.");
-    }catch(error){message(box,"Não foi possível salvar: "+error.message);}
-    finally{save.disabled=false;}
-   });
-   heading.textContent=deckSelectionLabel;note.className="small";note.textContent="Selecione quais canais aparecem no painel de chat do Deck. O Deck permanece somente leitura, sem caixa para enviar mensagens.";
-   box.append(heading,note,list,save);host.appendChild(box);
-   let selected=[];
-   try{
-    const result=await api("/api/connections"),existing=(result.connections||[]).find(function(item){return item.kind==="chat"&&item.label===deckSelectionLabel;});
-    if(existing){try{selected=JSON.parse(existing.public_value??"[]").map(String);}catch{selected=channels.map(function(channel){return String(channel.id);});}}
-    else{selected=channels.map(function(channel){return String(channel.id);});}
-   }catch(error){message(box,"Não foi possível recuperar a seleção atual: "+error.message);}
-   if(workspace.setDeckChannels)workspace.setDeckChannels(selected);
-   if(!channels.length){message(list,"Cadastre pelo menos um canal para selecionar o que aparece no Deck.");return;}
-   channels.forEach(function(channel){
-    const label=document.createElement("label");label.style.cssText="display:flex;align-items:center;gap:9px;padding:8px 0;border-bottom:1px solid rgba(145,162,170,.12)";
-    const input=document.createElement("input");input.type="checkbox";input.value=channel.id;input.checked=selected.includes(String(channel.id));input.style.width="18px";input.style.height="18px";
-    const name=document.createElement("span");name.textContent=(channel.platform==="twitch"?"Twitch":"YouTube")+" · "+(channel.custom_name||channel.display_name||channel.login);
-    label.append(input,name);list.appendChild(label);
-   });
+     const rows=Array.isArray(result?.connections)?result.connections:[];
+     const existing=rows.find(function(item){return item&&item.kind==="chat"&&item.label===deckSelectionLabel;});
+     if(existing){
+      try{
+       const parsed=JSON.parse(existing.public_value??"[]");
+       selected=Array.isArray(parsed)?parsed.map(String):selected;
+      }catch(error){console.warn("[MOD CENTER] Seleção salva do Deck inválida; usando canais cadastrados.",error);}
+     }
+    }catch(error){message(box,"Não foi possível recuperar a seleção atual: "+(error?.message||String(error)));}
+    try{workspace.setDeckChannels?.(selected);}catch(error){console.warn("[MOD CENTER] Não foi possível aplicar a seleção do Deck:",error);}
+    if(!channels.length){message(list,"Cadastre pelo menos um canal para selecionar o que aparece no Deck.");return;}
+    channels.filter(function(channel){return channel&&typeof channel==="object";}).forEach(function(channel){
+     const label=document.createElement("label");label.style.cssText="display:flex;align-items:center;gap:9px;padding:8px 0;border-bottom:1px solid rgba(145,162,170,.12)";
+     const input=document.createElement("input");input.type="checkbox";input.value=String(channel.id??"");input.checked=selected.includes(String(channel.id??""));input.style.width="18px";input.style.height="18px";
+     const name=document.createElement("span");name.textContent=(channel.platform==="twitch"?"Twitch":"YouTube")+" · "+(channel.custom_name||channel.display_name||channel.login||"Canal sem nome");
+     label.append(input,name);list.appendChild(label);
+    });
+   }catch(error){console.error("[MOD CENTER] Falha isolada ao montar seleção de canais do Deck:",error);showPanelError("channels",error);}
   }
   function renderEvents(){
    const host=panel("events");if(!host)return;host.replaceChildren();const events=data&&data.events||[];
@@ -222,8 +238,8 @@
   function cardElement(){const el=document.createElement("article");el.className="mod-management-card";el.style.cssText="border:1px solid var(--mod-border,rgba(255,255,255,.1));border-radius:12px;padding:14px;min-width:0";return el;}
   function renderAbout(){const host=panel("about");if(!host)return;host.replaceChildren();const item=card();const title=document.createElement("h3"),text=document.createElement("p");title.textContent="MOD CENTER · Community Control";text.className="small";text.textContent="Central privada de gerenciamento e moderação para Twitch e YouTube. Os canais, mensagens, eventos e preferências são gerenciados dentro do Bob Lost Studio, com isolamento por conta.";item.append(title,text);host.appendChild(item);}
   function renderWorkspace(){if(!data||typeof data!=="object"||Array.isArray(data))data={};data.preferences=normalizePreferences(data.preferences);data.channels=Array.isArray(data.channels)?data.channels:[];data.events=Array.isArray(data.events)?data.events:[];data.connections=Array.isArray(data.connections)?data.connections:[];renderEvents();renderModeration();renderSettings();renderConnections();renderAbout();}
-  async function loadWorkspaceData(){try{data=await api("/api/mod-center/workspace");if(!data||typeof data!=="object"||Array.isArray(data))data={};data.preferences=normalizePreferences(data.preferences);credentials=null;if(data.isAdmin){try{credentials=await api("/api/mod-center/credentials");}catch(error){credentials={error:error.message};}}renderWorkspace();return data;}catch(error){data=null;credentials=null;Object.keys(titles).forEach(function(id){const host=panel(id);if(host){host.replaceChildren();message(host,error.message);}});return null;}}
-  async function loadManagement(){const results=await Promise.allSettled([reloadChannels(),loadWorkspaceData()]);return results.every(function(result){return result.status==="fulfilled";})&&Boolean(data);}
+  async function loadWorkspaceData(){try{const response=await api("/api/mod-center/workspace");data=response&&typeof response==="object"&&!Array.isArray(response)?response:{};data.preferences=normalizePreferences(data.preferences??{});data.channels=Array.isArray(data.channels)?data.channels.filter(Boolean):[];data.events=Array.isArray(data.events)?data.events.filter(Boolean):[];data.connections=Array.isArray(data.connections)?data.connections.filter(Boolean):[];credentials=null;if(data.isAdmin){try{credentials=await api("/api/mod-center/credentials");}catch(error){credentials={error:error?.message||String(error)};}}renderWorkspace();return data;}catch(error){data=null;credentials=null;["events","moderation","settings","connections","about"].forEach(function(id){showPanelError(id,error);});console.error("[MOD CENTER] Falha ao carregar dados de gerenciamento:",error);return null;}}
+  async function loadManagement(){try{const results=await Promise.allSettled([reloadChannels(),loadWorkspaceData()]);return results[0]?.status==="fulfilled"&&results[1]?.status==="fulfilled"&&Boolean(data);}catch(error){console.error("[MOD CENTER] Falha ao carregar abas:",error);showPanelError(shell.dataset.activeModView||"live",error);return false;}}
   let oauthRefreshRunning=false;
   async function refreshAfterPlatformReturn(){
     if(oauthRefreshRunning||document.visibilityState==="hidden")return;
