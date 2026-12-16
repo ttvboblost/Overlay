@@ -165,8 +165,9 @@
    });
    host.appendChild(cards);
    const actions=cardElement(),note=document.createElement("p");note.className="small";note.textContent="A autorização é iniciada no próprio Bob Lost Studio. Ao concluir, você retorna ao Studio e os canais ficam disponíveis nesta central.";
-   const twitch=button("Autorizar / atualizar Twitch",function(){location.href="/auth/platform/twitch";});
-   const youtube=button("Autorizar / atualizar YouTube",function(){location.href="/auth/platform/youtube";});
+   function openPlatformAuthorization(platform){const popup=window.open("/auth/platform/"+platform,"bobLostStudio"+platform+"OAuth","popup,width=520,height=720");if(!popup)message(host,"O navegador bloqueou a janela de autorização. Permita pop-ups para o Bob Lost Studio e tente novamente.");}
+   const twitch=button("Autorizar / atualizar Twitch",function(){openPlatformAuthorization("twitch");});
+   const youtube=button("Autorizar / atualizar YouTube",function(){openPlatformAuthorization("youtube");});
    actions.append(note,twitch,youtube);host.appendChild(actions);
   }
   function cardElement(){const el=document.createElement("article");el.className="mod-management-card";el.style.cssText="border:1px solid var(--mod-border,rgba(255,255,255,.1));border-radius:12px;padding:14px;min-width:0";return el;}
@@ -174,6 +175,7 @@
   function renderWorkspace(){renderEvents();renderModeration();renderSettings();renderConnections();renderAbout();}
   async function loadWorkspaceData(){try{data=await api("/api/mod-center/workspace");credentials=null;if(data.isAdmin){try{credentials=await api("/api/mod-center/credentials");}catch(error){credentials={error:error.message};}}renderWorkspace();return data;}catch(error){data=null;credentials=null;Object.keys(titles).forEach(function(id){const host=panel(id);if(host){host.replaceChildren();message(host,error.message);}});return null;}}
   async function loadManagement(){const results=await Promise.allSettled([reloadChannels(),loadWorkspaceData()]);return results.every(function(result){return result.status==="fulfilled";})&&Boolean(data);}
+  window.addEventListener("message",async function(event){const result=event.data;if(event.origin!==window.location.origin||!result||result.type!=="bob-lost-platform-oauth"||!["twitch","youtube"].includes(result.platform))return;const host=panel("connections");if(result.result==="connected"){try{if(workspace.load)await workspace.load();else await loadManagement();message(host,(result.platform==="twitch"?"Twitch":"YouTube")+" conectada com sucesso ao Bob Lost Studio.");}catch(error){message(host,"Autorização concluída, mas não foi possível atualizar a tela: "+error.message);}}else if(result.result==="error"||result.result==="cancelled"){message(host,result.reason||"A autorização não foi concluída.");}});
   const topRefresh=shell.querySelector("#modCenterRefreshTop");if(topRefresh)topRefresh.addEventListener("click",function(){void loadWorkspaceData();});
   const baseMount=workspace.mountChat;
   workspace.mountChat=function(chatPane,options={}){
