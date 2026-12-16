@@ -1,38 +1,35 @@
 (() => {
   if (!("serviceWorker" in navigator) || location.protocol !== "https:" || /^\/(output|audio)\//.test(location.pathname)) return;
 
-  const BUILD_VERSION = "20261216-25";
+  const BUILD_VERSION = "20261216-26";
   let registration = null;
-  let waitingWorker = null;
   let reloadingForUpdate = false;
-  let userRequestedUpdate = false;
+  let oauthInProgress = false;
+  let deferredControllerChange = false;
 
-  function showPwaUpdate() {
-    let banner = document.getElementById("pwaUpdateNotice");
-    if (!banner) {
-      banner = document.createElement("section");
-      banner.id = "pwaUpdateNotice";
-      banner.setAttribute("role", "status");
-      banner.style.cssText = "position:fixed;z-index:2147483647;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));padding:16px;background:#14243a;color:#fff;border:1px solid #46d7e8;border-radius:16px;box-shadow:0 8px 32px #0009;font:14px system-ui;display:flex;gap:12px;align-items:center;justify-content:space-between";
-      banner.innerHTML = '<div style="flex:1"><strong style="display:block;font-size:15px">Atualização disponível</strong><span style="opacity:.85">Toque em ATUALIZAR para instalar a nova versão do Studio.</span></div><button id="pwaUpdateNow" type="button" style="border:0;border-radius:10px;padding:12px 14px;background:#3388ff;color:white;font-weight:800;white-space:nowrap">ATUALIZAR</button>';
-      document.body.appendChild(banner);
-      banner.querySelector("#pwaUpdateNow").addEventListener("click", () => {
-        if (!waitingWorker) return;
-        const button = banner.querySelector("#pwaUpdateNow");
-        userRequestedUpdate = true;
-        button.textContent = "INSTALANDO…";
-        button.disabled = true;
-        button.style.opacity = ".8";
-        waitingWorker.postMessage({ type: "SKIP_WAITING" });
-      });
+  function showMandatoryUpdate() {
+    let gate = document.getElementById("pwaMandatoryUpdate");
+    if (!gate) {
+      gate = document.createElement("section");
+      gate.id = "pwaMandatoryUpdate";
+      gate.setAttribute("role", "alertdialog");
+      gate.setAttribute("aria-modal", "true");
+      gate.style.cssText = "position:fixed;inset:0;z-index:2147483647;background:#071114;color:#fff;display:flex;align-items:center;justify-content:center;padding:24px;font:16px system-ui;text-align:center";
+      gate.innerHTML = '<div style="max-width:360px"><div style="font-size:22px;font-weight:900;margin-bottom:12px">Atualizando o BOB LOST STUDIO</div><p style="opacity:.85">Uma atualização obrigatória está sendo instalada. Aguarde; o aplicativo será reaberto automaticamente.</p><div style="width:42px;height:42px;border:4px solid #345;border-top-color:#80f5d2;border-radius:50%;margin:22px auto;animation:blsUpdateSpin .8s linear infinite"></div></div><style>@keyframes blsUpdateSpin{to{transform:rotate(360deg)}}</style>';
+      document.body.appendChild(gate);
     }
-    banner.style.display = "flex";
+    gate.style.display = "flex";
+  }
+
+  function activateWaitingWorker(worker) {
+    if (!worker) return;
+    showMandatoryUpdate();
+    worker.postMessage({ type: "SKIP_WAITING" });
   }
 
   function checkWaiting() {
-    if (registration?.waiting && navigator.serviceWorker.controller) {
-      waitingWorker = registration.waiting;
-      showPwaUpdate();
+    if (registration && registration.waiting && navigator.serviceWorker.controller) {
+      activateWaitingWorker(registration.waiting);
     }
   }
 
@@ -58,8 +55,7 @@
         if (!installing) return;
         installing.addEventListener("statechange", () => {
           if (installing.state === "installed" && navigator.serviceWorker.controller) {
-            waitingWorker = registration.waiting || installing;
-            showPwaUpdate();
+            activateWaitingWorker(registration.waiting || installing);
           }
         });
       });
@@ -77,8 +73,29 @@
     if (document.visibilityState === "visible") checkForUpdate();
   });
 
+  // Do not reload the Studio while an OAuth popup is being completed.
+  window.addEventListener("message", event => {
+    if (event.origin !== location.origin || !event.data || event.data.type !== "bob-lost-platform-oauth") return;
+    oauthInProgress = false;
+    if (deferredControllerChange) {
+      deferredControllerChange = false;
+      try { sessionStorage.setItem("bls_pwa_updated", BUILD_VERSION); } catch (_) {}
+      // The worker is already active; leave the authenticated Studio session in place.
+    }
+  });
+  window.addEventListener("bls-platform-oauth-start", () => { oauthInProgress = true; });
+  window.addEventListener("focus", () => {
+    if (oauthInProgress) {
+      window.setTimeout(() => { oauthInProgress = false; }, 1500);
+    }
+  });
+
   navigator.serviceWorker.addEventListener("controllerchange", () => {
     if (reloadingForUpdate) return;
+    if (oauthInProgress) {
+      deferredControllerChange = true;
+      return;
+    }
     reloadingForUpdate = true;
     try { sessionStorage.setItem("bls_pwa_updated", BUILD_VERSION); } catch (_) {}
     window.location.reload();
