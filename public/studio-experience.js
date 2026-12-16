@@ -4,7 +4,7 @@
  const start=()=>{
   const studio=document.getElementById("studio");
   const layout=document.getElementById("studioLayout");
-  const nav=layout?.querySelector(".dashboard-nav");
+  const nav=layout?.querySelector(".dashboard-nav")||studio?.querySelector("#studioMenuDrawer .dashboard-nav");
   const pages=layout?.querySelector("#dashboardPages");
   const header=studio?.querySelector(":scope > .top");
   if(!studio||!layout||!nav||!pages||!header||studio.dataset.productionShell==="ready")return false;
@@ -38,21 +38,30 @@
    {title:"PLATAFORMAS",ids:["clips","modcenter","links"]},
    {title:"SISTEMA",ids:["settings","report-bugs"]}
   ];
-  const labels={"overview":"Visão geral","scenes":"Cenas","overlays":"Overlays","audio":"Mixer de áudio","deck":"Deck + Chat","clips":"CLIPS","modcenter":"MOD CENTER","links":"Conexões","settings":"Preferências","report-bugs":"Reportar bugs"};
+  const labels={"overview":"Visão geral","scenes":"Cenas","overlays":"Overlays","audio":"Áudio / Mixer","deck":"Deck + Chat","clips":"CLIPS","modcenter":"MOD CENTER","links":"Conexões","settings":"Configurações","report-bugs":"Reportar bugs"};
   const icons={"overview":"▦","scenes":"▣","overlays":"◫","audio":"≋","deck":"▤","clips":"✂","modcenter":"◉","links":"⌁","settings":"⚙","report-bugs":"⚑"};
+  const groupedButtons=new Set();
   navGroups.forEach(group=>{
    const section=document.createElement("section");section.className="production-nav-group";
    const heading=document.createElement("div");heading.className="production-nav-label";heading.textContent=group.title;section.appendChild(heading);
    group.ids.forEach(id=>{
     let button=nav.querySelector('[data-page="'+id+'"]');
-    if(id==="report-bugs")button=Array.from(nav.querySelectorAll("button")).find(b=>/Reportar Bugs/.test(b.textContent));
-    if(!button)return;
+    if(id==="report-bugs")button=Array.from(nav.querySelectorAll("button")).find(b=>/Reportar Bugs/i.test(b.textContent));
+    if(!button||groupedButtons.has(button))return;
+    groupedButtons.add(button);
     button.classList.add("production-nav-item");
-    button.innerHTML='<span class="production-nav-icon" aria-hidden="true">'+icons[id]+'</span><span>'+labels[id]+'</span><span class="production-nav-arrow">›</span>';
+    button.innerHTML='<span class="production-nav-icon" aria-hidden="true">'+(icons[id]||"•")+'</span><span>'+labels[id]+'</span><span class="production-nav-arrow">›</span>';
     section.appendChild(button);
    });
-   nav.appendChild(section);
+   if(section.querySelector("button"))nav.appendChild(section);
   });
+  const ungroupedButtons=Array.from(nav.querySelectorAll(":scope > button")).filter(button=>!groupedButtons.has(button));
+  if(ungroupedButtons.length){
+   const section=document.createElement("section");section.className="production-nav-group";
+   const heading=document.createElement("div");heading.className="production-nav-label";heading.textContent="OUTRAS ÁREAS";section.appendChild(heading);
+   ungroupedButtons.forEach(button=>{groupedButtons.add(button);button.classList.add("production-nav-item");section.appendChild(button);});
+   nav.appendChild(section);
+  }
   sidebar.insertBefore(sidebarBrand,sidebar.firstChild);
   const menuDrawer=document.getElementById("studioMenuDrawer");
   if(menuDrawer){menuDrawer.appendChild(nav);sidebar.classList.add("has-hamburger-menu");}
