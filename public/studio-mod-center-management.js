@@ -122,7 +122,8 @@
      const currentHost=panel("channels"),label=added.custom_name||added.display_name||added.login||input;
      message(currentHost,"Canal "+label+" adicionado com sucesso à lista "+(platform==="twitch"?"Twitch":"YouTube")+".");
     }catch(error){
-     showFeedback(error?.message||"Falha desconhecida ao adicionar o canal.","error");
+     const reason=error?.message||"Falha desconhecida ao adicionar o canal.";
+     if(feedback?.isConnected)showFeedback(reason,"error");else message(panel("channels"),reason);
      console.error("[MOD CENTER CHANNEL ADD]",error);
     }finally{
      if(submit.isConnected)submit.disabled=false;
