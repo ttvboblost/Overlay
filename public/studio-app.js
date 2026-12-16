@@ -873,14 +873,39 @@
     output.setAttribute("aria-label",scene?.name||"Overlay");
   }
 
+  let studioHttpFallbackBusy=false;
+  async function recoverStudioStateViaHttp(){
+    if(mode!=="studio"||state||studioHttpFallbackBusy)return false;
+    studioHttpFallbackBusy=true;
+    try{
+      const response=await fetch("/api/state/"+encodeURIComponent(key),{cache:"no-store",headers:{Accept:"application/json"}});
+      if(!response.ok)throw new Error("HTTP "+response.status);
+      const payload=await response.json();
+      const recovered=payload?.state;
+      if(!recovered||!Array.isArray(recovered.scenes)||!Array.isArray(recovered.layers))throw new Error("Resposta de estado inválida");
+      state=recovered;
+      awaitingInitialState=false;
+      if(initialStateTimer){clearTimeout(initialStateTimer);initialStateTimer=null;}
+      renderStudio();
+      const status=document.getElementById("studioStartupStatus");
+      if(status)status.textContent="Sala recuperada • painel carregado.";
+      return true;
+    }catch(error){
+      console.error("[STUDIO] recuperação HTTP do estado falhou:",error);
+      const status=document.getElementById("studioStartupStatus");
+      if(status)status.textContent="Ainda não foi possível recuperar a sala ("+String(error?.message||"falha de conexão")+"). Tentando novamente…";
+      return false;
+    }finally{studioHttpFallbackBusy=false;}
+  }
+
   async function connect() {
     if (mode === "studio") { studio.classList.remove("hidden"); const startup=document.getElementById("studioStartupScreen");if(startup)startup.classList.remove("hidden");const startupStatus=document.getElementById("studioStartupStatus");if(startupStatus)startupStatus.textContent="Conectando ao Render…";document.getElementById("connection").textContent = "Conectando ao servidor…"; }
     if(initialStateTimer){clearTimeout(initialStateTimer);initialStateTimer=null;}
     ws = new WebSocket(wsProtocol + "//" + location.host + "/ws/" + encodeURIComponent(key) + "?type=" + mode);
     ws.binaryType="arraybuffer";
     if(mode==="studio"&&!state){initialStateTimer=setTimeout(()=>{initialStateTimer=null;if(!state&&ws?.readyState===WebSocket.CONNECTING){const status=document.getElementById("studioStartupStatus");if(status)status.textContent="O Render ainda está acordando. Renovando a conexão automaticamente…";try{ws.close(4002,"connection timeout");}catch{}}},15000);}
-    ws.addEventListener("open", () => { reconnectDelay = 1000; awaitingInitialState = true; if(initialStateTimer)clearTimeout(initialStateTimer); if(mode==="studio"&&!state){initialStateTimer=setTimeout(()=>{initialStateTimer=null;if(!state&&ws?.readyState===WebSocket.OPEN){const status=document.getElementById("studioStartupStatus");if(status)status.textContent="O servidor conectou, mas ainda não enviou seus dados. Reconectando automaticamente…";try{ws.close(4000,"initial state timeout");}catch{}}},12000);} if(mode==="output")ws.send(JSON.stringify({type:"rtc-ready"})); if(mode==="audio")resetAudioRxBuffer(true); if(mode==="studio"&&micAudioContext?.state==="suspended")micAudioContext.resume().catch(()=>{}); const c = document.getElementById("connection"); if (c) c.textContent = pendingSave ? "Reconectado • sincronizando…" : "Conectado"; const audioStatus=document.getElementById("audioOutputStatus"); if(mode==="audio"&&audioStatus)audioStatus.textContent="Conectado ao servidor seguro. Aguardando o áudio do A01…"; if(mode==="studio"){const startupStatus=document.getElementById("studioStartupStatus");if(startupStatus)startupStatus.textContent="Servidor ativo • recuperando suas cenas e configurações…";updateMicAudioStatus();} });
-    ws.addEventListener("close", () => { if(initialStateTimer){clearTimeout(initialStateTimer);initialStateTimer=null;} const c = document.getElementById("connection"); if (c) c.textContent = "Conexão perdida • reconectando…"; if (mode === "studio" && !state) { const startup=document.getElementById("studioStartupScreen");if(startup)startup.classList.remove("hidden");const startupStatus=document.getElementById("studioStartupStatus");if(startupStatus)startupStatus.textContent="Reconectando ao servidor…"; const boot = document.getElementById("bootMessage"); boot.classList.remove("hidden"); boot.innerHTML = "<strong>Não foi possível carregar suas cenas.</strong>O painel continua tentando se conectar. Verifique sua internet e aguarde a reconexão automática."; } clearTimeout(reconnectTimer); reconnectTimer = setTimeout(connect, reconnectDelay); reconnectDelay = Math.min(reconnectDelay * 2, 30000); });
+    ws.addEventListener("open", () => { reconnectDelay = 1000; awaitingInitialState = true; if(initialStateTimer)clearTimeout(initialStateTimer); if(mode==="studio"&&!state){initialStateTimer=setTimeout(async()=>{initialStateTimer=null;if(!state){const recovered=await recoverStudioStateViaHttp();if(!recovered&&ws?.readyState===WebSocket.OPEN){try{ws.close(4000,"initial state timeout");}catch{}}}},6000);} if(mode==="output")ws.send(JSON.stringify({type:"rtc-ready"})); if(mode==="audio")resetAudioRxBuffer(true); if(mode==="studio"&&micAudioContext?.state==="suspended")micAudioContext.resume().catch(()=>{}); const c = document.getElementById("connection"); if (c) c.textContent = pendingSave ? "Reconectado • sincronizando…" : "Conectado"; const audioStatus=document.getElementById("audioOutputStatus"); if(mode==="audio"&&audioStatus)audioStatus.textContent="Conectado ao servidor seguro. Aguardando o áudio do A01…"; if(mode==="studio"){const startupStatus=document.getElementById("studioStartupStatus");if(startupStatus)startupStatus.textContent="Servidor ativo • recuperando suas cenas e configurações…";updateMicAudioStatus();} });
+    ws.addEventListener("close", () => { if(initialStateTimer){clearTimeout(initialStateTimer);initialStateTimer=null;} if(mode==="studio"&&!state)setTimeout(()=>recoverStudioStateViaHttp(),900); const c = document.getElementById("connection"); if (c) c.textContent = "Conexão perdida • reconectando…"; if (mode === "studio" && !state) { const startup=document.getElementById("studioStartupScreen");if(startup)startup.classList.remove("hidden");const startupStatus=document.getElementById("studioStartupStatus");if(startupStatus)startupStatus.textContent="Reconectando ao servidor…"; const boot = document.getElementById("bootMessage"); boot.classList.remove("hidden"); boot.innerHTML = "<strong>Não foi possível carregar suas cenas.</strong>O painel continua tentando se conectar. Verifique sua internet e aguarde a reconexão automática."; } clearTimeout(reconnectTimer); reconnectTimer = setTimeout(connect, reconnectDelay); reconnectDelay = Math.min(reconnectDelay * 2, 30000); });
     ws.addEventListener("error", () => { const c = document.getElementById("connection"); if (c) c.textContent = "Instabilidade na conexão…"; });
     ws.addEventListener("message", event => {
       if(event.data instanceof ArrayBuffer || (typeof Blob!=="undefined"&&event.data instanceof Blob)){if(mode==="audio")receivePcmAudioFrame(event.data).catch(error=>{const status=document.getElementById("audioOutputStatus");if(status)status.textContent="Falha ao reproduzir o áudio enviado pelo Studio: "+error.message;});return;}
