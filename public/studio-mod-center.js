@@ -101,7 +101,7 @@
             src = url.toString();
           }
           player.replaceChildren();
-          if (src) { const frame=document.createElement("iframe");frame.src=src;frame.title="Prévia da transmissão "+channel.display_name;frame.allow="autoplay; fullscreen; picture-in-picture";frame.allowFullscreen=true;frame.referrerPolicy="no-referrer";frame.style.cssText="width:100%;height:100%;border:0";player.appendChild(frame); }
+          if (src) { const frame=document.createElement("iframe");frame.src=src;frame.title="Prévia da transmissão "+channel.display_name;frame.allow="autoplay; fullscreen; picture-in-picture";frame.allowFullscreen=true;frame.referrerPolicy=channel.platform==="youtube"?"strict-origin-when-cross-origin":"no-referrer";frame.style.cssText="width:100%;height:100%;border:0";player.appendChild(frame); }
         } else if (data.status === "offline") {
           setLiveStatus(channel.display_name+" • Offline");
           player.textContent = "A plataforma confirmou que este canal não está ao vivo.";
@@ -109,7 +109,7 @@
           setLiveStatus("Não foi possível confirmar o estado da transmissão.");
           player.textContent = "A plataforma retornou um estado inesperado. Toque em Atualizar para tentar novamente.";
         }
-      } catch (error) { if (selectedPreviewChannel()?.id !== channel.id) return; setLiveStatus(error.message); player.textContent = "Não foi possível carregar a prévia."; }
+      } catch (error) { if (selectedPreviewChannel()?.id !== channel.id) return; if(channel.platform==="youtube"&&channel.provider_id){setLiveStatus("Prévia direta do YouTube • verificação da API indisponível.");const frame=document.createElement("iframe");frame.src="https://www.youtube.com/embed/live_stream?channel="+encodeURIComponent(channel.provider_id);frame.title="Prévia ao vivo do YouTube";frame.allow="autoplay; encrypted-media; picture-in-picture; fullscreen";frame.allowFullscreen=true;frame.referrerPolicy="strict-origin-when-cross-origin";frame.style.cssText="width:100%;height:100%;border:0";player.replaceChildren(frame);return;}setLiveStatus(error.message);player.textContent = "Não foi possível carregar a prévia."; }
     }
     function parseTwitch(line) {
       const match = line.match(/^@([^ ]+) :([^! ]+)(?:![^ ]+)? PRIVMSG #([a-z0-9_]+) :(.*)$/i);
@@ -224,6 +224,7 @@
         setChatStatus((action==="timeout"?"Timeout aplicado em ":"Ban aplicado em ")+(message.author_name||"usuário")+".");
       }catch(error){setChatStatus("Falha na moderação: "+error.message);}
     }
+    function channelsForSend(mount,target){if(target.value==="custom")return Array.from(mount.querySelectorAll("[data-send-channel]:checked")).map(input=>state.channels.find(channel=>channel.id===input.value)).filter(Boolean);return target.value==="both"?state.channels.slice():target.value==="twitch"||target.value==="youtube"?state.channels.filter(channel=>channel.platform===target.value):state.channels.filter(channel=>channel.id===target.value.replace(/^channel:/,""));}
     async function sendMessage(event) {
       event.preventDefault();
       const mount=event.currentTarget.closest(".studio-mod-chat");
@@ -231,7 +232,7 @@
       const target=mount.querySelector("[data-mod-chat-target]");
       const button=mount.querySelector("[data-mod-chat-send]");
       const message=input.value.trim();if(!message)return;
-      const channels=target.value==="both"?state.channels.slice():target.value==="twitch"||target.value==="youtube"?state.channels.filter(channel=>channel.platform===target.value):state.channels.filter(channel=>channel.id===target.value.replace(/^channel:/,""));
+      const channels=channelsForSend(mount,target);
       if(!channels.length){setChatStatus("Não há canais conectados para este destino.");return;}
       if(channels.some(channel=>channel.platform==="youtube")&&message.length>200){setChatStatus("Para enviar também ao YouTube, use até 200 caracteres.");return;}
       button.disabled=true;
@@ -251,10 +252,10 @@
       stopRealtime();
       try {
         const data=await api("/api/mod-center/channels");
-        state.channels=(data.channels||[]).filter(channel=>channel.platform==="twitch"||channel.platform==="youtube");
+        state.channels=Array.from(new Map((data.channels||[]).filter(channel=>channel.platform==="twitch"||channel.platform==="youtube").map(channel=>[channel.platform+":"+String(channel.provider_id||channel.id),channel])).values());
         channelSelect.replaceChildren();
         for(const channel of state.channels){const option=document.createElement("option");option.value=channel.id;option.textContent=(channel.platform==="twitch"?"Twitch • ":"YouTube • ")+(channel.custom_name||channel.display_name||channel.login);channelSelect.appendChild(option);}
-        for(const mount of state.mounts){const target=mount.querySelector("[data-mod-chat-target]");if(target){const hasTwitch=state.channels.some(channel=>channel.platform==="twitch"),hasYouTube=state.channels.some(channel=>channel.platform==="youtube");target.replaceChildren();for(const [value,label] of [["both","Todos os canais conectados"],["twitch","Todos os canais Twitch"],["youtube","Todos os canais YouTube"]]){if(value==="both"||(value==="twitch"&&hasTwitch)||(value==="youtube"&&hasYouTube)){const option=document.createElement("option");option.value=value;option.textContent=label;target.appendChild(option);}}for(const channel of state.channels){const option=document.createElement("option");option.value="channel:"+channel.id;option.textContent="Somente "+(channel.platform==="twitch"?"Twitch":"YouTube")+" · "+(channel.custom_name||channel.display_name||channel.login);target.appendChild(option);}target.value=hasTwitch&&hasYouTube?"both":hasTwitch?"twitch":"youtube";const input=mount.querySelector("[data-mod-chat-input]");if(input){const includesYouTube=target.value==="both"?state.channels.some(channel=>channel.platform==="youtube"):target.value==="youtube"||target.value.startsWith("channel:")&&state.channels.find(channel=>channel.id===target.value.slice(8))?.platform==="youtube";input.maxLength=includesYouTube?200:500;}}
+        for(const mount of state.mounts){const target=mount.querySelector("[data-mod-chat-target]");if(target){const hasTwitch=state.channels.some(channel=>channel.platform==="twitch"),hasYouTube=state.channels.some(channel=>channel.platform==="youtube");target.replaceChildren();for(const [value,label] of [["both","Todos os canais conectados"],["twitch","Todos os canais Twitch"],["youtube","Todos os canais YouTube"]]){if(value==="both"||(value==="twitch"&&hasTwitch)||(value==="youtube"&&hasYouTube)){const option=document.createElement("option");option.value=value;option.textContent=label;target.appendChild(option);}}const customOption=document.createElement("option");customOption.value="custom";customOption.textContent="Selecionar canais específicos…";target.appendChild(customOption);for(const channel of state.channels){const option=document.createElement("option");option.value="channel:"+channel.id;option.textContent="Somente "+(channel.platform==="twitch"?"Twitch":"YouTube")+" · "+(channel.custom_name||channel.display_name||channel.login);target.appendChild(option);}target.value=hasTwitch&&hasYouTube?"both":hasTwitch?"twitch":"youtube";let choices=mount.querySelector("[data-send-channel-list]");if(!choices){choices=document.createElement("div");choices.dataset.sendChannelList="true";choices.style.cssText="display:none;max-height:150px;overflow:auto;padding:8px;border:1px solid rgba(145,162,170,.2);border-radius:8px";target.parentElement.appendChild(choices);}choices.replaceChildren();for(const channel of state.channels){const label=document.createElement("label");label.style.cssText="display:flex;align-items:center;gap:8px;padding:5px 2px";const check=document.createElement("input");check.type="checkbox";check.value=channel.id;check.dataset.sendChannel="true";check.checked=true;check.addEventListener("change",()=>{const input=mount.querySelector("[data-mod-chat-input]");if(input){const selected=channelsForSend(mount,target);input.maxLength=selected.some(item=>item.platform==="youtube")?200:500;}});label.append(check,document.createTextNode((channel.platform==="twitch"?"Twitch • ":"YouTube • ")+(channel.custom_name||channel.display_name||channel.login)));choices.appendChild(label);}target.addEventListener("change",()=>{choices.style.display=target.value==="custom"?"block":"none";const input=mount.querySelector("[data-mod-chat-input]");if(input){const selected=channelsForSend(mount,target);input.maxLength=selected.some(item=>item.platform==="youtube")?200:500;}});const input=mount.querySelector("[data-mod-chat-input]");if(input){const includesYouTube=target.value==="both"?state.channels.some(channel=>channel.platform==="youtube"):target.value==="youtube"||target.value.startsWith("channel:")&&state.channels.find(channel=>channel.id===target.value.slice(8))?.platform==="youtube";input.maxLength=includesYouTube?200:500;}}
           const channelFilter=mount.querySelector("[data-mod-chat-channel]");if(channelFilter){const previous=channelFilter.value;channelFilter.replaceChildren();const all=document.createElement("option");all.value="all";all.textContent="Todos os canais";channelFilter.appendChild(all);for(const channel of state.channels){const option=document.createElement("option");option.value=channel.id;option.textContent=(channel.platform==="twitch"?"Twitch • ":"YouTube • ")+(channel.custom_name||channel.display_name||channel.login);channelFilter.appendChild(option);}channelFilter.value=state.channels.some(channel=>channel.id===previous)?previous:"all";}
         }
         if(!state.channels.length){state.messages=[];renderMessages();setStatus("Nenhum canal configurado no MOD CENTER.");player.textContent="Adicione seus canais no MOD CENTER.";return true;}
@@ -286,7 +287,7 @@
         mount.querySelector("[data-mod-chat-form]").addEventListener("submit",sendMessage);
         mount.querySelector("[data-mod-chat-pause]").addEventListener("click",()=>setPaused(!state.paused));
         const targetSelect=mount.querySelector("[data-mod-chat-target]"),messageInput=mount.querySelector("[data-mod-chat-input]");
-        const syncMessageLimit=()=>{const selected=targetSelect.value==="both"?state.channels:targetSelect.value==="twitch"||targetSelect.value==="youtube"?state.channels.filter(channel=>channel.platform===targetSelect.value):state.channels.filter(channel=>channel.id===targetSelect.value.replace(/^channel:/,""));messageInput.maxLength=selected.some(channel=>channel.platform==="youtube")?200:500;};targetSelect.addEventListener("change",syncMessageLimit);syncMessageLimit();
+        const syncMessageLimit=()=>{const selected=channelsForSend(mount,targetSelect);messageInput.maxLength=selected.some(channel=>channel.platform==="youtube")?200:500;};targetSelect.addEventListener("change",syncMessageLimit);syncMessageLimit();
       }
       const refreshChatButton=mount.querySelector("[data-mod-chat-refresh]");
       if(refreshChatButton)refreshChatButton.addEventListener("click",()=>{void loadHistory().catch(error=>setChatStatus(error.message));});
