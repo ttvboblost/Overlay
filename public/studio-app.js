@@ -1102,7 +1102,7 @@
     if(modCenterNav){modCenterNav.classList.add("studio-menu-modcenter-nav");modCenterNav.setAttribute("aria-label","Seções do MOD CENTER");}
     menuDrawer.append(menuHeading,dashboardNav,modCenterMenuHeading);
     if(modCenterNav)menuDrawer.appendChild(modCenterNav);
-    studio.append(menuButton,menuBackdrop,menuDrawer);
+    workspaceTopbar.appendChild(menuButton);studio.append(menuBackdrop,menuDrawer);
     studioLayout.appendChild(pageRoot);
     const closeStudioMenu=()=>{document.body.classList.remove("studio-menu-open");menuButton.setAttribute("aria-expanded","false");menuButton.setAttribute("aria-label","Abrir menu do Studio");};
     menuButton.addEventListener("click",()=>{const open=!document.body.classList.contains("studio-menu-open");document.body.classList.toggle("studio-menu-open",open);menuButton.setAttribute("aria-expanded",String(open));menuButton.setAttribute("aria-label",open?"Fechar menu do Studio":"Abrir menu do Studio");});
@@ -1179,20 +1179,14 @@
     document.getElementById("dashboardRoomKey").textContent=key;
     const connectionObserver=new MutationObserver(()=>{const value=document.getElementById("connection")?.textContent||"Aguardando conexão…";const target=document.getElementById("dashboardConnection");if(target)target.textContent=value;const workspace=document.getElementById("workspaceConnection");if(workspace)workspace.textContent=value;});connectionObserver.observe(document.getElementById("connection"),{childList:true,subtree:true,characterData:true});
     function navigateDashboard(id){if(!pages[id])return;menuDrawer.classList.toggle("studio-menu-modcenter-active",id==="modcenter");const wasDeck=chatDeckView.classList.contains("active");if(id==="deck"&&!wasDeck)history.pushState({bobLostDeckGuard:true},"",location.href);if(id!=="deck"&&wasDeck)deckBackPressedAt=0;Object.entries(pages).forEach(([key,page])=>page.classList.toggle("hidden",key!==id));dashboardNav.querySelectorAll("button").forEach(button=>button.classList.toggle("active",button.dataset.page===id));chatDeckView.classList.toggle("active",id==="deck");document.body.classList.toggle("deck-chat-fullscreen",id==="deck");document.getElementById("openChatDeck").textContent=id==="deck"?"VOLTAR AO STUDIO":"CHAT / DECK";if(id==="deck"){modCenterWorkspace.mountPreview(studioModCenterPreviewHost);renderChatDeck();}else if(id==="modcenter"){modCenterWorkspace.mountPreview(modCenterPreviewHost);}if(id==="audio")refreshMicrophoneDevices();if(id==="clips")clipsWorkspace.loadHistory();}
-    // Android/PWA: no Deck + Chat, um toque em Voltar arma a confirmação; o segundo retorna à dashboard sem fechar o app.
+    // Android/PWA: um único toque em Voltar sai do Deck + Chat e retorna ao Studio.
     let deckBackPressedAt=0;
     window.addEventListener("popstate",()=>{
       if(!document.body.classList.contains("deck-chat-fullscreen"))return;
-      const now=Date.now();
-      if(deckBackPressedAt&&now-deckBackPressedAt<=2200){
-        deckBackPressedAt=0;
-        navigateDashboard("overview");
-        history.pushState({bobLostDashboardGuard:true},"",location.href);
-        return;
-      }
-      deckBackPressedAt=now;
-      history.pushState({bobLostDeckGuard:true},"",location.href);
-      navigator.vibrate?.(35);
+      deckBackPressedAt=0;
+      navigateDashboard("overview");
+      history.pushState({bobLostDashboardGuard:true},"",location.href);
+      navigator.vibrate?.(25);
     });
     // Chat do Deck é fornecido exclusivamente pelo MOD CENTER; nenhuma URL ou camada externa é criada aqui.
     document.getElementById("micDevice").onchange=()=>{if(micStream)stopStudioMicrophone("Entrada alterada. Inicie a ligação novamente para usar este microfone.");};document.getElementById("micEchoCancellation")?.addEventListener("change",()=>{if(micStream)stopStudioMicrophone("Anti-eco alterado. Inicie a ligação novamente para aplicar.");});navigator.mediaDevices?.addEventListener?.("devicechange",refreshMicrophoneDevices);
