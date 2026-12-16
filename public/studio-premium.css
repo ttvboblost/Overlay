@@ -1,0 +1,86 @@
+/* BOB LOST STUDIO — PREMIUM VISUAL IDENTITY
+   Presentation-only layer. Does not change application structure, state or behavior. */
+:root{
+ --app-bg:#080d10;--app-glow:rgba(64,231,190,.10);
+ --surface-1:#0e171a;--surface-2:#121f22;--surface-3:#192a2d;--surface-4:#20383a;
+ --surface-hover:#263f40;--border:#263a3a;--border-strong:#385454;
+ --text:#f2f8f5;--text-soft:#c0d0ca;--muted:#829a91;
+ --blue:#55e0bd;--blue-strong:#27b994;--blue-soft:rgba(85,224,189,.13);
+ --gold:#e8b66a;--gold-strong:#f4ca86;--gold-soft:rgba(232,182,106,.13);
+ --success:#62d6a5;--danger:#ff777e;--warning:#e8b66a;
+ --card-shadow:0 18px 48px rgba(0,0,0,.28);--header-bg:rgba(8,15,17,.94);
+ --font-ui:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+ --radius-xs:7px;--radius-sm:10px;--radius-md:14px;--radius-lg:19px;
+}
+html,body{background:var(--app-bg)!important;color:var(--text);font-family:var(--font-ui)}
+body{background:radial-gradient(ellipse at 78% -12%,rgba(54,194,158,.13),transparent 38%),radial-gradient(ellipse at 0% 48%,rgba(232,182,106,.045),transparent 32%),var(--app-bg)!important}
+#studio.production-studio{background:transparent!important}
+#studio.production-studio>.top.production-topbar{background:rgba(10,19,21,.96)!important;border-bottom:1px solid #29403d!important;box-shadow:0 12px 34px #0005!important;backdrop-filter:blur(18px)}
+.production-brand-mark{background:linear-gradient(145deg,#69edc9,#169b7b)!important;color:#06231c!important;box-shadow:0 7px 22px #35d5ad35!important;border:1px solid #9af6dc55}
+.production-mobile-brand i{color:#6ce9c5!important}
+.production-sidebar{background:linear-gradient(165deg,#111e20,#0d1719)!important;border-color:#2b403e!important;box-shadow:0 18px 48px #0005!important}
+.production-sidebar-brand{border-color:#2a403d!important}
+.production-sidebar-foot{border-color:#2a403d!important}
+.production-nav-label,.production-eyebrow{color:#79bca9!important}
+.production-nav-item{color:#9db3aa!important}
+.production-nav-item .production-nav-icon{background:#1a2b2c!important;color:#9bc5b7!important}
+.production-nav-item:hover{background:#1a2c2c!important;color:#f3faf6!important}
+.production-nav-item.active{background:linear-gradient(100deg,#1b4b40aa,#1a302d)!important;border-color:#3b806e!important;color:#f4fff9!important;box-shadow:inset 3px 0 #62e5c0!important}
+.production-nav-item.active .production-nav-icon{background:#54d9b4!important;color:#06251d!important}
+.production-workspace-head{border-color:#2a403d!important}
+.production-workspace-head h1{color:#f1f8f4!important;letter-spacing:-.045em!important}
+.production-workspace-head p{color:#91aaa0!important}
+.production-home-hero{position:relative!important;overflow:hidden!important;background:radial-gradient(ellipse at 82% 40%,#24695765,transparent 43%),linear-gradient(118deg,#142725 0%,#10201f 48%,#17201d 100%)!important;border:1px solid #35564d!important;box-shadow:0 24px 60px #0005,inset 0 1px #ffffff0b!important}
+.production-home-hero:after{content:"";position:absolute;inset:auto -8% -70% 35%;height:220px;background:#5ce5bf18;filter:blur(55px);pointer-events:none}
+.production-home-copy h2{color:#f5fbf7!important;letter-spacing:-.055em!important}
+.production-home-copy h2 em{color:#72e7c4!important;font-style:normal}
+.production-home-copy p{color:#b0c5bc!important}
+.production-home-art{opacity:.96!important}
+.production-monitor{filter:drop-shadow(0 24px 34px #0008)!important}
+.production-monitor-screen{background:linear-gradient(145deg,#183a34,#0b1717)!important;border-color:#4d8d79!important}
+.production-monitor-screen b{color:#70efc8!important}
+.production-monitor-base{background:linear-gradient(90deg,#203b35,#49685c,#203b35)!important}
+.production-orbit{border-color:#5de1ba45!important}
+.production-primary-action{background:linear-gradient(135deg,#70edc8,#27b994)!important;color:#06251d!important;border:0!important;box-shadow:0 10px 25px #31cba34a!important}
+.production-secondary-action{background:#203633!important;color:#e5f4ed!important;border:1px solid #47665d!important}
+.production-module-card{background:linear-gradient(145deg,#142224,#101a1c)!important;border:1px solid #2c4541!important;box-shadow:0 12px 30px #0003!important}
+.production-module-card:hover{background:linear-gradient(145deg,#1a302d,#142322)!important;border-color:#4b8b76!important;transform:translateY(-2px)!important}
+.production-module-icon{background:#1b3932!important;color:#71e8c3!important;border:1px solid #356858!important}
+.production-module-copy b{color:#eff8f3!important}
+.production-module-copy small{color:#91aaa0!important}
+.production-control-room{gap:12px!important}
+.production-dock,.production-control-room .panel{background:linear-gradient(160deg,#142124,#101a1c)!important;border:1px solid #2d4541!important;border-radius:15px!important;box-shadow:0 14px 34px #0004!important}
+.production-dock-heading{color:#8eaaa0!important;border-color:#2b403c!important;letter-spacing:.12em!important}
+.production-dock-heading b{color:#65dfbd!important}
+.dashboard-page>.panel,.dashboard-page>.studio-audio-summary,.dashboard-page .panel{background:linear-gradient(155deg,#142124,#101a1c)!important;border-color:#2a403d!important;box-shadow:0 14px 34px #0003!important;border-radius:14px!important}
+.dashboard-heading{border-color:#2a403d!important}
+.dashboard-heading h2{color:#f3faf6!important}
+.dashboard-heading p,.dashboard-page>.panel .small,.dashboard-page>.panel p{color:#92a89f!important}
+.dashboard-page>.panel h2:after{background:linear-gradient(90deg,#62e5c0,#e8b66a)!important}
+button{background:linear-gradient(135deg,#58dfba,#24ae8b)!important;color:#06241c!important;border:1px solid #78edcc55!important;border-radius:10px!important;box-shadow:0 5px 16px #2ac49b22!important;font-weight:800!important}
+button:hover{filter:brightness(1.08)!important;box-shadow:0 8px 22px #2ac49b30!important}
+button.secondary,.production-secondary-action{background:#1b2d2d!important;color:#dcebe4!important;border:1px solid #38534d!important;box-shadow:none!important}
+button.secondary:hover{background:#263e3b!important;border-color:#62b99e!important}
+button.danger{background:#3a2023!important;color:#ff9a9e!important;border-color:#704044!important}
+input,select,textarea{background:#0c1719!important;color:#eef8f3!important;border-color:#344c47!important;border-radius:9px!important}
+input:focus,select:focus,textarea:focus{outline:2px solid #55e0bd22!important;border-color:#62dfbd!important}
+.scenes button,.scene-button,.chatdeck-key{background:linear-gradient(145deg,#1b2c2d,#142122)!important;color:#e9f4ee!important;border-color:#344e49!important;border-radius:12px!important}
+.scenes button.active,.chatdeck-key.active{background:linear-gradient(145deg,#1d5144,#173b34)!important;border-color:#62dfbd!important;color:#8bf1d2!important;box-shadow:inset 0 -2px #62dfbd!important}
+.asset,.layer{background:#111e20!important;border-color:#304641!important}
+#connection{background:#172a27!important;border-color:#3b6357!important;color:#a8ead4!important}
+#studioMenuDrawer{background:#101c1e!important;color:#eff8f3!important;border-color:#34504a!important}
+#studioMenuDrawer .dashboard-nav button{background:transparent!important;color:#c5d8cf!important}
+#studioMenuDrawer .dashboard-nav button.active{background:#1c4439!important;color:#8df0d2!important}
+#sceneTransitionOverlay{z-index:2147483000}
+@media(max-width:760px){
+ #studio.production-studio{padding-left:12px!important;padding-right:12px!important}
+ #studio.production-studio>.top.production-topbar{margin-left:-12px!important;margin-right:-12px!important;padding-left:58px!important;padding-right:12px!important}
+ .production-workspace-head{align-items:flex-start!important}
+ .production-home-hero{border-radius:15px!important}
+ .production-module-grid{gap:9px!important}
+ .production-module-card{min-height:76px!important;padding:11px!important}
+ .dashboard-page>.panel,.dashboard-page>.studio-audio-summary{padding:14px!important}
+}
+@media(prefers-reduced-motion:no-preference){
+ .production-module-card,.production-nav-item,button{transition:background .18s ease,border-color .18s ease,box-shadow .18s ease,transform .18s ease!important}
+}
