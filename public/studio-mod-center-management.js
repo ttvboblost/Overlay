@@ -101,8 +101,8 @@
    let selected=[];
    try{
     const result=await api("/api/connections"),existing=(result.connections||[]).find(function(item){return item.kind==="chat"&&item.label===deckSelectionLabel;});
-    if(existing){try{selected=JSON.parse(existing.public_value||"[]").map(String);}catch{selected=[];}}
-    else{try{selected=JSON.parse(localStorage.getItem("bobLostDeckChatChannelIds")||"[]").map(String);}catch{selected=[];}}
+    if(existing){try{selected=JSON.parse(existing.public_value??"[]").map(String);}catch{selected=channels.map(function(channel){return String(channel.id);});}}
+    else{selected=channels.map(function(channel){return String(channel.id);});}
    }catch(error){message(box,"Não foi possível recuperar a seleção atual: "+error.message);}
    if(!channels.length){message(list,"Cadastre pelo menos um canal para selecionar o que aparece no Deck.");return;}
    channels.forEach(function(channel){
