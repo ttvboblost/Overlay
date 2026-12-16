@@ -13,6 +13,7 @@
   outputCanvas.className = "output-canvas";
   let state = mode==="output"&&window.__BOB_LOST_OUTPUT_BOOT__&&typeof window.__BOB_LOST_OUTPUT_BOOT__==="object"?window.__BOB_LOST_OUTPUT_BOOT__:null;
   let studioStateFromCache=false;
+  let studioStateIsPlaceholder=false;
   if(mode==="studio"){
     try{
       const cached=JSON.parse(localStorage.getItem("blsStudioState:"+key)||"null");
@@ -20,6 +21,7 @@
         state=cached;studioStateFromCache=true;
       }
     }catch(_){/* Cache local inválido: o estado remoto continua sendo a fonte oficial. */}
+    if(!state){state={scenes:[],layers:[],deck:[],settings:{},currentScene:null};studioStateIsPlaceholder=true;}
   }
   if (mode === "output" || mode === "audio") { document.documentElement.classList.add("output-mode"); document.body.classList.add("output-mode"); document.documentElement.style.cssText += ";background:transparent!important"; document.body.style.cssText += ";background:transparent!important;margin:0;padding:0;overflow:hidden"; output.style.cssText += ";display:block!important;visibility:visible!important;background:transparent!important"; output.appendChild(outputCanvas); }
   function fitOutputCanvas() {
@@ -257,7 +259,7 @@
 
 
   // HTML escaping and source validation live in studio-core.js.
-  let stateSaveTimer=null;const send = () => { if (!state) return; pendingSave = true; const c = document.getElementById("connection"); if (c) c.textContent = ws && ws.readyState === WebSocket.OPEN ? "Preparando salvamento…" : "Alterações aguardando conexão…"; clearTimeout(stateSaveTimer); stateSaveTimer=setTimeout(()=>{stateSaveTimer=null;if(ws&&ws.readyState===WebSocket.OPEN){try{ws.send(JSON.stringify({type:"update",state}));}catch(error){if(c)c.textContent="Falha ao enviar • aguardando reconexão";}}},150); }; const sendTimerState=()=>{if(!state)return;clearTimeout(stateSaveTimer);stateSaveTimer=null;if(!ws||ws.readyState!==WebSocket.OPEN){send();return;}pendingSave=true;const c=document.getElementById("connection");if(c)c.textContent="Salvando cronômetro…";try{ws.send(JSON.stringify({type:"update",state}));}catch(error){if(c)c.textContent="Falha ao salvar cronômetro • aguardando reconexão";send();}};
+  let stateSaveTimer=null;const send = () => { if (!state||studioStateIsPlaceholder) return; pendingSave = true; const c = document.getElementById("connection"); if (c) c.textContent = ws && ws.readyState === WebSocket.OPEN ? "Preparando salvamento…" : "Alterações aguardando conexão…"; clearTimeout(stateSaveTimer); stateSaveTimer=setTimeout(()=>{stateSaveTimer=null;if(ws&&ws.readyState===WebSocket.OPEN){try{ws.send(JSON.stringify({type:"update",state}));}catch(error){if(c)c.textContent="Falha ao enviar • aguardando reconexão";}}},150); }; const sendTimerState=()=>{if(!state)return;clearTimeout(stateSaveTimer);stateSaveTimer=null;if(!ws||ws.readyState!==WebSocket.OPEN){send();return;}pendingSave=true;const c=document.getElementById("connection");if(c)c.textContent="Salvando cronômetro…";try{ws.send(JSON.stringify({type:"update",state}));}catch(error){if(c)c.textContent="Falha ao salvar cronômetro • aguardando reconexão";send();}};
   const outputUrl = location.origin + "/output/" + key;
 
   const audioUrl = location.origin + "/audio/" + key;
@@ -320,7 +322,7 @@
     if(!Array.isArray(state.layers))state.layers=[];
     if(!Array.isArray(state.deck))state.deck=[];
     if(!state.settings||typeof state.settings!=="object")state.settings={};
-    if(mode==="studio"){
+    if(mode==="studio"&&!studioStateIsPlaceholder){
       try{
         const snapshot=JSON.stringify(state);
         if(snapshot.length<=1800000)localStorage.setItem("blsStudioState:"+key,snapshot);
@@ -895,6 +897,7 @@
       if(!recovered||!Array.isArray(recovered.scenes)||!Array.isArray(recovered.layers))throw new Error("Resposta de estado inválida");
       state=recovered;
       studioStateFromCache=false;
+      studioStateIsPlaceholder=false;
       awaitingInitialState=false;
       if(initialStateTimer){clearTimeout(initialStateTimer);initialStateTimer=null;}
       renderStudio();
@@ -910,15 +913,21 @@
   }
 
   async function connect() {
-    if (mode === "studio") { studio.classList.remove("hidden"); const startup=document.getElementById("studioStartupScreen");if(startup)startup.classList.remove("hidden");const startupStatus=document.getElementById("studioStartupStatus");if(startupStatus)startupStatus.textContent="Conectando ao Render…";document.getElementById("connection").textContent = "Conectando ao servidor…"; }
+    if(mode==="studio"){
+      studio.classList.remove("hidden");
+      document.getElementById("studioLayout")?.classList.remove("hidden");
+      document.getElementById("bootMessage")?.classList.add("hidden");
+      document.getElementById("connection").textContent=studioStateIsPlaceholder?"Abrindo Studio • conectando em segundo plano…":(studioStateFromCache?"Studio local • sincronizando…":"Conectando…");
+      try{renderStudio();}catch(error){console.error("[STUDIO] render local inicial falhou:",error);}
+    }
     if(initialStateTimer){clearTimeout(initialStateTimer);initialStateTimer=null;}
     ws = new WebSocket(wsProtocol + "//" + location.host + "/ws/" + encodeURIComponent(key) + "?type=" + mode);
     ws.binaryType="arraybuffer";
     // Busca o estado HTTP em paralelo com o WebSocket: não espera o timeout de sincronização para liberar a interface.
-    if(mode==="studio"&&(!state||studioStateFromCache))void recoverStudioStateViaHttp(Boolean(state));
+    if(mode==="studio"&&(studioStateIsPlaceholder||studioStateFromCache))void recoverStudioStateViaHttp(true);
     if(mode==="studio"&&!state){initialStateTimer=setTimeout(()=>{initialStateTimer=null;if(!state){const status=document.getElementById("studioStartupStatus");if(status)status.textContent="Conectando ao Studio… a sincronização continua em segundo plano."; }},15000);}
     ws.addEventListener("open", () => { reconnectDelay = 1000; awaitingInitialState = true; if(initialStateTimer)clearTimeout(initialStateTimer); if(mode==="studio"&&!state){initialStateTimer=setTimeout(()=>{initialStateTimer=null;if(!state&&!studioHttpFallbackBusy)void recoverStudioStateViaHttp();},12000);} if(mode==="output")ws.send(JSON.stringify({type:"rtc-ready"})); if(mode==="audio")resetAudioRxBuffer(true); if(mode==="studio"&&micAudioContext?.state==="suspended")micAudioContext.resume().catch(()=>{}); const c = document.getElementById("connection"); if (c) c.textContent = pendingSave ? "Reconectado • sincronizando…" : "Conectado"; const audioStatus=document.getElementById("audioOutputStatus"); if(mode==="audio"&&audioStatus)audioStatus.textContent="Conectado ao servidor seguro. Aguardando o áudio do A01…"; if(mode==="studio"){const startupStatus=document.getElementById("studioStartupStatus");if(startupStatus)startupStatus.textContent="Servidor ativo • recuperando suas cenas e configurações…";updateMicAudioStatus();} });
-    ws.addEventListener("close", () => { if(initialStateTimer){clearTimeout(initialStateTimer);initialStateTimer=null;} if(mode==="studio"&&!state)setTimeout(()=>recoverStudioStateViaHttp(),900); const c = document.getElementById("connection"); if (c) c.textContent = "Conexão perdida • reconectando…"; if (mode === "studio" && !state) { const startup=document.getElementById("studioStartupScreen");if(startup)startup.classList.remove("hidden");const startupStatus=document.getElementById("studioStartupStatus");if(startupStatus)startupStatus.textContent="Reconectando ao servidor…"; const boot = document.getElementById("bootMessage"); boot.classList.remove("hidden"); boot.innerHTML = "<strong>Não foi possível carregar suas cenas.</strong>O painel continua tentando se conectar. Verifique sua internet e aguarde a reconexão automática."; } clearTimeout(reconnectTimer); reconnectTimer = setTimeout(connect, reconnectDelay); reconnectDelay = Math.min(reconnectDelay * 2, 30000); });
+    ws.addEventListener("close", () => { if(initialStateTimer){clearTimeout(initialStateTimer);initialStateTimer=null;} if(mode==="studio"&&studioStateIsPlaceholder)setTimeout(()=>recoverStudioStateViaHttp(true),900); const c = document.getElementById("connection"); if (c) c.textContent = "Conexão perdida • reconectando em segundo plano…"; clearTimeout(reconnectTimer); reconnectTimer = setTimeout(connect, reconnectDelay); reconnectDelay = Math.min(reconnectDelay * 2, 30000); });
     ws.addEventListener("error", () => { const c = document.getElementById("connection"); if (c) c.textContent = "Instabilidade na conexão…"; });
     ws.addEventListener("message", event => {
       if(event.data instanceof ArrayBuffer || (typeof Blob!=="undefined"&&event.data instanceof Blob)){if(mode==="audio")receivePcmAudioFrame(event.data).catch(error=>{const status=document.getElementById("audioOutputStatus");if(status)status.textContent="Falha ao reproduzir o áudio enviado pelo Studio: "+error.message;});return;}
@@ -928,7 +937,7 @@
         if(message.type==="audio-transport"&&mode==="audio"){const status=document.getElementById("audioOutputStatus");if(status)status.textContent="Servidor seguro conectado • aguardando áudio do A01…";return;}
         if(message.type==="transition"&&mode==="audio"){const cfg=message.config||{};playTransitionOnAudioOutput(message.audioUrl,cfg.volume);return;}
         if(message.type==="transition"&&mode==="output"){const cfg=message.config||{type:"slide",duration:5000,cut:50};animateStingerOverlay(cfg,message.imageUrl||"");const overlay=document.getElementById("sceneTransitionOverlay");const duration=Math.max(250,Math.min(15000,Number(cfg.duration)||5000));if(overlay){clearTimeout(outputTransitionCleanup);outputTransitionCleanup=setTimeout(()=>{overlay.className="";overlay.style.removeProperty("--stinger-duration");},duration+80);overlay.addEventListener("animationend",()=>{overlay.className="";clearTimeout(outputTransitionCleanup);},{once:true});}return;}
-        if (message.type === "state") { if(initialStateTimer){clearTimeout(initialStateTimer);initialStateTimer=null;} if (pendingSave && mode === "studio") { if (awaitingInitialState) { awaitingInitialState = false; send(); } return; } awaitingInitialState = false; state = message.state; studioStateFromCache=false; if(mode==="output"||mode==="audio")preloadOutputAssets(state); if (mode === "output" || mode === "audio") renderOutput(); else renderStudio(); }
+        if (message.type === "state") { if(initialStateTimer){clearTimeout(initialStateTimer);initialStateTimer=null;} if (pendingSave && mode === "studio"&&!studioStateIsPlaceholder) { if (awaitingInitialState) { awaitingInitialState = false; send(); } return; } awaitingInitialState = false; state = message.state; studioStateFromCache=false; studioStateIsPlaceholder=false; if(mode==="output"||mode==="audio")preloadOutputAssets(state); if (mode === "output" || mode === "audio") renderOutput(); else renderStudio(); }
         else if (message.type === "chat" && mode === "studio") {
           if(message.event==="message"){
             const box=document.getElementById("chatDeckMessages"),row=document.createElement("div");row.className="chat-message";
@@ -940,7 +949,7 @@
           else if(message.event==="status"){const label={connecting:"Conectando ao chat…",connected:"Chat Twitch conectado • #"+(message.channel||""),disconnected:"Chat desconectado",error:message.message||"Erro na conexão com a Twitch"};const status=document.getElementById("chatDeckStatus");if(status)status.textContent=label[message.status]||message.message||"Status atualizado";}
         }
         else if (message.type === "saved") { pendingSave = false; const c = document.getElementById("connection"); if (c) c.textContent = "Conectado • alterações salvas"; const saveButton=document.getElementById("saveEditorNow");if(saveButton)saveButton.textContent="Salvo ✓"; }
-        else if (message.type === "error") { const c = document.getElementById("connection"); if (c) c.textContent = "Falha ao sincronizar • tentando novamente"; if (mode === "studio" && !state) { const startup=document.getElementById("studioStartupScreen");if(startup)startup.classList.remove("hidden");const startupStatus=document.getElementById("studioStartupStatus");if(startupStatus)startupStatus.textContent="Servidor respondeu. Aguardando a sincronização dos seus dados…";const boot = document.getElementById("bootMessage"); boot.classList.remove("hidden"); boot.innerHTML = "<strong>O servidor respondeu, mas ainda não recuperou suas cenas.</strong>O painel continuará tentando automaticamente."; } if (mode === "studio" && state) { pendingSave = true; setTimeout(() => { if (ws && ws.readyState === WebSocket.OPEN) send(); }, 1800); } }
+        else if (message.type === "error") { const c = document.getElementById("connection"); if (c) c.textContent = "Falha ao sincronizar • tentando novamente em segundo plano"; if (mode === "studio" && state&&!studioStateIsPlaceholder) { pendingSave = true; setTimeout(() => { if (ws && ws.readyState === WebSocket.OPEN) send(); }, 1800); } }
       } catch (error) {
         console.error("[STUDIO] Falha ao processar mensagem do servidor:",error);
         if(mode==="studio"&&state){
@@ -992,7 +1001,7 @@
   // O Android pode suspender o WebSocket enquanto o PWA fica em segundo plano.
   // Ao voltar, força uma nova tentativa em vez de deixar o overlay preso no estado inicial.
   function recoverStudioConnection(){
-    if(mode!=="studio"||state||document.visibilityState==="hidden")return;
+    if(mode!=="studio"||(!studioStateIsPlaceholder&&state)||document.visibilityState==="hidden")return;
     if(reconnectTimer){clearTimeout(reconnectTimer);reconnectTimer=null;}
     if(ws&&(ws.readyState===WebSocket.CONNECTING||ws.readyState===WebSocket.OPEN)){
       try{ws.close(4001,"resume startup recovery");}catch{}
