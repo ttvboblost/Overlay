@@ -249,7 +249,7 @@ async function getNativeModeratedChannels(account){
 app.get("/api/mod-center/channels/moderated",async(req,res)=>{
  const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required",message:"Sua sessão expirou. Entre novamente no Bob Lost Studio."});
  try{const account=await getNativePlatform(user,"twitch");const channels=await getNativeModeratedChannels(account);return res.json({channels});}
- catch(error){const message=String(error.message||"Falha ao consultar canais moderados.");return res.status(400).json({error:"moderated_channels_unavailable",message:message.includes("scope")||message.includes("OAuth")?"A Twitch recusou a consulta. Desconecte e autorize novamente a Twitch para conceder o escopo de canais moderados. Detalhe: "+message:message});}
+ catch(error){const message=String(error.message||"Falha ao consultar canais moderados.");return res.status(400).json({error:"moderated_channels_unavailable",message:message.toLowerCase().includes("scope")||message.toLowerCase().includes("oauth")?"A Twitch recusou a consulta. Desconecte e autorize novamente a Twitch para conceder o escopo de canais moderados. Detalhe: "+message:message});}
 });
 app.post("/api/mod-center/channels/import-moderated",async(req,res)=>{
  const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required",message:"Sua sessão expirou. Entre novamente no Bob Lost Studio."});
