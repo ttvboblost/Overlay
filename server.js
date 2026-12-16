@@ -199,23 +199,40 @@ app.get("/api/mod-center/credentials",(req,res)=>{const user=readStudioSession(r
 app.get("/api/mod-center/channels",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});try{return res.json({channels:await getNativeChannels(user)});}catch(error){return res.status(409).json({error:"channels_unavailable",message:error.message});}});
 app.post("/api/mod-center/channels/add",async(req,res)=>{
  const user=readStudioSession(req);
- if(!user)return res.status(401).json({error:"authentication_required"});
- const body=req.body||{},platform=String(body.platform||""),input=String(body.input||"").trim(),custom=String(body.custom_name||"").trim().slice(0,80);
- if(!["twitch","youtube"].includes(platform)||!input||input.length>500)return res.status(400).json({error:"invalid_channel"});
+ if(!user)return res.status(401).json({error:"authentication_required",message:"Sua sessão expirou. Entre novamente no Bob Lost Studio."});
+ const body=req.body&&typeof req.body==="object"?req.body:{};
+ const platform=String(body.platform||"").trim().toLowerCase();
+ const input=String(body.input||"").trim();
+ const custom=String(body.custom_name||"").trim().slice(0,80);
+ if(!["twitch","youtube"].includes(platform))return res.status(400).json({error:"invalid_platform",message:"Selecione Twitch ou YouTube."});
+ if(!input)return res.status(400).json({error:"missing_channel",message:"Informe o nome, @handle ou link do canal."});
+ if(input.length>500)return res.status(400).json({error:"invalid_channel",message:"O endereço do canal ultrapassa 500 caracteres."});
  try{
   const account=await getNativePlatform(user,platform);
   let found;
   if(platform==="twitch"){
    let query=input;
-   try{const parsed=new URL(input);if(parsed.hostname.toLowerCase().endsWith("twitch.tv"))query=parsed.pathname.split("/").filter(Boolean)[0]||"";}catch{}
-   query=query.replace(/^@/,"").split(/[/?#]/)[0];
+   const isUrl=/^(?:https?:\/\/)?(?:www\.)?twitch\.tv(?:\/|$)/i.test(query);
+   if(isUrl){
+    const parsed=new URL(/^https?:\/\//i.test(query)?query:"https://"+query);
+    if(!["twitch.tv","www.twitch.tv"].includes(parsed.hostname.toLowerCase()))throw new Error("Use um endereço oficial twitch.tv.");
+    query=parsed.pathname.split("/").filter(Boolean)[0]||"";
+   }
+   query=query.replace(/^@/,"").split(/[/?#]/)[0].trim().toLowerCase();
+   if(!/^[a-z0-9_]{1,25}$/.test(query))throw new Error("Informe um usuário Twitch válido, como Kellykeks ou twitch.tv/Kellykeks.");
    const data=await nativeFetch("twitch",account.tokens,"search/channels?"+new URLSearchParams({query,first:"10"}));
-   const match=(data.data||[]).find(item=>String(item.broadcaster_login||"").toLowerCase()===query.toLowerCase());
-   if(!match)throw new Error("Não encontrei correspondência exata para esse canal Twitch. Use o @ ou o link correto.");
+   const match=(Array.isArray(data.data)?data.data:[]).find(item=>String(item?.broadcaster_login||"").toLowerCase()===query);
+   if(!match)throw new Error("Não encontrei o canal Twitch @"+query+". Confira o endereço e se a conta Twitch está autorizada.");
    found={id:match.id,login:match.broadcaster_login,name:match.display_name};
   }else{
    let raw=input;
-   try{const parsed=new URL(input);if(parsed.hostname.toLowerCase().includes("youtube.com"))raw=parsed.pathname.split("/").filter(Boolean).join("/");}catch{}
+   const hasScheme=/^[a-z][a-z0-9+.-]*:\/\//i.test(raw);
+   const looksLikeYoutubeUrl=hasScheme||/^(?:www\.|m\.)?(?:youtube\.com|youtu\.be)(?:\/|$)/i.test(raw);
+   if(looksLikeYoutubeUrl){
+    const parsed=new URL(hasScheme?raw:"https://"+raw);
+    if(!["youtube.com","www.youtube.com","m.youtube.com","youtu.be","www.youtu.be"].includes(parsed.hostname.toLowerCase()))throw new Error("Use um endereço oficial youtube.com ou youtu.be.");
+    raw=parsed.pathname.split("/").filter(Boolean).join("/");
+   }
    const segments=raw.split("/").filter(Boolean),channelIndex=segments.indexOf("channel"),channelId=channelIndex>=0?segments[channelIndex+1]:"",handle=segments.find(part=>part.startsWith("@"));
    let item;
    if(channelId&&channelId.startsWith("UC")){
@@ -226,22 +243,26 @@ app.post("/api/mod-center/channels/add",async(req,res)=>{
     item=details.items?.[0]||null;
    }else{
     const query=segments[0]||raw.replace(/^@/,"");
+    if(!query)throw new Error("Informe um @handle, nome ou link válido do YouTube.");
     const data=await nativeFetch("youtube",account.tokens,"search?"+new URLSearchParams({part:"snippet",type:"channel",maxResults:"10",q:query}));
-    const matches=data.items||[];
-    item=matches.find(entry=>String(entry.snippet?.title||"").trim().toLowerCase()===query.toLowerCase()||String(entry.snippet?.customUrl||"").replace(/^@/,"").toLowerCase()===query.toLowerCase())||null;
-    if(!item)throw new Error("Não encontrei correspondência exata para esse canal YouTube. Use o @handle ou o link /channel/UC…");
+    const matches=Array.isArray(data.items)?data.items:[];
+    item=matches.find(entry=>String(entry?.snippet?.title||"").trim().toLowerCase()===query.toLowerCase()||String(entry?.snippet?.customUrl||"").replace(/^@/,"").toLowerCase()===query.replace(/^@/,"").toLowerCase())||null;
+    if(!item)throw new Error("Não encontrei correspondência exata para "+query+" no YouTube. Prefira o endereço youtube.com/@handle.");
    }
    if(!item)throw new Error("Canal YouTube não encontrado ou não acessível pela conta autorizada.");
    found={id:item.id?.channelId||item.id,login:item.snippet?.customUrl||"",name:item.snippet?.title||"YouTube"};
   }
   if(!found?.id)throw new Error("A plataforma não retornou um identificador válido para o canal.");
   const channels=await getNativeChannels(user);
-  if(channels.some(item=>item.platform===platform&&item.provider_id===found.id))throw new Error("Este canal já está na sua lista.");
-  const id=stableChannelUuid(platform,found.id),channel={id,platform,provider_id:found.id,login:found.login||"",display_name:found.name,custom_name:custom,favorite:false,sort_order:channels.length,last_accessed_at:null};
+  if(channels.some(item=>item.platform===platform&&String(item.provider_id)===String(found.id)))throw new Error("Este canal já está na sua lista.");
+  const id=stableChannelUuid(platform,found.id),channel={id,platform,provider_id:String(found.id),login:found.login||"",display_name:found.name||found.login||"Canal",custom_name:custom,favorite:false,sort_order:channels.length,last_accessed_at:null};
   const saved=await saveNativeChannel(user,channel);
   await recordNativeEvent(user,platform,"channel","Canal "+(custom||found.name)+" adicionado.");
-  return res.json({channel:saved});
- }catch(error){return res.status(400).json({error:"channel_add_failed",message:error.message});}
+  return res.status(201).json({ok:true,channel:saved,message:"Canal adicionado com sucesso."});
+ }catch(error){
+  console.warn("[MOD CENTER CHANNEL ADD]",platform,error?.message||error);
+  return res.status(400).json({error:"channel_add_failed",message:error?.message||"Não foi possível adicionar o canal."});
+ }
 });
 app.post("/api/mod-center/channels/update",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});const body=req.body||{};try{const channels=await getNativeChannels(user),channel=channels.find(item=>item.id===String(body.id||""));if(!channel)return res.status(404).json({error:"channel_not_found"});if(body.custom_name!==undefined)channel.custom_name=String(body.custom_name).trim().slice(0,80);if(body.favorite!==undefined)channel.favorite=Boolean(body.favorite);if(body.visit===true)channel.last_accessed_at=new Date().toISOString();await saveNativeChannel(user,channel);return res.json({ok:true});}catch(error){return res.status(400).json({error:"channel_update_failed",message:error.message});}});
 app.post("/api/mod-center/channels/remove",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});const id=String(req.body?.id||"");try{const channels=await getNativeChannels(user),channel=channels.find(item=>item.id===id);if(!channel)return res.status(404).json({error:"channel_not_found"});const rows=await allStudioConnections(user),row=rows.find(item=>item.kind==="other"&&item.label===nativeModLabel("CHANNEL ")+id);if(row)await callSyncFunction({action:"delete-connection",id:row.id},user.sid);await saveOtherConnection(user,{label:nativeModLabel("CHANNEL REMOVED ")+channel.platform+" "+channel.provider_id,publicValue:channel.provider_id,notes:{platform:channel.platform,provider_id:channel.provider_id,removed_at:new Date().toISOString()}},null);await recordNativeEvent(user,"studio","channel","Canal removido da lista do Studio.");return res.json({removed:true});}catch(error){return res.status(400).json({error:"channel_remove_failed",message:error.message});}});
