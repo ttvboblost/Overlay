@@ -6,7 +6,7 @@
   const workspace=original(makePage),page=workspace.page,shell=page.querySelector(".modcenter-module");
   if(!shell)return workspace;
   const nav=shell.querySelector(".module-sidebar-nav"),main=shell.querySelector(".module-main");
-  const deckSelectionLabel=global.location&&global.location.hostname.includes("staging")?"Canais exibidos no Deck + Chat [STAGING]":deckSelectionLabel;
+  const deckSelectionLabel=global.location&&global.location.hostname.includes("staging")?"Canais exibidos no Deck + Chat [STAGING]":"Canais exibidos no Deck + Chat";
   const titles={
    channels:["Canais","Cadastre, organize, favorite e gerencie seus canais."],
    events:["Eventos","Histórico de conexões, mensagens e moderação."],
