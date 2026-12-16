@@ -262,3 +262,161 @@
  .production-studio .clips-account-panel{align-items:flex-start}
  .production-studio .clips-account-actions{width:100%}
 }
+
+
+/* MOD CENTER — prévia e moderação no mesmo espaço de trabalho. */
+.production-studio #page-modcenter .modcenter-live-chat-view{
+ display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1.12fr)!important;
+ align-items:stretch!important;gap:12px!important;min-width:0!important;
+}
+.production-studio #page-modcenter .modcenter-live-chat-view>.panel,
+.production-studio #page-modcenter .modcenter-chat-host{
+ min-width:0!important;min-height:0!important;margin:0!important;
+}
+.production-studio #page-modcenter .modcenter-live-chat-view>.panel{
+ display:flex!important;flex-direction:column!important;gap:8px!important;
+ padding:12px!important;overflow:hidden!important;
+}
+.production-studio #page-modcenter #modCenterPlayer{
+ flex:1 1 auto!important;min-height:150px!important;max-height:58vh!important;
+ width:100%!important;aspect-ratio:16/9!important;
+}
+.production-studio #page-modcenter .modcenter-chat-host{
+ display:flex!important;flex-direction:column!important;overflow:hidden!important;
+ border:1px solid var(--prod-line,#26343a)!important;border-radius:12px!important;
+ background:var(--prod-panel,#0c1519)!important;padding:10px!important;
+}
+.production-studio #page-modcenter .modcenter-chat-host>.studio-mod-chat{
+ flex:1 1 auto!important;min-height:0!important;height:100%!important;
+}
+.production-studio #page-modcenter .modcenter-chat-host [data-mod-chat-list]{
+ flex:1 1 auto!important;min-height:180px!important;max-height:none!important;
+ overflow:auto!important;
+}
+.production-studio #page-modcenter .modcenter-chat-host [data-mod-chat-form]{
+ flex:0 0 auto!important;
+}
+.production-studio #page-modcenter .modcenter-chat-host [data-mod-chat-target]{
+ max-width:100%!important;
+}
+.production-studio #page-modcenter .modcenter-module .module-sidebar-nav{
+ gap:6px!important;
+}
+
+/* Deck + Chat — grade operacional, sem esconder a prévia nem o chat no modo retrato. */
+body.deck-chat-fullscreen #chatDeckView{
+ display:grid!important;position:fixed!important;inset:0!important;
+ grid-template-columns:minmax(145px,18fr) minmax(210px,30fr) minmax(145px,17fr) minmax(245px,35fr)!important;
+ grid-template-rows:30px minmax(0,1fr)!important;
+ grid-template-areas:"top top top top" "deck preview mixer chat"!important;
+ gap:6px!important;padding:6px!important;overflow:hidden!important;
+ width:100vw!important;height:100dvh!important;max-height:100dvh!important;
+}
+body.deck-chat-fullscreen #chatDeckView>#studioMonitorColumn{display:contents!important}
+body.deck-chat-fullscreen #chatDeckView>.studio-workspace-topbar{grid-area:top!important;grid-column:1/-1!important;grid-row:1!important}
+body.deck-chat-fullscreen #chatDeckView>.chatdeck-pane:not(.studio-preview-pane):not(.studio-main-chat-pane):not(#studioMixerPane){
+ grid-area:deck!important;grid-column:1!important;grid-row:2!important;
+ display:flex!important;min-width:0!important;min-height:0!important;overflow:auto!important;
+}
+body.deck-chat-fullscreen #chatDeckView>.studio-preview-pane{
+ grid-area:preview!important;grid-column:2!important;grid-row:2!important;
+ display:flex!important;min-width:0!important;min-height:0!important;overflow:hidden!important;
+}
+body.deck-chat-fullscreen #chatDeckView>#studioMixerPane{
+ grid-area:mixer!important;grid-column:3!important;grid-row:2!important;
+ display:flex!important;min-width:0!important;min-height:0!important;overflow:auto!important;
+}
+body.deck-chat-fullscreen #chatDeckView>.studio-main-chat-pane{
+ grid-area:chat!important;grid-column:4!important;grid-row:2!important;
+ display:flex!important;visibility:visible!important;opacity:1!important;
+ min-width:0!important;min-height:0!important;overflow:hidden!important;
+}
+body.deck-chat-fullscreen #chatDeckView .studio-preview-pane>.studio-preview-card{
+ display:flex!important;flex-direction:column!important;flex:1 1 auto!important;
+ width:100%!important;height:100%!important;min-width:0!important;min-height:0!important;
+ margin:0!important;padding:6px!important;overflow:hidden!important;
+}
+body.deck-chat-fullscreen #chatDeckView .studio-preview-pane #modCenterPlayer{
+ display:grid!important;flex:1 1 auto!important;position:relative!important;
+ width:100%!important;height:auto!important;min-width:0!important;min-height:90px!important;
+ max-width:100%!important;max-height:100%!important;aspect-ratio:16/9!important;
+ overflow:hidden!important;
+}
+body.deck-chat-fullscreen #chatDeckView .studio-preview-pane #modCenterPlayer iframe{
+ display:block!important;width:100%!important;height:100%!important;border:0!important;
+}
+body.deck-chat-fullscreen #chatDeckView .studio-preview-pane #modCenterChannel{
+ width:100%!important;max-width:100%!important;margin:4px 0!important;
+}
+body.deck-chat-fullscreen #chatDeckView .studio-main-chat-pane .studio-mod-chat{
+ display:flex!important;flex:1 1 auto!important;width:100%!important;height:100%!important;
+ min-width:0!important;min-height:0!important;overflow:hidden!important;
+}
+body.deck-chat-fullscreen #chatDeckView .studio-main-chat-pane [data-mod-chat-list]{
+ display:block!important;flex:1 1 auto!important;width:100%!important;height:auto!important;
+ min-width:0!important;min-height:0!important;max-height:none!important;overflow:auto!important;
+}
+body.deck-chat-fullscreen #chatDeckView .studio-main-chat-pane form,
+body.deck-chat-fullscreen #chatDeckView .studio-main-chat-pane [data-mod-chat-composer],
+body.deck-chat-fullscreen #chatDeckView .studio-main-chat-pane [data-mod-chat-input],
+body.deck-chat-fullscreen #chatDeckView .studio-main-chat-pane [data-mod-chat-send]{
+ display:none!important;
+}
+body.deck-chat-fullscreen #chatDeckView #streamlabsChatFrame{display:none!important}
+@media screen and (orientation:portrait){
+ body.deck-chat-fullscreen #chatDeckView{
+  grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr)!important;
+  grid-template-rows:28px minmax(135px,21vh) minmax(0,1fr) minmax(95px,15vh)!important;
+  grid-template-areas:"top top" "deck preview" "chat chat" "mixer mixer"!important;
+  overflow:hidden!important;
+ }
+ body.deck-chat-fullscreen #chatDeckView>.studio-workspace-topbar{grid-area:top!important}
+ body.deck-chat-fullscreen #chatDeckView>.chatdeck-pane:not(.studio-preview-pane):not(.studio-main-chat-pane):not(#studioMixerPane){
+  grid-area:deck!important;grid-column:1!important;grid-row:2!important;
+ }
+ body.deck-chat-fullscreen #chatDeckView>.studio-preview-pane{
+  grid-area:preview!important;grid-column:2!important;grid-row:2!important;
+ }
+ body.deck-chat-fullscreen #chatDeckView>.studio-main-chat-pane{
+  grid-area:chat!important;grid-column:1/-1!important;grid-row:3!important;
+  min-height:0!important;height:auto!important;
+ }
+ body.deck-chat-fullscreen #chatDeckView>#studioMixerPane{
+  grid-area:mixer!important;grid-column:1/-1!important;grid-row:4!important;
+  min-height:0!important;height:auto!important;max-height:none!important;
+ }
+ body.deck-chat-fullscreen #chatDeckView .studio-preview-pane>.studio-preview-card{padding:4px!important}
+ body.deck-chat-fullscreen #chatDeckView .studio-preview-pane .panel{padding:5px!important;gap:4px!important}
+ body.deck-chat-fullscreen #chatDeckView .studio-preview-pane .panel h2{font-size:10px!important;margin:0!important}
+ body.deck-chat-fullscreen #chatDeckView .studio-preview-pane #modCenterLiveStatus{display:none!important}
+ body.deck-chat-fullscreen #chatDeckView .studio-preview-pane #modCenterRefresh{display:none!important}
+ body.deck-chat-fullscreen #chatDeckView .studio-preview-pane #modCenterChannel{font-size:10px!important;padding:4px!important;margin:2px 0!important}
+ body.deck-chat-fullscreen #chatDeckView .studio-preview-pane #modCenterPlayer{
+  flex:1 1 auto!important;min-height:0!important;aspect-ratio:16/9!important;
+ }
+ body.deck-chat-fullscreen #chatDeckView #chatDeckButtons{
+  display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;
+  flex:1 1 auto!important;min-width:0!important;min-height:0!important;
+  overflow:auto!important;align-content:start!important;gap:4px!important;
+ }
+ body.deck-chat-fullscreen #chatDeckView .chatdeck-key{min-height:38px!important;font-size:10px!important;padding:4px 3px!important}
+ body.deck-chat-fullscreen #chatDeckView #studioMixerPane{padding:4px!important;overflow:auto!important}
+ body.deck-chat-fullscreen #chatDeckView #studioMixerPane h2{font-size:10px!important;margin:0 0 3px!important}
+}
+@media screen and (orientation:landscape) and (max-height:520px){
+ body.deck-chat-fullscreen #chatDeckView{grid-template-rows:25px minmax(0,1fr)!important;gap:4px!important;padding:4px!important}
+ body.deck-chat-fullscreen #chatDeckView .studio-preview-pane #modCenterLiveStatus{display:none!important}
+ body.deck-chat-fullscreen #chatDeckView .studio-preview-pane #modCenterRefresh{display:none!important}
+ body.deck-chat-fullscreen #chatDeckView .chatdeck-key{min-height:32px!important;font-size:9px!important}
+}
+
+/* Prévia/chat responsivos no MOD CENTER. */
+@media(max-width:760px),(orientation:portrait){
+ .production-studio #page-modcenter .modcenter-live-chat-view{
+  grid-template-columns:minmax(0,1fr)!important;gap:9px!important;
+ }
+ .production-studio #page-modcenter .modcenter-live-chat-view>.panel{padding:9px!important}
+ .production-studio #page-modcenter #modCenterPlayer{min-height:0!important;max-height:34vh!important;flex:0 0 auto!important}
+ .production-studio #page-modcenter .modcenter-chat-host{min-height:48vh!important}
+ .production-studio #page-modcenter .modcenter-chat-host [data-mod-chat-list]{min-height:220px!important}
+}
