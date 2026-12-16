@@ -12,6 +12,15 @@
   const outputCanvas = document.createElement("div");
   outputCanvas.className = "output-canvas";
   let state = mode==="output"&&window.__BOB_LOST_OUTPUT_BOOT__&&typeof window.__BOB_LOST_OUTPUT_BOOT__==="object"?window.__BOB_LOST_OUTPUT_BOOT__:null;
+  let studioStateFromCache=false;
+  if(mode==="studio"){
+    try{
+      const cached=JSON.parse(localStorage.getItem("blsStudioState:"+key)||"null");
+      if(cached&&Array.isArray(cached.scenes)&&Array.isArray(cached.layers)){
+        state=cached;studioStateFromCache=true;
+      }
+    }catch(_){/* Cache local inválido: o estado remoto continua sendo a fonte oficial. */}
+  }
   if (mode === "output" || mode === "audio") { document.documentElement.classList.add("output-mode"); document.body.classList.add("output-mode"); document.documentElement.style.cssText += ";background:transparent!important"; document.body.style.cssText += ";background:transparent!important;margin:0;padding:0;overflow:hidden"; output.style.cssText += ";display:block!important;visibility:visible!important;background:transparent!important"; output.appendChild(outputCanvas); }
   function fitOutputCanvas() {
     if ((mode !== "output" && mode !== "audio") || !outputCanvas) return;
@@ -315,6 +324,12 @@
     if(!Array.isArray(state.layers))state.layers=[];
     if(!Array.isArray(state.deck))state.deck=[];
     if(!state.settings||typeof state.settings!=="object")state.settings={};
+    if(mode==="studio"){
+      try{
+        const snapshot=JSON.stringify(state);
+        if(snapshot.length<=1800000)localStorage.setItem("blsStudioState:"+key,snapshot);
+      }catch(error){console.warn("[STUDIO] cache local indisponível:",error);}
+    }
     if(state.scenes.length&&!state.scenes.some(scene=>scene.id===state.currentScene)){state.currentScene=state.scenes[0].id;send();}
     applySharedSettings();
     document.getElementById("outputUrl").textContent = outputUrl;
@@ -873,8 +888,8 @@
   }
 
   let studioHttpFallbackBusy=false;
-  async function recoverStudioStateViaHttp(){
-    if(mode!=="studio"||state||studioHttpFallbackBusy)return false;
+  async function recoverStudioStateViaHttp(force=false){
+    if(mode!=="studio"||(!force&&state)||studioHttpFallbackBusy)return false;
     studioHttpFallbackBusy=true;
     try{
       const response=await fetch("/api/state/"+encodeURIComponent(key),{cache:"no-store",headers:{Accept:"application/json"}});
@@ -883,6 +898,7 @@
       const recovered=payload?.state;
       if(!recovered||!Array.isArray(recovered.scenes)||!Array.isArray(recovered.layers))throw new Error("Resposta de estado inválida");
       state=recovered;
+      studioStateFromCache=false;
       awaitingInitialState=false;
       if(initialStateTimer){clearTimeout(initialStateTimer);initialStateTimer=null;}
       renderStudio();
@@ -903,7 +919,7 @@
     ws = new WebSocket(wsProtocol + "//" + location.host + "/ws/" + encodeURIComponent(key) + "?type=" + mode);
     ws.binaryType="arraybuffer";
     // Busca o estado HTTP em paralelo com o WebSocket: não espera o timeout de sincronização para liberar a interface.
-    if(mode==="studio"&&!state)void recoverStudioStateViaHttp();
+    if(mode==="studio")void recoverStudioStateViaHttp(Boolean(state));
     if(mode==="studio"&&!state){initialStateTimer=setTimeout(()=>{initialStateTimer=null;if(!state){const status=document.getElementById("studioStartupStatus");if(status)status.textContent="Conectando ao Studio… a sincronização continua em segundo plano."; }},15000);}
     ws.addEventListener("open", () => { reconnectDelay = 1000; awaitingInitialState = true; if(initialStateTimer)clearTimeout(initialStateTimer); if(mode==="studio"&&!state){initialStateTimer=setTimeout(()=>{initialStateTimer=null;if(!state&&!studioHttpFallbackBusy)void recoverStudioStateViaHttp();},12000);} if(mode==="output")ws.send(JSON.stringify({type:"rtc-ready"})); if(mode==="audio")resetAudioRxBuffer(true); if(mode==="studio"&&micAudioContext?.state==="suspended")micAudioContext.resume().catch(()=>{}); const c = document.getElementById("connection"); if (c) c.textContent = pendingSave ? "Reconectado • sincronizando…" : "Conectado"; const audioStatus=document.getElementById("audioOutputStatus"); if(mode==="audio"&&audioStatus)audioStatus.textContent="Conectado ao servidor seguro. Aguardando o áudio do A01…"; if(mode==="studio"){const startupStatus=document.getElementById("studioStartupStatus");if(startupStatus)startupStatus.textContent="Servidor ativo • recuperando suas cenas e configurações…";updateMicAudioStatus();} });
     ws.addEventListener("close", () => { if(initialStateTimer){clearTimeout(initialStateTimer);initialStateTimer=null;} if(mode==="studio"&&!state)setTimeout(()=>recoverStudioStateViaHttp(),900); const c = document.getElementById("connection"); if (c) c.textContent = "Conexão perdida • reconectando…"; if (mode === "studio" && !state) { const startup=document.getElementById("studioStartupScreen");if(startup)startup.classList.remove("hidden");const startupStatus=document.getElementById("studioStartupStatus");if(startupStatus)startupStatus.textContent="Reconectando ao servidor…"; const boot = document.getElementById("bootMessage"); boot.classList.remove("hidden"); boot.innerHTML = "<strong>Não foi possível carregar suas cenas.</strong>O painel continua tentando se conectar. Verifique sua internet e aguarde a reconexão automática."; } clearTimeout(reconnectTimer); reconnectTimer = setTimeout(connect, reconnectDelay); reconnectDelay = Math.min(reconnectDelay * 2, 30000); });
@@ -916,7 +932,7 @@
         if(message.type==="audio-transport"&&mode==="audio"){const status=document.getElementById("audioOutputStatus");if(status)status.textContent="Servidor seguro conectado • aguardando áudio do A01…";return;}
         if(message.type==="transition"&&mode==="audio"){const cfg=message.config||{};playTransitionOnAudioOutput(message.audioUrl,cfg.volume);return;}
         if(message.type==="transition"&&mode==="output"){const cfg=message.config||{type:"slide",duration:5000,cut:50};animateStingerOverlay(cfg,message.imageUrl||"");const overlay=document.getElementById("sceneTransitionOverlay");const duration=Math.max(250,Math.min(15000,Number(cfg.duration)||5000));if(overlay){clearTimeout(outputTransitionCleanup);outputTransitionCleanup=setTimeout(()=>{overlay.className="";overlay.style.removeProperty("--stinger-duration");},duration+80);overlay.addEventListener("animationend",()=>{overlay.className="";clearTimeout(outputTransitionCleanup);},{once:true});}return;}
-        if (message.type === "state") { if(initialStateTimer){clearTimeout(initialStateTimer);initialStateTimer=null;} if (pendingSave && mode === "studio") { if (awaitingInitialState) { awaitingInitialState = false; send(); } return; } awaitingInitialState = false; state = message.state; if(mode==="output"||mode==="audio")preloadOutputAssets(state); if (mode === "output" || mode === "audio") renderOutput(); else renderStudio(); }
+        if (message.type === "state") { if(initialStateTimer){clearTimeout(initialStateTimer);initialStateTimer=null;} if (pendingSave && mode === "studio") { if (awaitingInitialState) { awaitingInitialState = false; send(); } return; } awaitingInitialState = false; state = message.state; studioStateFromCache=false; if(mode==="output"||mode==="audio")preloadOutputAssets(state); if (mode === "output" || mode === "audio") renderOutput(); else renderStudio(); }
         else if (message.type === "chat" && mode === "studio") {
           if(message.event==="message"){
             const box=document.getElementById("chatDeckMessages"),row=document.createElement("div");row.className="chat-message";
@@ -1294,6 +1310,8 @@
     };
     document.getElementById("addNativeCountdown").onclick=()=>{if(!state.currentScene||!state.scenes.some(scene=>String(scene.id)===String(state.currentScene)))return alert("Crie ou selecione uma cena antes de adicionar o cronômetro.");if(state.layers.length>=80)return alert("O limite é de 80 elementos. Exclua algum antes de adicionar outro.");const duration=Math.max(1,Math.min(1440,Math.floor(Number(document.getElementById("nativeCountdownMinutes")?.value)||5)));const targetSceneId=document.getElementById("layerScene").value;const sceneId=state.scenes.some(scene=>String(scene.id)===String(targetSceneId))?targetSceneId:state.currentScene;const layer={id:(crypto.randomUUID?crypto.randomUUID():String(Date.now())),type:"countdown",sceneId,src:"",text:"",durationMinutes:duration,timerStatus:"idle",remainingSeconds:duration*60,endsAt:null,finishedAt:null,color:"#ffffff",x:50,y:50,width:35,height:18};state.layers.push(layer);selectedLayerId=layer.id;send();renderStudio();const editor=document.getElementById("previewPanel");if(editor&&!editor.classList.contains("hidden"))renderEditorStage();};
     document.getElementById("layerType").onchange = event => { document.getElementById("layerValue").placeholder = event.target.value === "text" ? "Digite o texto" : event.target.value==="countdown" ? "Duração em minutos (ex.: 5)" : "Cole um link HTTPS"; };
+    // Se já existe uma cópia local, exibe o painel imediatamente enquanto o servidor sincroniza.
+    if(state&&studioStateFromCache)renderStudio();
   }
 })().catch(error=>{
   console.error("[STUDIO STARTUP]",error);
