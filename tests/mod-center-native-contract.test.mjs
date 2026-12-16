@@ -35,7 +35,8 @@ test("MOD CENTER exposes native platform moderation actions", async () => {
   assert.match(management, /Limpar chat Twitch/);
   assert.match(module, /userId:tags\["user-id"\]/);
   assert.match(module, /moderateMessage\(message,action\)/);
-  assert.match(module, /channel:\+channel\.id/);
+  assert.ok(module.includes('option.value="channel:"+channel.id'));
+  assert.ok(module.includes('replace(/^channel:/,"")'));
   assert.match(module, /replace\(\/\^channel:\/\/,\"\"\)/);
   assert.match(server, /author_platform_id:String\(m\.userId/);
   assert.match(server, /moderator:manage:banned_users/);
