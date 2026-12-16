@@ -57,9 +57,9 @@
         const list=mount.querySelector("[data-mod-chat-list]");if(!list)continue;list.replaceChildren();
         if(!state.messages.length){const empty=document.createElement("p");empty.className="small";empty.textContent="Aguardando mensagens da Twitch e do YouTube…";list.appendChild(empty);continue;}
         const channelFilter=mount.querySelector("[data-mod-chat-channel]")?.value||"all";
-        let deckSelected=null;
-        if(mount.dataset.readOnly){try{const raw=localStorage.getItem("bobLostDeckChatChannelIds");if(raw!==null)deckSelected=JSON.parse(raw).map(String);}catch{deckSelected=null;}}
-        const visibleMessages=state.messages.filter(message=>(mount.dataset.readOnly?(deckSelected===null||deckSelected.includes(String(message.studio_channel_id))):(channelFilter==="all"||message.studio_channel_id===channelFilter)));
+        let deckSelected=[];
+        if(mount.dataset.readOnly){try{const raw=localStorage.getItem("bobLostDeckChatChannelIds");deckSelected=raw===null?[]:JSON.parse(raw).map(String);}catch{deckSelected=[];}}
+        const visibleMessages=state.messages.filter(message=>(mount.dataset.readOnly?deckSelected.includes(String(message.studio_channel_id)):(channelFilter==="all"||message.studio_channel_id===channelFilter)));
         if(!visibleMessages.length){const empty=document.createElement("p");empty.className="small";empty.textContent="Nenhuma mensagem neste canal ainda.";list.appendChild(empty);continue;}
         for(const message of visibleMessages.slice(-250)){
           const channel=channelMap.get(message.studio_channel_id),item=document.createElement("article");
