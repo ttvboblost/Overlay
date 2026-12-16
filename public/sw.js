@@ -13,7 +13,7 @@ self.addEventListener("install", event => {
       const response = await fetch(new Request(path, { cache: "reload", credentials: "same-origin" }));
       if (response.ok) await cache.put(path, response);
     }));
-    await self.skipWaiting();
+    // The page-level updater coordinates activation and defers it during OAuth.
   })());
 });
 
