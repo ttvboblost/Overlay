@@ -24,7 +24,7 @@
     const state = {
       channels: [], selectedPreview: "", messages: [], socket: null, queue: [],
       persistTimer: 0, pollTimers: new Map(), pageTokens: new Map(), liveTimer: 0,
-      mounts: [], stopped: false, paused: false
+      mounts: [], deckChannelIds: [], stopped: false, paused: false
     };
 
     async function api(path, options) {
@@ -57,8 +57,7 @@
         const list=mount.querySelector("[data-mod-chat-list]");if(!list)continue;list.replaceChildren();
         if(!state.messages.length){const empty=document.createElement("p");empty.className="small";empty.textContent="Aguardando mensagens da Twitch e do YouTube…";list.appendChild(empty);continue;}
         const channelFilter=mount.querySelector("[data-mod-chat-channel]")?.value||"all";
-        let deckSelected=[];
-        if(mount.dataset.readOnly){try{const raw=localStorage.getItem("bobLostDeckChatChannelIds");deckSelected=raw===null?[]:JSON.parse(raw).map(String);}catch{deckSelected=[];}}
+        const deckSelected=state.deckChannelIds;
         const visibleMessages=state.messages.filter(message=>(mount.dataset.readOnly?deckSelected.includes(String(message.studio_channel_id)):(channelFilter==="all"||message.studio_channel_id===channelFilter)));
         if(!visibleMessages.length){const empty=document.createElement("p");empty.className="small";empty.textContent="Nenhuma mensagem neste canal ainda.";list.appendChild(empty);continue;}
         for(const message of visibleMessages.slice(-250)){
@@ -299,7 +298,7 @@
     }
     window.addEventListener("beforeunload",stopRealtime);
     function mountPreview(host){if(!host)return null;host.replaceChildren();host.appendChild(panel);return panel;}
-    return { page, mountChat, mountPreview, chatHost, load:loadChannels, stop:disconnect, setPaused, getChannels:()=>state.channels.slice(), setDeckChannels(ids){try{localStorage.setItem("bobLostDeckChatChannelIds",JSON.stringify((ids||[]).map(String)));}catch{}renderMessages();} };
+    return { page, mountChat, mountPreview, chatHost, load:loadChannels, stop:disconnect, setPaused, getChannels:()=>state.channels.slice(), setDeckChannels(ids){state.deckChannelIds=Array.from(new Set((ids||[]).map(String)));renderMessages();} };
   }
 
   global.BobLostStudioModCenter = { createWorkspace };
