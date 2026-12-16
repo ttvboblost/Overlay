@@ -104,7 +104,7 @@ body.deck-chat-fullscreen #chatDeckView .studio-preview-pane .panel{display:flex
 
 /* Menu global também precisa ficar acima da camada fullscreen do Deck + Chat. */
 #studioHamburgerButton{
- position:relative!important;z-index:2147483003!important;
+ position:fixed!important;top:calc(env(safe-area-inset-top,0px) + 8px)!important;left:10px!important;z-index:2147483006!important;
  display:inline-flex!important;align-items:center;justify-content:center;
  flex:0 0 34px!important;width:34px!important;height:28px!important;
  margin:0 8px 0 0!important;padding:5px!important;
@@ -114,7 +114,7 @@ body.deck-chat-fullscreen #chatDeckView .studio-preview-pane .panel{display:flex
 }
 #studioHamburgerButton span{display:block!important;width:17px!important;height:2px!important;margin:2px 0!important;background:currentColor!important;border-radius:2px!important}
 #studioMenuDrawer{
- position:fixed!important;z-index:2147483002!important;
+ position:fixed!important;z-index:2147483005!important;
  top:env(safe-area-inset-top,0px)!important;left:0!important;bottom:0!important;
  width:min( min(86vw,340px), 340px )!important;max-width:340px!important;
  overflow-y:auto!important;overscroll-behavior:contain!important;
@@ -126,7 +126,7 @@ body.deck-chat-fullscreen #chatDeckView .studio-preview-pane .panel{display:flex
  transition:transform .2s ease,visibility .2s ease!important
 }
 #studioMenuBackdrop,.studio-menu-backdrop{
- position:fixed!important;inset:0!important;z-index:2147483001!important;
+ position:fixed!important;inset:0!important;z-index:2147483004!important;
  display:none!important;width:100vw!important;height:100dvh!important;
  border:0!important;background:#0009!important
 }
