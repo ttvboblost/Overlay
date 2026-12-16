@@ -42,6 +42,7 @@
    return data;
   }
   function post(path,body){return api(path,{method:"POST",body:JSON.stringify(body)});}
+  function normalizePreferences(value){const source=value&&typeof value==="object"&&!Array.isArray(value)?value:{};const read=(key,fallback=true)=>{const item=source[key];if(typeof item==="boolean")return item;if(item===1||item==="true")return true;if(item===0||item==="false")return false;return fallback;};return{highlight_links:read("highlight_links"),highlight_caps:read("highlight_caps"),notifications:read("notifications")};}
   let data=null,channels=[],chatObservers=[],credentials=null;
   function panel(id){return shell.querySelector('[data-mod-management-host="'+id+'"]');}
   function message(host,text){const p=document.createElement("p");p.className="small";p.textContent=text;host.appendChild(p);}
@@ -120,7 +121,7 @@
    [["all","Todos"],["twitch","Twitch"],["youtube","YouTube"]].forEach(function(pair){const b=button(pair[1],function(){filter=pair[0];draw();});filters.appendChild(b);});host.append(filters,list);draw();
   }
   function renderModeration(){
-   const host=panel("moderation");if(!host)return;host.replaceChildren();const rawPreferences=data&&data.preferences;const prefs=rawPreferences&&typeof rawPreferences==="object"&&!Array.isArray(rawPreferences)?rawPreferences:{};
+   const host=panel("moderation");if(!host)return;host.replaceChildren();const prefs=normalizePreferences(data?.preferences);
    const form=card();form.innerHTML='<label style="display:flex;gap:10px;align-items:center;margin:12px 0"><input type="checkbox" name="highlight_links"> Destacar mensagens com links</label><label style="display:flex;gap:10px;align-items:center;margin:12px 0"><input type="checkbox" name="highlight_caps"> Destacar excesso de maiúsculas</label><label style="display:flex;gap:10px;align-items:center;margin:12px 0"><input type="checkbox" name="notifications"> Avisos de conexão</label><button type="submit">Salvar preferências</button>';
    ["highlight_links","highlight_caps","notifications"].forEach(function(key){form.elements[key].checked=Boolean(prefs[key]);});
    form.addEventListener("submit",async function(event){event.preventDefault();const body={};["highlight_links","highlight_caps","notifications"].forEach(function(key){body[key]=form.elements[key].checked;});try{await post("/api/mod-center/preferences",body);await loadWorkspaceData();message(host,"Preferências salvas.");}catch(error){message(host,error.message);}});
@@ -173,8 +174,8 @@
   }
   function cardElement(){const el=document.createElement("article");el.className="mod-management-card";el.style.cssText="border:1px solid var(--mod-border,rgba(255,255,255,.1));border-radius:12px;padding:14px;min-width:0";return el;}
   function renderAbout(){const host=panel("about");if(!host)return;host.replaceChildren();const item=card();const title=document.createElement("h3"),text=document.createElement("p");title.textContent="MOD CENTER · Community Control";text.className="small";text.textContent="Central privada de gerenciamento e moderação para Twitch e YouTube. Os canais, mensagens, eventos e preferências são gerenciados dentro do Bob Lost Studio, com isolamento por conta.";item.append(title,text);host.appendChild(item);}
-  function renderWorkspace(){if(!data||typeof data!=="object"||Array.isArray(data))data={};const rawPreferences=data.preferences;data.preferences=rawPreferences&&typeof rawPreferences==="object"&&!Array.isArray(rawPreferences)?rawPreferences:{highlight_links:true,highlight_caps:true,notifications:true};renderEvents();renderModeration();renderSettings();renderConnections();renderAbout();}
-  async function loadWorkspaceData(){try{data=await api("/api/mod-center/workspace");if(!data||typeof data!=="object"||Array.isArray(data))data={};if(!data.preferences||typeof data.preferences!=="object"||Array.isArray(data.preferences))data.preferences={highlight_links:true,highlight_caps:true,notifications:true};credentials=null;if(data.isAdmin){try{credentials=await api("/api/mod-center/credentials");}catch(error){credentials={error:error.message};}}renderWorkspace();return data;}catch(error){data=null;credentials=null;Object.keys(titles).forEach(function(id){const host=panel(id);if(host){host.replaceChildren();message(host,error.message);}});return null;}}
+  function renderWorkspace(){if(!data||typeof data!=="object"||Array.isArray(data))data={};data.preferences=normalizePreferences(data.preferences);data.channels=Array.isArray(data.channels)?data.channels:[];data.events=Array.isArray(data.events)?data.events:[];data.connections=Array.isArray(data.connections)?data.connections:[];renderEvents();renderModeration();renderSettings();renderConnections();renderAbout();}
+  async function loadWorkspaceData(){try{data=await api("/api/mod-center/workspace");if(!data||typeof data!=="object"||Array.isArray(data))data={};data.preferences=normalizePreferences(data.preferences);credentials=null;if(data.isAdmin){try{credentials=await api("/api/mod-center/credentials");}catch(error){credentials={error:error.message};}}renderWorkspace();return data;}catch(error){data=null;credentials=null;Object.keys(titles).forEach(function(id){const host=panel(id);if(host){host.replaceChildren();message(host,error.message);}});return null;}}
   async function loadManagement(){const results=await Promise.allSettled([reloadChannels(),loadWorkspaceData()]);return results.every(function(result){return result.status==="fulfilled";})&&Boolean(data);}
   let oauthRefreshRunning=false;
   async function refreshAfterPlatformReturn(){
@@ -197,7 +198,7 @@
    const filter=document.createElement("select");filter.setAttribute("aria-label","Filtrar mensagens");filter.innerHTML='<option value="all">Todas</option><option value="twitch">Twitch</option><option value="youtube">YouTube</option><option value="relevant">Relevantes</option>';
    toolbar.append(search,filter);mount.insertBefore(toolbar,list);
    function apply(){
-    const prefs=data&&data.preferences||{highlight_links:true,highlight_caps:true};
+    const prefs=normalizePreferences(data?.preferences);
     Array.from(list.children).forEach(function(item){
      const text=item.textContent||"",platform=text.indexOf("TWITCH")>=0?"twitch":text.indexOf("YOUTUBE")>=0?"youtube":"";
      const relevant=(prefs.highlight_links&&(text.includes("http://")||text.includes("https://")))||(prefs.highlight_caps&&text.length>15&&text===text.toUpperCase()&&/[A-ZÀ-Ü]/.test(text));
