@@ -908,28 +908,37 @@
     }catch(error){
       console.error("[STUDIO] recuperação HTTP do estado falhou:",error);
       const status=document.getElementById("studioStartupStatus");
-      if(status)status.textContent="Ainda não foi possível recuperar a sala ("+String(error?.message||"falha de conexão")+"). Tentando novamente…";
+      if(status)status.textContent="Não foi possível recuperar a sala agora. Verifique sua conexão e tente novamente. ("+String(error?.message||"falha de conexão")+")";
+  const startupRetry=document.getElementById("studioStartupRetry");if(startupRetry)startupRetry.style.display="inline-flex";
+
       return false;
     }finally{studioHttpFallbackBusy=false;}
   }
 
   async function connect() {
     if(mode==="studio"){
-      studio.classList.remove("hidden");
-      document.getElementById("studioLayout")?.classList.remove("hidden");
-      document.getElementById("bootMessage")?.classList.add("hidden");
-      document.getElementById("connection").textContent=studioStateIsPlaceholder?"Abrindo Studio • conectando em segundo plano…":(studioStateFromCache?"Studio local • sincronizando…":"Conectando…");
-      try{renderStudio();}catch(error){console.error("[STUDIO] render local inicial falhou:",error);}
+      document.getElementById("connection").textContent=studioStateIsPlaceholder?"Conectando ao servidor e recuperando sua sala…":(studioStateFromCache?"Studio local • sincronizando…":"Conectando…");
+      if(!studioStateIsPlaceholder){
+        studio.classList.remove("hidden");
+        document.getElementById("studioLayout")?.classList.remove("hidden");
+        document.getElementById("bootMessage")?.classList.add("hidden");
+        try{renderStudio();}catch(error){console.error("[STUDIO] render local inicial falhou:",error);}
+      }else{
+        const startup=document.getElementById("studioStartupScreen");
+        const status=document.getElementById("studioStartupStatus");
+        if(startup)startup.classList.remove("hidden");
+        if(status)status.textContent="Conectando ao servidor e recuperando cenas, configurações e conexões…";
+      }
     }
     if(initialStateTimer){clearTimeout(initialStateTimer);initialStateTimer=null;}
     ws = new WebSocket(wsProtocol + "//" + location.host + "/ws/" + encodeURIComponent(key) + "?type=" + mode);
     ws.binaryType="arraybuffer";
     // Busca o estado HTTP em paralelo com o WebSocket: não espera o timeout de sincronização para liberar a interface.
     if(mode==="studio"&&(studioStateIsPlaceholder||studioStateFromCache))void recoverStudioStateViaHttp(true);
-    if(mode==="studio"&&!state){initialStateTimer=setTimeout(()=>{initialStateTimer=null;if(!state){const status=document.getElementById("studioStartupStatus");if(status)status.textContent="Conectando ao Studio… a sincronização continua em segundo plano."; }},15000);}
-    ws.addEventListener("open", () => { reconnectDelay = 1000; awaitingInitialState = true; if(initialStateTimer)clearTimeout(initialStateTimer); if(mode==="studio"&&!state){initialStateTimer=setTimeout(()=>{initialStateTimer=null;if(!state&&!studioHttpFallbackBusy)void recoverStudioStateViaHttp();},12000);} if(mode==="output")ws.send(JSON.stringify({type:"rtc-ready"})); if(mode==="audio")resetAudioRxBuffer(true); if(mode==="studio"&&micAudioContext?.state==="suspended")micAudioContext.resume().catch(()=>{}); const c = document.getElementById("connection"); if (c) c.textContent = pendingSave ? "Reconectado • sincronizando…" : "Conectado"; const audioStatus=document.getElementById("audioOutputStatus"); if(mode==="audio"&&audioStatus)audioStatus.textContent="Conectado ao servidor seguro. Aguardando o áudio do A01…"; if(mode==="studio"){const startupStatus=document.getElementById("studioStartupStatus");if(startupStatus)startupStatus.textContent="Servidor ativo • recuperando suas cenas e configurações…";updateMicAudioStatus();} });
-    ws.addEventListener("close", () => { if(initialStateTimer){clearTimeout(initialStateTimer);initialStateTimer=null;} if(mode==="studio"&&studioStateIsPlaceholder)setTimeout(()=>recoverStudioStateViaHttp(true),900); const c = document.getElementById("connection"); if (c) c.textContent = "Conexão perdida • reconectando em segundo plano…"; clearTimeout(reconnectTimer); reconnectTimer = setTimeout(connect, reconnectDelay); reconnectDelay = Math.min(reconnectDelay * 2, 30000); });
-    ws.addEventListener("error", () => { const c = document.getElementById("connection"); if (c) c.textContent = "Instabilidade na conexão…"; });
+    if(mode==="studio"&&!state){initialStateTimer=setTimeout(()=>{initialStateTimer=null;if(!state){const status=document.getElementById("studioStartupStatus");if(status)status.textContent="Conectando ao Studio… a sincronização continua em segundo plano.";const retry=document.getElementById("studioStartupRetry");if(retry)retry.style.display="inline-flex"; }},15000);}
+    ws.addEventListener("open", () => { reconnectDelay = 1000; awaitingInitialState = true; if(initialStateTimer)clearTimeout(initialStateTimer); if(mode==="studio"&&!state){initialStateTimer=setTimeout(()=>{initialStateTimer=null;if(!state&&!studioHttpFallbackBusy){void recoverStudioStateViaHttp();const status=document.getElementById("studioStartupStatus");if(status)status.textContent="A conexão está demorando mais que o normal. Você pode tentar novamente sem sair desta tela.";const retry=document.getElementById("studioStartupRetry");if(retry)retry.style.display="inline-flex";}},12000);} if(mode==="output")ws.send(JSON.stringify({type:"rtc-ready"})); if(mode==="audio")resetAudioRxBuffer(true); if(mode==="studio"&&micAudioContext?.state==="suspended")micAudioContext.resume().catch(()=>{}); const c = document.getElementById("connection"); if (c) c.textContent = pendingSave ? "Reconectado • sincronizando…" : "Conectado"; const audioStatus=document.getElementById("audioOutputStatus"); if(mode==="audio"&&audioStatus)audioStatus.textContent="Conectado ao servidor seguro. Aguardando o áudio do A01…"; if(mode==="studio"){const startupStatus=document.getElementById("studioStartupStatus");if(startupStatus)startupStatus.textContent="Servidor ativo • recuperando suas cenas e configurações…";updateMicAudioStatus();} });
+    ws.addEventListener("close", () => { if(initialStateTimer){clearTimeout(initialStateTimer);initialStateTimer=null;} if(mode==="studio"&&studioStateIsPlaceholder){const status=document.getElementById("studioStartupStatus");if(status)status.textContent="Conexão interrompida. Tentando reconectar e recuperar sua sala…";setTimeout(()=>recoverStudioStateViaHttp(true),900);} const c = document.getElementById("connection"); if (c) c.textContent = "Conexão perdida • reconectando em segundo plano…"; clearTimeout(reconnectTimer); reconnectTimer = setTimeout(connect, reconnectDelay); reconnectDelay = Math.min(reconnectDelay * 2, 30000); });
+    ws.addEventListener("error", () => { const c = document.getElementById("connection"); if (c) c.textContent = "Instabilidade na conexão…"; const status=document.getElementById("studioStartupStatus");if(mode==="studio"&&status&&studioStateIsPlaceholder)status.textContent="Aguardando o servidor responder. O painel será aberto assim que a sala for recuperada."; });
     ws.addEventListener("message", event => {
       if(event.data instanceof ArrayBuffer || (typeof Blob!=="undefined"&&event.data instanceof Blob)){if(mode==="audio")receivePcmAudioFrame(event.data).catch(error=>{const status=document.getElementById("audioOutputStatus");if(status)status.textContent="Falha ao reproduzir o áudio enviado pelo Studio: "+error.message;});return;}
       try { const message = JSON.parse(event.data);
@@ -1053,6 +1062,7 @@
       modcenter:modCenterWorkspace.page,
       deck:makePage("deck","Deck e chat","Atalhos manuais e chat ao vivo."),
       settings:makePage("settings","Configurações","Estado da conexão e informações de funcionamento."),
+      about:makePage("about","Sobre o Bob Lost Studio","Conheça a proposta, os módulos integrados e os cuidados de segurança da plataforma."),
 
     };
     // A navegação principal já contém os atalhos; não duplicar os mesmos módulos na página inicial.
@@ -1095,8 +1105,41 @@
       const target=document.getElementById("studioAudioSummaryStatus"),source=document.getElementById("micStatus");
       if(target)target.textContent=source?.textContent||"Entrada de áudio ainda não conectada.";
     };
-    const navItems=[["overview","⌂ Início"],["scenes","🎬 Cenas"],["overlays","▧ Overlays"],["audio","🎙 Áudio"],["clips","✂ CLIPS"],["modcenter","◉ MOD CENTER"],["links","🔗 Conexões"],["deck","▦ Deck + Chat"],["settings","⚙ Ajustes"]];
+    const navItems=[["overview","⌂ Início"],["scenes","🎬 Cenas"],["overlays","▧ Overlays"],["audio","🎙 Áudio"],["clips","✂ CLIPS"],["modcenter","◉ MOD CENTER"],["links","🔗 Conexões"],["deck","▦ Deck + Chat"],["settings","⚙ Ajustes"],["about","ⓘ Sobre"]];
     navItems.forEach(([id,label])=>{const b=document.createElement("button");b.type="button";b.textContent=label;b.dataset.page=id;b.className=id==="overview"?"active":"";b.addEventListener("click",()=>navigateDashboard(id));dashboardNav.appendChild(b);});
+    const aboutContent=document.createElement("div");
+    aboutContent.className="studio-about-content";
+    aboutContent.innerHTML=`
+      <section class="studio-about-card studio-about-intro">
+        <span class="studio-about-kicker">BOB LOST SETUP PRO</span>
+        <h3>Uma central de produção feita para o celular.</h3>
+        <p>O Bob Lost Studio reúne em um só ambiente as ferramentas para preparar, controlar e acompanhar uma transmissão ao vivo, sem depender de várias telas ou painéis separados.</p>
+      </section>
+      <div class="studio-about-grid">
+        <section class="studio-about-card">
+          <span class="studio-about-number">01</span><h3>Bob Lost Studio</h3>
+          <p>Gerencie cenas, overlays, imagens, GIFs, widgets, câmera, áudio e microfone. A central também reúne conexões Twitch e YouTube, Deck + Chat e Stream Deck com teclas de acesso rápido em estilo LCD, inspiradas nos controles Elgato.</p>
+          <p>O Deck + Chat exibe somente os canais próprios da sessão ativa e mantém o chat em modo de leitura. As configurações e os dados da conta são sincronizados com o Supabase. O Studio funciona como site e PWA instalável.</p>
+        </section>
+        <section class="studio-about-card">
+          <span class="studio-about-number">02</span><h3>MOD CENTER integrado</h3>
+          <p>As ferramentas de conexão Twitch e YouTube, canais próprios e moderados, pacotes personalizados, prévia, chat, eventos, moderação e configurações ficam reunidas na área MOD CENTER do Studio.</p>
+          <p>Os canais moderados e os pacotes do MOD CENTER permanecem separados dos canais próprios usados no Deck + Chat. O objetivo é operar a moderação dentro do mesmo ambiente, sem abrir um painel externo em outra aba.</p>
+        </section>
+        <section class="studio-about-card">
+          <span class="studio-about-number">03</span><h3>Bob Lost Clips API</h3>
+          <p>O módulo CLIPS concentra o gerenciamento da integração, a API para chatbots, os comandos de criação de clipes, o histórico e os controles operacionais disponíveis para o serviço.</p>
+          <p>A proposta é configurar, acompanhar e controlar os recursos do Bob Lost Clips no próprio Studio, sem alternar para outro aplicativo.</p>
+        </section>
+        <section class="studio-about-card">
+          <span class="studio-about-number">04</span><h3>Segurança e privacidade</h3>
+          <p>As informações são organizadas por conta e sessão. Canais próprios, canais moderados e pacotes personalizados têm finalidades e escopos separados. O Supabase é usado para persistência dos dados do Studio.</p>
+          <p>Credenciais e tokens de integração devem permanecer protegidos no servidor, sem exposição de segredos no navegador. Conteúdo externo exibido em chats e overlays deve ser tratado como não confiável e validado antes de ser apresentado.</p>
+        </section>
+      </div>
+      <footer class="studio-about-footer">© 2026 Bob Lost Setup Pro — Todos os direitos reservados.</footer>
+    `;
+    pages.about.appendChild(aboutContent);
     const reportBugTab=document.createElement("button");reportBugTab.type="button";reportBugTab.textContent="🐞 Reportar Bugs";reportBugTab.addEventListener("click",()=>location.href="/support");dashboardNav.appendChild(reportBugTab);
     // Navegação global em menu hambúrguer, acessível inclusive no Deck + Chat.
     const menuButton=document.createElement("button");menuButton.type="button";menuButton.id="studioHamburgerButton";menuButton.className="studio-hamburger-button";menuButton.setAttribute("aria-label","Abrir menu do Studio");menuButton.setAttribute("aria-controls","studioMenuDrawer");menuButton.setAttribute("aria-expanded","false");menuButton.title="Menu principal";menuButton.innerHTML='<span></span><span></span><span></span>';
