@@ -1,7 +1,8 @@
 (async () => {
   const pathParts = location.pathname.split("/").filter(Boolean);
   const mode = pathParts[0] === "audio" ? "audio" : pathParts[0] === "output" ? "output" : "studio";
-  const key = pathParts[1] || "boblost-demo";
+  const key = pathParts[1] || (()=>{try{return localStorage.getItem("blsStudioRoomKey")||"boblost-demo";}catch{return "boblost-demo";}})();
+  if(mode==="studio"&&pathParts[1]){try{localStorage.setItem("blsStudioRoomKey",key);}catch{}}
   // Shared helpers are provided by studio-core.js, loaded synchronously before this app.
   const studioCore = window.BobLostStudioCore;
   if (!studioCore) throw new Error("Módulo central do Studio não foi carregado.");
