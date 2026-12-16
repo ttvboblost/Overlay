@@ -1,6 +1,6 @@
 (() => {
   if (!("serviceWorker" in navigator) || location.protocol !== "https:" || /^\/(output|audio)\//.test(location.pathname)) return;
-  const BUILD_VERSION = "20261216-36";
+  const BUILD_VERSION = "20261216-37";
   let registration = null;
   let oauthInProgress = false;
   let updateRequested = false;
@@ -78,7 +78,7 @@
     if (oauthTimeout) window.clearTimeout(oauthTimeout);
     oauthTimeout = null;
     checkWaiting();
-    if (registration && registration.waiting && updateRequested) activateWaitingWorker(registration.waiting);
+    if (registration && registration.waiting) activateWaitingWorker(registration.waiting);
     else void checkForUpdate();
   }
 
@@ -86,12 +86,12 @@
     updateButton();
     try {
       registration = await navigator.serviceWorker.register("/sw.js?build=" + BUILD_VERSION, { scope: "/", updateViaCache: "none" });
-      checkWaiting();
+      if(registration.waiting&&!oauthInProgress)activateWaitingWorker(registration.waiting);
       registration.addEventListener("updatefound", () => {
         const installing = registration.installing;
         if (!installing) return;
         installing.addEventListener("statechange", () => {
-          if (installing.state === "installed" && navigator.serviceWorker.controller) checkWaiting();
+          if (installing.state === "installed" && navigator.serviceWorker.controller) { if(oauthInProgress)checkWaiting(); else activateWaitingWorker(installing); }
         });
       });
       await checkForUpdate();
