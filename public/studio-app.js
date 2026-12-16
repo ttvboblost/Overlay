@@ -157,10 +157,10 @@
       if(status)status.textContent="Não foi possível atualizar as entradas: "+(error.name==="NotAllowedError"?"permissão de microfone negada. Autorize o microfone para este site nas permissões do Chrome.":error.message);
     }
   }
-  function stopStudioMicrophone(message="Microfone desconectado."){const status=document.getElementById("micStatus"),start=document.getElementById("micStart"),mute=document.getElementById("micMute"),stop=document.getElementById("micStop");if(micStream){micStream.getTracks().forEach(track=>track.stop());micStream=null;}stopMicPcmTransport();if(start){start.disabled=false;start.textContent="📞 INICIAR LIGAÇÃO";}if(mute){mute.disabled=true;mute.textContent="MUTAR";}if(stop)stop.disabled=true;["micMeter","deckMicMeter"].forEach(id=>{const bar=document.getElementById(id);if(bar)bar.style.width="0%";});["micLevelText","deckMicLevelText"].forEach(id=>{const el=document.getElementById(id);if(el)el.textContent="SEM SINAL • "+message;});if(status)status.textContent=message;}
+  function stopStudioMicrophone(message="Microfone desconectado."){const status=document.getElementById("micStatus"),start=document.getElementById("micStart"),mute=document.getElementById("micMute"),stop=document.getElementById("micStop");if(micStream){micStream.getTracks().forEach(track=>track.stop());micStream=null;}stopMicPcmTransport();if(start){start.disabled=false;start.textContent="ATIVAR MIC";}if(mute){mute.disabled=true;mute.textContent="MUTAR";}if(stop)stop.disabled=true;["micMeter","deckMicMeter"].forEach(id=>{const bar=document.getElementById(id);if(bar)bar.style.width="0%";});["micLevelText","deckMicLevelText"].forEach(id=>{const el=document.getElementById(id);if(el)el.textContent="SEM SINAL • "+message;});if(status)status.textContent=message;}
   async function startStudioMicrophone(){
     const status=document.getElementById("micStatus"),start=document.getElementById("micStart"),mute=document.getElementById("micMute"),stop=document.getElementById("micStop"),select=document.getElementById("micDevice");
-    if(micStream?.active){status.textContent="A entrada de áudio já está conectada.";return;}
+    if(micStream?.active){stopStudioMicrophone("Microfone desativado pelo controle do mixer.");return;}
     if(!navigator.mediaDevices?.getUserMedia){status.textContent="Captura de áudio indisponível. Abra o Studio em HTTPS no Chrome.";return;}
     try{
       start.disabled=true;status.textContent="Solicitando acesso ao microfone do Android…";
@@ -181,7 +181,7 @@
         micMeterRaf=requestAnimationFrame(meter);
       };
       meter();
-      start.textContent="📞 LIGAÇÃO ATIVA";mute.disabled=false;mute.textContent="MUTAR";if(stop)stop.disabled=false;
+      start.disabled=false;start.textContent="DESATIVAR MIC";mute.disabled=false;mute.textContent="MUTAR";if(stop)stop.disabled=true;
       status.textContent="MICROFONE DO A01 ATIVO • aplicando boost e supressão de ruído…";
       audioBytesSent=0;
       if(audioStatsTimer)clearInterval(audioStatsTimer);
@@ -189,7 +189,7 @@
       updateMicAudioStatus();
     }catch(error){
       micStream?.getTracks().forEach(track=>track.stop());micStream=null;stopMicPcmTransport();
-      start.disabled=false;start.textContent="📞 INICIAR LIGAÇÃO";if(stop)stop.disabled=true;
+      start.disabled=false;start.textContent="ATIVAR MIC";if(stop)stop.disabled=true;
       status.textContent="Falha ao iniciar áudio ("+(error.name||"erro")+"): "+(error.message||"erro desconhecido");
     }
   }
@@ -1161,7 +1161,7 @@
     pages.scenes.appendChild(scenePanel);pages.scenes.appendChild(deckPanel);pages.scenes.appendChild(previewCardPanel);pages.scenes.appendChild(addLayerPanel);
     pages.overlays.append(nativeCameraPanel,libraryPanel,layersPanel);
     const audioControl=document.querySelector("#chatDeckView .audio-control");
-    if(audioControl){audioControl.removeAttribute("hidden");audioControl.style.setProperty("display","flex","important");audioControl.style.setProperty("visibility","visible","important");studioMixerPane.appendChild(audioControl);const startButton=audioControl.querySelector("#micStart"),refreshButton=audioControl.querySelector("#refreshMicDevices"),muteButton=audioControl.querySelector("#micMute"),stopButton=audioControl.querySelector("#micStop");[startButton,refreshButton,muteButton,stopButton].forEach(button=>{if(button)button.onclick=null;});if(startButton)startButton.addEventListener("click",async()=>{startButton.disabled=true;try{await startStudioMicrophone();}finally{if(!micStream?.active)startButton.disabled=false;}});
+    if(audioControl){audioControl.removeAttribute("hidden");audioControl.style.setProperty("display","flex","important");audioControl.style.setProperty("visibility","visible","important");studioMixerPane.appendChild(audioControl);const startButton=audioControl.querySelector("#micStart"),refreshButton=audioControl.querySelector("#refreshMicDevices"),muteButton=audioControl.querySelector("#micMute"),stopButton=audioControl.querySelector("#micStop");[startButton,refreshButton,muteButton,stopButton].forEach(button=>{if(button)button.onclick=null;});if(startButton)startButton.addEventListener("click",async()=>{if(micStream?.active){stopStudioMicrophone("Microfone desativado pelo controle do mixer.");return;}startButton.disabled=true;try{await startStudioMicrophone();}finally{if(!micStream?.active)startButton.disabled=false;}});
     if(refreshButton)refreshButton.addEventListener("click",()=>refreshMicrophoneDevices(true));
     if(muteButton)muteButton.addEventListener("click",toggleStudioMute);
     if(stopButton)stopButton.addEventListener("click",()=>stopStudioMicrophone("Microfone desconectado."));const gain=document.createElement("div");gain.className="audio-device";gain.innerHTML='<label for="micGain" style="font-size:10px;color:#91a2bb">GANHO DO MICROFONE <span id="micGainValue">400%</span></label><input id="micGain" type="range" min="50" max="400" step="5" value="100" style="padding:0;height:20px"><p class="small">BOOST DIGITAL DO MICROFONE. Até 400% de boost digital. Em 400%, a voz pode distorcer e o ruído fica mais alto; reduza até o áudio ficar limpo.</p>';audioControl.appendChild(gain);const slider=gain.querySelector("#micGain");slider.value=String(Math.round(micInputGain*100));slider.oninput=()=>{micInputGain=Number(slider.value)/100;safeStorageSet("bobLostMicGain",String(micInputGain));document.getElementById("micGainValue").textContent=slider.value+"%";const deck=document.getElementById("deckMicGain");if(deck)deck.value=slider.value;const deckValue=document.getElementById("deckMicGainValue");if(deckValue)deckValue.textContent=slider.value+"%";};}
