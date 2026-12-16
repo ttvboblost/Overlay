@@ -523,3 +523,104 @@ body.deck-chat-fullscreen #chatDeckView .studio-main-chat-pane [data-mod-chat-se
  body.deck-chat-fullscreen #chatDeckView .studio-preview-pane #modCenterRefresh{display:none!important}
  body.deck-chat-fullscreen #chatDeckView .chatdeck-key{min-height:32px!important;font-size:9px!important}
 }
+
+
+/* Studio navigation: menu hamburger global, disponível inclusive no modo Deck + Chat. */
+.studio-hamburger-button{
+ position:fixed!important;z-index:10020!important;top:10px!important;left:10px!important;
+ display:flex!important;flex-direction:column!important;justify-content:center!important;gap:4px!important;
+ width:40px!important;height:40px!important;padding:9px!important;border:1px solid var(--prod-line)!important;
+ border-radius:10px!important;background:var(--prod-panel)!important;color:var(--prod-text)!important;
+ box-shadow:0 5px 18px #0005!important;cursor:pointer!important;
+}
+.studio-hamburger-button span{display:block;width:20px;height:2px;border-radius:2px;background:currentColor}
+.studio-menu-backdrop{display:none;position:fixed;inset:0;z-index:10010;border:0;background:#020609b8;backdrop-filter:blur(3px)}
+.studio-menu-drawer{
+ position:fixed!important;z-index:10015!important;top:0!important;bottom:0!important;left:0!important;
+ width:min(290px,84vw)!important;padding:62px 12px 16px!important;
+ display:flex!important;flex-direction:column!important;gap:14px!important;
+ background:var(--prod-panel)!important;border-right:1px solid var(--prod-line)!important;
+ box-shadow:18px 0 48px #0007!important;transform:translateX(-110%);transition:transform .2s ease;
+ overflow-y:auto!important;visibility:hidden;pointer-events:none;
+}
+.studio-menu-open .studio-menu-drawer{transform:translateX(0);visibility:visible;pointer-events:auto}
+.studio-menu-open .studio-menu-backdrop{display:block}
+.studio-menu-heading{display:flex;flex-direction:column;gap:4px;padding:0 10px 12px;border-bottom:1px solid var(--prod-line)}
+.studio-menu-heading strong{font-size:12px;letter-spacing:.08em;color:var(--prod-text)}
+.studio-menu-heading span{font-size:8px;letter-spacing:.16em;color:var(--prod-muted)}
+.studio-menu-drawer .dashboard-nav{display:grid!important;grid-template-columns:1fr!important;gap:5px!important;width:100%!important;padding:0!important;margin:0!important}
+.studio-menu-drawer .dashboard-nav button{width:100%!important;min-height:42px!important;text-align:left!important;justify-content:flex-start!important}
+#studioHamburgerButton{position:fixed!important}
+#chatDeckView .studio-workspace-topbar{padding-left:48px!important}
+#page-modcenter .module-dashboard{display:block!important;min-height:0!important}
+#page-modcenter .module-sidebar{display:none!important}
+#page-modcenter .module-main{min-width:0!important;width:100%!important}
+#page-modcenter .module-main-header{padding-left:46px!important}
+#page-modcenter .modcenter-live-chat-view{
+ display:grid!important;grid-template-columns:minmax(0,1.12fr) minmax(300px,.88fr)!important;
+ grid-template-rows:minmax(0,1fr)!important;align-items:stretch!important;gap:10px!important;
+ min-height:calc(100dvh - 145px)!important;height:calc(100dvh - 145px)!important;
+}
+#page-modcenter .modcenter-live-chat-view>.panel{
+ grid-column:1!important;grid-row:1!important;display:flex!important;flex-direction:column!important;
+ min-width:0!important;min-height:0!important;height:100%!important;overflow:hidden!important;
+}
+#page-modcenter #modCenterPlayer{
+ flex:1 1 auto!important;width:100%!important;min-height:180px!important;max-height:none!important;
+ aspect-ratio:16/9!important;
+}
+#page-modcenter .modcenter-chat-host{
+ grid-column:2!important;grid-row:1!important;display:flex!important;flex-direction:column!important;
+ min-width:0!important;min-height:0!important;height:100%!important;overflow:hidden!important;
+}
+#page-modcenter .modcenter-chat-host>.studio-mod-chat{
+ display:flex!important;flex:1 1 auto!important;min-width:0!important;min-height:0!important;height:100%!important;
+}
+#page-modcenter .modcenter-chat-host [data-mod-chat-list]{
+ flex:1 1 auto!important;min-height:0!important;height:auto!important;max-height:none!important;overflow:auto!important;
+}
+#page-modcenter .modcenter-module .module-sidebar{display:none!important}
+@media(max-width:760px),(orientation:portrait){
+ #page-modcenter .modcenter-live-chat-view{
+  grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(180px,38vh) minmax(280px,1fr)!important;
+  height:auto!important;min-height:0!important;
+ }
+ #page-modcenter .modcenter-live-chat-view>.panel{grid-column:1!important;grid-row:1!important}
+ #page-modcenter #modCenterPlayer{min-height:110px!important;max-height:none!important;flex:1 1 auto!important}
+ #page-modcenter .modcenter-chat-host{grid-column:1!important;grid-row:2!important;min-height:280px!important;height:auto!important}
+}
+
+@media screen and (orientation:landscape){
+ body.deck-chat-fullscreen #chatDeckView{
+  grid-template-columns:minmax(118px,.32fr) minmax(300px,1.02fr) minmax(280px,.96fr)!important;
+  grid-template-rows:32px minmax(0,1fr)!important;
+  grid-template-areas:"top top top" "deck monitor chat"!important;
+ }
+ body.deck-chat-fullscreen #chatDeckView #studioMonitorColumn{
+  display:grid!important;grid-area:monitor!important;grid-column:2!important;grid-row:2!important;
+  grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(0,1fr) auto!important;
+  gap:6px!important;min-width:0!important;min-height:0!important;overflow:hidden!important;
+ }
+ body.deck-chat-fullscreen #chatDeckView #studioMonitorColumn>.studio-preview-pane{
+  grid-column:1!important;grid-row:1!important;min-height:0!important;
+ }
+ body.deck-chat-fullscreen #chatDeckView #studioMonitorColumn>#studioMixerPane{
+  grid-column:1!important;grid-row:2!important;min-height:64px!important;max-height:118px!important;
+ }
+ body.deck-chat-fullscreen #chatDeckView>.studio-main-chat-pane{grid-column:3!important;grid-row:2!important}
+ body.deck-chat-fullscreen #chatDeckView>.chatdeck-pane:not(.studio-preview-pane):not(.studio-main-chat-pane):not(#studioMixerPane){grid-column:1!important;grid-row:2!important}
+}
+@media screen and (orientation:portrait){
+ body.deck-chat-fullscreen #chatDeckView{
+  grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr)!important;
+  grid-template-rows:32px minmax(150px,23vh) minmax(0,1fr) minmax(78px,12vh)!important;
+  grid-template-areas:"top top" "deck preview" "chat chat" "mixer mixer"!important;
+ }
+ body.deck-chat-fullscreen #chatDeckView #studioMonitorColumn{
+  display:contents!important;
+ }
+ body.deck-chat-fullscreen #chatDeckView #studioMonitorColumn>.studio-preview-pane{grid-column:2!important;grid-row:2!important}
+ body.deck-chat-fullscreen #chatDeckView #studioMonitorColumn>#studioMixerPane{grid-column:1/-1!important;grid-row:4!important}
+ body.deck-chat-fullscreen #chatDeckView>.studio-main-chat-pane{grid-column:1/-1!important;grid-row:3!important}
+ body.deck-chat-fullscreen #chatDeckView>.chatdeck-pane:not(.studio-preview-pane):not(.studio-main-chat-pane):not(#studioMixerPane){grid-column:1!important;grid-row:2!important}
+}
