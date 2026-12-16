@@ -22,8 +22,11 @@ test("MOD CENTER exposes its workspace inside the Studio runtime", () => {
   assert.match(modCenter, /createWorkspace/);
   assert.match(modCenter, /Chat unificado/);
   assert.match(modCenter, /data-mod-view="live"/);
-  assert.match(modCenter, /data-mod-view="chat"/);
+  assert.doesNotMatch(modCenter, /data-mod-view="chat"/);
+  assert.match(modCenter, /data-mod-panel="live"/);
   assert.match(modCenter, /credentials:\s*"same-origin"/);
+  assert.match(studioApp, /studioPreviewPane/);
+  assert.match(studioApp, /studioModCenterPreviewHost/);
 });
 
 test("CLIPS exposes its full workspace inside Studio and uses same-origin management routes", () => {
