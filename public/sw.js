@@ -1,4 +1,4 @@
-const CACHE_NAME = "bob-lost-studio-pwa-v105";
+const CACHE_NAME = "bob-lost-studio-pwa-v106";
 const APP_SHELL = ["/manifest.webmanifest", "/icon.svg", "/scene-editor.html", "/pwa-update.js", "/startup.html"];
 
 self.addEventListener("message", event => {
@@ -13,7 +13,9 @@ self.addEventListener("install", event => {
       if (!response.ok) throw new Error("Falha ao atualizar " + url);
       await cache.put(url, response);
     }));
-    // Ative imediatamente a versão publicada para atualizar o PWA instalado.\n    self.skipWaiting();\n  })());
+    // New Studio builds take control automatically; no user click is required.
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener("activate", event => {
@@ -29,16 +31,13 @@ self.addEventListener("fetch", event => {
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== self.location.origin || url.pathname.startsWith("/ws/")) return;
 
-  // OAuth callbacks are one-time requests: never race them against the startup splash,
-  // which could replay a consumed Google authorization code and trigger invalid_grant.
+  // OAuth callbacks are one-time requests; never replay them through the startup splash.
   if (url.pathname.startsWith("/auth/") || url.pathname === "/login") return;
 
   if (request.mode === "navigate") {
     event.respondWith((async () => {
       const cachedSplash = await caches.match("/startup.html");
       if (!cachedSplash) return fetch(request);
-      // The splash is served as its own URL with the requested destination encoded.
-      // This avoids leaving the user on a cached loading document after Render wakes.
       if (url.pathname === "/startup.html") return cachedSplash;
       const returnTo = url.pathname + url.search;
       const splashUrl = new URL("/startup.html", self.location.origin);
