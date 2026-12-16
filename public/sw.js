@@ -36,7 +36,8 @@ self.addEventListener("fetch", event => {
   if (request.mode === "navigate") {
     event.respondWith((async () => {
       const cache = await caches.open(CACHE_NAME);
-      const cached = await cache.match("/") || await cache.match("/index.html") || (await cache.keys()).find(request => new URL(request.url).pathname.startsWith("/studio/") && cache.match(request)).then(request => request ? cache.match(request) : null);
+      const roomRequest = (await cache.keys()).find(request => new URL(request.url).pathname.startsWith("/studio/"));
+      const cached = await cache.match("/") || await cache.match("/index.html") || (roomRequest ? await cache.match(roomRequest) : null);
       const network = fetch(request).then(response => {
         if (response && response.ok && new URL(response.url).pathname === url.pathname && response.headers.get("content-type")?.includes("text/html")) {
           cache.put("/", response.clone()).catch(() => {});
