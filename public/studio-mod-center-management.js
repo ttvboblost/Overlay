@@ -17,6 +17,7 @@
    about:["Sobre","Informações e recursos do MOD CENTER."]
   };
   const views={live:shell.querySelector('.module-view[data-mod-panel="live"]')};
+  if(views.live){views.live.hidden=false;views.live.inert=false;}
   // A Prévia / Chat já é criada pelo módulo-base. Não recriar seu botão nem seu painel.
   Object.keys(titles).filter(function(id){return id!=="live";}).forEach(function(id){
    let button=nav.querySelector('[data-mod-view="'+id+'"]');
@@ -33,7 +34,7 @@
    wrap.append(kicker,title,desc);heading.replaceChildren(wrap);if(!heading.parentElement)panel.appendChild(heading);
    let host=panel.querySelector('[data-mod-management-host="'+id+'"]');
    if(!host){host=document.createElement("div");host.dataset.modManagementHost=id;}
-   panel.appendChild(host);if(!panel.parentElement)main.appendChild(panel);views[id]=panel;
+   panel.appendChild(host);if(!panel.parentElement)main.appendChild(panel);views[id]=panel;panel.hidden=true;panel.setAttribute("aria-hidden","true");panel.inert=true;panel.style.setProperty("display","none","important");
   });
   if(!views.live)throw new Error("Painel principal do MOD CENTER não encontrado.");
   const titleEl=shell.querySelector("#modCenterModuleTitle"),descEl=shell.querySelector("#modCenterModuleDescription");
@@ -48,11 +49,17 @@
     if(root)root.querySelectorAll(":scope > .dashboard-page").forEach(function(item){item.classList.toggle("hidden",item!==page);});
     page.classList.remove("hidden");
    }
-   shell.querySelectorAll("[data-mod-panel]").forEach(function(el){
-    const selected=el.dataset.modPanel===id;
+   // O painel live pode ser movido para modCenterPreviewHost por navigateDashboard().
+   // Por isso a navegação usa as referências registradas em views, não apenas descendants de shell.
+   Object.keys(views).forEach(function(viewId){
+    const el=views[viewId];
+    if(!el)return;
+    const selected=viewId===id;
+    el.hidden=!selected;
     el.classList.toggle("hidden",!selected);
-    el.style.display=selected?"block":"none";
+    el.style.setProperty("display",selected?"block":"none","important");
     el.setAttribute("aria-hidden",String(!selected));
+    el.inert=!selected;
    });
    shell.querySelectorAll("[data-mod-view]").forEach(function(el){
     const selected=el.dataset.modView===id;
@@ -62,6 +69,8 @@
    if(titleEl)titleEl.textContent=titles[id][0];
    if(descEl)descEl.textContent=titles[id][1];
    shell.dataset.activeModView=id;
+   shell.dataset.activeModTab=id;
+   nav.querySelectorAll("[data-mod-view]").forEach(function(button){button.classList.toggle("active",button.dataset.modView===id);button.setAttribute("aria-current",button.dataset.modView===id?"page":"false");});
    return true;
   }
   nav.addEventListener("click",function(event){
