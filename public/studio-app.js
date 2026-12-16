@@ -1132,7 +1132,7 @@
       const saveConnection=async(body)=>connectionRequest("/api/connections",{method:"POST",body:JSON.stringify(body)});
       function renderDeckChatChannelOptions(){
         if(!deckChatChannelOptions)return;
-        const channels=modCenterWorkspace.getChannels().filter(channel=>channel.is_owner===true);
+        const channels=modCenterWorkspace.getDeckChannels();
         deckChatChannelOptions.replaceChildren();
         if(!channels.length){const empty=document.createElement("p");empty.className="small";empty.textContent="Conecte sua própria conta Twitch ou YouTube para exibir exclusivamente o chat do seu canal no Deck + Chat.";deckChatChannelOptions.appendChild(empty);}
         else{channels.forEach(channel=>{const label=document.createElement("div");label.className="small";label.style.cssText="padding:9px 10px;border:1px solid var(--border,#344);border-radius:9px;margin:5px 0";label.textContent=(channel.platform==="twitch"?"TWITCH • ":"YOUTUBE • ")+(channel.display_name||channel.login||"Seu canal");deckChatChannelOptions.appendChild(label);});}
