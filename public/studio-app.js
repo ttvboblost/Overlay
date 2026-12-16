@@ -1067,7 +1067,7 @@
     const studioPreviewPane=document.createElement("section");studioPreviewPane.className="chatdeck-pane studio-preview-pane";studioPreviewPane.appendChild(studioPreviewCard);
     const studioModCenterPreviewHost=studioPreviewCard.querySelector("#studioModCenterPreviewHost");
     const modCenterPreviewHost=pages.modcenter.querySelector('[data-mod-panel="live"]');
-    modCenterWorkspace.mountPreview(studioModCenterPreviewHost);
+    modCenterWorkspace.mountDeckPreview(studioModCenterPreviewHost);
     const studioMixerPane=document.createElement("section");studioMixerPane.id="studioMixerPane";studioMixerPane.className="chatdeck-pane studio-mixer-pane";studioMixerPane.innerHTML="<h2>MIXER DE ÁUDIO</h2>";
     const studioMonitorColumn=document.createElement("div");studioMonitorColumn.id="studioMonitorColumn";studioMonitorColumn.className="studio-monitor-column";studioMonitorColumn.append(studioPreviewPane,studioMixerPane);
 
@@ -1082,8 +1082,8 @@
     if(mainChatPane){
       mainChatPane.classList.add("studio-main-chat-pane");
       const chatHeading=mainChatPane.querySelector("h2");
-      if(chatHeading)chatHeading.textContent="CHAT UNIFICADO • MOD CENTER";
-      modCenterWorkspace.mountChat(mainChatPane,{readOnly:true});
+      if(chatHeading)chatHeading.textContent="CHAT DO SEU CANAL";
+      modCenterWorkspace.mountChat(mainChatPane,{readOnly:true,scope:"deck"});
       modCenterWorkspace.mountChat(modCenterWorkspace.chatHost);
     }
     const audioSummary=document.createElement("section");
@@ -1132,12 +1132,13 @@
       const saveConnection=async(body)=>connectionRequest("/api/connections",{method:"POST",body:JSON.stringify(body)});
       function renderDeckChatChannelOptions(){
         if(!deckChatChannelOptions)return;
-        const channels=modCenterWorkspace.getChannels(),savedRaw=savedDeckChatConnection?(savedDeckChatConnection.public_value??savedDeckChatConnection.publicValue??"[]"):null;
-        let selected=savedRaw===null?channels.map(channel=>String(channel.id)):[];if(savedRaw!==null){try{selected=JSON.parse(savedRaw).map(String);}catch{selected=channels.map(channel=>String(channel.id));}}
+        const channels=modCenterWorkspace.getChannels().filter(channel=>channel.is_owner===true);
         deckChatChannelOptions.replaceChildren();
-        if(!channels.length){modCenterWorkspace.setDeckChannels([]);const empty=document.createElement("p");empty.className="small";empty.textContent="Nenhum canal disponível. Autorize Twitch ou YouTube e adicione canais no MOD CENTER dentro do Studio.";deckChatChannelOptions.appendChild(empty);return;}
-        channels.forEach(channel=>{const label=document.createElement("label");label.style.cssText="display:flex;align-items:center;gap:9px;padding:9px 10px;border:1px solid var(--border,#344);border-radius:9px";const checkbox=document.createElement("input");checkbox.type="checkbox";checkbox.value=String(channel.id);checkbox.checked=selected.includes(String(channel.id));checkbox.style.cssText="width:18px;height:18px;flex:0 0 auto";const name=document.createElement("span");name.textContent=(channel.platform==="twitch"?"TWITCH • ":"YOUTUBE • ")+(channel.custom_name||channel.display_name||channel.login||"Canal");label.append(checkbox,name);deckChatChannelOptions.appendChild(label);});
-        modCenterWorkspace.setDeckChannels(selected);if(deckChatChannelStatus)deckChatChannelStatus.textContent=selected.length+" canal(is) selecionado(s).";
+        if(!channels.length){const empty=document.createElement("p");empty.className="small";empty.textContent="Conecte sua própria conta Twitch ou YouTube para exibir exclusivamente o chat do seu canal no Deck + Chat.";deckChatChannelOptions.appendChild(empty);}
+        else{channels.forEach(channel=>{const label=document.createElement("div");label.className="small";label.style.cssText="padding:9px 10px;border:1px solid var(--border,#344);border-radius:9px;margin:5px 0";label.textContent=(channel.platform==="twitch"?"TWITCH • ":"YOUTUBE • ")+(channel.display_name||channel.login||"Seu canal");deckChatChannelOptions.appendChild(label);});}
+        modCenterWorkspace.setDeckChannels();
+        if(deckChatChannelStatus)deckChatChannelStatus.textContent="Deck + Chat bloqueado nos canais próprios da conta conectada. A seleção do MOD CENTER não altera esta área.";
+        const saveButton=connectionPanel.querySelector("#saveDeckChatChannels");if(saveButton)saveButton.hidden=true;
       }
       connectionPanel.querySelector("#saveDeckChatChannels").addEventListener("click",async()=>{
         const button=connectionPanel.querySelector("#saveDeckChatChannels"),selected=Array.from(deckChatChannelOptions.querySelectorAll('input[type="checkbox"]:checked')).map(input=>input.value);
