@@ -552,8 +552,11 @@ body.deck-chat-fullscreen #chatDeckView .studio-main-chat-pane [data-mod-chat-se
 .studio-menu-drawer .dashboard-nav button{width:100%!important;min-height:42px!important;text-align:left!important;justify-content:flex-start!important}
 #studioHamburgerButton{position:fixed!important}
 #chatDeckView .studio-workspace-topbar{padding-left:48px!important}
-#page-modcenter .module-dashboard{display:block!important;min-height:0!important}
-#page-modcenter .module-sidebar{display:none!important}
+#page-modcenter .module-dashboard{display:flex!important;flex-direction:column!important;min-height:0!important;gap:9px!important}
+#page-modcenter .module-sidebar{display:flex!important;position:relative!important;top:auto!important;z-index:2!important;min-width:0!important;width:100%!important;min-height:0!important;padding:8px!important;gap:7px!important;border-radius:11px!important}
+#page-modcenter .module-sidebar-heading,#page-modcenter .module-sidebar-label,#page-modcenter .module-sidebar-foot{display:none!important}
+#page-modcenter .module-sidebar-nav{display:flex!important;flex-direction:row!important;flex-wrap:nowrap!important;gap:6px!important;min-width:0!important;width:100%!important;overflow-x:auto!important;overflow-y:hidden!important;scrollbar-width:thin!important}
+#page-modcenter .module-side-link{flex:0 0 auto!important;width:auto!important;min-width:max-content!important;min-height:38px!important;padding:7px 10px!important;white-space:nowrap!important;font-size:11px!important}
 #page-modcenter .module-main{min-width:0!important;width:100%!important}
 #page-modcenter .module-main-header{padding-left:46px!important}
 #page-modcenter .modcenter-live-chat-view{
@@ -579,7 +582,7 @@ body.deck-chat-fullscreen #chatDeckView .studio-main-chat-pane [data-mod-chat-se
 #page-modcenter .modcenter-chat-host [data-mod-chat-list]{
  flex:1 1 auto!important;min-height:0!important;height:auto!important;max-height:none!important;overflow:auto!important;
 }
-#page-modcenter .modcenter-module .module-sidebar{display:none!important}
+#page-modcenter .modcenter-module .module-sidebar{display:flex!important}
 @media screen and (orientation:portrait){
  #page-modcenter .modcenter-live-chat-view{
   grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(180px,38vh) minmax(280px,1fr)!important;
