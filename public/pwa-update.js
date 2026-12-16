@@ -6,6 +6,9 @@
   let updateRequested = false;
   let reloadingForUpdate = false;
   let oauthChannel = null;
+  let oauthTimeout = null;
+  let lastOAuthResultKey = "";
+  let lastOAuthResultAt = 0;
   try { oauthChannel = new BroadcastChannel("bob-lost-studio-platform-oauth"); } catch (_) {}
 
   function updateButton() {
@@ -22,6 +25,7 @@
         await checkForUpdate();
         if (registration && registration.waiting) {
           if (oauthInProgress) {
+            updateRequested = true;
             button.textContent = "Atualização aguardando autorização";
           } else {
             updateRequested = true;
@@ -68,6 +72,8 @@
 
   function finishOAuth() {
     oauthInProgress = false;
+    if (oauthTimeout) window.clearTimeout(oauthTimeout);
+    oauthTimeout = null;
     checkWaiting();
     if (registration && registration.waiting && updateRequested) activateWaitingWorker(registration.waiting);
     else void checkForUpdate();
@@ -96,11 +102,21 @@
   });
   window.setInterval(() => { if (!oauthInProgress) void checkForUpdate(); }, 180000);
 
-  window.addEventListener("bls-platform-oauth-start", () => { oauthInProgress = true; });
+  window.addEventListener("bls-platform-oauth-start", () => {
+    oauthInProgress = true;
+    if (oauthTimeout) window.clearTimeout(oauthTimeout);
+    // The server-side OAuth state expires after ten minutes; never defer updates forever.
+    oauthTimeout = window.setTimeout(finishOAuth, 600000);
+  });
   window.addEventListener("bls-platform-oauth-cancel", finishOAuth);
   const receiveOAuth = event => {
     const result = event && event.data;
     if (!result || result.type !== "bob-lost-platform-oauth" || !["twitch", "youtube"].includes(result.platform)) return;
+    const resultKey = [result.platform, result.result, result.reason || ""].join("|");
+    const now = Date.now();
+    if (resultKey === lastOAuthResultKey && now - lastOAuthResultAt < 5000) return;
+    lastOAuthResultKey = resultKey;
+    lastOAuthResultAt = now;
     finishOAuth();
     window.dispatchEvent(new CustomEvent("bls-platform-oauth-result", { detail: result }));
   };
