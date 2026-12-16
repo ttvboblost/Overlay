@@ -1,4 +1,4 @@
-const CACHE_NAME = "bob-lost-studio-pwa-v120";
+const CACHE_NAME = "bob-lost-studio-pwa-v121";
 const APP_SHELL = ["/manifest.webmanifest", "/icon.svg", "/scene-editor.html", "/pwa-update.js"];
 
 self.addEventListener("message", event => {
@@ -13,7 +13,11 @@ self.addEventListener("install", event => {
       if (!response.ok) throw new Error("Falha ao atualizar " + url);
       await cache.put(url, response);
     }));
-    // Wait for the in-app update button; OAuth must not be interrupted.
+    // If the old worker has trapped every open window on startup.html, release
+    // that obsolete splash immediately. Normal app updates still respect the OAuth guard.
+    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const trappedOnStartup = windows.length > 0 && windows.every(client => new URL(client.url).pathname === "/startup.html");
+    if (trappedOnStartup) self.skipWaiting();
   })());
 });
 
