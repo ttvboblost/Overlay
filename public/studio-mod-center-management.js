@@ -101,9 +101,33 @@
   async function reloadChannels(){try{const result=await api("/api/mod-center/channels");const rows=Array.isArray(result?.channels)?result.channels:[];channels=rows.filter(function(item){return item&&typeof item==="object"&&!Array.isArray(item);});renderChannels();return channels;}catch(error){channels=Array.isArray(channels)?channels:[];showPanelError("channels",error);return channels;}}
   function renderChannels(){
    const host=panel("channels");if(!host)return;host.replaceChildren();
-   const form=card();form.style.display="grid";form.style.gridTemplateColumns="repeat(auto-fit,minmax(145px,1fr))";form.style.gap="9px";
-   form.innerHTML='<label class="small">PLATAFORMA<select name="platform" style="display:block;width:100%;margin-top:5px"><option value="twitch">Twitch</option><option value="youtube">YouTube</option></select></label><label class="small">NOME DO CANAL OU LINK<input name="input" required maxlength="500" placeholder="Nome, @handle ou URL do canal" style="display:block;width:100%;margin-top:5px"></label><label class="small">NOME PERSONALIZADO<input name="custom_name" maxlength="80" placeholder="Opcional" style="display:block;width:100%;margin-top:5px"></label><button type="submit">＋ Adicionar canal</button>';
-   form.addEventListener("submit",async function(event){event.preventDefault();const values=new FormData(form),submit=form.querySelector("button");submit.disabled=true;try{await post("/api/mod-center/channels/add",{platform:values.get("platform"),input:values.get("input"),custom_name:values.get("custom_name")||""});await reloadChannels();await loadWorkspaceData();if(workspace.load)await workspace.load();}catch(error){message(host,error.message);}finally{submit.disabled=false;}});
+   const form=document.createElement("form");form.className="panel";form.style.display="grid";form.style.gridTemplateColumns="repeat(auto-fit,minmax(145px,1fr))";form.style.gap="9px";form.noValidate=true;
+   form.innerHTML='<label class="small">PLATAFORMA<select name="platform" required style="display:block;width:100%;margin-top:5px"><option value="twitch">Twitch</option><option value="youtube">YouTube</option></select></label><label class="small">NOME DO CANAL OU LINK<input name="input" required maxlength="500" placeholder="Nome, @handle ou URL do canal" style="display:block;width:100%;margin-top:5px"></label><label class="small">NOME PERSONALIZADO<input name="custom_name" maxlength="80" placeholder="Opcional" style="display:block;width:100%;margin-top:5px"></label><button type="submit">＋ Adicionar canal</button><p class="small" data-channel-feedback role="status" aria-live="polite"></p>';
+   form.addEventListener("submit",async function(event){
+    event.preventDefault();
+    const values=new FormData(form),submit=form.querySelector('button[type="submit"]'),platform=String(values.get("platform")||"").toLowerCase(),input=String(values.get("input")||"").trim(),customName=String(values.get("custom_name")||"").trim(),feedback=form.querySelector("[data-channel-feedback]");
+    const showFeedback=function(text,kind){if(feedback){feedback.textContent=text;feedback.dataset.kind=kind||"info";feedback.hidden=false;}};
+    if(!["twitch","youtube"].includes(platform)){showFeedback("Selecione Twitch ou YouTube.","error");return;}
+    if(!input){showFeedback("Informe o nome, @handle ou link do canal.","error");form.querySelector('[name="input"]')?.focus();return;}
+    if(input.length>500){showFeedback("O endereço do canal ultrapassa o limite de 500 caracteres.","error");return;}
+    submit.disabled=true;showFeedback("Validando e adicionando canal…","pending");
+    try{
+     const result=await post("/api/mod-center/channels/add",{platform,input,custom_name:customName});
+     const added=result?.channel;
+     if(!added||!added.id||added.platform!==platform||!added.provider_id)throw new Error("A API respondeu sem confirmar o canal salvo. Atualize a lista antes de tentar novamente.");
+     const existingIndex=channels.findIndex(function(item){return item?.id===added.id;});
+     if(existingIndex>=0)channels[existingIndex]=added;else channels=[...channels,added];
+     channels.sort(function(a,b){return Number(a?.sort_order??0)-Number(b?.sort_order??0);});
+     renderChannels();
+     const currentHost=panel("channels"),label=added.custom_name||added.display_name||added.login||input;
+     message(currentHost,"Canal "+label+" adicionado com sucesso à lista "+(platform==="twitch"?"Twitch":"YouTube")+".");
+    }catch(error){
+     showFeedback(error?.message||"Falha desconhecida ao adicionar o canal.","error");
+     console.error("[MOD CENTER CHANNEL ADD]",error);
+    }finally{
+     if(submit.isConnected)submit.disabled=false;
+    }
+   });
    host.appendChild(form);
    const toolbar=document.createElement("div");toolbar.style.cssText="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin:10px 0";
    const search=document.createElement("input");search.type="search";search.placeholder="Pesquisar canais…";search.setAttribute("aria-label","Pesquisar canais");
@@ -185,9 +209,9 @@
   }
   function renderModeration(){
    const host=panel("moderation");if(!host)return;host.replaceChildren();const prefs=normalizePreferences(data?.preferences??{});
-   const form=card();form.innerHTML='<label style="display:flex;gap:10px;align-items:center;margin:12px 0"><input type="checkbox" name="highlight_links"> Destacar mensagens com links</label><label style="display:flex;gap:10px;align-items:center;margin:12px 0"><input type="checkbox" name="highlight_caps"> Destacar excesso de maiúsculas</label><label style="display:flex;gap:10px;align-items:center;margin:12px 0"><input type="checkbox" name="notifications"> Avisos de conexão</label><button type="submit">Salvar preferências</button>';
-   ["highlight_links","highlight_caps","notifications"].forEach(function(key){form.elements[key].checked=Boolean(prefs[key]);});
-   form.addEventListener("submit",async function(event){event.preventDefault();const body={};["highlight_links","highlight_caps","notifications"].forEach(function(key){body[key]=form.elements[key].checked;});try{await post("/api/mod-center/preferences",body);await loadWorkspaceData();message(host,"Preferências salvas.");}catch(error){message(host,error.message);}});
+   const form=document.createElement("form");form.className="panel";form.noValidate=true;form.innerHTML='<label style="display:flex;gap:10px;align-items:center;margin:12px 0"><input type="checkbox" name="highlight_links"> Destacar mensagens com links</label><label style="display:flex;gap:10px;align-items:center;margin:12px 0"><input type="checkbox" name="highlight_caps"> Destacar excesso de maiúsculas</label><label style="display:flex;gap:10px;align-items:center;margin:12px 0"><input type="checkbox" name="notifications"> Avisos de conexão</label><button type="submit">Salvar preferências</button>';
+   ["highlight_links","highlight_caps","notifications"].forEach(function(key){const control=form.elements.namedItem(key);if(control)control.checked=Boolean(prefs?.[key]??false);});
+   form.addEventListener("submit",async function(event){event.preventDefault();const body={};["highlight_links","highlight_caps","notifications"].forEach(function(key){const control=form.elements.namedItem(key);body[key]=Boolean(control?.checked??false);});const submit=form.querySelector('button[type="submit"]');if(submit)submit.disabled=true;try{await post("/api/mod-center/preferences",body);await loadWorkspaceData();message(panel("moderation"),"Preferências salvas.");}catch(error){message(panel("moderation"),error?.message||"Não foi possível salvar as preferências.");}finally{if(submit?.isConnected)submit.disabled=false;}});
    host.appendChild(form);
    const channels=data&&data.channels||[];
    if(channels.length){
@@ -204,9 +228,9 @@
    }
   }
   function renderSettings(){
-   const host=panel("settings");if(!host)return;host.replaceChildren();const form=card(),label=document.createElement("label"),input=document.createElement("input"),save=document.createElement("button");
+   const host=panel("settings");if(!host)return;host.replaceChildren();const form=document.createElement("form"),label=document.createElement("label"),input=document.createElement("input"),save=document.createElement("button");form.className="panel";
    label.className="small";label.textContent="NOME DE EXIBIÇÃO";input.name="display_name";input.required=true;input.maxLength=80;input.value=data&&data.profile&&data.profile.display_name||"";input.style.display="block";input.style.width="100%";input.style.margin="8px 0 12px";save.type="submit";save.textContent="Salvar perfil";form.append(label,input,save);
-   form.addEventListener("submit",async function(event){event.preventDefault();try{await post("/api/mod-center/profile",{display_name:input.value});await loadWorkspaceData();message(host,"Perfil atualizado.");}catch(error){message(host,error.message);}});host.appendChild(form);
+   form.addEventListener("submit",async function(event){event.preventDefault();if(!input.value.trim()){message(host,"Informe um nome de exibição.");input.focus();return;}save.disabled=true;try{await post("/api/mod-center/profile",{display_name:input.value});await loadWorkspaceData();message(panel("settings"),"Perfil atualizado.");}catch(error){message(panel("settings"),error?.message||"Não foi possível atualizar o perfil.");}finally{if(save.isConnected)save.disabled=false;}});host.appendChild(form);
    if(data&&data.isAdmin){
     const admin=card(),heading=document.createElement("h3"),note=document.createElement("p");heading.textContent="Credenciais de API · Administrador";note.className="small";note.textContent="Os segredos OAuth ficam protegidos no servidor do Bob Lost Studio. Esta tela mostra apenas o estado de configuração.";admin.append(heading,note);
     if(credentials&&!credentials.error){
