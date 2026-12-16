@@ -37,6 +37,7 @@ test("MOD CENTER exposes native platform moderation actions", async () => {
   assert.match(module, /moderateMessage\(message,action\)/);
   assert.ok(module.includes('option.value="channel:"+channel.id'));
   assert.ok(module.includes('replace(/^channel:/,"")'));
+  assert.ok(module.includes("data-mod-chat-channel"));
   assert.match(module, /replace\(\/\^channel:\/\/,\"\"\)/);
   assert.match(server, /author_platform_id:String\(m\.userId/);
   assert.match(server, /moderator:manage:banned_users/);
