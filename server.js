@@ -199,9 +199,9 @@ app.get("/api/mod-center/credentials",(req,res)=>{const user=readStudioSession(r
 app.get("/api/mod-center/channels",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});try{return res.json({channels:await getNativeChannels(user)});}catch(error){return res.status(409).json({error:"channels_unavailable",message:error.message});}});
 async function resolveNativeTwitchChannel(account,input){
  let raw=String(input||"").trim(),login="",id="";
- const urlLike=/^(?:https?:\\/\\/)?(?:www\\.)?twitch\\.tv(?:\\/|$)/i.test(raw);
- if(urlLike){const parsed=new URL(/^https?:\\/\\//i.test(raw)?raw:"https://"+raw);if(!["twitch.tv","www.twitch.tv"].includes(parsed.hostname.toLowerCase()))throw new Error("Use um endereço oficial twitch.tv.");login=parsed.pathname.split("/").filter(Boolean)[0]||"";}
- else if(/^\\d{5,}$/.test(raw))id=raw;
+ const urlLike=/^(?:https?:\/\/)?(?:www\.)?twitch\.tv(?:\/|$)/i.test(raw);
+ if(urlLike){const parsed=new URL(/^https?:\/\//i.test(raw)?raw:"https://"+raw);if(!["twitch.tv","www.twitch.tv"].includes(parsed.hostname.toLowerCase()))throw new Error("Use um endereço oficial twitch.tv.");login=parsed.pathname.split("/").filter(Boolean)[0]||"";}
+ else if(/^\d{5,}$/.test(raw))id=raw;
  else login=raw.replace(/^@/,"").split(/[/?#]/)[0].trim();
  if(id){const data=await nativeFetch("twitch",account.tokens,"users?"+new URLSearchParams({id}));const user=data.data?.[0];if(!user)throw new Error("A Twitch não encontrou o ID informado.");return {id:user.id,login:user.login,name:user.display_name};}
  if(/^[a-z0-9_]{1,25}$/i.test(login)){const direct=await nativeFetch("twitch",account.tokens,"users?"+new URLSearchParams({login:login.toLowerCase()}));const user=direct.data?.[0];if(user)return {id:user.id,login:user.login,name:user.display_name};}
@@ -211,14 +211,14 @@ async function resolveNativeTwitchChannel(account,input){
  const normalized=raw.replace(/^@/,"").toLocaleLowerCase();
  const exact=matches.filter(item=>String(item.broadcaster_login||"").toLocaleLowerCase()===normalized||String(item.display_name||"").toLocaleLowerCase()===normalized);
  const chosen=exact.length===1?exact[0]:exact.length>1?null:matches.length===1?matches[0]:null;
- if(!chosen){if(exact.length>1||matches.length>1)throw new Error("Há mais de um canal correspondente na Twitch. Informe o link direto ou o ID do canal para evitar selecionar o canal errado.");throw new Error("A Twitch não encontrou um canal correspondente a ""+raw+"". Confira o nome, @login, link ou ID.");}
+ if(!chosen){if(exact.length>1||matches.length>1)throw new Error("Há mais de um canal correspondente na Twitch. Informe o link direto ou o ID do canal para evitar selecionar o canal errado.");throw new Error('A Twitch não encontrou um canal correspondente a "'+raw+'". Confira o nome, @login, link ou ID.');}
  return {id:chosen.id,login:chosen.broadcaster_login,name:chosen.display_name};
 }
 async function resolveNativeYouTubeChannel(account,input){
  let raw=String(input||"").trim(),segments=[],channelId="",handle="",urlLike=false;
- if(/^\\d{20,}$/.test(raw))throw new Error("O ID do YouTube deve ser o ID de canal iniciado por UC, não um ID numérico.");
- urlLike=/^(?:https?:\\/\\/)?(?:(?:www|m)\\.)?(?:youtube\\.com|youtu\\.be)(?:\\/|$)/i.test(raw);
- if(urlLike){const parsed=new URL(/^https?:\\/\\//i.test(raw)?raw:"https://"+raw);if(!["youtube.com","www.youtube.com","m.youtube.com","youtu.be","www.youtu.be"].includes(parsed.hostname.toLowerCase()))throw new Error("Use um endereço oficial youtube.com ou youtu.be.");segments=parsed.pathname.split("/").filter(Boolean);}
+ if(/^\d{20,}$/.test(raw))throw new Error("O ID do YouTube deve ser o ID de canal iniciado por UC, não um ID numérico.");
+ urlLike=/^(?:https?:\/\/)?(?:(?:www|m)\.)?(?:youtube\.com|youtu\.be)(?:\/|$)/i.test(raw);
+ if(urlLike){const parsed=new URL(/^https?:\/\//i.test(raw)?raw:"https://"+raw);if(!["youtube.com","www.youtube.com","m.youtube.com","youtu.be","www.youtu.be"].includes(parsed.hostname.toLowerCase()))throw new Error("Use um endereço oficial youtube.com ou youtu.be.");segments=parsed.pathname.split("/").filter(Boolean);}
  else if(/^UC[a-zA-Z0-9_-]{20,}$/.test(raw))channelId=raw;
  else if(raw.startsWith("@"))handle=raw.slice(1);
  else segments=raw.split("/").filter(Boolean);
@@ -235,7 +235,7 @@ async function resolveNativeYouTubeChannel(account,input){
   const normalized=query.replace(/^@/,"").toLocaleLowerCase();
   const exact=matches.filter(entry=>String(entry.snippet?.title||"").trim().toLocaleLowerCase()===normalized||String(entry.snippet?.customUrl||"").replace(/^@/,"").toLocaleLowerCase()===normalized);
   const chosen=exact.length===1?exact[0]:exact.length>1?null:matches.length===1?matches[0]:null;
-  if(!chosen){if(exact.length>1||matches.length>1)throw new Error("Há mais de um canal correspondente no YouTube. Use o link /@handle ou o ID UC do canal.");throw new Error("O YouTube não encontrou um canal correspondente a ""+query+"". Confira o nome, handle, link ou ID.");}
+  if(!chosen){if(exact.length>1||matches.length>1)throw new Error("Há mais de um canal correspondente no YouTube. Use o link /@handle ou o ID UC do canal.");throw new Error('O YouTube não encontrou um canal correspondente a "'+query+'". Confira o nome, handle, link ou ID.');}
   item=chosen;
  }
  if(!item)throw new Error("O YouTube não encontrou o canal solicitado ou a API não retornou acesso a ele.");
