@@ -1091,10 +1091,10 @@
       const saveConnection=async(body)=>connectionRequest("/api/connections",{method:"POST",body:JSON.stringify(body)});
       function renderDeckChatChannelOptions(){
         if(!deckChatChannelOptions)return;
-        const channels=modCenterWorkspace.getChannels(),savedRaw=savedDeckChatConnection?(savedDeckChatConnection.public_value||savedDeckChatConnection.publicValue||"[]"):(()=>{try{return localStorage.getItem("bobLostDeckChatChannelIds");}catch{return null;}})();
+        const channels=modCenterWorkspace.getChannels(),savedRaw=savedDeckChatConnection?(savedDeckChatConnection.public_value??savedDeckChatConnection.publicValue??"[]"):null;
         let selected=savedRaw===null?channels.map(channel=>String(channel.id)):[];if(savedRaw!==null){try{selected=JSON.parse(savedRaw).map(String);}catch{selected=channels.map(channel=>String(channel.id));}}
         deckChatChannelOptions.replaceChildren();
-        if(!channels.length){const empty=document.createElement("p");empty.className="small";empty.textContent="Nenhum canal disponível. Autorize Twitch ou YouTube e adicione canais no MOD CENTER dentro do Studio.";deckChatChannelOptions.appendChild(empty);return;}
+        if(!channels.length){modCenterWorkspace.setDeckChannels([]);const empty=document.createElement("p");empty.className="small";empty.textContent="Nenhum canal disponível. Autorize Twitch ou YouTube e adicione canais no MOD CENTER dentro do Studio.";deckChatChannelOptions.appendChild(empty);return;}
         channels.forEach(channel=>{const label=document.createElement("label");label.style.cssText="display:flex;align-items:center;gap:9px;padding:9px 10px;border:1px solid var(--border,#344);border-radius:9px";const checkbox=document.createElement("input");checkbox.type="checkbox";checkbox.value=String(channel.id);checkbox.checked=selected.includes(String(channel.id));checkbox.style.cssText="width:18px;height:18px;flex:0 0 auto";const name=document.createElement("span");name.textContent=(channel.platform==="twitch"?"TWITCH • ":"YOUTUBE • ")+(channel.custom_name||channel.display_name||channel.login||"Canal");label.append(checkbox,name);deckChatChannelOptions.appendChild(label);});
         modCenterWorkspace.setDeckChannels(selected);if(deckChatChannelStatus)deckChatChannelStatus.textContent=selected.length+" canal(is) selecionado(s).";
       }
