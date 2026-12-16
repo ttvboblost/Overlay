@@ -330,7 +330,7 @@
         if(snapshot.length<=1800000)localStorage.setItem("blsStudioState:"+key,snapshot);
       }catch(error){console.warn("[STUDIO] cache local indisponível:",error);}
     }
-    if(state.scenes.length&&!state.scenes.some(scene=>scene.id===state.currentScene)){state.currentScene=state.scenes[0].id;send();}
+    if(state.scenes.length&&!state.scenes.some(scene=>scene.id===state.currentScene)){state.currentScene=state.scenes[0].id;if(!studioStateFromCache)send();}
     applySharedSettings();
     document.getElementById("outputUrl").textContent = outputUrl;
     const audioUrlNode=document.getElementById("audioOutputUrl");if(audioUrlNode)audioUrlNode.textContent=audioUrl;
