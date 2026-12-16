@@ -6,6 +6,7 @@
   const workspace=original(makePage),page=workspace.page,shell=page.querySelector(".modcenter-module");
   if(!shell)return workspace;
   const nav=shell.querySelector(".module-sidebar-nav"),main=shell.querySelector(".module-main");
+  const deckSelectionLabel=global.location&&global.location.hostname.includes("staging")?"Canais exibidos no Deck + Chat [STAGING]":deckSelectionLabel;
   const titles={
    channels:["Canais","Cadastre, organize, favorite e gerencie seus canais."],
    events:["Eventos","Histórico de conexões, mensagens e moderação."],
@@ -88,18 +89,18 @@
     save.disabled=true;
     try{
      const result=await api("/api/connections");
-     const existing=(result.connections||[]).find(function(item){return item.kind==="chat"&&item.label==="Canais exibidos no Deck + Chat";});
-     await post("/api/connections",{id:existing&&existing.id||"",kind:"chat",label:"Canais exibidos no Deck + Chat",endpoint:"",publicValue:JSON.stringify(ids),notes:"Seleção de canais do chat somente leitura do Deck + Chat."});
+     const existing=(result.connections||[]).find(function(item){return item.kind==="chat"&&item.label===deckSelectionLabel;});
+     await post("/api/connections",{id:existing&&existing.id||"",kind:"chat",label:deckSelectionLabel,endpoint:"",publicValue:JSON.stringify(ids),notes:"Seleção de canais do chat somente leitura do Deck + Chat."});
      if(workspace.setDeckChannels)workspace.setDeckChannels(ids);
      message(box,ids.length?ids.length+" canal(is) salvo(s) para o Deck + Chat.":"Nenhum canal selecionado; o chat do Deck ficará vazio.");
     }catch(error){message(box,"Não foi possível salvar: "+error.message);}
     finally{save.disabled=false;}
    });
-   heading.textContent="Canais exibidos no Deck + Chat";note.className="small";note.textContent="Selecione quais canais aparecem no painel de chat do Deck. O Deck permanece somente leitura, sem caixa para enviar mensagens.";
+   heading.textContent=deckSelectionLabel;note.className="small";note.textContent="Selecione quais canais aparecem no painel de chat do Deck. O Deck permanece somente leitura, sem caixa para enviar mensagens.";
    box.append(heading,note,list,save);host.appendChild(box);
    let selected=[];
    try{
-    const result=await api("/api/connections"),existing=(result.connections||[]).find(function(item){return item.kind==="chat"&&item.label==="Canais exibidos no Deck + Chat";});
+    const result=await api("/api/connections"),existing=(result.connections||[]).find(function(item){return item.kind==="chat"&&item.label===deckSelectionLabel;});
     if(existing){try{selected=JSON.parse(existing.public_value||"[]").map(String);}catch{selected=[];}}
     else{try{selected=JSON.parse(localStorage.getItem("bobLostDeckChatChannelIds")||"[]").map(String);}catch{selected=[];}}
    }catch(error){message(box,"Não foi possível recuperar a seleção atual: "+error.message);}
