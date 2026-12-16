@@ -123,6 +123,19 @@
    ["highlight_links","highlight_caps","notifications"].forEach(function(key){form.elements[key].checked=Boolean(prefs[key]);});
    form.addEventListener("submit",async function(event){event.preventDefault();const body={};["highlight_links","highlight_caps","notifications"].forEach(function(key){body[key]=form.elements[key].checked;});try{await post("/api/mod-center/preferences",body);await loadWorkspaceData();message(host,"Preferências salvas.");}catch(error){message(host,error.message);}});
    host.appendChild(form);
+   const channels=data&&data.channels||[];
+   if(channels.length){
+    const tools=card(),heading=document.createElement("h3"),note=document.createElement("p"),channel=document.createElement("select"),target=document.createElement("input"),duration=document.createElement("input"),reason=document.createElement("input"),actions=document.createElement("div");
+    heading.textContent="Ações de moderação";note.className="small";note.textContent="Informe o ID do usuário na plataforma. Ações dependem das permissões da conta autorizada.";
+    channels.forEach(function(item){const option=document.createElement("option");option.value=item.id;option.textContent=(item.platform==="twitch"?"Twitch · ":"YouTube · ")+(item.custom_name||item.display_name);channel.appendChild(option);});
+    target.placeholder="ID do usuário na Twitch ou canal ID do YouTube";target.autocomplete="off";target.maxLength=128;target.required=true;target.style.width="100%";
+    duration.type="number";duration.min="1";duration.max="1209600";duration.value="600";duration.placeholder="Duração em segundos";duration.style.width="100%";
+    reason.placeholder="Motivo (opcional)";reason.maxLength=500;reason.style.width="100%";actions.style.display="flex";actions.style.flexWrap="wrap";actions.style.gap="8px";
+    function runAction(action){return async function(){if(!target.value.trim())return message(tools,"Informe o ID do usuário.");if(!confirm("Confirmar ação "+action+" neste canal?"))return;try{await post("/api/mod-center/moderation/action",{channelId:channel.value,targetUserId:target.value.trim(),action,duration:Number(duration.value)||600,reason:reason.value});message(tools,"Ação de moderação enviada.");await loadWorkspaceData();}catch(error){message(tools,error.message);}};}
+    actions.append(button("Timeout",runAction("timeout")),button("Banir",runAction("ban")),button("Desbanir",runAction("unban")));
+    actions.append(button("Limpar chat Twitch",async function(){if(!confirm("Limpar todas as mensagens visíveis deste chat Twitch?"))return;try{await post("/api/mod-center/moderation/clear",{channelId:channel.value});message(tools,"Comando de limpeza enviado.");}catch(error){message(tools,error.message);}}));
+    tools.append(heading,note,channel,target,duration,reason,actions);host.appendChild(tools);
+   }
   }
   function renderSettings(){
    const host=panel("settings");if(!host)return;host.replaceChildren();const form=card(),label=document.createElement("label"),input=document.createElement("input"),save=document.createElement("button");
