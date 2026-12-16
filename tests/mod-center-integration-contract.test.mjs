@@ -70,6 +70,8 @@ test("Unified chat and the Deck + Chat read-only surface remain inside Studio", 
   assert.match(app, /savedRaw=savedDeckChatConnection\?\(savedDeckChatConnection\.public_value\?\?savedDeckChatConnection\.publicValue\?\?"\[\]"\):null/);
   assert.match(app, /if\(!channels\.length\)\{modCenterWorkspace\.setDeckChannels\(\[\]\)/);
   assert.match(await read("public/studio-mod-center.js"), /deckSelected=\[\]/);
+  assert.match(management, /else\{selected=channels\.map\(function\(channel\)\{return String\(channel\.id\);\}\);\}/);
+  assert.doesNotMatch(management, /localStorage\.getItem\("bobLostDeckChatChannelIds"\)/);
   assert.match(app, /saveDeckChatChannels/);
   assert.match(center, /mountChat\(chatPane, options=\{\}\)/);
   assert.match(center, /dataset\.readOnly/);
