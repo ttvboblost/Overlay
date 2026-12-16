@@ -1,6 +1,6 @@
 (() => {
   if (!("serviceWorker" in navigator) || location.protocol !== "https:" || /^\/(output|audio)\//.test(location.pathname)) return;
-  const BUILD_VERSION = "20261216-27";
+  const BUILD_VERSION = "20261216-28";
   let registration = null;
   let oauthInProgress = false;
   let updateRequested = false;
