@@ -84,6 +84,7 @@
     }
   });
   window.addEventListener("bls-platform-oauth-start", () => { oauthInProgress = true; });
+  window.addEventListener("bls-platform-oauth-cancel", () => { oauthInProgress = false; });
   window.addEventListener("focus", () => {
     if (oauthInProgress) {
       window.setTimeout(() => { oauthInProgress = false; }, 1500);
