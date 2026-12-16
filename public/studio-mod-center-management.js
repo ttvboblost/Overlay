@@ -175,6 +175,15 @@
   function renderWorkspace(){renderEvents();renderModeration();renderSettings();renderConnections();renderAbout();}
   async function loadWorkspaceData(){try{data=await api("/api/mod-center/workspace");credentials=null;if(data.isAdmin){try{credentials=await api("/api/mod-center/credentials");}catch(error){credentials={error:error.message};}}renderWorkspace();return data;}catch(error){data=null;credentials=null;Object.keys(titles).forEach(function(id){const host=panel(id);if(host){host.replaceChildren();message(host,error.message);}});return null;}}
   async function loadManagement(){const results=await Promise.allSettled([reloadChannels(),loadWorkspaceData()]);return results.every(function(result){return result.status==="fulfilled";})&&Boolean(data);}
+  let oauthRefreshRunning=false;
+  async function refreshAfterPlatformReturn(){
+    if(oauthRefreshRunning||document.visibilityState==="hidden")return;
+    oauthRefreshRunning=true;
+    try{await loadWorkspaceData();if(workspace.load)await workspace.load();}catch(error){console.warn("MOD CENTER refresh after OAuth:",error);}
+    finally{oauthRefreshRunning=false;}
+  }
+  window.addEventListener("focus",refreshAfterPlatformReturn);
+  document.addEventListener("visibilitychange",function(){if(document.visibilityState==="visible")refreshAfterPlatformReturn();});
   window.addEventListener("message",async function(event){const result=event.data;if(event.origin!==window.location.origin||!result||result.type!=="bob-lost-platform-oauth"||!["twitch","youtube"].includes(result.platform))return;const host=panel("connections");if(result.result==="connected"){try{if(workspace.load)await workspace.load();else await loadManagement();message(host,(result.platform==="twitch"?"Twitch":"YouTube")+" conectada com sucesso ao Bob Lost Studio.");}catch(error){message(host,"Autorização concluída, mas não foi possível atualizar a tela: "+error.message);}}else if(result.result==="error"||result.result==="cancelled"){message(host,result.reason||"A autorização não foi concluída.");}});
   const topRefresh=shell.querySelector("#modCenterRefreshTop");if(topRefresh)topRefresh.addEventListener("click",function(){void loadWorkspaceData();});
   const baseMount=workspace.mountChat;
