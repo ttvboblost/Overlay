@@ -1,7 +1,7 @@
 (() => {
   if (!("serviceWorker" in navigator) || location.protocol !== "https:" || /^\/(output|audio)\//.test(location.pathname)) return;
 
-  const BUILD_VERSION = "20261216-24";
+  const BUILD_VERSION = "20261216-25";
   let registration = null;
   let waitingWorker = null;
   let reloadingForUpdate = false;
@@ -78,7 +78,7 @@
   });
 
   navigator.serviceWorker.addEventListener("controllerchange", () => {
-    if (!userRequestedUpdate || reloadingForUpdate) return;
+    if (reloadingForUpdate) return;
     reloadingForUpdate = true;
     try { sessionStorage.setItem("bls_pwa_updated", BUILD_VERSION); } catch (_) {}
     window.location.reload();
