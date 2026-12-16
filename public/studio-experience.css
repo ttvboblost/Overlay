@@ -692,11 +692,6 @@ body.deck-chat-fullscreen.studio-menu-open #studio>.studio-menu-backdrop{display
 #studioMixerPane>.audio-control .audio-meter{height:9px!important;margin-top:2px!important;flex:0 0 auto!important}
 #studioMixerPane>.audio-control #micStatus{font-size:9px!important;line-height:1.35!important;margin:0!important}
 #studioMixerPane>.audio-control .audio-device:has(#micGain) p.small{display:none!important}
-@media screen and (orientation:landscape){
- body.deck-chat-fullscreen #chatDeckView{
-  grid-template-columns:minmax(125px,.76fr) minmax(230px,1.48fr) minmax(115px,.58fr) minmax(220px,1.18fr)!important;
- }
-}
 @media screen and (orientation:portrait){
  body.deck-chat-fullscreen #chatDeckView{
   grid-template-rows:28px minmax(145px,22vh) minmax(0,1fr) minmax(58px,9vh)!important;
