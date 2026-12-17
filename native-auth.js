@@ -1,8 +1,8 @@
 "use strict";
 const crypto = require("node:crypto");
 
-// A short-lived handoff for a single Render instance. Restarts fail closed.
-module.exports = function installNativeAuth(app, {cookieValue, readStudioSession, sessionCookie}) {
+// Keep the single-use start and exchange codes local. Seal the longer consent phase.
+module.exports = function installNativeAuth(app, {cookieValue, readStudioSession, sessionCookie, secret=process.env.SESSION_SECRET}) {
   const origin = "https://bob-lost-studio.onrender.com";
   const ttl = 15 * 60 * 1000;
   const pending = new Map();
@@ -12,13 +12,37 @@ module.exports = function installNativeAuth(app, {cookieValue, readStudioSession
   const options = {secure:true,httpOnly:true,sameSite:"lax",path:"/"};
   const proof = "__Host-bls-proof";
   const browser = "__Host-bls-browser";
+  const keyMaterial = secret?.length >= 32
+    ? crypto.createHmac("sha256",secret).update("studio-native-browser-v1:"+origin).digest()
+    : crypto.randomBytes(32);
+  const consumed = new Map();
+  function seal(flow) {
+    const iv=crypto.randomBytes(12);
+    const cipher=crypto.createCipheriv("aes-256-gcm",keyMaterial,iv);
+    const data=Buffer.concat([cipher.update(JSON.stringify(flow)),cipher.final()]);
+    return Buffer.concat([iv,cipher.getAuthTag(),data]).toString("base64url");
+  }
+  function opened(req) {
+    const value=cookieValue(req,browser);
+    if (!value || value.length>2048 || get(consumed,value)) return null;
+    const current=get(pending,value);
+    if (current?.opened) return current;
+    try {
+      const bytes=Buffer.from(value,"base64url");
+      if (bytes.toString("base64url")!==value) return null;
+      const decipher=crypto.createDecipheriv("aes-256-gcm",keyMaterial,bytes.subarray(0,12));
+      decipher.setAuthTag(bytes.subarray(12,28));
+      const flow=JSON.parse(Buffer.concat([decipher.update(bytes.subarray(28)),decipher.final()]).toString());
+      return flow.opened && flow.expires>Date.now() ? flow : null;
+    } catch { return null; }
+  }
   function get(map,key) {
     const item = map.get(key);
     if (item && item.expires > Date.now()) return item;
     map.delete(key);
   }
   setInterval(() => {
-    for (const map of [pending,codes]) for (const key of map.keys()) get(map,key);
+    for (const map of [pending,codes,consumed]) for (const key of map.keys()) get(map,key);
   },30000).unref();
   function guard(req,res,next) {
     res.set("Cache-Control","no-store").set("Referrer-Policy","no-referrer");
@@ -42,19 +66,25 @@ module.exports = function installNativeAuth(app, {cookieValue, readStudioSession
     const flow = get(pending,id);
     if (!flow || flow.opened) return res.sendStatus(410);
     pending.delete(id);
-    const binding = random();
+    const binding = seal({...flow,opened:true});
     pending.set(binding,{...flow,opened:true});
     res.cookie(browser,binding,{...options,maxAge:ttl});
     if (flow.platform === "google") return res.redirect("/auth/google?next=/auth/native/google");
     return res.redirect("/auth/native/continue");
   });
   app.get("/auth/native/continue",guard,(req,res)=>{
-    const flow = get(pending,cookieValue(req,browser));
+    const flow = opened(req);
     if (!flow?.opened || flow.platform === "google") return res.sendStatus(410);
     const user = readStudioSession(req);
     if (!user || user.sub !== flow.owner) {
       if (flow.retried) return res.status(403).send("Entre com a mesma conta Google usada no aplicativo.");
+      const previous=cookieValue(req,browser);
+      pending.delete(previous);
+      consumed.set(previous,{expires:flow.expires});
       flow.retried = true;
+      const nextBinding=seal(flow);
+      pending.set(nextBinding,flow);
+      res.cookie(browser,nextBinding,{...options,maxAge:flow.expires-Date.now()});
       return res.redirect("/auth/google?next=/auth/native/continue");
     }
     return res.redirect(flow.platform === "clips" ? "/auth/clips" : "/auth/platform/"+flow.platform);
@@ -63,27 +93,31 @@ module.exports = function installNativeAuth(app, {cookieValue, readStudioSession
     const code = String(req.body?.code || "");
     const item = get(codes,code);
     if (!item || digest(cookieValue(req,proof)) !== item.proof) return res.sendStatus(403);
+    if (item.platform !== "google" && readStudioSession(req)?.sub !== item.owner) return res.sendStatus(403);
     codes.delete(code);
     res.clearCookie(proof,options);
     if (item.platform === "google") {
       if (item.result !== "connected" || !item.session) return res.json({platform:"google",result:"cancelled"});
       res.cookie(sessionCookie,item.session,{...options,maxAge:7*86400000});
-    } else if (readStudioSession(req)?.sub !== item.owner) return res.sendStatus(403);
+    }
     return res.json({platform:item.platform,result:item.result});
   });
   function flowFor(req,platform) {
-    const flow = get(pending,cookieValue(req,browser));
+    const flow = opened(req);
     return flow?.opened && flow.platform === platform ? flow : null;
   }
   function finish(req,res,platform,result,session) {
     const flow = flowFor(req,platform);
     if (!flow) return false;
-    pending.delete(cookieValue(req,browser));
-    res.clearCookie(browser,options);
+
     if (platform !== "google" && readStudioSession(req)?.sub !== flow.owner) {
       res.sendStatus(403);
       return true;
     }
+    const binding=cookieValue(req,browser);
+    pending.delete(binding);
+    consumed.set(binding,{expires:flow.expires});
+    res.clearCookie(browser,options);
     const code = random();
     codes.set(code,{...flow,session,result,expires:Date.now()+60000});
     const link = "com.boblost.studio://oauth/callback#"+code;

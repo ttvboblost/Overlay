@@ -2,6 +2,15 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
+<script>
+(() => {
+  const page=new URL(location.href);
+  if (page.searchParams.get("__bls_ready")==="1") {
+    page.searchParams.delete("__bls_ready");
+    history.replaceState(history.state,"",page.href);
+  }
+})();
+</script>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#111612">
 <link rel="manifest" href="/manifest.webmanifest">

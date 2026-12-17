@@ -6,4 +6,54 @@ main{width:min(100%,390px);text-align:center}.mark{font-size:clamp(25px,7vw,34px
 h1{margin:0;font-size:18px;font-weight:750}p{margin:10px 0 0;color:#b5c4d8;font-size:13px;line-height:1.65}.track{height:4px;margin:26px auto 0;max-width:260px;overflow:hidden;border-radius:99px;background:#25354c}.track:after{content:"";display:block;width:38%;height:100%;border-radius:99px;background:linear-gradient(90deg,#438cff,#55d9ef);animation:load 1.7s ease-in-out infinite}small{display:block;margin-top:22px;color:#7389a5;font-size:10px;font-weight:700;letter-spacing:.14em}
 @keyframes spin{to{transform:rotate(360deg)}}@keyframes load{0%{transform:translateX(-110%)}100%{transform:translateX(370%)}}@media(prefers-reduced-motion:reduce){.spinner,.track:after{animation-duration:4s}}
 </style></head><body><main role="status" aria-live="polite"><div class="mark">BOB LOST <span>STUDIO</span></div><div class="kicker">CENTRAL DE PRODUÇÃO</div><div class="visual" aria-hidden="true"><div class="spinner"></div><div class="core"></div></div><h1>Preparando seu Studio</h1><p id="message">Aguardando o servidor ficar pronto. Isso pode levar alguns instantes.</p><div class="track" id="track" aria-hidden="true"></div><a id="retry" href="#" style="display:none;margin:22px auto 0;padding:12px 18px;width:max-content;border:1px solid #55d9ef;border-radius:10px;color:#eafaff;text-decoration:none;font-size:13px;font-weight:700">Tentar novamente</a><a id="login" href="#" style="display:none;margin:10px auto 0;color:#9edff0;font-size:12px;text-decoration:underline">Ir para o login</a><small>INICIALIZANDO AMBIENTE • RENDER</small></main>
-<script>(async()=>{const params=new URLSearchParams(location.search),requested=params.get("returnTo")||"/",parsed=new URL(requested,location.origin),safeTarget=parsed.origin===location.origin&&parsed.pathname!=="/startup.html"?parsed.pathname+parsed.search+parsed.hash:"/",message=document.getElementById("message"),retry=document.getElementById("retry"),login=document.getElementById("login"),track=document.getElementById("track");let attempts=0,busy=false;const showError=(detail)=>{message.textContent=detail||"O servidor não conseguiu validar sua sessão. Entre novamente para continuar.";track.style.display="none";retry.style.display="block";login.style.display="block";login.href="/login?next="+encodeURIComponent(safeTarget);};const run=async()=>{if(busy)return;busy=true;retry.style.display="none";login.style.display="none";track.style.display="block";while(attempts<5){attempts++;try{const response=await fetch(safeTarget,{cache:"no-store",credentials:"same-origin",redirect:"follow"});const finalUrl=new URL(response.url);if(response.redirected&&finalUrl.origin===location.origin){message.textContent="Redirecionamento recebido. Abrindo…";location.replace(finalUrl.href);return;}if(response.ok){message.textContent="Servidor pronto. Abrindo seu ambiente…";location.replace(safeTarget);return;}if(response.status===503){const body=await response.text().catch(()=>"");showError(body.includes("validar sua sessão")?"O servidor não conseguiu validar sua sessão. Tente entrar novamente.":"O servidor está temporariamente indisponível. Tente novamente em instantes.");busy=false;return;}if(response.status===401||response.status===403){showError("Sua sessão precisa ser renovada. Entre novamente para acessar o Studio.");busy=false;return;}}catch(_){}message.textContent="Acordando o servidor e preparando sua conexão…";await new Promise(resolve=>setTimeout(resolve,1800));}showError("Não foi possível abrir o Studio após várias tentativas. Tente novamente ou entre com Google.");busy=false;};retry.addEventListener("click",event=>{event.preventDefault();attempts=0;run();});run();})();</script></body></html>
+<script>
+(() => {
+  const current=new URL(location.href);
+  let target=new URL("/",current);
+  try {
+    const candidate=current.pathname==="/startup.html"
+      ? new URL(current.searchParams.get("returnTo")||"/",current) : current;
+    if(candidate.origin===current.origin && (candidate.pathname==="/" || /^\/studio\/[a-zA-Z0-9_-]{4,80}$/.test(candidate.pathname))) target=candidate;
+  } catch {}
+  target.searchParams.delete("__bls_ready");
+  const message=document.getElementById("message"),retry=document.getElementById("retry");
+  const login=document.getElementById("login"),track=document.getElementById("track");
+  let busy=false;
+  function showError(detail) {
+    busy=false;
+    message.textContent=detail;
+    track.style.display="none";
+    retry.style.display=login.style.display="block";
+    login.href="/login?next="+encodeURIComponent(target.pathname+target.search);
+  }
+  async function run() {
+    if(busy)return;
+    busy=true;
+    retry.style.display=login.style.display="none";
+    track.style.display="block";
+    for(let attempt=0;attempt<5;attempt++){
+      message.textContent="Conectando ao Studio… Tentativa "+(attempt+1)+" de 5.";
+      const controller=new AbortController();
+      const timer=setTimeout(()=>controller.abort(),15000);
+      try {
+        const response=await fetch(target.href,{cache:"no-store",credentials:"same-origin",redirect:"follow",signal:controller.signal});
+        const finalUrl=new URL(response.url);
+        if(finalUrl.origin!==location.origin)return showError("Não foi possível confirmar o endereço do Studio.");
+        if(response.status===401||response.status===403)return showError("Sua sessão precisa ser renovada. Entre novamente.");
+        if(response.ok){
+          message.textContent="Abrindo seu Studio…";
+          if(response.redirected && finalUrl.pathname!==target.pathname)return location.replace(finalUrl.href);
+          const ready=new URL(target.href);
+          ready.searchParams.set("__bls_ready","1");
+          return location.replace(ready.href);
+        }
+      }catch{}finally{clearTimeout(timer);}
+      if(attempt<4)await new Promise(resolve=>setTimeout(resolve,1800));
+    }
+    showError("Não foi possível abrir o Studio. Verifique a conexão e tente novamente.");
+  }
+  retry.addEventListener("click",event=>{event.preventDefault();run();});
+  window.addEventListener("online",run);
+  run();
+})();
+</script></body></html>

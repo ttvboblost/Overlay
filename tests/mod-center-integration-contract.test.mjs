@@ -11,7 +11,7 @@ test("Twitch and YouTube OAuth are native to the deployed Studio server", async 
   const management = await read("public/studio-mod-center-management.js");
   assert.match(server, /app\.get\("\/auth\/platform\/:platform"/);
   assert.match(server, /app\.get\("\/auth\/platform\/:platform\/callback"/);
-  assert.match(server, /readPlatformState\(req\.query\.state,platform,user\)/);
+  assert.match(server, /readPlatformState\(req\.query\.state,platform,user,nativeStateBinding\(req,platform\)\)/);
   assert.match(server, /saveNativePlatformConnection/);
   assert.match(server, /new BroadcastChannel\("bob-lost-studio-platform-oauth"\)/);
   assert.match(server, /Sessão do Studio não encontrada/);
