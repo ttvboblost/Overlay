@@ -115,7 +115,7 @@ function packageLabel(group){
       const results=await Promise.all(selected.map(async channel=>{
         const card=document.createElement("div");card.style.cssText="min-width:0;display:flex;flex-direction:column;gap:5px";
         const label=document.createElement("strong");label.className="small";label.textContent=(channel.platform==="twitch"?"TWITCH • ":"YOUTUBE • ")+(channel.custom_name||channel.display_name||channel.login);card.appendChild(label);
-        const stage=document.createElement("div");stage.style.cssText="width:100%;aspect-ratio:16/9;background:#050b0d;border-radius:10px;overflow:hidden;display:grid;place-items:center;color:#91a2aa;font-size:12px";stage.textContent="Verificando transmissão…";card.appendChild(stage);player.appendChild(card);
+        const stage=document.createElement("div");stage.style.cssText="position:relative;width:100%;aspect-ratio:16/9;background:#050b0d;border-radius:10px;overflow:hidden;display:grid;place-items:center;color:#91a2aa;font-size:12px;isolation:isolate";stage.textContent="Verificando transmissão…";card.appendChild(stage);player.appendChild(card);
         try{
           const data=await api("/api/mod-center/live?"+new URLSearchParams({channelId:channel.id}));
           if(!state.selectedPreviewIds.includes(channel.id))return null;
@@ -124,7 +124,7 @@ function packageLabel(group){
             if(channel.platform==="youtube"&&data.videoId)src="https://www.youtube.com/embed/"+encodeURIComponent(data.videoId)+"?autoplay=0";
             if(channel.platform==="twitch"){const url=new URL("https://player.twitch.tv/");url.search=new URLSearchParams({channel:channel.login||channel.display_name,parent:location.hostname,autoplay:"false"}).toString();src=url.toString();}
             stage.replaceChildren();
-            if(src){const frame=document.createElement("iframe");frame.src=src;frame.title="Prévia da transmissão "+channel.display_name;frame.allow="autoplay; fullscreen; picture-in-picture";frame.allowFullscreen=true;frame.referrerPolicy=channel.platform==="youtube"?"strict-origin-when-cross-origin":"no-referrer";frame.style.cssText="width:100%;height:100%;border:0";stage.appendChild(frame);}
+            if(src){const frame=document.createElement("iframe");frame.src=src;frame.title="Prévia da transmissão "+channel.display_name;frame.allow="autoplay; fullscreen; picture-in-picture";frame.allowFullscreen=true;frame.referrerPolicy=channel.platform==="youtube"?"strict-origin-when-cross-origin":"no-referrer";frame.style.cssText="position:absolute;inset:0;display:block;width:100%;height:100%;min-width:100%;min-height:100%;max-width:none;max-height:none;border:0;margin:0;padding:0";stage.appendChild(frame);}
             else stage.textContent="Transmissão ao vivo detectada.";
             label.textContent+=" • AO VIVO";
             return "live";
@@ -132,7 +132,7 @@ function packageLabel(group){
           stage.textContent=data.status==="offline"?"Canal offline.":"Não foi possível confirmar a transmissão.";
           return data.status||"unknown";
         }catch(error){
-          if(channel.platform==="youtube"&&channel.provider_id){const frame=document.createElement("iframe");frame.src="https://www.youtube.com/embed/live_stream?channel="+encodeURIComponent(channel.provider_id);frame.title="Prévia ao vivo do YouTube";frame.allow="autoplay; encrypted-media; picture-in-picture; fullscreen";frame.allowFullscreen=true;frame.referrerPolicy="strict-origin-when-cross-origin";frame.style.cssText="width:100%;height:100%;border:0";stage.replaceChildren(frame);return "fallback";}
+          if(channel.platform==="youtube"&&channel.provider_id){const frame=document.createElement("iframe");frame.src="https://www.youtube.com/embed/live_stream?channel="+encodeURIComponent(channel.provider_id);frame.title="Prévia ao vivo do YouTube";frame.allow="autoplay; encrypted-media; picture-in-picture; fullscreen";frame.allowFullscreen=true;frame.referrerPolicy="strict-origin-when-cross-origin";frame.style.cssText="position:absolute;inset:0;display:block;width:100%;height:100%;min-width:100%;min-height:100%;max-width:none;max-height:none;border:0;margin:0;padding:0";stage.replaceChildren(frame);return "fallback";}
           stage.textContent=error.message;return "error";
         }
       }));
@@ -312,8 +312,8 @@ function packageLabel(group){
       for(const channel of own){
         const card=document.createElement("div");card.style.cssText="display:flex;flex-direction:column;gap:5px;margin-top:8px";
         const title=document.createElement("strong");title.className="small";title.textContent=(channel.platform==="twitch"?"TWITCH • ":"YOUTUBE • ")+(channel.display_name||channel.login);card.appendChild(title);
-        const stage=document.createElement("div");stage.style.cssText="width:100%;aspect-ratio:16/9;background:#050b0d;border-radius:10px;overflow:hidden;display:grid;place-items:center;color:#91a2aa;font-size:12px";stage.textContent="Verificando seu canal…";card.appendChild(stage);host.appendChild(card);
-        try{const data=await api("/api/mod-center/live?"+new URLSearchParams({channelId:channel.id}));if(data.status==="live"){let src="";if(channel.platform==="youtube"&&data.videoId)src="https://www.youtube.com/embed/"+encodeURIComponent(data.videoId)+"?autoplay=0";if(channel.platform==="twitch"){const url=new URL("https://player.twitch.tv/");url.search=new URLSearchParams({channel:channel.login||channel.display_name,parent:location.hostname,autoplay:"false"}).toString();src=url.toString();}if(src){const frame=document.createElement("iframe");frame.src=src;frame.title="Sua transmissão "+channel.display_name;frame.allow="autoplay; fullscreen; picture-in-picture";frame.allowFullscreen=true;frame.style.cssText="width:100%;height:100%;border:0";stage.replaceChildren(frame);}else stage.textContent="Seu canal está ao vivo.";}else stage.textContent="Seu canal está offline.";}catch(error){stage.textContent="Prévia indisponível: "+error.message;}
+        const stage=document.createElement("div");stage.style.cssText="position:relative;width:100%;aspect-ratio:16/9;background:#050b0d;border-radius:10px;overflow:hidden;display:grid;place-items:center;color:#91a2aa;font-size:12px;isolation:isolate";stage.textContent="Verificando seu canal…";card.appendChild(stage);host.appendChild(card);
+        try{const data=await api("/api/mod-center/live?"+new URLSearchParams({channelId:channel.id}));if(data.status==="live"){let src="";if(channel.platform==="youtube"&&data.videoId)src="https://www.youtube.com/embed/"+encodeURIComponent(data.videoId)+"?autoplay=0";if(channel.platform==="twitch"){const url=new URL("https://player.twitch.tv/");url.search=new URLSearchParams({channel:channel.login||channel.display_name,parent:location.hostname,autoplay:"false"}).toString();src=url.toString();}if(src){const frame=document.createElement("iframe");frame.src=src;frame.title="Sua transmissão "+channel.display_name;frame.allow="autoplay; fullscreen; picture-in-picture";frame.allowFullscreen=true;frame.style.cssText="position:absolute;inset:0;display:block;width:100%;height:100%;min-width:100%;min-height:100%;max-width:none;max-height:none;border:0;margin:0;padding:0";stage.replaceChildren(frame);}else stage.textContent="Seu canal está ao vivo.";}else stage.textContent="Seu canal está offline.";}catch(error){stage.textContent="Prévia indisponível: "+error.message;}
       }
     }
     async function loadChannels() {
