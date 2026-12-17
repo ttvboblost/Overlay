@@ -606,6 +606,11 @@ async function callSyncFunction(payload,sessionToken){
  const body=sessionToken?{...payload,sessionToken}:payload;
  const response=await fetch(SUPABASE_SYNC_URL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});
  const raw=await response.text();let data={};try{data=raw?JSON.parse(raw):{};}catch{}
+ if(payload.action==="validate-session"){
+  if((response.status===401&&data?.error==="session_invalid")||
+     (response.status===403&&data?.error==="account_not_authorized"))return {valid:false};
+  if(response.ok&&typeof data?.valid!=="boolean")throw new Error("Invalid session validation response");
+ }
  if(!response.ok)throw new Error("Supabase "+payload.action+" failed: HTTP "+response.status+" "+raw.slice(0,300));
  return data;
 }
