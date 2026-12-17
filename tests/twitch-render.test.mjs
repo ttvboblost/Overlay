@@ -24,3 +24,27 @@ test("malformed tags cannot provide image paths or discard chat text",()=>{
  }
  assert.equal(nativeTwitchMessage({id:"1",emotes:"25:0-4"},{platform:"youtube"}).emotes,undefined);
 });
+test("delayed open and ping from a replaced Twitch socket cannot send",()=>{
+ class Socket {
+  static OPEN=1;
+  readyState=1;
+  sent=[];
+  send(line){this.sent.push(line);}
+ }
+ const state={};
+ const connect=vm.runInNewContext(between(client,"function connectTwitch(","async function pollYouTube(")+"\nconnectTwitch",
+  {state,WebSocket:Socket,setChatStatus(){},setInterval(){},flushTwitchQueue(){}});
+ connect([{login:"test"}]);
+ const stale=state.socket;
+ stale.readyState=2;
+ stale.onopen();
+ stale.onmessage({data:"PING :test"});
+ assert.deepEqual(stale.sent,[]);
+ connect([{login:"test"}]);
+ stale.readyState=1;
+ stale.onopen();
+ assert.deepEqual(stale.sent,[]);
+ state.socket.onopen();
+ state.socket.onmessage({data:"PING :test"});
+ assert.equal(state.socket.sent.at(-1),"PONG :test");
+});
