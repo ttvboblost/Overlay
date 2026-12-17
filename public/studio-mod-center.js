@@ -128,10 +128,10 @@ function packageLabel(group){
 
     function previewSource(channel, data) {
       if (channel.platform === "youtube" && data.videoId)
-        return "https://www.youtube.com/embed/" + encodeURIComponent(data.videoId) + "?autoplay=0";
+        return "https://www.youtube.com/embed/" + encodeURIComponent(data.videoId) + "?autoplay=0&mute=1";
       if (channel.platform === "twitch" && (data.login || channel.login))
         return "https://player.twitch.tv/?" + new URLSearchParams({
-          channel:data.login || channel.login, parent:location.hostname, autoplay:"false"
+          channel:data.login || channel.login, parent:location.hostname, autoplay:"false", muted:"true"
         });
       throw new Error("Canal ao vivo sem identificador para reprodução.");
     }
