@@ -69,7 +69,7 @@ test("Unified chat and the Deck + Chat read-only surface remain inside Studio", 
   const html = await read("public/index.html");
   assert.match(app, /modCenterWorkspace\.mountChat\(mainChatPane,\{readOnly:true(?:,scope:"deck")?\}\)/);
   assert.match(management, /const channels=workspace\.getDeckChannels\(\)/);
-  assert.match(management, /workspace\.saveDeck\(/);
+  assert.match(management, /workspace\.syncDeck\(/);
   assert.match(app, /modCenterWorkspace\.setLegacyDeckSelection\(legacy\?\.public_value\)/);
   assert.match(center, /api\("\/api\/mod-center\/channels\/owned"\)/);
   assert.match(center, /const ids=ownedChannels\(\)\.map\(c=>String\(c\.id\)\)/);

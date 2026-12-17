@@ -4,17 +4,17 @@ import {readFileSync} from "node:fs";
 import vm from "node:vm";
 const source=readFileSync(new URL("../public/studio-mod-center.js",import.meta.url),"utf8");
 const section=(from,to)=>source.slice(source.indexOf(from),source.indexOf(to,source.indexOf(from)));
-function deck(){
+function deck(api){
   const state={deckChannels:[{id:"t",platform:"twitch"},{id:"y",platform:"youtube"}]};
   const data=new Map();
-  const context={state,location:{pathname:"/studio/test"},renderMessages(){},
+  const context={state,api,location:{pathname:"/studio/test"},renderMessages(){},
     localStorage:{getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)},
     updatePreview:(_,channels)=>channels.map(c=>c.id).join(",")};
-  const api=vm.runInNewContext(section("function deckKey()","function setLiveStatus")+
+  const methods=vm.runInNewContext(section("function deckKey(","function setLiveStatus")+
     section("function renderDeckPreview()","\n    }")+"\n}"+
-    "\n({deckKey,saveDeck,restoreDeck,renderDeckPreview,setLegacyDeckSelection})",context);
-  api.restoreDeck();
-  return {...api,state};
+    "\n({deckKey,saveDeck,syncDeck,restoreDeck,renderDeckPreview,setLegacyDeckSelection})",context);
+  methods.restoreDeck();
+  return {...methods,state};
 }
 test("Deck filters unowned channels and restores independent preview and chat",()=>{
   const m=deck();
@@ -48,4 +48,34 @@ test("existing saved selections stay limited to owned channels and new preferenc
   m.saveDeck({chat:["t"]},m.deckKey());
   m.restoreDeck();
   assert.deepEqual([...m.state.deckChannelIds],["t"]);
+});
+test("account save transfers to another device without overwriting independent chat during quick switches",async()=>{
+  let remote;
+  const a=deck(async (path,options)=>{
+    assert.equal(path,"/api/mod-center/deck");
+    const value=JSON.parse(options.body);
+    assert.equal(value.scope,"account");
+    remote={options:value.options,revision:"new"};
+    return {saved:true,deck:remote};
+  });
+  a.state.deckScope="account";
+  await a.syncDeck({preview:"y",chat:["t"],emotes:false},a.deckKey());
+  const b=deck();
+  b.state.deckScope="account";
+  b.restoreDeck(remote);
+  assert.equal(b.renderDeckPreview(),"y");
+  assert.equal(b.state.deckOptions.emotes,false);
+  b.saveDeck({...b.state.deckOptions,preview:"t"},b.deckKey());
+  b.restoreDeck(remote);
+  assert.equal(b.renderDeckPreview(),"t");
+  assert.deepEqual([...b.state.deckChannelIds],["t"]);
+  b.restoreDeck({...remote,revision:"newer"});
+  assert.equal(b.renderDeckPreview(),"y");
+});
+test("failed save leaves current chat and selection intact",async()=>{
+  const a=deck(async()=>{throw new Error("offline");});
+  a.state.deckScope="account";
+  await assert.rejects(a.syncDeck({preview:"y",chat:[]},a.deckKey()),/offline/);
+  assert.equal(a.renderDeckPreview(),"t");
+  assert.equal(a.state.deckChannelIds.length,2);
 });

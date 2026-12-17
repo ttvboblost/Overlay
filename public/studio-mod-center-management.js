@@ -183,7 +183,7 @@
    const box=card(),heading=document.createElement("h3"),note=document.createElement("p");
    heading.textContent="Deck + Chat do Studio";
    note.className="small";
-   note.textContent="Escolha a prévia e os canais do chat somente leitura. As escolhas ficam neste dispositivo para esta sala e estas contas.";
+   note.textContent="Escolha a prévia e os canais do chat somente leitura. Salve para aplicar nos outros aparelhos ao abrir ou atualizar o Studio. A troca rápida no Deck vale só neste dispositivo.";
    box.id="deckPreferences";
    box.append(heading,note);
    host.appendChild(box);
@@ -212,16 +212,18 @@
    const inputs=channels.map((channel,index)=>toggle(names[index],prefs.chat.includes(String(channel.id))));
    box.appendChild(document.createElement("hr"));
    const badges=toggle("Mostrar emblemas",prefs.badges);
+   const emotes=toggle("Mostrar emotes da Twitch",prefs.emotes);
    const time=toggle("Mostrar horário",prefs.time);
    const scroll=toggle("Rolagem automática",prefs.scroll);
    const status=document.createElement("p");
    status.setAttribute("role","status");
-   const save=button("Salvar Deck + Chat",()=>{
+   const save=button("Salvar Deck + Chat",async()=>{
+    save.disabled=true;status.textContent="Salvando na conta…";
     const chat=channels.filter((_,index)=>inputs[index].checked).map(c=>String(c.id));
     try{
-     workspace.saveDeck({preview:preview.value,chat,badges:badges.checked,time:time.checked,scroll:scroll.checked},scope);
-     status.textContent=chat.length?"Escolhas salvas neste dispositivo.":"Prévia salva. O chat ficará vazio até você selecionar um canal.";
-    }catch(error){status.textContent="Não foi possível salvar. "+error.message;}
+     await workspace.syncDeck({preview:preview.value,chat,emotes:emotes.checked,badges:badges.checked,time:time.checked,scroll:scroll.checked},scope);
+     status.textContent=chat.length?"Escolhas salvas na sua conta.":"Prévia salva. O chat ficará vazio até você selecionar um canal.";
+    }catch(error){status.textContent="Não foi possível salvar. "+error.message;}finally{save.disabled=false;}
    });
    box.append(save,status);
   }
