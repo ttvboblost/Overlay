@@ -80,6 +80,7 @@ function readStudioSession(req){
   return payload;
  }catch{return null;}
 }
+const nativeAuth=require("./native-auth")(app,{cookieValue,readStudioSession,sessionCookie:GOOGLE_SESSION_COOKIE});
 app.get("/auth/google",(req,res)=>{
  res.set("Cache-Control","no-store");
  if(!process.env.GOOGLE_CLIENT_ID||!process.env.GOOGLE_CLIENT_SECRET||!process.env.SESSION_SECRET||process.env.SESSION_SECRET.length<32)return res.status(503).type("text").send("Login Google ainda não configurado no servidor.");
@@ -88,8 +89,9 @@ app.get("/auth/google",(req,res)=>{
  const codeVerifier=crypto.randomBytes(32).toString("base64url");
  const codeChallenge=crypto.createHash("sha256").update(codeVerifier).digest("base64url");
  const requestedNext=String(req.query.next||"/");
- const nextPath=requestedNext.startsWith("/")&&!requestedNext.startsWith("//")&&!requestedNext.startsWith("/login")?requestedNext:"/";
- res.cookie(googleTransactionCookieName(transactionId),JSON.stringify({state,codeVerifier,nextPath,createdAt:Date.now()}),googleTransactionCookieOptions());
+ const nativeGoogle=requestedNext==="/auth/native/google"&&nativeAuth.flowFor(req,"google");
+ const nextPath=nativeGoogle?"/":requestedNext.startsWith("/")&&!requestedNext.startsWith("//")&&!requestedNext.startsWith("/login")?requestedNext:"/";
+ res.cookie(googleTransactionCookieName(transactionId),JSON.stringify({state,codeVerifier,nextPath,nativeBinding:nativeGoogle?cookieValue(req,"__Host-bls-browser"):"",createdAt:Date.now()}),googleTransactionCookieOptions());
  const params=new URLSearchParams({client_id:process.env.GOOGLE_CLIENT_ID,redirect_uri:GOOGLE_REDIRECT_URI,response_type:"code",scope:"openid email profile",state,code_challenge:codeChallenge,code_challenge_method:"S256",prompt:"select_account"});
  return res.redirect("https://accounts.google.com/o/oauth2/v2/auth?"+params.toString());
 });
@@ -164,6 +166,7 @@ app.get("/auth/google/callback",async(req,res)=>{
   }
   const session=createStudioSession({sub:identity.sub,email:String(identity.email).toLowerCase(),name:identity.name,picture:identity.picture,sid:account.sessionToken,role:account.role,roomKey});
   res.cookie(GOOGLE_SESSION_COOKIE,session,{httpOnly:true,secure:true,sameSite:"lax",path:"/",maxAge:7*24*60*60*1000});
+  if(transaction.nativeBinding && safeEqual(transaction.nativeBinding,cookieValue(req,"__Host-bls-browser")) && nativeAuth.finish(req,res,"google","connected",session))return;
   return res.redirect(destination);
  }catch(error){
   console.error("[GOOGLE OAUTH] callback failed:",error instanceof Error?error.message:"unknown");
@@ -197,6 +200,7 @@ function makePlatformState(platform,user){const payload=Buffer.from(JSON.stringi
 function readPlatformState(value,platform,user){try{const [payload,sig,...rest]=String(value||"").split(".");if(!payload||!sig||rest.length)return false;const expected=crypto.createHmac("sha256",process.env.SESSION_SECRET).update(payload).digest("base64url");if(!safeEqual(sig,expected))return false;const state=JSON.parse(Buffer.from(payload,"base64url").toString("utf8"));return state.platform===platform&&state.email===user.email&&state.exp>Date.now()&&typeof state.nonce==="string";}catch{return false;}}
 async function saveNativePlatformConnection(user,platform,account,tokens){const data=await callSyncFunction({action:"list-connections"},user.sid),platformLabel=nativePlatformLabel(platform),row=(data.connections||[]).find(item=>item.kind===platform&&item.label===platformLabel);let previous={};if(row?.secret_ciphertext){try{previous=JSON.parse(decryptConnectionSecret(row.secret_ciphertext));}catch{}}const mergedTokens={...tokens,refresh_token:tokens.refresh_token||previous.refresh_token||"",scope:tokens.scope?.length?tokens.scope:previous.scope||[]};return callSyncFunction({action:"save-connection",id:row?.id||"",kind:platform,label:platformLabel,endpoint:"",publicValue:account.id,notes:JSON.stringify({accountId:account.id,accountName:account.name,accountLogin:account.login||"",connectedAt:new Date().toISOString()}),secretCiphertext:encryptConnectionSecret(JSON.stringify(mergedTokens))},user.sid);}
 function platformOAuthPopupResult(res,platform,result,reason=""){
+  if(nativeAuth.finish(res.req,res,platform,result))return;
   const payload=JSON.stringify({type:"bob-lost-platform-oauth",platform,result,reason:String(reason||"").slice(0,220)}).replace(/</g,"\\\\u003c");
   const safeReason=String(reason||"erro desconhecido").slice(0,220).replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
   const status=result==="connected"?"Autorização concluída. Volte ao Bob Lost Studio.":result==="cancelled"?"Autorização cancelada. Você pode voltar ao Studio.":"Não foi possível concluir a autorização: "+safeReason;
@@ -337,9 +341,10 @@ app.get("/auth/clips",(req,res)=>{
 });
 app.get("/auth/clips/callback",async(req,res)=>{
  res.set("Cache-Control","no-store");const user=readStudioSession(req),nonce=String(req.query.nonce||""),ticket=String(req.query.ticket||""),origin="https://"+String(req.get("host")||"").toLowerCase();
- res.setHeader("Set-Cookie","bls_clips_oauth=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax");
+ res.append("Set-Cookie","bls_clips_oauth=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax");
  if(!user)return res.status(401).type("text").send("Entre novamente no Bob Lost Studio e repita a autorização do CLIPS.");
  if(!/^[A-Za-z0-9_-]{20,80}$/.test(nonce)||!validClipsOAuthCookie(cookieValue(req,"bls_clips_oauth"),nonce,user,origin))return res.status(400).type("text").send("A autorização do CLIPS expirou ou não pertence a esta sessão do Studio.");
+ if(req.query.error&&nativeAuth.finish(req,res,"clips","cancelled"))return;
  if(req.query.error)return res.redirect(302,"/?clipsAuth="+(req.query.error==="denied"?"cancelled":"error"));
  if(!/^[a-f0-9]{64}$/.test(ticket))return res.redirect(302,"/?clipsAuth=error");
  try{
@@ -348,8 +353,9 @@ app.get("/auth/clips/callback",async(req,res)=>{
   const connections=await callSyncFunction({action:"list-connections"},user.sid),existing=(connections.connections||[]).find(item=>item.kind==="clips");
   await callSyncFunction({action:"save-connection",id:existing?.id||"",kind:"clips",label:"BOB LOST CLIPS",endpoint:CLIPS_SERVICE_ORIGIN+"/api/clips/streamelements",publicValue:"studio-oauth",notes:"Credencial dedicada autorizada pelo fluxo nativo do Bob Lost Studio.",secretCiphertext:encryptConnectionSecret(data.key)},user.sid);
   await recordNativeEvent(user,"studio","clips","Bob Lost Clips conectado ao Studio.");
+  if(nativeAuth.finish(req,res,"clips","connected"))return;
   return res.redirect(302,"/?clipsAuth=connected");
- }catch(error){console.error("[CLIPS OAUTH CALLBACK]",error.message);return res.redirect(302,"/?clipsAuth=error");}
+ }catch(error){console.error("[CLIPS OAUTH CALLBACK]",error.message);if(nativeAuth.finish(req,res,"clips","error"))return;return res.redirect(302,"/?clipsAuth=error");}
 });
 app.get("/api/connections",async(req,res)=>{const user=readStudioSession(req);res.set("Cache-Control","no-store");if(!user)return res.status(401).json({error:"authentication_required"});try{const data=await callSyncFunction({action:"list-connections"},user.sid);const connections=(data.connections||[]).map(item=>{let secret="",secretInvalid=false,endpoint=item.endpoint||"",legacyKey="";try{secret=decryptConnectionSecret(item.secret_ciphertext);}catch{secretInvalid=true;}if(item.kind==="clips"&&endpoint){try{const parsed=new URL(endpoint);legacyKey=parsed.searchParams.get("key")||"";parsed.searchParams.delete("key");endpoint=parsed.toString();}catch{endpoint="";}}const {secret_ciphertext,...safe}=item;const effectiveSecret=secret||legacyKey;return {...safe,endpoint,secretConfigured:Boolean(effectiveSecret)||secretInvalid,secretMasked:effectiveSecret?"••••"+effectiveSecret.slice(-4):secretInvalid?"Chave inválida":""};});return res.json({connections});}catch(error){console.error("[CONNECTIONS] list failed:",error.message);return res.status(502).json({error:"connections_unavailable"});}});
 app.post("/api/connections",async(req,res)=>{const user=readStudioSession(req);res.set("Cache-Control","no-store");if(!user)return res.status(401).json({error:"authentication_required"});const body=req.body&&typeof req.body==="object"?req.body:{};try{let endpoint=String(body.endpoint||""),legacyKey="";if(String(body.kind||"")==="clips"&&endpoint){let parsed;try{parsed=new URL(endpoint);}catch{return res.status(400).json({error:"invalid_clip_endpoint",message:"Use uma URL HTTPS válida."});}if(parsed.protocol!=="https:")return res.status(400).json({error:"invalid_clip_endpoint",message:"Use uma URL HTTPS válida."});try{safeClipEndpoint(parsed.toString());}catch{return res.status(400).json({error:"invalid_clip_endpoint",message:"O endereço da API de clips não é permitido."});}legacyKey=parsed.searchParams.get("key")||"";parsed.searchParams.delete("key");endpoint=parsed.toString();}const payload={action:"save-connection",id:String(body.id||""),kind:String(body.kind||""),label:String(body.label||""),endpoint,publicValue:String(body.publicValue||""),notes:String(body.notes||""),clearSecret:body.clearSecret===true};if(typeof body.secret==="string"&&body.secret.length)payload.secretCiphertext=encryptConnectionSecret(body.secret);else if(body.clearSecret!==true&&String(body.kind||"")==="clips"){if(legacyKey)payload.secretCiphertext=encryptConnectionSecret(legacyKey);else if(body.id){const current=await callSyncFunction({action:"list-connections"},user.sid);const existing=(current.connections||[]).find(item=>item.id===String(body.id)&&item.kind==="clips");if(existing?.endpoint&&!existing.secret_ciphertext){try{const oldUrl=new URL(existing.endpoint),oldKey=oldUrl.searchParams.get("key")||"";if(oldKey)payload.secretCiphertext=encryptConnectionSecret(oldKey);}catch{}}}}const saved=await callSyncFunction(payload,user.sid);if(user.roomKey)publicChatConfigCache.delete(user.roomKey);return res.json(saved);}catch(error){console.error("[CONNECTIONS] save failed:",error.message);return res.status(400).json({error:"connection_save_failed",message:"Não foi possível salvar essa conexão."});}});
