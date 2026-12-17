@@ -1,4 +1,4 @@
-const CACHE_NAME = "bob-lost-studio-pwa-v123";
+const CACHE_NAME = "bob-lost-studio-pwa-v124";
 const APP_SHELL = ["/manifest.webmanifest", "/icon.svg", "/scene-editor.html", "/startup.html", "/pwa-update.js"];
 const NEVER_CACHE = /^\/(?:api\/|auth\/|login(?:\/|$)|logout(?:\/|$)|ws\/)/;
 
