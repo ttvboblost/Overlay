@@ -829,3 +829,31 @@ body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control .audio-d
 #page-tutorials summary{cursor:pointer;padding:14px 8px;font-weight:700}
 #page-tutorials ol{margin:0 0 16px;padding-inline-start:28px}
 #page-tutorials li{margin-bottom:6px}
+
+/* Um player por área. O seletor do Deck ocupa a linha do título. */
+#page-modcenter .preview-picker{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:4px 0 8px}
+#page-modcenter #modCenterChannel{flex:1 1 120px;min-width:0;width:auto;max-width:100%}
+#modLiveSwitch,#studioModCenterPreviewHost .live-switch{display:flex;gap:4px;overflow-x:auto;max-width:100%;flex-shrink:0}
+#modLiveSwitch button,#studioModCenterPreviewHost .live-switch button{
+ flex:1 0 auto;min-width:0;width:auto;min-height:32px;padding:4px 7px;border-radius:7px;
+ font-size:11px;line-height:1.2;background:var(--surface-2,#192338);color:var(--text);border:1px solid var(--border)
+}
+#studioModCenterPreviewHost .live-switch button{min-height:24px;height:24px;padding:2px 4px}
+#modLiveSwitch button[aria-pressed=true],#studioModCenterPreviewHost .live-switch button[aria-pressed=true]{
+ background:#2456b4;color:white;border-color:#85aeff
+}
+#page-modcenter #modCenterPlayer{position:relative;display:block!important;min-height:120px!important;flex:1 0 120px!important}
+#page-modcenter #modCenterPlayer .single-live,
+#page-modcenter #modCenterPlayer .single-live-stage{position:absolute!important;inset:0;width:100%!important;height:100%!important;aspect-ratio:auto!important}
+#page-modcenter #modCenterPlayer .single-live>strong{position:absolute;z-index:1;left:6px;top:6px;pointer-events:none;background:#09111cd9;color:white;padding:3px 6px;border-radius:5px;max-width:90%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#page-modcenter .modcenter-live-chat-view>.panel{overflow-y:auto!important}
+#page-audio .audio-workspace{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:14px;align-items:start}
+#page-audio .audio-workspace>*{min-width:0;line-height:1.5}
+#page-audio .audio-control{margin:0;background:var(--surface-2);padding:14px;color:var(--text)}
+#page-audio #micInputs label{display:flex;gap:8px;align-items:center;min-height:38px;font-size:12px;color:inherit}
+#page-audio #micSettingsButton,#page-audio #micDeviceNote{display:none!important}
+#page-audio .audio-device{display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
+#page-audio :is(button,select){min-height:42px;font-size:12px}
+#page-audio #micGain,#page-audio #micDevice{width:100%}
+#page-audio #micStatus{white-space:normal;overflow-wrap:anywhere;font-size:12px}
+#page-audio summary{cursor:pointer;padding:10px 0;font-weight:700}

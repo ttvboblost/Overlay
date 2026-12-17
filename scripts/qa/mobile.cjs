@@ -11,8 +11,8 @@ app.get(room,(req,res)=>{
   const delay=req.get("sec-fetch-mode")==="navigate"?3000:0;
   setTimeout(()=>res.sendFile(path.resolve("public/index.html")),delay);
 });
-const owned=[{id:"tw",platform:"twitch",login:"studio_test",display_name:"Teste Twitch"},
-  {id:"yt",platform:"youtube",provider_id:"yt_test",display_name:"Teste YouTube"}];
+const owned=[{id:"tw",platform:"twitch",custom_name:"Principal",login:"studio_test",display_name:"Teste Twitch"},
+  {id:"yt",platform:"youtube",custom_name:"Principal",provider_id:"yt_test",display_name:"Teste YouTube"}];
 app.get("/api/mod-center/channels/owned",(_,res)=>res.json({channels:owned}));
 app.get("/api/mod-center/channels",(_,res)=>res.json({channels:[...owned,{id:"third",platform:"youtube",provider_id:"third",display_name:"Moderado"}]}));
 app.get("/api/mod-center/live",(_,res)=>res.json({status:"live",videoId:"test_video"}));
@@ -56,6 +56,22 @@ const server=app.listen(0,"127.0.0.1",async()=>{
     await mod.click();
     assert.ok(await submenu.isHidden());
     await mod.click();
+    await submenu.locator('[data-mod-view="live"]').click();
+    const switchLive=async (host,controls,platform)=>{
+      await page.locator(controls+' button[data-platform="'+platform+'"]').click();
+      await page.waitForFunction(({host,platform})=>{
+        const frames=document.querySelectorAll(host+" iframe");
+        return frames.length===1&&frames[0].src.includes(platform+".");
+      },{host,platform});
+    };
+    await switchLive("#modCenterPlayer","#modLiveSwitch","youtube");
+    await switchLive("#modCenterPlayer","#modLiveSwitch","twitch");
+    assert.ok(await page.locator("#modCenterPlayer").evaluate(box=>{
+      const frame=box.querySelector("iframe");
+      return box.clientWidth>0&&box.clientHeight>0&&frame.clientWidth>=box.clientWidth-2&&frame.clientHeight>=box.clientHeight-2;
+    }));
+    await hamburger.click();
+    await mod.click();
     await submenu.locator('[data-mod-view="settings"]').click();
     const preview=page.locator("#deckPreviewChannel");
     await preview.waitFor();
@@ -82,10 +98,24 @@ const server=app.listen(0,"127.0.0.1",async()=>{
       await topic.locator("summary").click();
     }
     await hamburger.click();
+    await page.locator('#studioMenuDrawer [data-page="audio"]').click();
+    for(const id of ["micExternal","micDevice","refreshMicDevices","micNoiseSuppression","micEchoCancellation","micGain","micStart","micMute","micStop","micMeter"]){
+      const control=page.locator("#page-audio #"+id);
+      assert.equal(await control.count(),1,id);
+      if(id!=="micMeter")assert.ok(await control.isVisible(),id);
+    }
+    await page.locator("#page-audio #micStart").click();
+    await page.waitForFunction(()=>!document.getElementById("micMute").disabled);
+    await page.locator("#micMute").click();
+    await hamburger.click();
     await page.locator('#studioMenuDrawer [data-page="overview"]').click();
     await page.locator("#productionOpenDeck").click();
     await page.locator("#chatDeckView").waitFor();
-    await page.locator("#micStart").click();
+    assert.equal(await page.locator("#chatDeckView #micMute").innerText(),"ATIVAR MIC");
+    await page.locator("#micMute").click();
+    await switchLive("#studioModCenterPreviewHost","#studioModCenterPreviewHost","twitch");
+    assert.equal(await deckMessages.count(),1);
+    assert.match(await deckMessages.first().textContent(),/Mensagem tw/);
     await page.waitForFunction(()=>!document.getElementById("micMute").disabled);
     for(const [width,height] of [[360,800],[800,360],[412,915],[915,412]]){
       await page.setViewportSize({width,height});
