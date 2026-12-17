@@ -380,7 +380,7 @@ function packageLabel(group){
     }
     window.addEventListener("beforeunload",stopRealtime);
     function mountPreview(host){if(!host)return null;host.replaceChildren();host.appendChild(panel);if(host===liveView)host.appendChild(chatHost);return panel;}
-    return { page, mountChat, mountPreview, mountDeckPreview(host){state.deckPreviewHost=host;void renderDeckPreview();return host;}, chatHost, load:loadChannels, stop:disconnect, setPaused, getChannels:()=>state.channels.slice(), getDeckChannels:()=>ownedChannels(), setDeckChannels(){state.deckChannelIds=ownedChannels().map(channel=>channel.id);renderMessages();} };
+    return { page, mountChat, mountPreview, mountDeckPreview(host){state.deckPreviewHost=host;void renderDeckPreview();return host;}, chatHost, load:loadChannels, stop:disconnect, setPaused, getChannels:()=>state.channels.slice(), getDeckChannels:()=>ownedChannels(), setDeckChannels(ids){const allowed=new Set(ownedChannels().map(channel=>String(channel.id)));const selected=Array.isArray(ids)?ids:ownedChannels().map(channel=>channel.id);state.deckChannelIds=Array.from(new Set(selected.map(String).filter(id=>allowed.has(id))));renderMessages();} };
   }
 
   global.BobLostStudioModCenter = { createWorkspace };
