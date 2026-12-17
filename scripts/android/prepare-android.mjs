@@ -39,8 +39,8 @@ if (fs.existsSync(stringsPath)) {
 const gradlePath = path.join(root, "android/app/build.gradle");
 if (fs.existsSync(gradlePath)) {
   let gradle = fs.readFileSync(gradlePath, "utf8");
-  gradle = gradle.replace(new RegExp("versionCode\\\\s+\\\\d+"), "versionCode 1");
-  gradle = gradle.replace(new RegExp('versionName\\\\s+"[^"]+"'), 'versionName "1.0.0"');
+  gradle = gradle.replace(/versionCode\s+\d+/, "versionCode 1");
+  gradle = gradle.replace(/versionName\s+"[^"]+"/, 'versionName "1.0.0"');
   fs.writeFileSync(gradlePath, gradle);
 }
 const iconPath = path.join(root, "public/icon.svg");
