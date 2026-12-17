@@ -110,18 +110,26 @@ app.get("/auth/google/callback",async(req,res)=>{
   let destination=nextPath.startsWith("/")&&!nextPath.startsWith("//")?nextPath:"/";
   let roomKey=destination.match(/^\/studio\/([a-zA-Z0-9_-]{4,80})(?:[/?#]|$)/)?.[1]||"";
   if(destination==="/"&&!roomKey){
-   const roomStatus=await callSyncFunction({action:"get-room-status"},account.sessionToken);
-   if(!roomStatus.hasRoom&&account.role!=="owner"){
-    const created=await callSyncFunction({action:"create-room"},account.sessionToken);
-    roomKey=created.roomKey;
-    if(process.env.STUDIO_STAGING!=="true")await callSyncFunction({action:"store-room-key",roomKey,ciphertext:encryptConnectionSecret(roomKey)},account.sessionToken);
+   if(account.role!=="owner"&&process.env.STUDIO_STAGING!=="true"){
+    // Provision the room and its encrypted recovery key together. This is safe
+    // when Google redirects/callbacks race for the same newly-created account.
+    const proposedRoomKey=crypto.randomBytes(24).toString("base64url");
+    const ensured=await callSyncFunction({action:"ensure-room",roomKey:proposedRoomKey,ciphertext:encryptConnectionSecret(proposedRoomKey)},account.sessionToken);
+    if(typeof ensured.ciphertext==="string"&&ensured.ciphertext)roomKey=decryptConnectionSecret(ensured.ciphertext);
+    if(!roomKey)throw new Error("Room provisioning did not return a recoverable key.");
    }else{
-    const stored=await callSyncFunction({action:"get-my-room-key"},account.sessionToken);
-    if(stored.ciphertext)roomKey=decryptConnectionSecret(stored.ciphertext);
-    else{
-     // Legacy Studio used the fixed public slug; verify ownership before restoring it.
-     const legacy=await callSyncFunction({action:"authorize-room",roomKey:"boblost-demo"},account.sessionToken);
-     if(legacy.authorized===true)roomKey="boblost-demo";
+    const roomStatus=await callSyncFunction({action:"get-room-status"},account.sessionToken);
+    if(!roomStatus.hasRoom&&account.role!=="owner"){
+     const created=await callSyncFunction({action:"create-room"},account.sessionToken);
+     roomKey=created.roomKey;
+    }else{
+     const stored=await callSyncFunction({action:"get-my-room-key"},account.sessionToken);
+     if(stored.ciphertext)roomKey=decryptConnectionSecret(stored.ciphertext);
+     else{
+      // Legacy Studio used the fixed public slug; verify ownership before restoring it.
+      const legacy=await callSyncFunction({action:"authorize-room",roomKey:"boblost-demo"},account.sessionToken);
+      if(legacy.authorized===true)roomKey="boblost-demo";
+     }
     }
    }
    destination=roomKey?"/studio/"+encodeURIComponent(roomKey):"/welcome";
