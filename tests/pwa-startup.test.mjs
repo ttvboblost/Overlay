@@ -7,19 +7,22 @@ const updater = await readFile(new URL("../public/pwa-update.js", import.meta.ur
 
 test("PWA navigation keeps the startup screen available while Render wakes", () => {
   assert.match(sw, /if \(request\.mode === "navigate"\)/);
-  assert.match(sw, /const cachedSplash = await caches\.match\("\/startup\.html"\)/);
-  assert.match(sw, /const returnTo = url\.pathname \+ url\.search/);
-  assert.match(sw, /Response\.redirect\(splashUrl\.toString\(\), 302\)/);
+  assert.match(sw, /async function startupFallback\(cache\)/);
+  assert.match(sw, /return await cache\.match\("\/startup\.html"\) \|\| Response\.error\(\)/);
+  assert.match(sw, /const timeout = new Promise/);
+  assert.match(sw, /setTimeout\(async \(\) => resolve\(await startupFallback\(cache\)\), 2500\)/);
+  assert.match(sw, /response\.status >= 500/);
   assert.doesNotMatch(sw, /boot\.html/);
 });
 
-test("OAuth callbacks bypass the startup navigation race to prevent replaying one-time codes", () => {
-  assert.ok(sw.includes('if (NEVER_CACHE.test(url.pathname)) return;'));
-  assert.match(sw, /NEVER_CACHE excludes API, OAuth, login, logout and WebSocket paths/);
+test("OAuth callbacks bypass navigation fallback and are never cached", () => {
+  assert.match(sw, /const NEVER_CACHE = \/\^\\\/(?:api\\\/\|auth\\\/\|login\(\?:\\\/\|\$\)\|logout\(\?:\\\/\|\$\)\|ws\\\/\)\//);
+  assert.ok(sw.includes("if (NEVER_CACHE.test(url.pathname)) return;"));
+  assert.match(sw, /request\.mode === "navigate"/);
 });
 
 test("service worker caches only the explicit static app shell", () => {
-  assert.match(sw, /const APP_SHELL = \["\/manifest\.webmanifest", "\/icon\.svg", "\/scene-editor\.html", "\/pwa-update\.js", "\/startup\.html"\]/);
+  assert.match(sw, /const APP_SHELL = \["\/manifest\.webmanifest", "\/icon\.svg", "\/scene-editor\.html", "\/startup\.html", "\/pwa-update\.js"\]/);
   assert.match(sw, /if \(APP_SHELL\.includes\(url\.pathname\)\)/);
   assert.doesNotMatch(sw, /caches\.match\(request\)[\s\S]{0,200}request\.mode === "navigate"/);
 });
