@@ -13,11 +13,17 @@ app.get(room,(req,res)=>{
 });
 const owned=[{id:"tw",platform:"twitch",custom_name:"Principal",login:"studio_test",display_name:"Teste Twitch"},
   {id:"yt",platform:"youtube",custom_name:"Principal",provider_id:"yt_test",display_name:"Teste YouTube"}];
-app.get("/api/mod-center/channels/owned",(_,res)=>res.json({channels:owned}));
+let savedDeck=null;
+app.get("/api/mod-center/channels/owned",(_,res)=>res.json({channels:owned,scope:"test-account",deck:savedDeck}));
+app.post("/api/mod-center/deck",express.json(),(req,res)=>{
+  if(req.body.scope!=="test-account")return res.sendStatus(409);
+  savedDeck={options:req.body.options,revision:"test-revision"};
+  res.json({saved:true,deck:savedDeck});
+});
 app.get("/api/mod-center/channels",(_,res)=>res.json({channels:[...owned,{id:"third",platform:"youtube",provider_id:"third",display_name:"Moderado"}]}));
 app.get("/api/mod-center/live",(_,res)=>res.json({status:"live",videoId:"test_video"}));
 app.get("/api/mod-center/chat/messages",(req,res)=>res.json({messages:[{
-  provider_message_id:"1",content:"Mensagem "+req.query.channelId,received_at:"2026-01-01T10:00:00Z"
+  emotes:req.query.channelId==="tw"?"25:12-16":"",provider_message_id:"1",content:"Mensagem "+req.query.channelId+" Kappa",received_at:"2026-01-01T10:00:00Z"
 }]}));
 app.use("/api",(_,res)=>res.json({authenticated:true,user:{role:"user"},connections:[],channels:[],messages:[],state}));
 app.use(express.static("public"));
@@ -32,6 +38,7 @@ const server=app.listen(0,"127.0.0.1",async()=>{
     page.on("pageerror",e=>{errors.push(e.message);console.error(e.message);});
     page.on("framenavigated",f=>{if(f===page.mainFrame())console.log("Navigation",f.url());});
     await page.route("https://**/*",r=>r.abort());
+    await page.route("https://static-cdn.jtvnw.net/**",r=>r.fulfill({contentType:"image/svg+xml",body:'<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"></svg>'}));
     await page.routeWebSocket(/wss:.*chat\.twitch\.tv/,()=>{});
     await page.goto(origin+"/icon.svg");
     await page.evaluate(async()=>{await navigator.serviceWorker.register("/sw.js");await navigator.serviceWorker.ready;});
@@ -83,6 +90,34 @@ const server=app.listen(0,"127.0.0.1",async()=>{
     const deckMessages=page.locator('[data-scope="deck"] article');
     assert.equal(await deckMessages.count(),1);
     assert.match(await deckMessages.first().textContent(),/Mensagem tw/);
+    assert.equal(await deckMessages.locator('img[alt="Kappa"]').count(),1);
+    const other=await browser.newPage({viewport:{width:800,height:360},isMobile:true,hasTouch:true});
+    other.on("pageerror",error=>errors.push(error.message));
+    await other.route("https://**/*",r=>r.abort());
+    await other.routeWebSocket(/wss:.*chat\.twitch\.tv/,()=>{});
+    await other.goto(origin+room,{waitUntil:"domcontentloaded"});
+    await other.waitForFunction(()=>document.querySelector("#studioModCenterPreviewHost iframe")?.src.includes("youtube.com/embed/test_video"));
+    assert.equal(await other.locator('[data-scope="deck"] article').count(),1);
+    assert.match(await other.locator('[data-scope="deck"] article').textContent(),/Mensagem tw/);
+    for(const [width,height] of [[800,360],[360,800]]){
+      await other.setViewportSize({width,height});
+      for(const theme of ["light","dark"]){
+        await other.evaluate(theme=>{
+          if(document.documentElement.dataset.studioTheme!==theme)document.getElementById("studioThemeToggle").click();
+        },theme);
+        for(const id of ["overview","scenes","overlays","audio","clips","modcenter","links","settings","tutorials","about"]){
+          const layout=await other.evaluate(async id=>{
+            document.querySelector('#studioMenuDrawer [data-page="'+id+'"]').click();
+            await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+            const page=document.getElementById("page-"+id);
+            return {theme:document.documentElement.dataset.studioTheme,active:!page.classList.contains("hidden"),width:page.getBoundingClientRect().width,overflow:document.documentElement.scrollWidth-innerWidth};
+          },id);
+          assert.equal(layout.theme,theme);
+          assert.ok(layout.active&&layout.width>0&&layout.overflow<=1,JSON.stringify({id,width,layout}));
+        }
+      }
+    }
+    await other.close();
     await hamburger.click();
     await mod.click();
     await submenu.locator('[data-mod-view="about"]').click();

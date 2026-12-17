@@ -56,35 +56,57 @@ function packageLabel(group){
       return state.channels.filter(channel=>selected.has(channel.id));
     }
     function selectedPreviewChannel() { return selectedPreviewChannels()[0]||null; }
-    function deckKey(){
+    function deckKey(scoped=true){
       const ids=ownedChannels().map(c=>[c.platform,String(c.id)]).sort();
-      return "bls.deck.v1."+JSON.stringify([location.pathname,ids]);
+      return "bls.deck.v1."+JSON.stringify([location.pathname,ids])+(scoped&&state.deckScope?"."+state.deckScope:"");
     }
     function deckOptions(input){
       const ids=ownedChannels().map(c=>String(c.id));
       const chat=Array.isArray(input?.chat)?ids.filter(id=>input.chat.includes(id)):ids;
       return {preview:ids.includes(input?.preview)?input.preview:String(ownedChannels().find(c=>c.platform==="twitch")?.id??ids[0]??""),chat,
-        badges:input?.badges!==false,time:input?.time===true,scroll:input?.scroll!==false};
+        emotes:input?.emotes!==false,badges:input?.badges!==false,time:input?.time===true,scroll:input?.scroll!==false};
     }
     function setLegacyDeckSelection(raw){
       let ids;
       try{ids=JSON.parse(raw);}catch{}
       state.previousSelection=Array.isArray(ids)?ids.map(String):undefined;
     }
-    function restoreDeck(){
+    function restoreDeck(remote){
       let value;
-      try{value=JSON.parse(localStorage.getItem(deckKey()));}catch{}
+      try{
+        value=JSON.parse(localStorage.getItem(deckKey()));
+        if(!value&&!remote&&state.deckScope){
+          const older=JSON.parse(localStorage.getItem(deckKey(false)));
+          if(older){
+            value=deckOptions(older);
+            localStorage.setItem(deckKey(),JSON.stringify(value));
+          }
+        }
+      }catch{}
+      if(remote?.revision&&remote.options&&remote.revision!==value?.revision){
+        value={...deckOptions(remote.options),revision:remote.revision};
+        try{localStorage.setItem(deckKey(),JSON.stringify(value));}catch{}
+      }
+      state.deckRevision=value?.revision;
       state.deckOptions=deckOptions(value??{chat:state.previousSelection});
       state.deckChannelIds=state.deckOptions.chat;
     }
     function saveDeck(input,scope){
       if(scope!==deckKey()||!state.deckChannels.length)throw new Error("Os canais mudaram. Reabra as configurações.");
       const options=deckOptions(input);
-      localStorage.setItem(scope,JSON.stringify(options));
+      try{localStorage.setItem(scope,JSON.stringify({...options,revision:state.deckRevision}));}catch{}
       state.deckOptions=options;
       state.deckChannelIds=options.chat;
       renderMessages();
       void renderDeckPreview();
+    }
+    async function syncDeck(input,scope){
+      if(scope!==deckKey()||!state.deckScope)throw new Error("Atualize os canais antes de salvar.");
+      const account=state.deckScope;
+      const result=await api("/api/mod-center/deck",{method:"POST",body:JSON.stringify({scope:account,options:deckOptions(input)})});
+      if(scope!==deckKey()||!result?.saved||!result.deck?.revision)throw new Error("Atualize o MOD CENTER para conferir as escolhas.");
+      state.deckRevision=result.deck.revision;
+      saveDeck(result.deck.options,scope);
     }
     function ownedChannels(){return state.deckChannels.slice();}
     function setLiveStatus(message) { status.textContent = message; }
@@ -97,6 +119,44 @@ function packageLabel(group){
       for (const message of incoming) byId.set(message.studio_channel_id + ":" + message.provider_message_id, message);
       state.messages = Array.from(byId.values()).sort((a, b) => String(a.received_at).localeCompare(String(b.received_at))).slice(-500);
       renderMessages();
+    }
+    function twitchPieces(text,tag){
+      if(!tag||typeof tag!=="string"||tag.length>512)return [text];
+      const points=Array.from(text),spans=[];
+      for(const group of tag.split("/")){
+        const match=/^([a-zA-Z0-9_-]{1,80}):(\d{1,4}-\d{1,4}(?:,\d{1,4}-\d{1,4})*)$/.exec(group);
+        if(!match)return [text];
+        for(const pair of match[2].split(",")){
+          const [start,end]=pair.split("-").map(Number);
+          if(start<=end&&end<points.length&&end-start<64)spans.push({id:match[1],start,end});
+        }
+      }
+      const pieces=[];
+      let cursor=0;
+      for(const {id,start,end} of spans.sort((a,b)=>a.start-b.start).slice(0,32)){
+        if(start<cursor)continue;
+        const name=points.slice(start,end+1).join("");
+        if(/\s/.test(name))continue;
+        if(start>cursor)pieces.push(points.slice(cursor,start).join(""));
+        pieces.push({id,name});
+        cursor=end+1;
+      }
+      pieces.push(points.slice(cursor).join(""));
+      return pieces;
+    }
+    function drawChatText(element,message,emotes){
+      const text=String(message.content||"");
+      if(!emotes||!message.emotes){element.textContent=text;return;}
+      for(const piece of twitchPieces(text,message.emotes)){
+        if(typeof piece==="string"){element.append(piece);continue;}
+        const image=document.createElement("img");
+        image.alt=piece.name;image.title=piece.name;
+        image.loading="lazy";image.referrerPolicy="no-referrer";
+        image.style.cssText="display:inline-block;vertical-align:middle;height:1.65em;width:auto;max-width:5em";
+        image.addEventListener("error",()=>image.replaceWith(document.createTextNode(piece.name)),{once:true});
+        image.src="https://static-cdn.jtvnw.net/emoticons/v2/"+piece.id+"/static/dark/1.0";
+        element.appendChild(image);
+      }
     }
     function renderMessages() {
       const channelMap = new Map(state.channels.map(channel => [channel.id, channel]));
@@ -129,7 +189,7 @@ function packageLabel(group){
           const badgeNames={broadcaster:"TRANSMISSOR",moderator:"MOD",vip:"VIP",subscriber:"SUB",founder:"FUNDADOR",premium:"PREMIUM",member:"MEMBRO",owner:"DONO",verified:"VERIFICADO",bits:"BITS"};
           const badges=prefs?.badges!==false&&Array.isArray(message.badges)?message.badges:[];for(const badge of badges){const key=String(badge.name||badge.type||"").toLowerCase();const chip=document.createElement("span");chip.textContent=badgeNames[key]||String(badge.label||key||"").toUpperCase();if(key==="subscriber"&&badge.version)chip.textContent+=" "+badge.version+"M";if(key==="bits"&&badge.version)chip.textContent+=" "+badge.version;chip.style.cssText="padding:1px 5px;border-radius:4px;background:"+(isTwitch?"#6441a522":"#d9302522")+";color:"+(isTwitch?"#d0b8ff":"#ffaaa5")+";font-size:9px;font-weight:800";authorLine.appendChild(chip);}
           if(prefs?.badges!==false&&message.bits&&!badges.some(b=>String(b.name)==="bits")){const chip=document.createElement("span");chip.textContent="BITS "+message.bits;chip.style.cssText="padding:1px 5px;border-radius:4px;background:#6441a522;color:#d0b8ff;font-size:9px;font-weight:800";authorLine.appendChild(chip);}
-          const content=document.createElement("p");content.style.cssText="margin:3px 0 0;white-space:pre-wrap;overflow-wrap:anywhere";content.textContent=message.content||"";body.append(meta,authorLine,content);
+          const content=document.createElement("p");content.style.cssText="margin:3px 0 0;white-space:pre-wrap;overflow-wrap:anywhere";drawChatText(content,message,isTwitch&&prefs?.emotes!==false);body.append(meta,authorLine,content);
           if(!mount.dataset.readOnly){const actions=document.createElement("div");actions.style.cssText="display:flex;flex-wrap:wrap;gap:4px;align-self:start";const remove=document.createElement("button");remove.type="button";remove.className="secondary";remove.textContent="Excluir";remove.title="Excluir mensagem na plataforma";remove.style.cssText="padding:4px 7px";remove.addEventListener("click",()=>removeMessage(message));actions.appendChild(remove);if(message.author_platform_id){for(const [label,action] of [["Timeout","timeout"],["Banir","ban"]]){const control=document.createElement("button");control.type="button";control.className="secondary";control.textContent=label;control.style.cssText="padding:4px 7px";control.addEventListener("click",()=>moderateMessage(message,action));actions.appendChild(control);}}item.append(body,actions);}
           else item.append(body);
           list.appendChild(item);
@@ -314,7 +374,7 @@ function packageLabel(group){
       if (!tags.id || !tags["tmi-sent-ts"]) return null;
       const stamp = Number(tags["tmi-sent-ts"]);
       if (!Number.isFinite(stamp)) return null;
-      const badges=String(tags.badges||"").split(",").filter(Boolean).map(value=>{const parts=value.split("/");return {name:parts[0],version:parts[1]||""};});const badgeInfo=String(tags["badge-info"]||"").split(",").find(value=>value.startsWith("subscriber/"));const addBadge=(name,version="")=>{if(!badges.some(badge=>badge.name===name))badges.push({name,version});};if(tags.subscriber==="1")addBadge("subscriber",badgeInfo?.split("/")[1]||"");if(tags.mod==="1")addBadge("moderator");if(tags.vip==="1")addBadge("vip");if(tags["user-type"]==="admin")addBadge("admin");const bits=Math.max(0,Number(tags.bits)||0);if(bits)addBadge("bits",String(bits));return { channelLogin:match[3].toLowerCase(), id:tags.id, userId:tags["user-id"] || "", author:tags["display-name"] || tags.login || match[2], content:match[4], time:new Date(stamp).toISOString(), kind:"chat",badges,bits };
+      const badges=String(tags.badges||"").split(",").filter(Boolean).map(value=>{const parts=value.split("/");return {name:parts[0],version:parts[1]||""};});const badgeInfo=String(tags["badge-info"]||"").split(",").find(value=>value.startsWith("subscriber/"));const addBadge=(name,version="")=>{if(!badges.some(badge=>badge.name===name))badges.push({name,version});};if(tags.subscriber==="1")addBadge("subscriber",badgeInfo?.split("/")[1]||"");if(tags.mod==="1")addBadge("moderator");if(tags.vip==="1")addBadge("vip");if(tags["user-type"]==="admin")addBadge("admin");const bits=Math.max(0,Number(tags.bits)||0);if(bits)addBadge("bits",String(bits));return { channelLogin:match[3].toLowerCase(), id:tags.id, userId:tags["user-id"] || "", author:tags["display-name"] || tags.login || match[2], content:match[4], emotes:tags.emotes||"", time:new Date(stamp).toISOString(), kind:"chat",badges,bits };
     }
     function flushTwitchQueue() {
       if (!state.queue.length) return;
@@ -347,9 +407,9 @@ function packageLabel(group){
           if (line.startsWith("PING")) { socket.send(line.replace("PING","PONG")); continue; }
           const parsed = parseTwitch(line); if (!parsed) continue;
           const channel = byLogin.get(parsed.channelLogin); if (!channel) continue;
-          const message = {id:parsed.id,author:parsed.author,content:parsed.content,time:parsed.time,kind:parsed.kind,badges:parsed.badges,bits:parsed.bits};
+          const message = {id:parsed.id,userId:parsed.userId,emotes:parsed.emotes,author:parsed.author,content:parsed.content,time:parsed.time,kind:parsed.kind,badges:parsed.badges,bits:parsed.bits};
           state.queue.push({channelId:channel.id,message});
-          addMessages([{provider_message_id:message.id,author_name:message.author,content:message.content,received_at:message.time,platform:"twitch",studio_channel_id:channel.id,badges:message.badges,bits:message.bits}]);
+          addMessages([{provider_message_id:message.id,author_platform_id:message.userId,emotes:message.emotes,author_name:message.author,content:message.content,received_at:message.time,platform:"twitch",studio_channel_id:channel.id,badges:message.badges,bits:message.bits}]);
         }
       };
       socket.onerror = () => { if (state.socket===socket) setChatStatus("Falha na conexão Twitch; o histórico continua disponível."); };
@@ -366,7 +426,7 @@ function packageLabel(group){
         if(data.nextPageToken)state.pageTokens.set(channel.id,data.nextPageToken);else state.pageTokens.delete(channel.id);
         if(data.live===false){setChatStatus("YouTube sem transmissão ao vivo ou sem chat ativo neste canal. O Studio continuará verificando automaticamente.");}
         if (data.messages && data.messages.length) {
-          addMessages(data.messages.map(message=>({provider_message_id:message.id,author_name:message.author,content:message.content,author_platform_id:message.userId,received_at:message.time,platform:"youtube",studio_channel_id:channel.id,kind:message.kind,badges:message.badges||[]})));
+          addMessages(data.messages.map(message=>({provider_message_id:message.id,author_platform_id:message.userId,emotes:message.emotes,author_name:message.author,content:message.content,author_platform_id:message.userId,received_at:message.time,platform:"youtube",studio_channel_id:channel.id,kind:message.kind,badges:message.badges||[]})));
         }
         if(state.paused)return;
         const delay=Math.max(3000,data.pollingIntervalMillis||5000);
@@ -484,7 +544,8 @@ function packageLabel(group){
           const channelFilter=mount.querySelector("[data-mod-chat-channel]");
           if(channelFilter){const previous=channelFilter.value;channelFilter.replaceChildren();const all=document.createElement("option");all.value="all";all.textContent="Todos os canais do pacote";channelFilter.appendChild(all);for(const group of channelPackages(state.channels)){const groupNode=document.createElement("optgroup");groupNode.label=group.name;for(const channel of group.channels){const option=document.createElement("option");option.value=channel.id;option.textContent=(channel.platform==="twitch"?"Twitch":"YouTube")+" · "+(channel.display_name||channel.login);groupNode.appendChild(option);}channelFilter.appendChild(groupNode);}channelFilter.value=state.channels.some(channel=>channel.id===previous)?previous:"all";}
         }
-        restoreDeck();
+        state.deckScope=ownedData.scope||"";
+        restoreDeck(ownedData.deck);
         if(!state.channels.length){state.messages=[];state.selectedPreviewIds=[];state.selectedPreview="";renderMessages();setStatus("Nenhum canal configurado no MOD CENTER.");panel.querySelector("#modLiveSwitch").replaceChildren();player.textContent="Adicione seus canais no MOD CENTER.";await renderDeckPreview();return true;}
         state.messages=[];state.paused=false;renderMessages();
         const previous=state.selectedPreviewIds.slice();
@@ -532,7 +593,7 @@ function packageLabel(group){
     }
     window.addEventListener("beforeunload",stopRealtime);
     function mountPreview(host){if(!host)return null;if(panel.parentNode===host)return panel;host.replaceChildren();host.appendChild(panel);if(host===liveView)host.appendChild(chatHost);return panel;}
-    return { page, mountChat, mountPreview, mountDeckPreview(host){state.deckPreviewHost=host;void renderDeckPreview();return host;}, chatHost, load:loadChannels, stop:disconnect, setPaused, getChannels:()=>state.channels.slice(), getDeckChannels:()=>ownedChannels(), getDeckOptions:()=>deckOptions(state.deckOptions), deckKey, saveDeck, setLegacyDeckSelection };
+    return { page, mountChat, mountPreview, mountDeckPreview(host){state.deckPreviewHost=host;void renderDeckPreview();return host;}, chatHost, load:loadChannels, stop:disconnect, setPaused, getChannels:()=>state.channels.slice(), getDeckChannels:()=>ownedChannels(), getDeckOptions:()=>deckOptions(state.deckOptions), deckKey, saveDeck, syncDeck, setLegacyDeckSelection };
   }
 
   global.BobLostStudioModCenter = { createWorkspace };
