@@ -42,11 +42,12 @@ jobs:
           done
           adb shell input keyevent 82
           adb install app-debug.apk
+          adb shell cmd package resolve-activity --brief -a android.intent.action.VIEW -d "com.boblost.studio://oauth/callback" | grep -F com.boblost.studio
           adb logcat -c
           APP=com.boblost.studio
           launch() { adb shell am start -W -n "$APP/.MainActivity"; }
           check_screen() {
-            for i in {1..15}; do
+            for i in {1..10}; do
               adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
               if adb exec-out cat /sdcard/ui.xml | grep -qi "$2"; then
                 adb exec-out screencap -p > "$1.png"
@@ -56,7 +57,8 @@ jobs:
               sleep 2
             done
             adb exec-out screencap -p > failure.png
-            adb logcat -b crash -d | tail -30
+            adb logcat -d | grep -E 'net::|chromium|[Ee]rror loading|Capacitor.*(http|ERR)|SSL error' | tail -24 | sed -E 's/\?.*//g' || true
+            adb logcat -b crash -d | tail -15
             return 1
           }
           adb shell settings put system accelerometer_rotation 0
@@ -73,7 +75,11 @@ jobs:
           adb shell svc data enable
           adb shell svc wifi enable
           sleep 10
-          adb shell 'dumpsys connectivity | grep -m 1 "Active default network"' || true
+          adb shell dumpsys connectivity | grep "Active default network" || true
+          curl --max-time 25 -so /dev/null -w 'Runner health %{http_code}\n' https://bob-lost-studio.onrender.com/health || true
+          adb shell ping -c 1 -W 2 bob-lost-studio.onrender.com | head -2 || true
+          adb shell 'toybox nc -w 5 bob-lost-studio.onrender.com 443 </dev/null && echo TCP_OK' || true
+          adb shell dumpsys webviewupdate | head -8 || true
           adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
           adb exec-out cat /sdcard/ui.xml > "$RUNNER_TEMP/check.xml"
           python3 - <<'PY'
@@ -82,9 +88,16 @@ jobs:
           for el in ElementTree.parse(os.environ["RUNNER_TEMP"]+"/check.xml").iter("node"):
               if "Tentar novamente" in (el.get("text","")+el.get("content-desc","")):
                   x,y,X,Y=map(int,re.findall(r"\d+",el.get("bounds")))
+                  print("Retry button",x,y,X,Y)
                   subprocess.run(["adb","shell","input","tap",str((x+X)//2),str((y+Y)//2)],check=True)
                   break
           PY
+          adb shell input keyevent HOME
+          sleep 2
+          launch
+          check_screen resumed-after-disconnect 'Tentar novamente\|Entrar com Google'
+          adb shell am force-stop "$APP"
+          launch
           check_screen portrait 'Entrar com Google'
           adb shell settings put system user_rotation 1
           sleep 2
