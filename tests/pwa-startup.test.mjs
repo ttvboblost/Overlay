@@ -16,14 +16,14 @@ test("PWA navigation keeps the startup screen available while Render wakes", () 
 });
 
 test("OAuth callbacks bypass navigation fallback and are never cached", () => {
-  assert.ok(sw.includes("const NEVER_CACHE = /^\\\\/(?:api\\\\/|auth\\\\/|login(?:\\\\/|$)|logout(?:\\\\/|$)|ws\\\\/)/;"));
+  assert.ok(sw.includes("const NEVER_CACHE = /^\\/(?:api\\/|auth\\/|login(?:\\/|$)|logout(?:\\/|$)|ws\\/)/;"));
   assert.ok(sw.includes("if (NEVER_CACHE.test(url.pathname)) return;"));
   assert.match(sw, /request\.mode === "navigate"/);
 });
 
 test("service worker caches only the explicit static app shell", () => {
-  assert.match(sw, /const APP_SHELL = \["\/manifest\.webmanifest", "\/icon\.svg", "\/scene-editor\.html", "\/startup\.html", "\/pwa-update\.js"\]/);
-  assert.match(sw, /if \(APP_SHELL\.includes\(url\.pathname\)\)/);
+  assert.ok(sw.includes('const APP_SHELL = ["/manifest.webmanifest", "/icon.svg", "/scene-editor.html", "/startup.html", "/pwa-update.js"]'));
+  assert.ok(sw.includes("if (APP_SHELL.includes(url.pathname)"));
   assert.doesNotMatch(sw, /caches\.match\(request\)[\s\S]{0,200}request\.mode === "navigate"/);
 });
 
