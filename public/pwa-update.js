@@ -1,6 +1,6 @@
 (() => {
   // Capacitor owns the native app lifecycle; keep the browser PWA updater out of its WebView.
-  if (window.Capacitor?.isNativePlatform?.()) return;
+  if (window.Capacitor?.isNativePlatform?.() || new URLSearchParams(window.location.search).get("bls_native") === "1") return;
   if (!("serviceWorker" in navigator) || location.protocol !== "https:" || /^\/(output|audio)\//.test(location.pathname)) return;
   const BUILD_VERSION = "20261216-38";
   let registration = null;
