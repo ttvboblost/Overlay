@@ -27,7 +27,7 @@ test("all inline browser scripts in public HTML parse without syntax errors", as
 test("MOD CENTER is the native chat surface and Deck + Chat remains read-only", async () => {
   const app = await readFile(new URL("studio-app.js", root), "utf8");
   const moduleSource = await readFile(new URL("studio-mod-center.js", root), "utf8");
-  assert.match(app, /modCenterWorkspace\.mountChat\(mainChatPane,\{readOnly:true\}\)/);
+  assert.match(app, /modCenterWorkspace\.mountChat\(mainChatPane,\{readOnly:true(?:,scope:"deck")?\}\)/);
   assert.match(app, /modCenterWorkspace\.mountChat\(modCenterWorkspace\.chatHost\)/);
   assert.match(moduleSource, /function mountChat\(chatPane, options=\{\}\)/);
   assert.match(moduleSource, /CHAT UNIFICADO • MOD CENTER/);
@@ -83,10 +83,10 @@ test("Studio core storage module guards unavailable browser storage", async () =
 test("PWA service worker version is explicit and cache contains only static assets", async () => {
   const sw = await readFile(new URL("sw.js", root), "utf8");
   assert.match(sw, /const CACHE_NAME = "bob-lost-studio-pwa-v\d+"/);
-  assert.match(sw, /const APP_SHELL = \["\/manifest\.webmanifest", "\/icon\.svg", "\/scene-editor\.html", "\/pwa-update\.js", "\/startup\.html"\]/);
+  assert.match(sw, /const APP_SHELL = \["\/manifest\.webmanifest", "\/icon\.svg", "\/scene-editor\.html", "\/startup\.html", "\/pwa-update\.js"\]/);
   assert.match(sw, /if \(request\.mode === "navigate"\)/);
-  assert.match(sw, /caches\.match\("\/startup\.html"\)/);
-  assert.match(sw, /Response\.redirect\(splashUrl\.toString\(\), 302\)/);
+  assert.match(sw, /return await cache\.match\("\/startup\.html"\)/);
+  assert.match(sw, /response\.status >= 500/);
   assert.doesNotMatch(sw, /boot\.html/);
 });
 
@@ -103,7 +103,7 @@ test("Studio HTML loads its modules and stylesheets once in dependency order", a
   }
 
   const styles = [...html.matchAll(/<link\b[^>]*rel=["']stylesheet["'][^>]*href=["']([^"']+)["'][^>]*>/gi)].map(match => match[1]);
-  const expected = ["studio-base.css","studio-startup.css","studio-deck.css","studio-layout.css","studio-final-overrides.css","studio-theme.css","studio-experience.css"];
+  const expected = ["studio-base.css","studio-deck.css","studio-layout.css","studio-final-overrides.css","studio-theme.css","studio-experience.css"];
   const positions = expected.map(name => styles.findIndex(src => src.startsWith("/" + name)));
   assert.ok(positions.every(position => position >= 0));
   assert.ok(positions.every((position,index) => index===0 || position>positions[index-1]), "feature styles must load in cascade order");
@@ -145,6 +145,6 @@ test("MOD CENTER internal navigation is moved into the global hamburger drawer",
   assert.match(app, /modCenterWorkspace\.page\?\.querySelector\("\.module-sidebar-nav"\)/);
   assert.match(app, /menuDrawer\.appendChild\(modCenterNav\)/);
   assert.match(app, /menuDrawer\.classList\.toggle\("studio-menu-modcenter-active",id==="modcenter"\)/);
-  assert.match(app, /button\.dataset\.page!=="modcenter"\)closeStudioMenu\(\)/);
+  assert.match(app, /dashboardNav\.addEventListener\("click",event=>\{const button=event\.target\.closest\("button"\);if\(button\)closeStudioMenu\(\);\}\)/);
   assert.match(css, /studio-menu-modcenter-active \.studio-menu-modcenter-nav\{display:grid!important\}/);
 });

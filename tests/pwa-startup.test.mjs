@@ -7,20 +7,23 @@ const updater = await readFile(new URL("../public/pwa-update.js", import.meta.ur
 
 test("PWA navigation keeps the startup screen available while Render wakes", () => {
   assert.match(sw, /if \(request\.mode === "navigate"\)/);
-  assert.match(sw, /const cachedSplash = await caches\.match\("\/startup\.html"\)/);
-  assert.match(sw, /const returnTo = url\.pathname \+ url\.search/);
-  assert.match(sw, /Response\.redirect\(splashUrl\.toString\(\), 302\)/);
+  assert.match(sw, /async function startupFallback\(cache\)/);
+  assert.match(sw, /return await cache\.match\("\/startup\.html"\) \|\| Response\.error\(\)/);
+  assert.match(sw, /const timeout = new Promise/);
+  assert.match(sw, /setTimeout\(async \(\) => resolve\(await startupFallback\(cache\)\), 2500\)/);
+  assert.match(sw, /response\.status >= 500/);
   assert.doesNotMatch(sw, /boot\.html/);
 });
 
-test("OAuth callbacks bypass the startup navigation race to prevent replaying one-time codes", () => {
-  assert.ok(sw.includes('if (url.pathname.startsWith("/auth/") || url.pathname === "/login") return;'));
-  assert.match(sw, /OAuth callbacks are one-time requests/);
+test("OAuth callbacks bypass navigation fallback and are never cached", () => {
+  assert.ok(sw.includes("const NEVER_CACHE = /^\\/(?:api\\/|auth\\/|login(?:\\/|$)|logout(?:\\/|$)|ws\\/)/;"));
+  assert.ok(sw.includes("if (NEVER_CACHE.test(url.pathname)) return;"));
+  assert.match(sw, /request\.mode === "navigate"/);
 });
 
 test("service worker caches only the explicit static app shell", () => {
-  assert.match(sw, /const APP_SHELL = \["\/manifest\.webmanifest", "\/icon\.svg", "\/scene-editor\.html", "\/pwa-update\.js", "\/startup\.html"\]/);
-  assert.match(sw, /if \(APP_SHELL\.includes\(url\.pathname\)\)/);
+  assert.ok(sw.includes('const APP_SHELL = ["/manifest.webmanifest", "/icon.svg", "/scene-editor.html", "/startup.html", "/pwa-update.js"]'));
+  assert.ok(sw.includes("if (APP_SHELL.includes(url.pathname)"));
   assert.doesNotMatch(sw, /caches\.match\(request\)[\s\S]{0,200}request\.mode === "navigate"/);
 });
 
