@@ -818,3 +818,14 @@ body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control .audio-d
 #micSettings .audio-device{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
 #micSettings :is(select,button){min-height:40px;width:100%}
 #micSettings form{margin-top:14px}
+
+#studioMenuDrawer #studioModSections[hidden]{display:none!important}
+#studioMenuDrawer #studioModSections:not([hidden]){
+ display:flex!important;flex-direction:column;position:static!important;
+ padding-inline-start:12px!important;border-inline-start:2px solid var(--border);box-sizing:border-box
+}
+#studioMenuDrawer [aria-expanded=true] .production-nav-arrow{transform:rotate(90deg)}
+#page-tutorials details{border-bottom:1px solid var(--border);line-height:1.55}
+#page-tutorials summary{cursor:pointer;padding:14px 8px;font-weight:700}
+#page-tutorials ol{margin:0 0 16px;padding-inline-start:28px}
+#page-tutorials li{margin-bottom:6px}

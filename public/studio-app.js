@@ -1105,6 +1105,7 @@
       modcenter:modCenterWorkspace.page,
       deck:makePage("deck","Deck e chat","Atalhos manuais e chat ao vivo."),
       settings:makePage("settings","Configurações","Estado da conexão e informações de funcionamento."),
+      tutorials:makePage("tutorials","Tutoriais","Abra um tópico para ver o passo a passo."),
       about:makePage("about","Sobre o Bob Lost Studio","Conheça a proposta, os módulos integrados e os cuidados de segurança da plataforma."),
 
     };
@@ -1148,8 +1149,15 @@
       const target=document.getElementById("studioAudioSummaryStatus"),source=document.getElementById("micStatus");
       if(target)target.textContent=source?.textContent||"Entrada de áudio ainda não conectada.";
     };
-    const navItems=[["overview","⌂ Início"],["scenes","🎬 Cenas"],["overlays","▧ Overlays"],["audio","🎙 Áudio"],["clips","✂ CLIPS"],["modcenter","◉ MOD CENTER"],["links","🔗 Conexões"],["deck","▦ Deck + Chat"],["settings","⚙ Ajustes"],["about","ⓘ Sobre"]];
-    navItems.forEach(([id,label])=>{const b=document.createElement("button");b.type="button";b.textContent=label;b.dataset.page=id;b.className=id==="overview"?"active":"";b.addEventListener("click",()=>navigateDashboard(id));dashboardNav.appendChild(b);});
+    const navItems=[["overview","⌂ Início"],["scenes","🎬 Cenas"],["overlays","▧ Overlays"],["audio","🎙 Áudio"],["clips","✂ CLIPS"],["modcenter","◉ MOD CENTER"],["links","🔗 Conexões"],["deck","▦ Deck + Chat"],["settings","⚙ Ajustes"],["tutorials","? Tutoriais"],["about","ⓘ Sobre"]];
+    navItems.forEach(([id,label])=>{const b=document.createElement("button");b.type="button";b.textContent=label;b.dataset.page=id;b.className=id==="overview"?"active":"";b.addEventListener("click",event=>{
+      if(id==="modcenter"&&modCenterNav&&document.body.classList.contains("studio-menu-open")){
+        event.stopPropagation();
+        setModMenuOpen(modCenterNav.hidden);
+        return;
+      }
+      navigateDashboard(id);
+    });dashboardNav.appendChild(b);});
     const aboutContent=document.createElement("div");
     aboutContent.className="studio-about-content";
     aboutContent.innerHTML=`
@@ -1183,6 +1191,36 @@
       <footer class="studio-about-footer">© 2026 Bob Lost Setup Pro — Todos os direitos reservados.</footer>
     `;
     pages.about.appendChild(aboutContent);
+    const guides=[
+      ["Primeira transmissão","Entre com a conta autorizada.","Prepare uma cena e abra Conexões.","Faça uma gravação curta antes de iniciar a live."],
+      ["Login e acesso","Escolha a conta Google que recebeu acesso.","Conclua a autorização e volte ao Studio. Se não entrar, confira a conta selecionada."],
+      ["Visão geral","Confira a cena no monitor e o nível no mixer.","Toque em BOB LOST STUDIO para voltar ao início."],
+      ["Cenas","Abra Cenas e escolha a cena que deseja editar.","Ajuste os elementos no editor e confira o resultado na prévia antes de trocar a cena ao vivo."],
+      ["Overlays","Adicione uma imagem, texto ou câmera à cena.","Ajuste a posição e a ordem das camadas. Se algo sumir, confira se outra camada está na frente."],
+      ["Áudio e mixer","No Deck + Chat, toque em Entrada e atualize a lista.","Escolha o microfone e toque em Ativar mic. Fale e reduza o ganho se o nível indicar pico.","Use Mutar para interromper o envio da voz."],
+      ["Mesa V8 e BM800","Conecte o BM800 à mesa e o celular do Studio à LIVE1 via P2. Use os fones na V8.","Em Entrada, marque Mesa externa, atualize a lista e selecione a entrada da mesa. Comece com ganho de 100%."],
+      ["Conexões e Streamlabs","Copie os links privados de imagem e áudio em Conexões.","No Streamlabs, adicione cada link como fonte web uma única vez. Mantenha os links em segredo."],
+      ["Teste de retorno","Grave sua voz e mute o mic do Studio por alguns segundos.","Se a voz continuar, verifique a captura USB da V8 e o microfone do celular da live. Desative a fonte duplicada e grave de novo."],
+      ["Deck + Chat","Use os botões do Deck para trocar de cena.","Acompanhe a prévia e leia as mensagens. Para moderar, abra MOD CENTER e escolha Prévia / Chat."],
+      ["Clips","Entre em CLIPS e confira a conta Twitch conectada.","Copie o link do comando para o bot e teste durante uma live. Confira o histórico e mantenha a chave privada."],
+      ["MOD CENTER","Abra o menu e toque em MOD CENTER para ver as opções.","Confira as autorizações em Conexões e selecione seus canais em Canais.","Use Prévia / Chat para acompanhar a live, Eventos para revisar a atividade e Moderação para ajustar o chat."],
+      ["Configurações e Stinger","Em Configurações, escolha a transição e ajuste o ponto de corte.","Se quiser, adicione uma imagem e áudio. Toque em Testar transição e ajuste o volume."],
+      ["Sobre e ajuda","Abra Sobre para conhecer os módulos do Studio.","No submenu do MOD CENTER, abra Configurações para revisar preferências ou Sobre para conhecer os recursos do módulo."],
+      ["Reportar bugs","Abra Reportar bugs e indique a aba, o aparelho e o que você fez antes do erro.","Descreva o resultado esperado e o que aconteceu. Oculte links privados, códigos e chaves nas capturas."]
+    ];
+    for(const [title,...steps] of guides){
+      const guide=document.createElement("details");
+      const summary=document.createElement("summary");
+      summary.textContent=title;
+      const list=document.createElement("ol");
+      for(const step of steps){
+        const item=document.createElement("li");
+        item.textContent=step;
+        list.appendChild(item);
+      }
+      guide.append(summary,list);
+      pages.tutorials.appendChild(guide);
+    }
     const reportBugTab=document.createElement("button");reportBugTab.type="button";reportBugTab.textContent="🐞 Reportar Bugs";reportBugTab.addEventListener("click",()=>location.href="/support");dashboardNav.appendChild(reportBugTab);
     // Navegação global em menu hambúrguer, acessível inclusive no Deck + Chat.
     const menuButton=document.createElement("button");menuButton.type="button";menuButton.id="studioHamburgerButton";menuButton.className="studio-hamburger-button";menuButton.setAttribute("aria-label","Abrir menu do Studio");menuButton.setAttribute("aria-controls","studioMenuDrawer");menuButton.setAttribute("aria-expanded","false");menuButton.title="Menu principal";menuButton.innerHTML='<span></span><span></span><span></span>';
@@ -1190,17 +1228,28 @@
     const menuDrawer=document.createElement("aside");menuDrawer.id="studioMenuDrawer";menuDrawer.className="studio-menu-drawer";menuDrawer.setAttribute("aria-label","Todas as áreas do Studio");
     const menuHeading=document.createElement("div");menuHeading.className="studio-menu-heading";menuHeading.innerHTML='<strong>BOB LOST STUDIO</strong><span>MENU PRINCIPAL</span>';
     const modCenterNav=modCenterWorkspace.page?.querySelector(".module-sidebar-nav");
-    const modCenterMenuHeading=document.createElement("div");modCenterMenuHeading.className="studio-menu-modcenter-heading";modCenterMenuHeading.textContent="MOD CENTER";
-    if(modCenterNav){modCenterNav.classList.add("studio-menu-modcenter-nav");modCenterNav.setAttribute("aria-label","Seções do MOD CENTER");}
-    menuDrawer.append(menuHeading,dashboardNav,modCenterMenuHeading);
-    if(modCenterNav)menuDrawer.appendChild(modCenterNav);
+    const modButton=dashboardNav.querySelector('[data-page="modcenter"]');
+    function setModMenuOpen(open){
+      if(!modCenterNav)return;
+      modCenterNav.hidden=!open;
+      modButton.setAttribute("aria-expanded",String(open));
+    }
+    menuDrawer.append(menuHeading,dashboardNav);
+    if(modCenterNav){
+      modCenterNav.id="studioModSections";
+      modCenterNav.classList.add("studio-menu-modcenter-nav");
+      modCenterNav.setAttribute("aria-label","Seções do MOD CENTER");
+      modButton.setAttribute("aria-controls",modCenterNav.id);
+      modButton.after(modCenterNav);
+      setModMenuOpen(false);
+    }
     studio.append(menuBackdrop,menuDrawer,menuButton);
     studioLayout.appendChild(pageRoot);
-    const closeStudioMenu=()=>{document.body.classList.remove("studio-menu-open");menuButton.setAttribute("aria-expanded","false");menuButton.setAttribute("aria-label","Abrir menu do Studio");};
-    menuButton.addEventListener("click",()=>{const open=!document.body.classList.contains("studio-menu-open");document.body.classList.toggle("studio-menu-open",open);menuButton.setAttribute("aria-expanded",String(open));menuButton.setAttribute("aria-label",open?"Fechar menu do Studio":"Abrir menu do Studio");});
+    const closeStudioMenu=()=>{setModMenuOpen(false);document.body.classList.remove("studio-menu-open");menuButton.setAttribute("aria-expanded","false");menuButton.setAttribute("aria-label","Abrir menu do Studio");};
+    menuButton.addEventListener("click",()=>{setModMenuOpen(false);const open=!document.body.classList.contains("studio-menu-open");document.body.classList.toggle("studio-menu-open",open);menuButton.setAttribute("aria-expanded",String(open));menuButton.setAttribute("aria-label",open?"Fechar menu do Studio":"Abrir menu do Studio");});
     menuBackdrop.addEventListener("click",closeStudioMenu);
     dashboardNav.addEventListener("click",event=>{const button=event.target.closest("button");if(button)closeStudioMenu();});
-    if(modCenterNav)modCenterNav.addEventListener("click",event=>{if(event.target.closest("[data-mod-view]"))closeStudioMenu();});
+    if(modCenterNav)modCenterNav.addEventListener("click",event=>{if(event.target.closest("[data-mod-view]"))closeStudioMenu();},true);
     document.addEventListener("keydown",event=>{if(event.key==="Escape")closeStudioMenu();});
     const linkFields=Array.from(scenePanel.querySelectorAll(".field")).filter(field=>/LINK GERAL|LINK EXCLUSIVO/.test(field.querySelector("label")?.textContent||""));
     linkFields.forEach(field=>pages.links.appendChild(field));
@@ -1305,7 +1354,7 @@
     fetch("/api/clip/status",{cache:"no-store",credentials:"same-origin"}).then(response=>response.json()).then(data=>{const target=document.getElementById("clipApiStatus");if(target)target.textContent=data.configured?(data.source==="custom"?"Configurada • URL personalizada":"Configurada • Bob Lost Clips padrão"):"Pendente • verifique a configuração do serviço padrão";}).catch(()=>{const target=document.getElementById("clipApiStatus");if(target)target.textContent="Não foi possível verificar a integração.";});
     document.getElementById("dashboardRoomKey").textContent=key;
     const connectionObserver=new MutationObserver(()=>{const value=document.getElementById("connection")?.textContent||"Aguardando conexão…";const target=document.getElementById("dashboardConnection");if(target)target.textContent=value;const workspace=document.getElementById("workspaceConnection");if(workspace)workspace.textContent=value;});connectionObserver.observe(document.getElementById("connection"),{childList:true,subtree:true,characterData:true});
-    function navigateDashboard(id){if(!pages[id])return;menuDrawer.classList.toggle("studio-menu-modcenter-active",id==="modcenter");if(id!=="modcenter"&&modCenterNav)modCenterNav.querySelectorAll("[data-mod-view]").forEach(button=>{button.classList.remove("active");button.setAttribute("aria-current","false");});else if(id==="modcenter"&&modCenterWorkspace.activateView)modCenterWorkspace.activateView(modCenterWorkspace.getActiveView?.()||"live",false);const wasDeck=chatDeckView.classList.contains("active");if(id==="deck"&&!wasDeck)history.pushState({bobLostDeckGuard:true},"",location.href);if(id!=="deck"&&wasDeck){deckBackPressedAt=0;history.replaceState({bobLostStudioGuard:true},"",location.href);}Object.entries(pages).forEach(([key,page])=>page.classList.toggle("hidden",key!==id));dashboardNav.querySelectorAll("button").forEach(button=>button.classList.toggle("active",button.dataset.page===id));chatDeckView.classList.toggle("active",id==="deck");document.body.classList.toggle("deck-chat-fullscreen",id==="deck");document.getElementById("openChatDeck").textContent=id==="deck"?"VOLTAR AO STUDIO":"CHAT / DECK";if(id==="deck"){renderChatDeck();}else if(id==="modcenter"){modCenterWorkspace.mountPreview(modCenterPreviewHost);}if(id==="audio")refreshMicrophoneDevices();if(id==="clips")clipsWorkspace.loadHistory();}
+    function navigateDashboard(id){if(!pages[id])return;menuDrawer.classList.toggle("studio-menu-modcenter-active",id==="modcenter");if(id!=="modcenter"&&modCenterNav)modCenterNav.querySelectorAll("[data-mod-view]").forEach(button=>{button.classList.remove("active");button.setAttribute("aria-current","false");});else if(id==="modcenter"&&modCenterWorkspace.activateView)modCenterWorkspace.activateView(modCenterWorkspace.getActiveView?.()||"live",false);const wasDeck=chatDeckView.classList.contains("active");if(id==="deck"&&!wasDeck)history.pushState({bobLostDeckGuard:true},"",location.href);if(id!=="deck"&&wasDeck){deckBackPressedAt=0;history.replaceState({bobLostStudioGuard:true},"",location.href);}Object.entries(pages).forEach(([key,page])=>page.classList.toggle("hidden",key!==id));dashboardNav.querySelectorAll("button[data-page]").forEach(button=>button.classList.toggle("active",button.dataset.page===id));chatDeckView.classList.toggle("active",id==="deck");document.body.classList.toggle("deck-chat-fullscreen",id==="deck");document.getElementById("openChatDeck").textContent=id==="deck"?"VOLTAR AO STUDIO":"CHAT / DECK";if(id==="deck"){renderChatDeck();}else if(id==="modcenter"){modCenterWorkspace.mountPreview(modCenterPreviewHost);}if(id==="audio")refreshMicrophoneDevices();if(id==="clips")clipsWorkspace.loadHistory();}
     // Android/PWA: um único toque em Voltar sai do Deck + Chat e retorna ao Studio.
     let deckBackPressedAt=0;
     window.addEventListener("popstate",()=>{
