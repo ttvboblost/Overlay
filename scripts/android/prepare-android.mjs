@@ -21,37 +21,31 @@ for (const permission of permissions) {
   const name = permission.match(/android:name="([^"]+)"/)[1];
   if (!manifest.includes(name)) manifest = manifest.replace("<application", permission + "\n    <application");
 }
-const callbackFilter = `
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="com.boblost.studio" android:host="oauth" android:path="/callback" />
-            </intent-filter>`;
+const callbackFilter = '\n            <intent-filter>\n                <action android:name="android.intent.action.VIEW" />\n                <category android:name="android.intent.category.DEFAULT" />\n                <category android:name="android.intent.category.BROWSABLE" />\n                <data android:scheme="com.boblost.studio" android:host="oauth" android:path="/callback" />\n            </intent-filter>';
 if (!manifest.includes('android:scheme="com.boblost.studio"')) {
-  manifest = manifest.replace(/(<activity\\b[^>]*>)/, (opening) => opening + callbackFilter);
+  manifest = manifest.replace(/(<activity[^>]*>)/, (opening) => opening + callbackFilter);
 }
-manifest = manifest.replace(/android:icon="@mipmap\\/ic_launcher"/g, 'android:icon="@drawable/bls_launcher_icon"');
+manifest = manifest.split('android:icon="@mipmap/ic_launcher"').join('android:icon="@drawable/bls_launcher_icon"');
 fs.writeFileSync(manifestPath, manifest);
 
 const stringsPath = path.join(root, "android/app/src/main/res/values/strings.xml");
 if (fs.existsSync(stringsPath)) {
   let strings = fs.readFileSync(stringsPath, "utf8");
-  strings = strings.replace(/(<string name="app_name">)[^<]*(<\\/string>)/, "$1BOB LOST STUDIO$2");
-  strings = strings.replace(/(<string name="title_activity_main">)[^<]*(<\\/string>)/, "$1BOB LOST STUDIO$2");
-  strings = strings.replace(/(<string name="custom_url_scheme">)[^<]*(<\\/string>)/, "$1com.boblost.studio$2");
+  strings = strings.replace(new RegExp('(<string name="app_name">)[^<]*(</string>)'), "$1BOB LOST STUDIO$2");
+  strings = strings.replace(new RegExp('(<string name="title_activity_main">)[^<]*(</string>)'), "$1BOB LOST STUDIO$2");
+  strings = strings.replace(new RegExp('(<string name="custom_url_scheme">)[^<]*(</string>)'), "$1com.boblost.studio$2");
   fs.writeFileSync(stringsPath, strings);
 }
 const gradlePath = path.join(root, "android/app/build.gradle");
 if (fs.existsSync(gradlePath)) {
   let gradle = fs.readFileSync(gradlePath, "utf8");
-  gradle = gradle.replace(/versionCode\\s+\\d+/, "versionCode 1");
-  gradle = gradle.replace(/versionName\s+"[^"]+"/, 'versionName "1.0.0"');
+  gradle = gradle.replace(new RegExp("versionCode\\\\s+\\\\d+"), "versionCode 1");
+  gradle = gradle.replace(new RegExp('versionName\\\\s+"[^"]+"'), 'versionName "1.0.0"');
   fs.writeFileSync(gradlePath, gradle);
 }
 const iconPath = path.join(root, "public/icon.svg");
 if (!fs.existsSync(iconPath)) throw new Error("Ícone público public/icon.svg não encontrado.");
-const icon = await sharp(Buffer.from(fs.readFileSync(iconPath))).resize(512, 512, { fit: "contain", background: "#090d16" }).png().toBuffer();
+const icon = await sharp(fs.readFileSync(iconPath)).resize(512, 512, { fit: "contain", background: "#090d16" }).png().toBuffer();
 const drawableDir = path.join(root, "android/app/src/main/res/drawable-nodpi");
 fs.mkdirSync(drawableDir, { recursive: true });
 fs.writeFileSync(path.join(drawableDir, "bls_launcher_icon.png"), icon);
