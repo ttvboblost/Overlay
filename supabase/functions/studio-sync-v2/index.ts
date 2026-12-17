@@ -160,6 +160,47 @@ Deno.serve(async (req: Request) => {
       }
       return json({ ok: true, email, isActive });
     }
+    if (action === "ensure-room") {
+      const proposedRoomKey = typeof body.roomKey === "string" ? body.roomKey : "";
+      const ciphertext = typeof body.ciphertext === "string" ? body.ciphertext : "";
+      if (proposedRoomKey.length < 24 || proposedRoomKey.length > 128 || !/^[a-zA-Z0-9_-]+$/.test(proposedRoomKey) || !ciphertext.startsWith("v1.") || ciphertext.length > 12000) {
+        return json({ error: "invalid_room_key_storage" }, 400);
+      }
+      const proposedHash = await hashKey(proposedRoomKey);
+      const { data: existing, error: existingError } = await db.from("studio_rooms")
+        .select("room_key_hash,room_key_ciphertext")
+        .eq("owner_email", sessionEmail)
+        .maybeSingle();
+      if (existingError) throw existingError;
+      if (existing?.room_key_ciphertext) return json({ ciphertext: existing.room_key_ciphertext, created: false });
+      if (existing) {
+        const { data, error } = await db.from("studio_rooms")
+          .update({ room_key_hash: proposedHash, room_key_ciphertext: ciphertext })
+          .eq("owner_email", sessionEmail)
+          .is("room_key_ciphertext", null)
+          .select("room_key_ciphertext")
+          .maybeSingle();
+        if (error) throw error;
+        if (data?.room_key_ciphertext) return json({ ciphertext: data.room_key_ciphertext, created: true });
+        const { data: current, error: currentError } = await db.from("studio_rooms")
+          .select("room_key_ciphertext").eq("owner_email", sessionEmail).maybeSingle();
+        if (currentError) throw currentError;
+        if (current?.room_key_ciphertext) return json({ ciphertext: current.room_key_ciphertext, created: false });
+        return json({ error: "room_provisioning_conflict" }, 409);
+      }
+      const { error: insertError } = await db.from("studio_rooms").insert({
+        room_key_hash: proposedHash, room_key_ciphertext: ciphertext,
+        owner_email: sessionEmail, state: defaultState()
+      });
+      if (!insertError) return json({ ciphertext, created: true });
+      if (insertError.code !== "23505") throw insertError;
+      const { data: raced, error: racedError } = await db.from("studio_rooms")
+        .select("room_key_ciphertext").eq("owner_email", sessionEmail).maybeSingle();
+      if (racedError) throw racedError;
+      if (raced?.room_key_ciphertext) return json({ ciphertext: raced.room_key_ciphertext, created: false });
+      return json({ error: "room_provisioning_conflict" }, 409);
+    }
+
     if (action === "get-my-room-key") {
       const { data, error } = await db.from("studio_rooms").select("room_key_ciphertext").eq("owner_email", sessionEmail).maybeSingle();
       if (error) throw error;
