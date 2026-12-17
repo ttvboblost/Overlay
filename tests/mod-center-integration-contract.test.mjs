@@ -88,11 +88,12 @@ test("Unified chat and the Deck + Chat read-only surface remain inside Studio", 
   assert.match(html, /studio-mod-center-management\.js/);
 });
 
-test("The shared Deck preview and PWA OAuth-safe update flow stay inside Studio", async () => {
+test("The independent Deck preview and PWA OAuth-safe update flow stay inside Studio", async () => {
   const app = await read("public/studio-app.js");
   const updater = await read("public/pwa-update.js");
   const worker = await read("public/sw.js");
-  assert.match(app, /modCenterWorkspace\.mountPreview\(studioModCenterPreviewHost\)/);
+  assert.match(app, /modCenterWorkspace\.mountDeckPreview\(studioModCenterPreviewHost\)/);
+  assert.doesNotMatch(app, /modCenterWorkspace\.mountPreview\(studioModCenterPreviewHost\)/);
   assert.match(app, /modCenterWorkspace\.mountPreview\(modCenterPreviewHost\)/);
   assert.match(app, /modCenterWorkspace\.mountChat\(mainChatPane,\{readOnly:true(?:,scope:"deck")?\}\)/);
   assert.match(updater, /bls-platform-oauth-start/);
