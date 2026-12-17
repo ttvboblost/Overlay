@@ -30,6 +30,37 @@ const server=app.listen(0,"127.0.0.1",async()=>{
     await page.goto(origin+room+"?tab=deck",{waitUntil:"domcontentloaded"});
     await page.locator("#productionOpenDeck").waitFor();
     assert.equal(page.url(),origin+room+"?tab=deck");
+    const hamburger=page.locator("#studioHamburgerButton");
+    const mod=page.locator('#studioMenuDrawer [data-page="modcenter"]');
+    const submenu=page.locator("#studioModSections");
+    await hamburger.click();
+    assert.equal(await submenu.count(),1);
+    assert.ok(await submenu.isHidden());
+    assert.ok(await page.locator('#studioMenuDrawer [data-page="overview"]').evaluate(el=>
+      el.getBoundingClientRect().top>=document.querySelector(".studio-menu-heading").getBoundingClientRect().bottom-1));
+    await mod.click();
+    await submenu.waitFor();
+    assert.equal(await mod.getAttribute("aria-expanded"),"true");
+    assert.ok(await submenu.evaluate(el=>el.previousElementSibling.dataset.page==="modcenter"));
+    assert.deepEqual(await page.locator("#studioMenuDrawer [data-mod-view]").evaluateAll(items=>items.map(el=>el.dataset.modView)),
+      ["live","channels","events","moderation","settings","connections","about"]);
+    await mod.click();
+    assert.ok(await submenu.isHidden());
+    await mod.click();
+    await submenu.locator('[data-mod-view="about"]').click();
+    await page.locator('#page-modcenter [data-mod-panel="about"]').waitFor();
+    await hamburger.click();
+    assert.ok(await submenu.isHidden());
+    await page.locator('#studioMenuDrawer [data-page="tutorials"]').click();
+    const topics=page.locator("#page-tutorials details");
+    assert.equal(await topics.count(),15);
+    for(const topic of await topics.all()){
+      await topic.locator("summary").click();
+      assert.ok(await topic.locator("ol").isVisible());
+      await topic.locator("summary").click();
+    }
+    await hamburger.click();
+    await page.locator('#studioMenuDrawer [data-page="overview"]').click();
     await page.locator("#productionOpenDeck").click();
     await page.locator("#chatDeckView").waitFor();
     await page.locator("#micStart").click();

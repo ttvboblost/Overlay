@@ -36,10 +36,10 @@
   const navGroups=[
    {title:"PRODUÇÃO",ids:["overview","scenes","overlays","audio","deck"]},
    {title:"PLATAFORMAS",ids:["clips","modcenter","links"]},
-   {title:"SISTEMA",ids:["settings","report-bugs"]}
+   {title:"SISTEMA",ids:["settings","tutorials","report-bugs"]}
   ];
-  const labels={"overview":"Visão geral","scenes":"Cenas","overlays":"Overlays","audio":"Áudio / Mixer","deck":"Deck + Chat","clips":"CLIPS","modcenter":"MOD CENTER","links":"Conexões","settings":"Configurações","report-bugs":"Reportar bugs"};
-  const icons={"overview":"▦","scenes":"▣","overlays":"◫","audio":"≋","deck":"▤","clips":"✂","modcenter":"◉","links":"⌁","settings":"⚙","report-bugs":"⚑"};
+  const labels={tutorials:"Tutoriais","overview":"Visão geral","scenes":"Cenas","overlays":"Overlays","audio":"Áudio / Mixer","deck":"Deck + Chat","clips":"CLIPS","modcenter":"MOD CENTER","links":"Conexões","settings":"Configurações","report-bugs":"Reportar bugs"};
+  const icons={tutorials:"?","overview":"▦","scenes":"▣","overlays":"◫","audio":"≋","deck":"▤","clips":"✂","modcenter":"◉","links":"⌁","settings":"⚙","report-bugs":"⚑"};
   const groupedButtons=new Set();
   navGroups.forEach(group=>{
    const section=document.createElement("section");section.className="production-nav-group";
@@ -52,6 +52,10 @@
     button.classList.add("production-nav-item");
     button.innerHTML='<span class="production-nav-icon" aria-hidden="true">'+(icons[id]||"•")+'</span><span>'+labels[id]+'</span><span class="production-nav-arrow">›</span>';
     section.appendChild(button);
+    if(id==="modcenter"){
+     const sections=document.getElementById("studioModSections");
+     if(sections)section.appendChild(sections);
+    }
    });
    if(section.querySelector("button"))nav.appendChild(section);
   });
@@ -123,7 +127,7 @@
    overviewPage.insertBefore(controlRoom,overviewPage.firstChild);
    const moveTo=(node,target)=>{if(node&&target&&node.parentElement!==target)target.appendChild(node);};
    const syncWorkspace=()=>{
-    const active=nav.querySelector(".active")?.dataset.page||"overview";
+    const active=nav.querySelector("[data-page].active")?.dataset.page||"overview";
     if(active==="overview"){
      moveTo(scenePanel,controlRoom.querySelector(".production-scenes-mount"));
      moveTo(previewCard,controlRoom.querySelector(".production-preview-mount"));
@@ -145,9 +149,9 @@
    nav.addEventListener("click",()=>requestAnimationFrame(syncWorkspace));
    syncWorkspace();
   }
-  const titleMap={overview:["Visão geral","Status da operação e atalhos da sua central."],scenes:["Cenas","Prepare a composição e controle o que aparece na transmissão."],overlays:["Overlays","Fontes, mídia, widgets e camadas da sua produção."],audio:["Mixer de áudio","Entradas, ganho e monitoramento do microfone."],clips:["CLIPS","Gerencie a captura e os atalhos de clipes."],modcenter:["MOD CENTER","Chat, canais e moderação em um só lugar."],links:["Conexões","Integrações e endereços de saída."],deck:["Deck + Chat","Comandos rápidos e chat ao vivo."],settings:["Preferências","Transições e configurações do ambiente."]};
+  const titleMap={tutorials:["Tutoriais","Abra um tópico para ver o passo a passo."],overview:["Visão geral","Status da operação e atalhos da sua central."],scenes:["Cenas","Prepare a composição e controle o que aparece na transmissão."],overlays:["Overlays","Fontes, mídia, widgets e camadas da sua produção."],audio:["Mixer de áudio","Entradas, ganho e monitoramento do microfone."],clips:["CLIPS","Gerencie a captura e os atalhos de clipes."],modcenter:["MOD CENTER","Chat, canais e moderação em um só lugar."],links:["Conexões","Integrações e endereços de saída."],deck:["Deck + Chat","Comandos rápidos e chat ao vivo."],settings:["Preferências","Transições e configurações do ambiente."]};
   const updateTitle=()=>{
-   const active=nav.querySelector(".active")?.dataset.page||"overview",data=titleMap[active]||titleMap.overview;
+   const active=nav.querySelector("[data-page].active")?.dataset.page||"overview",data=titleMap[active]||titleMap.overview;
    const t=document.getElementById("productionPageTitle"),sub=document.getElementById("productionPageSubtitle");
    if(t)t.textContent=data[0];if(sub)sub.textContent=data[1];
   };

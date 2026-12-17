@@ -143,7 +143,10 @@ test("MOD CENTER internal navigation is moved into the global hamburger drawer",
   const app = await readFile(new URL("studio-app.js", root), "utf8");
   const css = await readFile(new URL("studio-experience.css", root), "utf8");
   assert.match(app, /modCenterWorkspace\.page\?\.querySelector\("\.module-sidebar-nav"\)/);
-  assert.match(app, /menuDrawer\.appendChild\(modCenterNav\)/);
+  assert.match(app, /menuDrawer\.append\(menuHeading,dashboardNav\)/);
+  assert.match(app, /modButton\.after\(modCenterNav\)/);
+  assert.match(app, /modButton\.setAttribute\("aria-controls",modCenterNav\.id\)/);
+  assert.match(css, /#studioMenuDrawer #studioModSections\[hidden\]\{display:none!important\}/);
   assert.match(app, /menuDrawer\.classList\.toggle\("studio-menu-modcenter-active",id==="modcenter"\)/);
   assert.match(app, /dashboardNav\.addEventListener\("click",event=>\{const button=event\.target\.closest\("button"\);if\(button\)closeStudioMenu\(\);\}\)/);
   assert.match(css, /studio-menu-modcenter-active \.studio-menu-modcenter-nav\{display:grid!important\}/);
