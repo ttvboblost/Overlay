@@ -11,6 +11,14 @@ app.get(room,(req,res)=>{
   const delay=req.get("sec-fetch-mode")==="navigate"?3000:0;
   setTimeout(()=>res.sendFile(path.resolve("public/index.html")),delay);
 });
+const owned=[{id:"tw",platform:"twitch",login:"studio_test",display_name:"Teste Twitch"},
+  {id:"yt",platform:"youtube",provider_id:"yt_test",display_name:"Teste YouTube"}];
+app.get("/api/mod-center/channels/owned",(_,res)=>res.json({channels:owned}));
+app.get("/api/mod-center/channels",(_,res)=>res.json({channels:[...owned,{id:"third",platform:"youtube",provider_id:"third",display_name:"Moderado"}]}));
+app.get("/api/mod-center/live",(_,res)=>res.json({status:"live",videoId:"test_video"}));
+app.get("/api/mod-center/chat/messages",(req,res)=>res.json({messages:[{
+  provider_message_id:"1",content:"Mensagem "+req.query.channelId,received_at:"2026-01-01T10:00:00Z"
+}]}));
 app.use("/api",(_,res)=>res.json({authenticated:true,user:{role:"user"},connections:[],channels:[],messages:[],state}));
 app.use(express.static("public"));
 const server=app.listen(0,"127.0.0.1",async()=>{
@@ -24,6 +32,7 @@ const server=app.listen(0,"127.0.0.1",async()=>{
     page.on("pageerror",e=>{errors.push(e.message);console.error(e.message);});
     page.on("framenavigated",f=>{if(f===page.mainFrame())console.log("Navigation",f.url());});
     await page.route("https://**/*",r=>r.abort());
+    await page.routeWebSocket(/wss:.*chat\.twitch\.tv/,()=>{});
     await page.goto(origin+"/icon.svg");
     await page.evaluate(async()=>{await navigator.serviceWorker.register("/sw.js");await navigator.serviceWorker.ready;});
     await page.waitForFunction(()=>navigator.serviceWorker.controller!==null);
@@ -46,6 +55,19 @@ const server=app.listen(0,"127.0.0.1",async()=>{
       ["live","channels","events","moderation","settings","connections","about"]);
     await mod.click();
     assert.ok(await submenu.isHidden());
+    await mod.click();
+    await submenu.locator('[data-mod-view="settings"]').click();
+    const preview=page.locator("#deckPreviewChannel");
+    await preview.waitFor();
+    assert.equal(await preview.locator("option").count(),2);
+    await preview.selectOption("yt");
+    await page.locator("#deckPreferences input").nth(1).uncheck();
+    await page.locator("#deckPreferences button").click();
+    await page.waitForFunction(()=>document.querySelector("#studioModCenterPreviewHost iframe")?.src.includes("youtube.com/embed/test_video"));
+    const deckMessages=page.locator('[data-scope="deck"] article');
+    assert.equal(await deckMessages.count(),1);
+    assert.match(await deckMessages.first().textContent(),/Mensagem tw/);
+    await hamburger.click();
     await mod.click();
     await submenu.locator('[data-mod-view="about"]').click();
     await page.locator('#page-modcenter [data-mod-panel="about"]').waitFor();
