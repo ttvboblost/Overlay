@@ -1,7 +1,4 @@
-<?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="app_name">BOB LOST STUDIO</string>
-    <string name="title_activity_main">BOB LOST STUDIO</string>
-    <string name="package_name">com.boblost.studio</string>
-    <string name="custom_url_scheme">com.boblost.studio</string>
+    <string name="title_activity_main">@string/app_name</string>
 </resources>
