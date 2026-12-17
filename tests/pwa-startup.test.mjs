@@ -14,8 +14,8 @@ test("PWA navigation keeps the startup screen available while Render wakes", () 
 });
 
 test("OAuth callbacks bypass the startup navigation race to prevent replaying one-time codes", () => {
-  assert.ok(sw.includes('if (url.pathname.startsWith("/auth/") || url.pathname === "/login") return;'));
-  assert.match(sw, /OAuth callbacks are one-time requests/);
+  assert.ok(sw.includes('if (NEVER_CACHE.test(url.pathname)) return;'));
+  assert.match(sw, /NEVER_CACHE excludes API, OAuth, login, logout and WebSocket paths/);
 });
 
 test("service worker caches only the explicit static app shell", () => {
