@@ -32,15 +32,21 @@ const server=app.listen(0,"127.0.0.1",async()=>{
     assert.equal(page.url(),origin+room+"?tab=deck");
     await page.locator("#productionOpenDeck").click();
     await page.locator("#chatDeckView").waitFor();
+    await page.locator("#micStart").click();
+    await page.waitForFunction(()=>!document.getElementById("micMute").disabled);
     for(const [width,height] of [[360,800],[800,360],[412,915],[915,412]]){
       await page.setViewportSize({width,height});
-      await page.locator("#micMute").scrollIntoViewIfNeeded();
+      await page.locator("#micMute").click();
+      assert.equal(await page.locator("#micMute").innerText(),"ATIVAR MIC");
+      await page.locator("#micMute").click();
+      assert.equal(await page.locator("#micMute").innerText(),"MUTAR");
+      assert.equal(await page.locator("#micGainValue").textContent(),await page.locator("#micGain").inputValue()+"%");
       await page.waitForTimeout(500);
       await page.screenshot({path:"mobile-"+width+".png"});
       const result=await page.evaluate(()=>{
         const rect=id=>document.getElementById(id).getBoundingClientRect();
         const a=rect("micMute"),b=rect("micGain");
-        const overlap=a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
+        const overlap=b.height<1||b.bottom>innerHeight||a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
         const x=a.left+a.width/2,y=a.top+a.height/2;
         return {overlap,visible:a.width>0&&a.height>0&&x>=0&&y>=0&&x<innerWidth&&y<innerHeight,
           scroll:document.documentElement.scrollWidth,viewport:innerWidth,composer:!!document.querySelector("#chatDeckView textarea,#chatDeckView input[type=text]")};

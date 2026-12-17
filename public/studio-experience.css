@@ -752,3 +752,50 @@ body.deck-chat-fullscreen.studio-menu-open #studio>.studio-menu-backdrop{display
  .studio-about-card p{font-size:12px;line-height:1.65}
  .studio-about-intro{padding:18px}
 }
+
+/* Keep the Deck controls visible without scrolling the mixer. */
+body.deck-chat-fullscreen #chatDeckView>.studio-workspace-topbar {
+ padding-inline-start:54px!important;height:40px!important;min-height:40px!important;max-height:none!important
+}
+body.deck-chat-fullscreen #studio>#studioHamburgerButton:not(#chatDeckView){
+ top:calc(env(safe-area-inset-top) + 5px)!important;height:38px!important;min-height:38px!important
+}
+body.deck-chat-fullscreen #chatDeckView>.chatdeck-pane:has(#chatDeckButtons)>h2{
+ min-height:16px!important;line-height:16px!important;padding:0!important;margin:0 0 3px!important;flex-shrink:0!important
+}
+@media (orientation:portrait){
+ body.deck-chat-fullscreen #chatDeckView{grid-template-rows:40px minmax(132px,22dvh) minmax(0,1fr) 108px!important}
+}
+@media (orientation:landscape){
+ body.deck-chat-fullscreen #chatDeckView{
+  grid-template-columns:minmax(92px,.35fr) minmax(230px,1fr) minmax(0,1fr)!important;
+  grid-template-rows:40px minmax(0,1fr)!important
+ }
+ body.deck-chat-fullscreen #chatDeckView #studioMonitorColumn{grid-template-rows:minmax(0,1fr) 108px!important}
+}
+body.deck-chat-fullscreen #chatDeckView #studioMonitorColumn>#studioMixerPane{
+ display:flex!important;flex-direction:column!important;padding:4px!important;height:108px!important;min-height:108px!important;max-height:108px!important;gap:0!important
+}
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>h2,
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control>h3{display:none!important}
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control{
+ display:grid!important;grid-template-columns:minmax(0,1fr)!important;
+ grid-template-rows:40px 25px 6px auto!important;gap:3px!important;padding:4px!important;
+ margin:0!important;height:100%!important;min-height:0!important;max-height:none!important;overflow:auto!important
+}
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control .audio-actions{
+ grid-row:1!important;display:grid!important;grid-template-columns:1fr 1fr!important;gap:5px!important;margin:0!important
+}
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control .audio-actions :is(#micStart,#micMute){
+ grid-column:auto!important;grid-row:1!important;min-height:40px!important;height:40px!important;padding:2px!important;min-width:0!important;font-size:10px!important
+}
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control .audio-device:has(#micGain){
+ grid-row:2!important;display:grid!important;grid-template-columns:auto minmax(0,1fr)!important;
+ align-items:center!important;gap:6px!important;margin:0!important;padding:0!important
+}
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control label[for=micGain]{font-size:10px!important;margin:0!important}
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control #micGain{min-width:0!important;min-height:24px!important;margin:0!important}
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control .audio-meter{grid-row:3!important;margin:0!important;height:6px!important}
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control #micStatus{
+ grid-row:4!important;display:block!important;white-space:nowrap!important;text-overflow:ellipsis!important;overflow:hidden!important;line-height:11px!important
+}
