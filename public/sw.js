@@ -1,5 +1,5 @@
-const CACHE_NAME = "bob-lost-studio-pwa-v122";
-const APP_SHELL = ["/manifest.webmanifest", "/icon.svg", "/scene-editor.html", "/pwa-update.js"];
+const CACHE_NAME = "bob-lost-studio-pwa-v123";
+const APP_SHELL = ["/manifest.webmanifest", "/icon.svg", "/scene-editor.html", "/startup.html", "/pwa-update.js"];
 const NEVER_CACHE = /^\/(?:api\/|auth\/|login(?:\/|$)|logout(?:\/|$)|ws\/)/;
 
 self.addEventListener("message", event => {
@@ -48,6 +48,22 @@ async function networkFirst(request, cacheKey) {
   }
 }
 
+async function startupFallback(cache) {
+  return await cache.match("/startup.html") || Response.error();
+}
+
+async function navigationWithStartupCover(request) {
+  const cache = await caches.open(CACHE_NAME);
+  const network = fetch(request, { cache: "no-store" }).then(async response => {
+    if (response.status >= 500) return startupFallback(cache);
+    return response;
+  }).catch(() => startupFallback(cache));
+  const timeout = new Promise(resolve => {
+    setTimeout(async () => resolve(await startupFallback(cache)), 2500);
+  });
+  return Promise.race([network, timeout]);
+}
+
 self.addEventListener("fetch", event => {
   const request = event.request;
   const url = new URL(request.url);
@@ -55,9 +71,13 @@ self.addEventListener("fetch", event => {
   if (NEVER_CACHE.test(url.pathname)) return;
 
   if (request.mode === "navigate") {
-    // Always ask the server first for / and /studio/:key so auth redirects,
-    // current routes and current HTML are never replaced by a stale app shell.
-    event.respondWith(networkFirst(request, url.pathname === "/" ? null : request));
+    // Keep the branded startup page visible while Render wakes or responds
+    // with a gateway error. A successful login redirect or current page wins.
+    if (url.pathname === "/" || /^\/studio\/[a-zA-Z0-9_-]{4,80}$/.test(url.pathname)) {
+      event.respondWith(navigationWithStartupCover(request));
+    } else {
+      event.respondWith(networkFirst(request, request));
+    }
     return;
   }
 
