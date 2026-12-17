@@ -106,6 +106,15 @@ const server=app.listen(0,"127.0.0.1",async()=>{
     }
     await page.locator("#page-audio #micStart").click();
     await page.waitForFunction(()=>!document.getElementById("micMute").disabled);
+    const compressor=page.locator("#page-audio #micCompressor");
+    const limiter=page.locator("#page-audio #micLimiter");
+    assert.ok(await limiter.isChecked());
+    assert.ok(!await compressor.isChecked());
+    await compressor.check();
+    await limiter.uncheck();
+    await limiter.check();
+    assert.ok(await page.locator("#micMute").isEnabled());
+    assert.equal(await page.locator("#micStart").innerText(),"DESATIVAR MIC");
     await page.locator("#micMute").click();
     await hamburger.click();
     await page.locator('#studioMenuDrawer [data-page="overview"]').click();
@@ -139,6 +148,8 @@ const server=app.listen(0,"127.0.0.1",async()=>{
     }
     await page.locator("#micSettingsButton").click();
     await page.locator("#micSettings").waitFor();
+    assert.ok(await page.locator("#micSettings #micCompressor").isChecked());
+    assert.ok(await page.locator("#micSettings #micLimiter").isChecked());
     await page.locator("#micNoiseSuppression").uncheck();
     assert.ok(await page.locator("#micMute").isDisabled());
     await page.locator("#micExternal").check();
