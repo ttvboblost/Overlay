@@ -67,7 +67,7 @@ test("Unified chat and the Deck + Chat read-only surface remain inside Studio", 
   const center = await read("public/studio-mod-center.js");
   const management = await read("public/studio-mod-center-management.js");
   const html = await read("public/index.html");
-  assert.match(app, /modCenterWorkspace\.mountChat\(mainChatPane,\{readOnly:true\}\)/);
+  assert.match(app, /modCenterWorkspace\.mountChat\(mainChatPane,\{readOnly:true(?:,scope:"deck")?\}\)/);
   assert.match(app, /savedRaw=savedDeckChatConnection\?\(savedDeckChatConnection\.public_value\?\?savedDeckChatConnection\.publicValue\?\?"\[\]"\):null/);
   assert.match(app, /if\(!channels\.length\)\{modCenterWorkspace\.setDeckChannels\(\[\]\)/);
   const centerSource = await read("public/studio-mod-center.js");
