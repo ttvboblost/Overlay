@@ -29,7 +29,8 @@ jobs:
         shell: bash
         run: |
           set -eu
-          "$ANDROID_HOME/emulator/emulator" -avd studio -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -camera-back none -camera-front none > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          # Run only the SDK emulator with the existing KVM group on this disposable runner.
+          sudo -u "$(id -un)" -g kvm env ANDROID_HOME="$ANDROID_HOME" HOME="$HOME" "$ANDROID_HOME/emulator/emulator" -avd studio -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -camera-back none -camera-front none > "$RUNNER_TEMP/emulator.log" 2>&1 &
           EMU=$!
           trap 'kill "$EMU" 2>/dev/null || true' EXIT
           for i in {1..120}; do
