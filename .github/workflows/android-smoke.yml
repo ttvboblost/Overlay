@@ -1,0 +1,80 @@
+name: Android 13 startup check
+on:
+  push:
+    branches: [qa/android13-studio-startup]
+    paths: [.github/workflows/android-smoke.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  startup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: bob-lost-studio-android-debug
+          run-id: 50075442726
+          github-token: ${{ github.token }}
+      - name: Verify APK
+        run: |
+          echo '0d1893f9cda944e9a15dab0b6d0ea60ab8e3d6794bb436ec165da7d32ca7a243  app-debug.apk' | sha256sum -c -
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose app-debug.apk
+      - uses: android-actions/setup-android@v4
+      - name: Install Android 13 system image
+        run: |
+          sdkmanager "emulator" "system-images;android-33;google_apis;x86_64"
+          echo no | avdmanager create avd --force --name studio -k 'system-images;android-33;google_apis;x86_64' -d pixel_4
+      - name: Launch and validate the WebView
+        shell: bash
+        run: |
+          set -eu
+          "$ANDROID_HOME/emulator/emulator" -avd studio -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -camera-back none -camera-front none > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          EMU=$!
+          trap 'kill "$EMU" 2>/dev/null || true' EXIT
+          for i in {1..120}; do
+            kill -0 "$EMU" || { tail -25 "$RUNNER_TEMP/emulator.log"; exit 1; }
+            [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]] && break
+            sleep 3
+          done
+          adb shell input keyevent 82
+          adb install app-debug.apk
+          adb logcat -c
+          APP=com.boblost.studio
+          launch() { adb shell am start -W -n "$APP/.MainActivity"; }
+          check_login() {
+            for i in {1..25}; do
+              adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+              if adb exec-out cat /sdcard/ui.xml | grep -qi 'Entrar com Google'; then
+                adb exec-out screencap -p > "$1.png"
+                echo "$1 login rendered"
+                return 0
+              fi
+              sleep 2
+            done
+            adb exec-out screencap -p > failure.png
+            adb logcat -b crash -d | tail -30
+            return 1
+          }
+          adb shell settings put system accelerometer_rotation 0
+          adb shell settings put system user_rotation 0
+          launch
+          check_login portrait
+          adb shell settings put system user_rotation 1
+          sleep 2
+          check_login landscape
+          adb shell input keyevent HOME
+          sleep 2
+          launch
+          check_login resumed
+          adb shell am force-stop "$APP"
+          launch
+          check_login restarted
+          adb shell cmd package resolve-activity --brief -a android.intent.action.VIEW -d 'com.boblost.studio://oauth/callback' | grep -F "$APP"
+          ! adb logcat -b crash -d | grep -F "Process: $APP,"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android13-startup
+          path: "*.png"
+          retention-days: 3
