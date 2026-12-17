@@ -96,3 +96,15 @@ jobs:
           path: android/app/build/outputs/bundle/release/*.aab
           if-no-files-found: error
           retention-days: 14
+
+      - name: Check for Android lint regressions
+        working-directory: android
+        run: |
+          python3 - <<'PY'
+          from xml.etree import ElementTree
+          issues = ElementTree.parse('app/build/reports/lint-results-debug.xml').findall('issue')
+          for issue in issues:
+              print(issue.get('severity'), issue.get('id'), issue.get('message'))
+          if any(i.get('severity') in ('Fatal','Error','Warning') for i in issues):
+              raise SystemExit('Review Android lint report')
+          PY
