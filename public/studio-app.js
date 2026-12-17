@@ -167,7 +167,7 @@
       const echoControl=document.getElementById("micEchoCancellation");const antiEcho=echoControl?echoControl.checked:true;const noiseControl=document.getElementById("micNoiseSuppression");const noiseSuppression=noiseControl?noiseControl.checked:true;const audio={echoCancellation:antiEcho,noiseSuppression,autoGainControl:false,channelCount:1};
       if(chosen&&chosen!=="default")audio.deviceId={exact:chosen};
       try{micStream=await navigator.mediaDevices.getUserMedia({audio,video:false});}
-      catch(deviceError){if(!audio.deviceId)throw deviceError;delete audio.deviceId;micStream=await navigator.mediaDevices.getUserMedia({audio,video:false});}
+      catch(deviceError){if(!audio.deviceId)throw deviceError;throw new Error("Não foi possível abrir a entrada selecionada. Reconecte a mesa ou selecione outra entrada manualmente. "+(deviceError.message||""));}
       await refreshMicrophoneDevices();
       await startMicPcmTransport();
       const activeTrack=micStream.getAudioTracks()[0];activeTrack?.addEventListener("ended",()=>stopStudioMicrophone("A entrada de áudio foi desconectada pelo Android."),{once:true});
