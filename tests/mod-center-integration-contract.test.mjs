@@ -73,9 +73,9 @@ test("Unified chat and the Deck + Chat read-only surface remain inside Studio", 
   assert.match(app, /modCenterWorkspace\.setDeckChannels\(\)/);
   assert.match(app, /Deck \+ Chat bloqueado nos canais próprios da conta conectada/);
   const centerSource = await read("public/studio-mod-center.js");
-  assert.match(centerSource, /deckSelected=state\.deckChannelIds/);
+  assert.match(centerSource, /setDeckChannels\(ids\)\{const allowed=new Set\(ownedChannels\(\)\.map\(channel=>String\(channel\.id\)\)\);const selected=Array\.isArray\(ids\)\?ids:ownedChannels\(\)\.map\(channel=>channel\.id\);state\.deckChannelIds=Array\.from\(new Set\(selected\.map\(String\)\.filter\(id=>allowed\.has\(id\)\)\)\);renderMessages\(\);\}/);
   assert.match(centerSource, /deckChannelIds: \[\]/);
-  assert.match(centerSource, /setDeckChannels\(ids\)\{state\.deckChannelIds=Array\.from\(new Set\(\(ids\|\|\[\]\)\.map\(String\)\)\);renderMessages\(\);\}/);
+  assert.match(centerSource, /state\.deckChannelIds=Array\.from\(new Set\(selected\.map\(String\)\.filter\(id=>allowed\.has\(id\)\)\)\)/);
   assert.doesNotMatch(centerSource, /bobLostDeckChatChannelIds/);
   assert.match(management, /if\(workspace\.setDeckChannels\)workspace\.setDeckChannels\(selected\)/);
   assert.match(management, /else\{selected=channels\.map\(function\(channel\)\{return String\(channel\.id\);\}\);\}/);
