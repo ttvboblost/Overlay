@@ -29,10 +29,12 @@ jobs:
         shell: bash
         run: |
           set -eu
-          # Run only the SDK emulator with the existing KVM group on this disposable runner.
-          sudo -u "$(id -un)" -g kvm env ANDROID_HOME="$ANDROID_HOME" HOME="$HOME" "$ANDROID_HOME/emulator/emulator" -avd studio -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -camera-back none -camera-front none > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          # Grant only this ephemeral runner user access to the VM's KVM device for this step.
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          trap 'sudo setfacl -x "u:$(id -un)" /dev/kvm' EXIT
+          "$ANDROID_HOME/emulator/emulator" -avd studio -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -camera-back none -camera-front none > "$RUNNER_TEMP/emulator.log" 2>&1 &
           EMU=$!
-          trap 'kill "$EMU" 2>/dev/null || true' EXIT
+          trap 'kill "$EMU" 2>/dev/null || true; sudo setfacl -x "u:$(id -un)" /dev/kvm' EXIT
           for i in {1..120}; do
             kill -0 "$EMU" || { tail -25 "$RUNNER_TEMP/emulator.log"; exit 1; }
             [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]] && break
