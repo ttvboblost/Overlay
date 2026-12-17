@@ -857,3 +857,9 @@ body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control .audio-d
 #page-audio #micGain,#page-audio #micDevice{width:100%}
 #page-audio #micStatus{white-space:normal;overflow-wrap:anywhere;font-size:12px}
 #page-audio summary{cursor:pointer;padding:10px 0;font-weight:700}
+#micInputs .mic-dynamics{min-width:0;margin:12px 0;padding:12px;border:1px solid var(--border);border-radius:12px}
+#micInputs .mic-dynamics legend{font-weight:700;padding:0 5px}
+#micInputs .mic-dynamics label{display:flex;align-items:center;gap:8px;min-height:40px;cursor:pointer}
+#micInputs .mic-dynamics input{width:19px;height:19px;flex-shrink:0}
+#micInputs .mic-dynamics p{margin:0 0 10px;font-size:12px;line-height:1.45}
+#micInputs .mic-dynamics output{display:block;font-size:13px;font-variant-numeric:tabular-nums}

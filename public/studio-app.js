@@ -83,7 +83,32 @@
   let audioRxContext=null,audioRxGain=null,audioRxNextTime=0,audioRxBytes=0,audioRxPackets=0;
   const AUDIO_PCM_RATE=24000;
   const isExternalAudioInput=device=>/bluetooth|\bbt\b|hands.?free|headset|v8|usb|external|wired|line.?in/i.test(device?.label||"");
+  // Gain reduction follows the 24 kHz output clock, including across PCM blocks.
+  const compressorAttack=Math.exp(-1/(AUDIO_PCM_RATE*0.005));
+  const compressorRelease=Math.exp(-1/(AUDIO_PCM_RATE*0.150));
+  const limiterRelease=Math.exp(-1/(AUDIO_PCM_RATE*0.080));
+  const voiceThreshold=10**(-18/20);
+  const peakCeiling=10**(-1/20);
+  let compressVoice=false,limitPeaks=true,voiceGain=1,peakGain=1;
+  function resetDynamics(){voiceGain=1;peakGain=1;}
+  function processMicSample(sample){
+    if(!Number.isFinite(sample))return 0;
+    if(compressVoice){
+      const level=Math.abs(sample);
+      const target=level>voiceThreshold?(voiceThreshold/level)**(2/3):1;
+      voiceGain=target+(voiceGain-target)*(target<voiceGain?compressorAttack:compressorRelease);
+      sample*=voiceGain;
+    }
+    if(limitPeaks){
+      // Immediate attenuation with gradual recovery. No lookahead or added queue.
+      peakGain=Math.min(1+(peakGain-1)*limiterRelease,peakCeiling/Math.max(Math.abs(sample),peakCeiling));
+      sample*=peakGain;
+    }
+    return Math.max(-1,Math.min(1,sample));
+  }
   function stopMicPcmTransport(){
+    resetDynamics();
+    const reduction=document.getElementById("micReduction");if(reduction)reduction.textContent="Redução de ganho 0,0 dB";
     if(micMeterRaf!==null){cancelAnimationFrame(micMeterRaf);micMeterRaf=null;}
     if(audioStatsTimer){clearInterval(audioStatsTimer);audioStatsTimer=null;}
     if(micPcmProcessor){micPcmProcessor.onaudioprocess=null;try{micPcmProcessor.disconnect();}catch{}micPcmProcessor=null;}
@@ -100,7 +125,7 @@
       const position=i*ratio,index=Math.floor(position),fraction=position-index;
       const a=input[Math.min(index,input.length-1)]||0;
       const b=input[Math.min(index+1,input.length-1)]||a;
-      const sample=Math.max(-1,Math.min(1,(a+(b-a)*fraction)*micInputGain));
+      const sample=processMicSample((a+(b-a)*fraction)*micInputGain);
       pcm[i]=sample<0?Math.round(sample*32768):Math.round(sample*32767);
     }
     return pcm;
@@ -112,6 +137,8 @@
     const name=actual?.label||track?.label||"entrada selecionada";
     const listenerText=audioListenerCount>0?audioListenerCount+" receptor(es) de áudio conectado(s)":"aguardando o receptor de áudio do Streamlabs";
     const socketText=ws?.readyState===WebSocket.OPEN?"servidor WSS conectado":"servidor reconectando";
+    const reduction=document.getElementById("micReduction");
+    if(reduction)reduction.textContent="Redução de ganho "+Math.max(0,-20*Math.log10(voiceGain*peakGain)).toFixed(1).replace(".",",")+" dB";
     const muteText=track?.enabled===false?" • MUTADO":"";
     status.textContent= "MIC: "+name+" • GANHO "+Math.round(micInputGain*100)+"% • PCM 24 kHz enviado • "+(audioBytesSent/1024).toFixed(1)+" KB enviados • "+listenerText+" • "+socketText+muteText;
   }
@@ -239,7 +266,7 @@
   function toggleStudioMute(){
     if(!micStream)return;
     const track=micStream.getAudioTracks()[0];if(!track)return;
-    track.enabled=!track.enabled;
+    track.enabled=!track.enabled;resetDynamics();
     const button=document.getElementById("micMute");
     button.textContent=track.enabled?"MUTAR":"ATIVAR MIC";
     updateMicAudioStatus();
@@ -1314,6 +1341,20 @@
     const syncNote=()=>{note.textContent=micStatus.textContent;};
     new MutationObserver(syncNote).observe(micStatus,{childList:true});
     syncNote();
+    for(const id of ["micCompressor","micLimiter"]){
+      const control=document.getElementById(id);
+      const saved=readMicPref(id);
+      if(saved!==null)control.checked=saved==="true";
+      const apply=()=>{
+        if(id==="micCompressor"){compressVoice=control.checked;voiceGain=1;}
+        else{limitPeaks=control.checked;peakGain=1;}
+      };
+      apply();
+      control.addEventListener("change",()=>{
+        apply();
+        safeStorageSet(micPref(id),String(control.checked));
+      });
+    }
     for(const id of ["micExternal","micNoiseSuppression","micEchoCancellation"]){
       const control=document.getElementById(id);
       const stored=readMicPref(id);
@@ -1332,7 +1373,7 @@
       });
     }
     restoreMicGain();
-    const gain=document.createElement("div");gain.className="audio-device";gain.innerHTML='<label for="micGain" style="font-size:10px;color:#91a2bb">GANHO <span id="micGainValue"></span></label><input id="micGain" type="range" min="50" max="400" step="5" value="100" style="padding:0;height:20px"><p class="small">BOOST DIGITAL DO MICROFONE. Até 400% de boost digital. Em 400%, a voz pode distorcer e o ruído fica mais alto; reduza até o áudio ficar limpo.</p>';audioControl.appendChild(gain);const slider=gain.querySelector("#micGain");slider.value=String(Math.round(micInputGain*100));gain.querySelector("#micGainValue").textContent=slider.value+"%";slider.oninput=()=>{micInputGain=Number(slider.value)/100;safeStorageSet(micPref(gainPref()),String(micInputGain));document.getElementById("micGainValue").textContent=slider.value+"%";const deck=document.getElementById("deckMicGain");if(deck)deck.value=slider.value;const deckValue=document.getElementById("deckMicGainValue");if(deckValue)deckValue.textContent=slider.value+"%";};
+    const gain=document.createElement("div");gain.className="audio-device";gain.innerHTML='<label for="micGain" style="font-size:10px;color:#91a2bb">GANHO <span id="micGainValue"></span></label><input id="micGain" type="range" min="50" max="400" step="5" value="100" style="padding:0;height:20px"><p class="small">O medidor mostra o nível antes do compressor e do limitador. Se atingir o vermelho, reduza o ganho.</p>';audioControl.appendChild(gain);const slider=gain.querySelector("#micGain");slider.value=String(Math.round(micInputGain*100));gain.querySelector("#micGainValue").textContent=slider.value+"%";slider.oninput=()=>{micInputGain=Number(slider.value)/100;safeStorageSet(micPref(gainPref()),String(micInputGain));document.getElementById("micGainValue").textContent=slider.value+"%";const deck=document.getElementById("deckMicGain");if(deck)deck.value=slider.value;const deckValue=document.getElementById("deckMicGainValue");if(deckValue)deckValue.textContent=slider.value+"%";};
     const settingsButton=document.createElement("button");
     settingsButton.type="button";
     settingsButton.textContent="ENTRADA";

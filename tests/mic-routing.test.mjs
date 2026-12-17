@@ -105,3 +105,40 @@ test("external gain defaults to unity and is scoped by room and mode",()=>{
   m.el("micExternal").checked=false;
   assert.equal(m.gain(),3);
 });
+
+function dynamics(compressor,limiter){
+  return vm.runInNewContext(audio+`
+    micInputGain=1;compressVoice=${compressor};limitPeaks=${limiter};
+    ({sample:processMicSample,block:pcm16FromFloat,reset:resetDynamics})
+  `,{});
+}
+test("limiter catches either polarity on the first sample, even across blocks",()=>{
+  const dsp=dynamics(false,true);
+  const ceiling=10**(-1/20);
+  const pcm=dsp.block([4,-8,0,1,-1],24000);
+  assert.equal(pcm[0],Math.round(ceiling*32767));
+  assert.equal(pcm[1],-Math.round(ceiling*32768));
+  assert.equal(pcm[2],0);
+  assert.ok(Math.abs(dsp.block([.4],24000)[0])<5000);
+  for(let i=0;i<24000;i++)dsp.sample(0);
+  assert.ok(Math.abs(dsp.sample(.4)-.4)<.00001);
+});
+test("3:1 compressor reaches expected steady state and preserves quiet voice",()=>{
+  const dsp=dynamics(true,false);
+  assert.equal(dsp.sample(.04),.04);
+  let result;
+  for(let i=0;i<12000;i++)result=dsp.sample(1);
+  assert.ok(Math.abs(20*Math.log10(result)+12)<.001);
+  dsp.reset();
+  assert.equal(dsp.sample(-.05),-.05);
+});
+test("dynamics preserve duration and bypass, no invalid or overflowing PCM",()=>{
+  const off=dynamics(false,false),on=dynamics(true,true);
+  assert.deepEqual([...off.block([0,.5,-.5,4,-4],24000)],[0,16384,-16384,32767,-32768]);
+  assert.equal(on.sample(NaN),0);
+  const input=Float32Array.from({length:48000},(_,i)=>4*Math.sin(2*Math.PI*i*440/48000));
+  const output=on.block(input,48000);
+  assert.equal(output.length,24000);
+  assert.ok(output.every(n=>Math.abs(n)<=29205));
+  assert.ok(output.some(n=>Math.abs(n)>1000));
+});
