@@ -175,7 +175,7 @@ app.get("/api/auth/me",async(req,res)=>{
  res.set("Cache-Control","no-store");
  const user=readStudioSession(req);
  if(!user)return res.status(401).json({authenticated:false});
- try{const result=await callSyncFunction({action:"validate-session"},user.sid);if(result.valid!==true)return res.status(401).json({authenticated:false});return res.json({authenticated:true,user:{id:user.sub,email:user.email,name:user.name,picture:user.picture,role:result.role}});}catch{return res.status(503).json({authenticated:false,error:"session_check_unavailable"});}
+ try{const result=await callSyncFunction({action:"validate-session"},user.sid);if(result.valid!==true){res.clearCookie(GOOGLE_SESSION_COOKIE,{httpOnly:true,secure:true,sameSite:"lax",path:"/"});return res.status(401).json({authenticated:false});}return res.json({authenticated:true,user:{id:user.sub,email:user.email,name:user.name,picture:user.picture,role:result.role}});}catch{return res.status(503).json({authenticated:false,error:"session_check_unavailable"});}
 });
 app.post("/auth/logout",async(req,res)=>{
  const user=readStudioSession(req);
