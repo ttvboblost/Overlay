@@ -16,7 +16,7 @@ test("PWA navigation keeps the startup screen available while Render wakes", () 
 });
 
 test("OAuth callbacks bypass navigation fallback and are never cached", () => {
-  assert.match(sw, /const NEVER_CACHE = \/\^\\\/(?:api\\\/\|auth\\\/\|login\(\?:\\\/\|\$\)\|logout\(\?:\\\/\|\$\)\|ws\\\/\)\//);
+  assert.ok(sw.includes("const NEVER_CACHE = /^\\\\/(?:api\\\\/|auth\\\\/|login(?:\\\\/|$)|logout(?:\\\\/|$)|ws\\\\/)/;"));
   assert.ok(sw.includes("if (NEVER_CACHE.test(url.pathname)) return;"));
   assert.match(sw, /request\.mode === "navigate"/);
 });
