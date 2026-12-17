@@ -70,7 +70,8 @@ test("Unified chat and the Deck + Chat read-only surface remain inside Studio", 
   assert.match(app, /modCenterWorkspace\.mountChat\(mainChatPane,\{readOnly:true(?:,scope:"deck")?\}\)/);
   assert.match(management, /const parsed=JSON\.parse\(existing\.public_value\?\?"\[\]"\)/);
   assert.match(management, /workspace\.setDeckChannels\?\.\(selected\)/);
-  assert.match(app, /modCenterWorkspace\.setDeckChannels\(\)/);\n  assert.match(app, /Deck \+ Chat bloqueado nos canais próprios da conta conectada/);
+  assert.match(app, /modCenterWorkspace\.setDeckChannels\(\)/);
+  assert.match(app, /Deck \+ Chat bloqueado nos canais próprios da conta conectada/);
   const centerSource = await read("public/studio-mod-center.js");
   assert.match(centerSource, /deckSelected=state\.deckChannelIds/);
   assert.match(centerSource, /deckChannelIds: \[\]/);
