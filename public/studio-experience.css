@@ -810,3 +810,11 @@ body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control>label.au
  display:flex!important;align-items:center!important;margin:4px 0!important
 }
 body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control>label.audio-call-mode input{display:inline-block!important}
+
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control .audio-device:has(#micGain){
+ grid-template-columns:auto minmax(0,1fr) auto!important
+}
+#micSettings::backdrop{background:rgba(0,0,0,.65)}
+#micSettings .audio-device{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+#micSettings :is(select,button){min-height:40px;width:100%}
+#micSettings form{margin-top:14px}

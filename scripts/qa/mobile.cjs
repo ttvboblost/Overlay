@@ -54,6 +54,17 @@ const server=app.listen(0,"127.0.0.1",async()=>{
       console.log(width,result);
       if(!result.gainVisible||result.overlap||!result.visible||result.composer||result.scroll>result.viewport+1)errors.push("Deck layout "+width);
     }
+    await page.locator("#micSettingsButton").click();
+    await page.locator("#micSettings").waitFor();
+    await page.locator("#micNoiseSuppression").uncheck();
+    assert.ok(await page.locator("#micMute").isDisabled());
+    await page.locator("#micExternal").check();
+    assert.equal(await page.locator("#micGain").inputValue(),"100");
+    assert.equal(await page.locator("#micDevice").inputValue(),"");
+    await page.locator("#micSettings form button").click();
+    await page.locator("#micStart").click();
+    await page.locator("#micSettings").waitFor();
+    assert.ok(await page.locator("#micMute").isDisabled());
     assert.deepEqual(errors,[]);
   }catch(error){console.error(error);process.exitCode=1;}
   finally{await browser?.close();server.close();server.closeAllConnections();}
