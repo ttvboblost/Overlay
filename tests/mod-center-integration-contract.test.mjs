@@ -92,7 +92,7 @@ test("The shared Deck preview and PWA OAuth-safe update flow stay inside Studio"
   const worker = await read("public/sw.js");
   assert.match(app, /modCenterWorkspace\.mountPreview\(studioModCenterPreviewHost\)/);
   assert.match(app, /modCenterWorkspace\.mountPreview\(modCenterPreviewHost\)/);
-  assert.match(app, /modCenterWorkspace\.mountChat\(mainChatPane,\{readOnly:true\}\)/);
+  assert.match(app, /modCenterWorkspace\.mountChat\(mainChatPane,\{readOnly:true(?:,scope:"deck")?\}\)/);
   assert.match(updater, /bls-platform-oauth-start/);
   assert.match(updater, /event\.key !== "bls-platform-oauth-result"/);
   assert.match(updater, /oauthTimeout = window\.setTimeout\(finishOAuth, 600000\)/);
