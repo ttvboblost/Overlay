@@ -134,13 +134,8 @@
      moveTo(mixerControls,controlRoom.querySelector(".production-mixer-mount"));
     }else{
      moveTo(scenePanel,scenesPage);
-     if(active==="deck"){
-      moveTo(previewCard,previewPane);
-      moveTo(mixerControls,mixerPane);
-     }else{
-      moveTo(previewCard,previewPane);
-      moveTo(mixerControls,mixerPane);
-     }
+     moveTo(previewCard,previewPane);
+     if(active!=="audio")moveTo(mixerControls,mixerPane);
     }
    };
    window.addEventListener("click",event=>{

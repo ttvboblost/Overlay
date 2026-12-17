@@ -187,7 +187,8 @@
     const chosen=select?.value||"";
     if((micNeedsSelection&&!chosen)||(externalMic()&&(!chosen||chosen==="default"))){
       status.textContent="Em Entrada, atualize e escolha o microfone da mesa ou outra entrada específica.";
-      document.getElementById("micSettings").showModal();
+      if(document.getElementById("micInputs")?.closest?.("#page-audio"))select.focus();
+      else document.getElementById("micSettings").showModal();
       return;
     }
     const revision=++micRevision;
@@ -222,7 +223,7 @@
         micMeterRaf=requestAnimationFrame(meter);
       };
       meter();
-      start.disabled=false;start.textContent="DESATIVAR MIC";mute.disabled=false;mute.textContent="MUTAR";if(stop)stop.disabled=true;
+      start.disabled=false;start.textContent="DESATIVAR MIC";mute.disabled=false;mute.textContent="MUTAR";if(stop)stop.disabled=false;
       status.textContent="Microfone ativo.";
       audioBytesSent=0;
       if(audioStatsTimer)clearInterval(audioStatsTimer);
@@ -1343,7 +1344,20 @@
     const deckPane=document.querySelector("#chatDeckView .chatdeck-pane");
     const transitionSettings=document.getElementById("transitionSettings");
     if(transitionSettings)pages.settings.appendChild(transitionSettings);
-    // O Mixer original permanece no painel dedicado do Deck/Chat; não criar um painel paralelo.
+    const audioWorkspace=document.createElement("section");
+    audioWorkspace.className="panel audio-workspace";
+    pages.audio.appendChild(audioWorkspace);
+    function placeMixer(id){
+      const inputs=document.getElementById("micInputs");
+      const dialog=document.getElementById("micSettings");
+      if(id==="audio"){
+        if(dialog.open)dialog.close();
+        audioWorkspace.append(inputs,audioControl);
+      }else if(inputs.parentNode===audioWorkspace){
+        dialog.prepend(inputs);
+        studioMixerPane.appendChild(audioControl);
+      }
+    }
     const audioStatusNode=document.getElementById("micStatus");if(audioStatusNode)new MutationObserver(updateAudioSummary).observe(audioStatusNode,{childList:true,subtree:true,characterData:true});updateAudioSummary();
     // A conexão do chat permanece no painel Deck + Chat, acima do iframe, para configurar e reconectar sem sair da tela.
     // chatDeckView permanece como filho direto de #studio para permitir isolamento total em tela cheia.
@@ -1353,7 +1367,7 @@
     fetch("/api/clip/status",{cache:"no-store",credentials:"same-origin"}).then(response=>response.json()).then(data=>{const target=document.getElementById("clipApiStatus");if(target)target.textContent=data.configured?(data.source==="custom"?"Configurada • URL personalizada":"Configurada • Bob Lost Clips padrão"):"Pendente • verifique a configuração do serviço padrão";}).catch(()=>{const target=document.getElementById("clipApiStatus");if(target)target.textContent="Não foi possível verificar a integração.";});
     document.getElementById("dashboardRoomKey").textContent=key;
     const connectionObserver=new MutationObserver(()=>{const value=document.getElementById("connection")?.textContent||"Aguardando conexão…";const target=document.getElementById("dashboardConnection");if(target)target.textContent=value;const workspace=document.getElementById("workspaceConnection");if(workspace)workspace.textContent=value;});connectionObserver.observe(document.getElementById("connection"),{childList:true,subtree:true,characterData:true});
-    function navigateDashboard(id){if(!pages[id])return;menuDrawer.classList.toggle("studio-menu-modcenter-active",id==="modcenter");if(id!=="modcenter"&&modCenterNav)modCenterNav.querySelectorAll("[data-mod-view]").forEach(button=>{button.classList.remove("active");button.setAttribute("aria-current","false");});else if(id==="modcenter"&&modCenterWorkspace.activateView)modCenterWorkspace.activateView(modCenterWorkspace.getActiveView?.()||"live",false);const wasDeck=chatDeckView.classList.contains("active");if(id==="deck"&&!wasDeck)history.pushState({bobLostDeckGuard:true},"",location.href);if(id!=="deck"&&wasDeck){deckBackPressedAt=0;history.replaceState({bobLostStudioGuard:true},"",location.href);}Object.entries(pages).forEach(([key,page])=>page.classList.toggle("hidden",key!==id));dashboardNav.querySelectorAll("button[data-page]").forEach(button=>button.classList.toggle("active",button.dataset.page===id));chatDeckView.classList.toggle("active",id==="deck");document.body.classList.toggle("deck-chat-fullscreen",id==="deck");document.getElementById("openChatDeck").textContent=id==="deck"?"VOLTAR AO STUDIO":"CHAT / DECK";if(id==="deck"){renderChatDeck();}else if(id==="modcenter"){modCenterWorkspace.mountPreview(modCenterPreviewHost);}if(id==="audio")refreshMicrophoneDevices();if(id==="clips")clipsWorkspace.loadHistory();}
+    function navigateDashboard(id){if(!pages[id])return;placeMixer(id);menuDrawer.classList.toggle("studio-menu-modcenter-active",id==="modcenter");if(id!=="modcenter"&&modCenterNav)modCenterNav.querySelectorAll("[data-mod-view]").forEach(button=>{button.classList.remove("active");button.setAttribute("aria-current","false");});else if(id==="modcenter"&&modCenterWorkspace.activateView)modCenterWorkspace.activateView(modCenterWorkspace.getActiveView?.()||"live",false);const wasDeck=chatDeckView.classList.contains("active");if(id==="deck"&&!wasDeck)history.pushState({bobLostDeckGuard:true},"",location.href);if(id!=="deck"&&wasDeck){deckBackPressedAt=0;history.replaceState({bobLostStudioGuard:true},"",location.href);}Object.entries(pages).forEach(([key,page])=>page.classList.toggle("hidden",key!==id));dashboardNav.querySelectorAll("button[data-page]").forEach(button=>button.classList.toggle("active",button.dataset.page===id));chatDeckView.classList.toggle("active",id==="deck");document.body.classList.toggle("deck-chat-fullscreen",id==="deck");document.getElementById("openChatDeck").textContent=id==="deck"?"VOLTAR AO STUDIO":"CHAT / DECK";if(id==="deck"){renderChatDeck();}else if(id==="modcenter"){modCenterWorkspace.mountPreview(modCenterPreviewHost);}if(id==="audio")refreshMicrophoneDevices();if(id==="clips")clipsWorkspace.loadHistory();}
     // Android/PWA: um único toque em Voltar sai do Deck + Chat e retorna ao Studio.
     let deckBackPressedAt=0;
     window.addEventListener("popstate",()=>{
