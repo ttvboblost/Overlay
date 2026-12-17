@@ -77,8 +77,8 @@ test("Unified chat and the Deck + Chat read-only surface remain inside Studio", 
   assert.match(centerSource, /deckChannelIds: \[\]/);
   assert.match(centerSource, /state\.deckChannelIds=Array\.from\(new Set\(selected\.map\(String\)\.filter\(id=>allowed\.has\(id\)\)\)\)/);
   assert.doesNotMatch(centerSource, /bobLostDeckChatChannelIds/);
-  assert.match(management, /if\(workspace\.setDeckChannels\)workspace\.setDeckChannels\(selected\)/);
-  assert.match(management, /else\{selected=channels\.map\(function\(channel\)\{return String\(channel\.id\);\}\);\}/);
+  assert.match(management, /workspace\.setDeckChannels\?\.\(selected\)/);
+  assert.match(management, /let selected=channels\.filter\(Boolean\)\.map\(function\(channel\)\{return String\(channel\.id\?\?""\);\}\)\.filter\(Boolean\)/);
   assert.doesNotMatch(management, /localStorage\.getItem\("bobLostDeckChatChannelIds"\)/);
   assert.match(app, /saveDeckChatChannels/);
   assert.match(center, /mountChat\(chatPane, options=\{\}\)/);
