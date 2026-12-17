@@ -3,7 +3,7 @@
   "appName": "BOB LOST STUDIO",
   "webDir": "public",
   "server": {
-    "url": "https://bob-lost-studio.onrender.com",
+    "url": "https://bob-lost-studio.onrender.com/?bls_native=1",
     "cleartext": false,
     "allowNavigation": [
       "bob-lost-studio.onrender.com"
