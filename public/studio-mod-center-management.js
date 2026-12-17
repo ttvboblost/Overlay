@@ -275,7 +275,7 @@
    });
    host.appendChild(cards);
    const actions=cardElement(),note=document.createElement("p");note.className="small";note.textContent="A autorização é iniciada no próprio Bob Lost Studio. Ao concluir, você retorna ao Studio e os canais ficam disponíveis nesta central.";
-   function openPlatformAuthorization(platform){window.dispatchEvent(new Event("bls-platform-oauth-start"));const popup=window.open("/auth/platform/"+platform,"bobLostStudio"+platform+"OAuth","popup,width=520,height=720");if(!popup){window.dispatchEvent(new Event("bls-platform-oauth-cancel"));message(host,"O navegador bloqueou a janela de autorização. Permita pop-ups para o Bob Lost Studio e tente novamente.");return;}try{popup.focus();}catch{}}
+   function openPlatformAuthorization(platform){if(window.startStudioNativeAuth)return window.startStudioNativeAuth(platform);window.dispatchEvent(new Event("bls-platform-oauth-start"));const popup=window.open("/auth/platform/"+platform,"bobLostStudio"+platform+"OAuth","popup,width=520,height=720");if(!popup){window.dispatchEvent(new Event("bls-platform-oauth-cancel"));message(host,"O navegador bloqueou a janela de autorização. Permita pop-ups para o Bob Lost Studio e tente novamente.");return;}try{popup.focus();}catch{}}
    const twitch=button("Autorizar / atualizar Twitch",function(){openPlatformAuthorization("twitch");});
    const youtube=button("Autorizar / atualizar YouTube",function(){openPlatformAuthorization("youtube");});
    actions.append(note,twitch,youtube);host.appendChild(actions);
