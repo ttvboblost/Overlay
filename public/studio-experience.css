@@ -799,3 +799,14 @@ body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control .audio-m
 body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control #micStatus{
  grid-row:4!important;display:block!important;white-space:nowrap!important;text-overflow:ellipsis!important;overflow:hidden!important;line-height:11px!important
 }
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control #micStop,
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control .audio-device:has(#micGain) p.small,
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control>p.small,
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control>div.audio-call-mode{display:none!important}
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control>.audio-device:not(:has(#micGain)){
+ grid-row:5!important;grid-template-columns:1fr 1fr!important;margin-top:6px!important
+}
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control>label.audio-call-mode{
+ display:flex!important;align-items:center!important;margin:4px 0!important
+}
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control>label.audio-call-mode input{display:inline-block!important}

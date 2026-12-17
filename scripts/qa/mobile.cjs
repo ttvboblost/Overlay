@@ -46,13 +46,13 @@ const server=app.listen(0,"127.0.0.1",async()=>{
       const result=await page.evaluate(()=>{
         const rect=id=>document.getElementById(id).getBoundingClientRect();
         const a=rect("micMute"),b=rect("micGain");
-        const overlap=b.height<1||b.bottom>innerHeight||a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
+        const overlap=a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
         const x=a.left+a.width/2,y=a.top+a.height/2;
-        return {overlap,visible:a.width>0&&a.height>0&&x>=0&&y>=0&&x<innerWidth&&y<innerHeight,
+        return {gainVisible:b.width>0&&b.height>0&&b.bottom<=innerHeight,overlap,visible:a.width>0&&a.height>0&&x>=0&&y>=0&&x<innerWidth&&y<innerHeight,
           scroll:document.documentElement.scrollWidth,viewport:innerWidth,composer:!!document.querySelector("#chatDeckView textarea,#chatDeckView input[type=text]")};
       });
       console.log(width,result);
-      if(result.overlap||!result.visible||result.composer||result.scroll>result.viewport+1)errors.push("Deck layout "+width);
+      if(!result.gainVisible||result.overlap||!result.visible||result.composer||result.scroll>result.viewport+1)errors.push("Deck layout "+width);
     }
     assert.deepEqual(errors,[]);
   }catch(error){console.error(error);process.exitCode=1;}
