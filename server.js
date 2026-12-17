@@ -28,7 +28,7 @@ app.get("/welcome",(req,res)=>{if(!readStudioSession(req))return res.redirect(30
 const GOOGLE_REDIRECT_URI=process.env.GOOGLE_REDIRECT_URI||"https://bob-lost-studio.onrender.com/auth/google/callback";
 const GOOGLE_SESSION_COOKIE="bob_studio_session";
 const GOOGLE_TX_COOKIE_PREFIX="bob_google_oauth_tx_";
-const GOOGLE_OAUTH_TTL_MS=10*60*1000;
+const GOOGLE_OAUTH_TTL_MS=15*60*1000;
 const googleOAuth=new OAuth2Client(process.env.GOOGLE_CLIENT_ID,process.env.GOOGLE_CLIENT_SECRET,GOOGLE_REDIRECT_URI);
 function cookieValue(req,name){
  const raw=String(req.headers.cookie||"");
@@ -95,6 +95,12 @@ app.get("/auth/google",(req,res)=>{
  const params=new URLSearchParams({client_id:process.env.GOOGLE_CLIENT_ID,redirect_uri:GOOGLE_REDIRECT_URI,response_type:"code",scope:"openid email profile",state,code_challenge:codeChallenge,code_challenge_method:"S256",prompt:"select_account"});
  return res.redirect("https://accounts.google.com/o/oauth2/v2/auth?"+params.toString());
 });
+function googleRetry(res){
+ return res.status(400).set("Referrer-Policy","no-referrer").type("html").send(
+  '<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Entrar novamente • Bob Lost Studio</title>'+
+  '<body style="font:17px system-ui;background:#091422;color:white;margin:8%"><h2>Bob Lost Studio</h2><p>Não foi possível validar a solicitação de login. Ela pode ter expirado.</p>'+
+  '<p>Se estiver no aplicativo, volte a ele e toque em Entrar com Google.</p><a href="/auth/google" style="display:inline-block;padding:14px;background:#ffd568;border-radius:10px;color:#08132a">Tentar novamente no navegador</a></body></html>');
+}
 app.get("/auth/google/callback",async(req,res)=>{
  res.set("Cache-Control","no-store");
  const receivedState=String(req.query.state||""),code=String(req.query.code||"");
@@ -112,8 +118,8 @@ app.get("/auth/google/callback",async(req,res)=>{
  if(!rawTransaction)failures.push("cookie ausente");
  if(rawTransaction&&(!transaction||!safeEqual(receivedState,String(transaction.state||""))))failures.push("state divergente");
  if(!code)failures.push("code ausente");
- if(failures.length){console.warn("[GOOGLE OAUTH] callback validation failed:",failures.join(", "));return res.status(400).type("text").send("Não foi possível validar a solicitação de login. Tente novamente.");}
- if(typeof transaction.codeVerifier!=="string"||!transaction.codeVerifier||Date.now()-Number(transaction.createdAt)>GOOGLE_OAUTH_TTL_MS){console.warn("[GOOGLE OAUTH] callback validation failed: transação inválida ou expirada");return res.status(400).type("text").send("Não foi possível validar a solicitação de login. Tente novamente.");}
+ if(failures.length){console.warn("[GOOGLE OAUTH] callback validation failed:",failures.join(", "));return googleRetry(res);}
+ if(typeof transaction.codeVerifier!=="string"||!transaction.codeVerifier||!Number.isFinite(transaction.createdAt)||transaction.createdAt>Date.now()||Date.now()-transaction.createdAt>GOOGLE_OAUTH_TTL_MS){console.warn("[GOOGLE OAUTH] callback validation failed: transação inválida ou expirada");return googleRetry(res);}
  const nextPath=typeof transaction.nextPath==="string"&&transaction.nextPath.startsWith("/")&&!transaction.nextPath.startsWith("//")?transaction.nextPath:"/";
  if(!process.env.GOOGLE_CLIENT_ID||!process.env.GOOGLE_CLIENT_SECRET||!process.env.SESSION_SECRET||process.env.SESSION_SECRET.length<32)return res.status(503).type("text").send("Login Google ainda não configurado no servidor.");
  try{

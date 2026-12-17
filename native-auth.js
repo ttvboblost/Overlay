@@ -4,7 +4,7 @@ const crypto = require("node:crypto");
 // A short-lived handoff for a single Render instance. Restarts fail closed.
 module.exports = function installNativeAuth(app, {cookieValue, readStudioSession, sessionCookie}) {
   const origin = "https://bob-lost-studio.onrender.com";
-  const ttl = 600000;
+  const ttl = 15 * 60 * 1000;
   const pending = new Map();
   const codes = new Map();
   const random = () => crypto.randomBytes(32).toString("base64url");
