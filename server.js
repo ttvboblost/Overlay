@@ -102,7 +102,10 @@ app.get("/auth/google/callback",async(req,res)=>{
  const transactionId=match?.[1]||"";
  const rawTransaction=transactionId?cookieValue(req,googleTransactionCookieName(transactionId)):"";
  clearGoogleTransactionCookie(res,transactionId);
- if(req.query.error)return res.status(400).type("text").send("A autenticação Google foi cancelada ou recusada.");
+ if(req.query.error){
+  if(nativeAuth.flowFor(req,"google") && nativeAuth.finish(req,res,"google","cancelled"))return;
+  return res.status(400).type("text").send("A autenticação Google foi cancelada ou recusada.");
+ }
  let transaction=null;if(rawTransaction){try{transaction=JSON.parse(rawTransaction);}catch{}}
  const failures=[];
  if(!receivedState)failures.push("state ausente");

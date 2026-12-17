@@ -12,9 +12,6 @@
     "node": ">=20"
   },
   "dependencies": {
-    "express": "^4.21.2",
-    "ws": "^8.18.0",
-    "google-auth-library": "^9.15.1",
     "@capacitor/android": "^8.0.0",
     "@capacitor/app": "^8.0.0",
     "@capacitor/browser": "^8.0.0",
@@ -22,13 +19,16 @@
     "@capacitor/core": "^8.0.0",
     "@capacitor/filesystem": "^8.0.0",
     "@capacitor/splash-screen": "^8.0.0",
-    "@capacitor/status-bar": "^8.0.0"
+    "@capacitor/status-bar": "^8.0.0",
+    "express": "^4.21.2",
+    "google-auth-library": "^9.15.1",
+    "ws": "^8.18.0"
   },
   "overrides": {
     "uuid": "^11.1.1"
   },
   "devDependencies": {
     "@capacitor/cli": "^8.0.0",
-    "sharp": "^0.34.5"
+    "sharp": "^0.35.6"
   }
 }

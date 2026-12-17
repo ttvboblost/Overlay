@@ -66,6 +66,7 @@ module.exports = function installNativeAuth(app, {cookieValue, readStudioSession
     codes.delete(code);
     res.clearCookie(proof,options);
     if (item.platform === "google") {
+      if (item.result !== "connected" || !item.session) return res.json({platform:"google",result:"cancelled"});
       res.cookie(sessionCookie,item.session,{...options,maxAge:7*86400000});
     } else if (readStudioSession(req)?.sub !== item.owner) return res.sendStatus(403);
     return res.json({platform:item.platform,result:item.result});

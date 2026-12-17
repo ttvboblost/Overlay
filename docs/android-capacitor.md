@@ -1,42 +1,35 @@
-# Empacotamento Android — Bob Lost Studio
+# Bob Lost Studio para Android
 
-## Identidade
+O projeto Capacitor 8 usa o identificador `com.boblost.studio` e carrega o Studio de https://bob-lost-studio.onrender.com. É necessária conexão com a internet. O atualizador PWA continua ativo no navegador e fica desativado no aplicativo.
 
-- App ID / applicationId: `com.boblost.studio`
-- Nome: `BOB LOST STUDIO`
-- Versão inicial Android: `1.0.0` (versionCode `1`)
-- Capacitor: linha `8.x`
-- Conteúdo web: `public/`
-- Origem online atual: `https://bob-lost-studio.onrender.com`
+## Compilar
 
-O Studio depende das rotas autenticadas e APIs do servidor Express. Por isso, a configuração inicial mantém a origem remota do Render em vez de tentar transformar `public/` numa cópia estática independente. O APK exige conexão com a internet nesta etapa.
+Use Node 22 ou superior, Java 21 e Android SDK 36. Na raiz do repositório, execute os comandos abaixo.
 
-## Redirects OAuth atualmente usados pelo servidor
+```sh
+npm ci --ignore-scripts
+npm test
+node scripts/android/prepare-android.mjs
+npx cap sync android
+cd android
+./gradlew --no-daemon assembleDebug
+```
 
-Estes são os callbacks HTTPS que os provedores devem reconhecer. Eles permanecem no servidor; não devem ser substituídos pelo esquema Android:
+Abra a pasta android no Android Studio. O GitHub Actions guarda o APK de depuração por 14 dias. Para uma distribuição permanente, use uma chave de assinatura de lançamento controlada pelo responsável pelo aplicativo.
 
-- Google (login do Studio): `https://bob-lost-studio.onrender.com/auth/google/callback`
-- Twitch (conexão de plataforma): `https://bob-lost-studio.onrender.com/auth/platform/twitch/callback`
-- YouTube (conexão de plataforma): `https://bob-lost-studio.onrender.com/auth/platform/youtube/callback`
+## Login e conexões
 
-O Google usa `GOOGLE_REDIRECT_URI` (com o primeiro endereço como padrão). Twitch e YouTube usam `TWITCH_REDIRECT_URI` e `YOUTUBE_REDIRECT_URI`; na ausência dessas variáveis, o servidor deriva os dois endereços HTTPS acima a partir do host da requisição.
+O navegador abre a autorização. Os provedores continuam enviando o retorno aos endereços HTTPS do Studio.
 
-## Deep link Android reservado
+- https://bob-lost-studio.onrender.com/auth/google/callback
+- https://bob-lost-studio.onrender.com/auth/platform/twitch/callback
+- https://bob-lost-studio.onrender.com/auth/platform/youtube/callback
+- https://bob-lost-studio.onrender.com/auth/clips/callback
 
-- URI: `com.boblost.studio://oauth/callback`
-- Intent filter: registrado no AndroidManifest gerado.
-- Finalidade: receber a devolução do fluxo OAuth no app.
+O app recebe um código aleatório pelo fragmento de `com.boblost.studio://oauth/callback`. O servidor exige o cookie HttpOnly da WebView que iniciou a operação. Cada código vale por 60 segundos e pode ser usado uma única vez. O fluxo de autorização expira em dez minutos. O servidor guarda as operações temporárias em memória em uma instância. Se o serviço reiniciar durante o login, inicie uma nova autorização. Antes de aumentar o número de instâncias, migre essas operações para armazenamento compartilhado com consumo atômico e expiração.
 
-**Ainda não é um fluxo de login nativo concluído.** Os callbacks atuais do servidor validam cookies/sessões web e ainda não emitem um código temporário de uso único para o deep link. Antes de declarar Google/Twitch/YouTube funcionais no APK, será necessário implementar a troca segura do código de retorno por sessão no servidor e o listener `appUrlOpen` no app. Não se deve enviar tokens OAuth ou cookies para a URI customizada.
+## Validação no aparelho
 
-## Supabase
-
-O fluxo atual do Studio usa os callbacks HTTPS do próprio servidor Express e chama as Edge Functions do Supabase para sincronização/provisionamento. Não há callback OAuth do Supabase Auth a cadastrar para esse fluxo. Não adicionar URI customizada Android às Redirect URLs do Supabase sem migrar explicitamente a autenticação para Supabase Auth.
-
-## PWA
-
-A atualização automática do Service Worker é desativada apenas quando o runtime detecta Capacitor nativo. O Service Worker e o atualizador continuam ativos no navegador/PWA.
-
-## Build
-
-O workflow `.github/workflows/android-apk.yml` gera a plataforma Android com Capacitor quando necessário, aplica o manifesto e cria o APK debug. A primeira geração do projeto nativo é persistida na branch dedicada. O artefato é publicado no GitHub Actions por 14 dias.
+1. Entre com Google, volte ao Studio e confira a sala da sua conta após fechar e reabrir o app.
+2. Em Conexões, autorize Twitch, YouTube e Clips com a mesma conta Google do Studio. Verifique também o cancelamento.
+3. Com uma live ativa, compare Deck e MOD CENTER por mais de 30 segundos. Confirme que a reprodução continua e que o chat corresponde ao canal selecionado.

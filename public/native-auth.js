@@ -31,7 +31,10 @@
     seen.add(code);
     try {
       const {platform,result} = await post("exchange",{code});
-      if (platform === "google") return location.replace("/");
+      if (platform === "google") {
+        if (result === "connected") location.replace("/");
+        return;
+      }
       if (platform === "clips") return location.replace("/?clipsAuth="+encodeURIComponent(result));
       if (result !== "connected") alert("A autorização da plataforma não foi concluída.");
       window.dispatchEvent(new CustomEvent("bls-platform-oauth-result",{detail:{platform,result}}));
