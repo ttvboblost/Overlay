@@ -12,7 +12,7 @@ function deck(){
     updatePreview:(_,channels)=>channels.map(c=>c.id).join(",")};
   const api=vm.runInNewContext(section("function deckKey()","function setLiveStatus")+
     section("function renderDeckPreview()","\n    }")+"\n}"+
-    "\n({deckKey,saveDeck,restoreDeck,renderDeckPreview})",context);
+    "\n({deckKey,saveDeck,restoreDeck,renderDeckPreview,setLegacyDeckSelection})",context);
   api.restoreDeck();
   return {...api,state};
 }
@@ -38,4 +38,14 @@ test("Deck keeps empty chat, rejects stale settings and never renders an unowned
   m.restoreDeck();
   assert.equal(m.renderDeckPreview(),"other");
   assert.deepEqual([...m.state.deckChannelIds],["other"]);
+});
+
+test("existing saved selections stay limited to owned channels and new preferences take priority",()=>{
+  const m=deck();
+  m.setLegacyDeckSelection('["y","foreign"]');
+  m.restoreDeck();
+  assert.deepEqual([...m.state.deckChannelIds],["y"]);
+  m.saveDeck({chat:["t"]},m.deckKey());
+  m.restoreDeck();
+  assert.deepEqual([...m.state.deckChannelIds],["t"]);
 });

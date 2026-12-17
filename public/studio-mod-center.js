@@ -66,10 +66,15 @@ function packageLabel(group){
       return {preview:ids.includes(input?.preview)?input.preview:ids[0]||"",chat,
         badges:input?.badges!==false,time:input?.time===true,scroll:input?.scroll!==false};
     }
+    function setLegacyDeckSelection(raw){
+      let ids;
+      try{ids=JSON.parse(raw);}catch{}
+      state.previousSelection=Array.isArray(ids)?ids.map(String):undefined;
+    }
     function restoreDeck(){
       let value;
       try{value=JSON.parse(localStorage.getItem(deckKey()));}catch{}
-      state.deckOptions=deckOptions(value);
+      state.deckOptions=deckOptions(value??{chat:state.previousSelection});
       state.deckChannelIds=state.deckOptions.chat;
     }
     function saveDeck(input,scope){
@@ -479,7 +484,7 @@ function packageLabel(group){
     }
     window.addEventListener("beforeunload",stopRealtime);
     function mountPreview(host){if(!host)return null;if(panel.parentNode===host)return panel;host.replaceChildren();host.appendChild(panel);if(host===liveView)host.appendChild(chatHost);return panel;}
-    return { page, mountChat, mountPreview, mountDeckPreview(host){state.deckPreviewHost=host;void renderDeckPreview();return host;}, chatHost, load:loadChannels, stop:disconnect, setPaused, getChannels:()=>state.channels.slice(), getDeckChannels:()=>ownedChannels(), getDeckOptions:()=>deckOptions(state.deckOptions), deckKey, saveDeck, setDeckChannels(ids){const allowed=new Set(ownedChannels().map(channel=>String(channel.id)));const selected=Array.isArray(ids)?ids:ownedChannels().map(channel=>channel.id);state.deckChannelIds=Array.from(new Set(selected.map(String).filter(id=>allowed.has(id))));renderMessages();} };
+    return { page, mountChat, mountPreview, mountDeckPreview(host){state.deckPreviewHost=host;void renderDeckPreview();return host;}, chatHost, load:loadChannels, stop:disconnect, setPaused, getChannels:()=>state.channels.slice(), getDeckChannels:()=>ownedChannels(), getDeckOptions:()=>deckOptions(state.deckOptions), deckKey, saveDeck, setLegacyDeckSelection };
   }
 
   global.BobLostStudioModCenter = { createWorkspace };
