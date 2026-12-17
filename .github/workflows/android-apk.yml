@@ -63,7 +63,7 @@ jobs:
       - name: Save generated native Android project to this branch
         if: github.event_name == 'push' && github.ref == 'refs/heads/feat/android-capacitor'
         run: |
-          if ! git diff --quiet -- android; then
+          if [ -n "$(git status --porcelain -- android)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add android
