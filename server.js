@@ -27,14 +27,18 @@ app.get("/welcome",(req,res)=>{if(!readStudioSession(req))return res.redirect(30
 
 const GOOGLE_REDIRECT_URI=process.env.GOOGLE_REDIRECT_URI||"https://bob-lost-studio.onrender.com/auth/google/callback";
 const GOOGLE_SESSION_COOKIE="bob_studio_session";
-const GOOGLE_STATE_COOKIE="bob_google_oauth_state";
-const GOOGLE_NEXT_COOKIE="bob_google_oauth_next";
+const GOOGLE_TX_COOKIE_PREFIX="bob_google_oauth_tx_";
+const GOOGLE_OAUTH_TTL_MS=10*60*1000;
 const googleOAuth=new OAuth2Client(process.env.GOOGLE_CLIENT_ID,process.env.GOOGLE_CLIENT_SECRET,GOOGLE_REDIRECT_URI);
 function cookieValue(req,name){
  const raw=String(req.headers.cookie||"");
- for(const part of raw.split(";")){const item=part.trim();const at=item.indexOf("=");if(at>0&&item.slice(0,at)===name)return decodeURIComponent(item.slice(at+1));}
+ for(const part of raw.split(";")){const item=part.trim();const at=item.indexOf("=");if(at>0&&item.slice(0,at)===name){try{return decodeURIComponent(item.slice(at+1));}catch{return "";}}}
  return "";
 }
+function googleTransactionCookieName(id){return GOOGLE_TX_COOKIE_PREFIX+id;}
+function googleTransactionCookieOptions(){return {httpOnly:true,secure:true,sameSite:"lax",path:"/auth/google",maxAge:GOOGLE_OAUTH_TTL_MS};}
+function clearGoogleTransactionCookie(res,id){if(/^[A-Za-z0-9_-]{22}$/.test(String(id||"")))res.clearCookie(googleTransactionCookieName(id),{httpOnly:true,secure:true,sameSite:"lax",path:"/auth/google"});}
+
 function safeEqual(a,b){
  const left=Buffer.from(String(a||"")),right=Buffer.from(String(b||""));
  return left.length===right.length&&crypto.timingSafeEqual(left,right);
@@ -78,29 +82,37 @@ function readStudioSession(req){
 }
 app.get("/auth/google",(req,res)=>{
  res.set("Cache-Control","no-store");
- if(!process.env.GOOGLE_CLIENT_ID||!process.env.GOOGLE_CLIENT_SECRET||!process.env.SESSION_SECRET||process.env.SESSION_SECRET.length<32){
-  return res.status(503).type("text").send("Login Google ainda não configurado no servidor.");
- }
- const state=crypto.randomBytes(32).toString("base64url");
+ if(!process.env.GOOGLE_CLIENT_ID||!process.env.GOOGLE_CLIENT_SECRET||!process.env.SESSION_SECRET||process.env.SESSION_SECRET.length<32)return res.status(503).type("text").send("Login Google ainda não configurado no servidor.");
+ const transactionId=crypto.randomBytes(16).toString("base64url");
+ const state=transactionId+"."+crypto.randomBytes(32).toString("base64url");
+ const codeVerifier=crypto.randomBytes(32).toString("base64url");
+ const codeChallenge=crypto.createHash("sha256").update(codeVerifier).digest("base64url");
  const requestedNext=String(req.query.next||"/");
  const nextPath=requestedNext.startsWith("/")&&!requestedNext.startsWith("//")&&!requestedNext.startsWith("/login")?requestedNext:"/";
- res.cookie(GOOGLE_NEXT_COOKIE,nextPath,{httpOnly:true,secure:true,sameSite:"lax",path:"/auth/google",maxAge:10*60*1000});
- res.cookie(GOOGLE_STATE_COOKIE,state,{httpOnly:true,secure:true,sameSite:"lax",path:"/auth/google",maxAge:10*60*1000});
- const params=new URLSearchParams({client_id:process.env.GOOGLE_CLIENT_ID,redirect_uri:GOOGLE_REDIRECT_URI,response_type:"code",scope:"openid email profile",state,prompt:"select_account"});
+ res.cookie(googleTransactionCookieName(transactionId),JSON.stringify({state,codeVerifier,nextPath,createdAt:Date.now()}),googleTransactionCookieOptions());
+ const params=new URLSearchParams({client_id:process.env.GOOGLE_CLIENT_ID,redirect_uri:GOOGLE_REDIRECT_URI,response_type:"code",scope:"openid email profile",state,code_challenge:codeChallenge,code_challenge_method:"S256",prompt:"select_account"});
  return res.redirect("https://accounts.google.com/o/oauth2/v2/auth?"+params.toString());
 });
 app.get("/auth/google/callback",async(req,res)=>{
  res.set("Cache-Control","no-store");
- const clearState=()=>{res.clearCookie(GOOGLE_STATE_COOKIE,{httpOnly:true,secure:true,sameSite:"lax",path:"/auth/google"});};
- const clearNext=()=>res.clearCookie(GOOGLE_NEXT_COOKIE,{httpOnly:true,secure:true,sameSite:"lax",path:"/auth/google"});
- if(req.query.error){clearState();clearNext();return res.status(400).type("text").send("A autenticação Google foi cancelada ou recusada.");}
- const receivedState=String(req.query.state||""),savedState=cookieValue(req,GOOGLE_STATE_COOKIE),code=String(req.query.code||"");
- const nextPath=cookieValue(req,GOOGLE_NEXT_COOKIE)||"/";
- clearState();clearNext();
- if(!receivedState||!savedState||!safeEqual(receivedState,savedState)||!code)return res.status(400).type("text").send("Não foi possível validar a solicitação de login. Tente novamente.");
+ const receivedState=String(req.query.state||""),code=String(req.query.code||"");
+ const match=receivedState.match(/^([A-Za-z0-9_-]{22})\.([A-Za-z0-9_-]{43})$/);
+ const transactionId=match?.[1]||"";
+ const rawTransaction=transactionId?cookieValue(req,googleTransactionCookieName(transactionId)):"";
+ clearGoogleTransactionCookie(res,transactionId);
+ if(req.query.error)return res.status(400).type("text").send("A autenticação Google foi cancelada ou recusada.");
+ let transaction=null;if(rawTransaction){try{transaction=JSON.parse(rawTransaction);}catch{}}
+ const failures=[];
+ if(!receivedState)failures.push("state ausente");
+ if(!rawTransaction)failures.push("cookie ausente");
+ if(rawTransaction&&(!transaction||!safeEqual(receivedState,String(transaction.state||""))))failures.push("state divergente");
+ if(!code)failures.push("code ausente");
+ if(failures.length){console.warn("[GOOGLE OAUTH] callback validation failed:",failures.join(", "));return res.status(400).type("text").send("Não foi possível validar a solicitação de login. Tente novamente.");}
+ if(typeof transaction.codeVerifier!=="string"||!transaction.codeVerifier||Date.now()-Number(transaction.createdAt)>GOOGLE_OAUTH_TTL_MS){console.warn("[GOOGLE OAUTH] callback validation failed: transação inválida ou expirada");return res.status(400).type("text").send("Não foi possível validar a solicitação de login. Tente novamente.");}
+ const nextPath=typeof transaction.nextPath==="string"&&transaction.nextPath.startsWith("/")&&!transaction.nextPath.startsWith("//")?transaction.nextPath:"/";
  if(!process.env.GOOGLE_CLIENT_ID||!process.env.GOOGLE_CLIENT_SECRET||!process.env.SESSION_SECRET||process.env.SESSION_SECRET.length<32)return res.status(503).type("text").send("Login Google ainda não configurado no servidor.");
  try{
-  const {tokens}=await googleOAuth.getToken({code,redirect_uri:GOOGLE_REDIRECT_URI});
+  const {tokens}=await googleOAuth.getToken({code,codeVerifier:transaction.codeVerifier,redirect_uri:GOOGLE_REDIRECT_URI});
   if(!tokens.id_token)throw new Error("Google não retornou um ID token.");
   const ticket=await googleOAuth.verifyIdToken({idToken:tokens.id_token,audience:process.env.GOOGLE_CLIENT_ID});
   const identity=ticket.getPayload();
