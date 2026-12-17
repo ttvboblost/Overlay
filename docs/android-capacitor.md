@@ -26,7 +26,7 @@ O navegador abre a autorização. Os provedores continuam enviando o retorno aos
 - https://bob-lost-studio.onrender.com/auth/platform/youtube/callback
 - https://bob-lost-studio.onrender.com/auth/clips/callback
 
-O app recebe um código aleatório pelo fragmento de `com.boblost.studio://oauth/callback`. O servidor exige o cookie HttpOnly da WebView que iniciou a operação. Cada código vale por 60 segundos e pode ser usado uma única vez. O fluxo de autorização expira em dez minutos. O servidor guarda as operações temporárias em memória em uma instância. Se o serviço reiniciar durante o login, inicie uma nova autorização. Antes de aumentar o número de instâncias, migre essas operações para armazenamento compartilhado com consumo atômico e expiração.
+O app recebe um código aleatório pelo fragmento de `com.boblost.studio://oauth/callback`. O servidor exige o cookie HttpOnly da WebView que iniciou a operação. Cada código vale por 60 segundos e pode ser usado uma única vez. A autorização inicial do Google e a operação Android expiram em 15 minutos. Twitch, YouTube e Clips mantêm seus próprios prazos. O servidor guarda as operações temporárias em memória em uma instância. Se o serviço reiniciar durante o login, inicie uma nova autorização. Antes de aumentar o número de instâncias, migre essas operações para armazenamento compartilhado com consumo atômico e expiração.
 
 ## Validação no aparelho
 
