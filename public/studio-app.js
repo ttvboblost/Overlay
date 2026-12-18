@@ -392,6 +392,7 @@
   }
 
   function renderStudio() {
+    releaseOrphanCamera();
     // Libera o shell assim que o estado inicial chega. O overlay não pode ficar preso
     // caso alguma rotina de renderização secundária falhe.
     studio.classList.remove("hidden");
@@ -567,8 +568,90 @@
       }
     }catch(error){console.warn("[CAMERA] Sinalização WebRTC falhou");}
   }
-  async function refreshNativeCameraDevices(requestPermission=false){const sel=document.getElementById("nativeCameraDevice"),status=document.getElementById("nativeCameraStatus");if(!sel||!navigator.mediaDevices?.enumerateDevices){if(status)status.textContent="Câmera indisponível. Abra o Studio pelo endereço HTTPS no Chrome.";return;}try{if(requestPermission){if(!navigator.mediaDevices.getUserMedia)throw new Error("Este navegador não oferece acesso à câmera.");status.textContent="Solicitando autorização da câmera…";const savedLayer=state?.layers?.find(layer=>layer.type==="camera"&&String(layer.sceneId)===String(state.currentScene));let permissionStream;try{permissionStream=await navigator.mediaDevices.getUserMedia(savedLayer?.cameraDeviceId?{video:{deviceId:{exact:savedLayer.cameraDeviceId},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:30}},audio:false}:{video:{facingMode:{ideal:"user"},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:30}},audio:false});}catch(firstError){permissionStream=await navigator.mediaDevices.getUserMedia({video:true,audio:false});}if(nativeCameraStream)nativeCameraStream.getTracks().forEach(track=>track.stop());nativeCameraStream=permissionStream;const activeTrack=permissionStream.getVideoTracks()[0];if(savedLayer){savedLayer.cameraStreamId="camera";savedLayer.cameraDeviceId=activeTrack.getSettings().deviceId||savedLayer.cameraDeviceId||"";if(cameraPeer){const sender=cameraPeer.getSenders().find(item=>item.track?.kind==="video");if(sender)await sender.replaceTrack(activeTrack);else cameraPeer.addTrack(activeTrack,permissionStream);}renderStudio();send();status.textContent="Câmera reativada na posição salva: "+(activeTrack.label||"câmera conectada");}}const devices=await navigator.mediaDevices.enumerateDevices();nativeCameraDeviceList=devices.filter(d=>d.kind==="videoinput");const previous=sel.value;sel.replaceChildren(new Option("Câmera padrão",""));nativeCameraDeviceList.forEach((d,i)=>sel.add(new Option(d.label||("Câmera "+(i+1)),d.deviceId)));if(previous&&nativeCameraDeviceList.some(d=>d.deviceId===previous))sel.value=previous;if(status)status.textContent=nativeCameraDeviceList.length?"Permissão da câmera disponível • "+nativeCameraDeviceList.length+" câmera(s) encontrada(s).":"Nenhuma câmera encontrada. Verifique as permissões do Android/Chrome."; }catch(e){if(status)status.textContent="Falha na autorização da câmera: "+(e.name==="NotAllowedError"?"acesso negado. No Android, permita Câmera para o Chrome e para o site.":e.name==="NotFoundError"?"nenhuma câmera disponível.":e.message);}}
-  async function addNativeCameraLayer(){if(!navigator.mediaDevices?.getUserMedia){const status=document.getElementById("nativeCameraStatus");if(status)status.textContent="Captura de câmera indisponível. Abra o Studio em HTTPS e permita a câmera no Android.";return;}try{const deviceId=document.getElementById("nativeCameraDevice")?.value||"";let stream;try{stream=await navigator.mediaDevices.getUserMedia({video:deviceId&&deviceId!=="default"?{deviceId:{exact:deviceId},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:30}}:{facingMode:{ideal:"user"},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:30}},audio:false});}catch(deviceError){stream=await navigator.mediaDevices.getUserMedia({video:true,audio:false});}if(nativeCameraStream)nativeCameraStream.getTracks().forEach(t=>t.stop());nativeCameraStream=stream;const track=stream.getVideoTracks()[0];if(!track)throw new Error("O Android não retornou uma faixa de vídeo.");const activePeer=createCameraPeer();const sender=activePeer.getSenders().find(item=>item.track?.kind==="video");if(sender)await sender.replaceTrack(track);else activePeer.addTrack(track,stream);const layer={id:(crypto.randomUUID?crypto.randomUUID():String(Date.now())),type:"camera",sceneId:state.currentScene,src:"",cameraDeviceId:track.getSettings().deviceId||deviceId||"",cameraStreamId:"camera",mirror:document.getElementById("nativeCameraMirror").checked,x:68,y:65,width:28,height:30,visible:true};state.layers.push(layer);selectedLayerId=layer.id;document.getElementById("nativeCameraStatus").textContent="Câmera ativa: "+(track.label||"dispositivo conectado");renderStudio();send();}catch(e){document.getElementById("nativeCameraStatus").textContent="Falha ao abrir a câmera ("+(e.name||"erro")+"): "+(e.message||"erro desconhecido");}}
+  async function refreshNativeCameraDevices(requestPermission=false){
+    const sel=document.getElementById("nativeCameraDevice"),status=document.getElementById("nativeCameraStatus");
+    if(!sel||!status||!navigator.mediaDevices?.enumerateDevices)return;
+    const revision=++cameraRefresh;
+    try{
+      if(requestPermission){
+        if(cameraOpening)return;
+        const saved=state?.layers?.find(l=>l.type==="camera"&&l.sceneId===state.currentScene);
+        if(!await requestCamera(saved||null,false))return;
+      }
+      const inputs=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==="videoinput");
+      if(revision!==cameraRefresh)return;
+      nativeCameraDeviceList=inputs;
+      const previous=sel.value;
+      sel.replaceChildren(new Option("Câmera padrão",""));
+      inputs.forEach((d,i)=>sel.add(new Option(d.label||("Câmera "+(i+1)),d.deviceId)));
+      if(previous&&!inputs.some(d=>d.deviceId===previous))sel.add(new Option("Câmera desconectada",previous));
+      sel.value=previous;
+      if(!nativeCameraStream&&!cameraOpening)status.textContent=inputs.length?inputs.length+" câmera(s) encontrada(s). Selecione uma para adicionar à cena.":"Nenhuma câmera encontrada.";
+    }catch{status.textContent="Não foi possível listar as câmeras.";}
+  }
+  let cameraOpening=false,cameraRefresh=0;
+  function releaseOrphanCamera(){
+    if(!nativeCameraStream||!Array.isArray(state?.layers)||state.layers.some(l=>l.type==="camera"))return;
+    nativeCameraStream.getTracks().forEach(t=>t.stop());
+    nativeCameraStream=null;
+    const status=document.getElementById("nativeCameraStatus");
+    if(status)status.textContent="Câmera desligada.";
+  }
+  async function addNativeCameraLayer(){return requestCamera(null,true);}
+  async function requestCamera(saved,add){
+    if(cameraOpening)return false;
+    const status=document.getElementById("nativeCameraStatus");
+    if(!navigator.mediaDevices?.getUserMedia){status.textContent="Captura de câmera indisponível.";return false;}
+    const scene=state?.currentScene;
+    const chosen=document.getElementById("nativeCameraDevice")?.value;
+    const device=saved?.cameraDeviceId||chosen||"";
+    const exact=device&&device!=="default";
+    const previous=nativeCameraStream;
+    let stream;
+    cameraOpening=true;
+    status.textContent="Aguardando a câmera…";
+    try{
+      if(!saved&&!add&&previous?.getVideoTracks().some(t=>t.readyState==="live")){
+        status.textContent="Câmera ativa em outra cena.";
+        return true;
+      }
+      const video={width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:30},
+        ...(exact?{deviceId:{exact:device}}:{facingMode:{ideal:"user"}})};
+      stream=await navigator.mediaDevices.getUserMedia({video,audio:false});
+      const track=stream.getVideoTracks()[0];
+      const actual=track?.getSettings().deviceId;
+      if(!track||track.readyState!=="live"||(exact&&actual&&actual!==device))throw Error("camera_unavailable");
+      if(!saved&&!add)return true;
+      const current=()=>state?.currentScene===scene&&(!saved||state.layers.some(l=>l.id===saved.id&&l.type==="camera"&&l.sceneId===scene));
+      if(!current())throw Error("scene_changed");
+      const peer=createCameraPeer();
+      const sender=peer.getSenders().find(item=>item.track?.kind==="video");
+      if(sender)await sender.replaceTrack(track);
+      else peer.addTrack(track,stream);
+      if(!current()){
+        if(sender)await sender.replaceTrack(previous?.getVideoTracks()[0]||null);
+        throw Error("scene_changed");
+      }
+      nativeCameraStream=stream;
+      if(previous&&previous!==stream)previous.getTracks().forEach(t=>t.stop());
+      const layer=saved?state.layers.find(l=>l.id===saved.id):{
+        id:crypto.randomUUID?crypto.randomUUID():String(Date.now()),type:"camera",sceneId:scene,src:"",
+        mirror:document.getElementById("nativeCameraMirror").checked,x:68,y:65,width:28,height:30,visible:true};
+      layer.cameraDeviceId=actual||device;
+      layer.cameraStreamId="camera";
+      if(add){state.layers.push(layer);selectedLayerId=layer.id;}
+      status.textContent="Câmera ativa: "+(track.label||"dispositivo conectado");
+      renderStudio();send();
+      return true;
+    }catch(e){
+      status.textContent=e.name==="NotAllowedError"?"Permita o acesso à câmera no aplicativo ou navegador.":
+        e.message==="scene_changed"?"A cena mudou. Ative a câmera na cena desejada.":"Não foi possível ativar a câmera. Confira o dispositivo selecionado.";
+      return false;
+    }finally{
+      if(stream&&stream!==nativeCameraStream)stream.getTracks().forEach(t=>t.stop());
+      cameraOpening=false;
+    }
+  }
   document.getElementById("refreshNativeCameras")?.addEventListener("click",()=>refreshNativeCameraDevices(true));
   document.getElementById("addNativeCamera")?.addEventListener("click",addNativeCameraLayer);
   refreshNativeCameraDevices();
@@ -1581,3 +1664,4 @@
   }
   panel.textContent="BOB LOST STUDIO — ERRO DE INICIALIZAÇÃO\\n"+String(error?.stack||error?.message||error);
 });
+

@@ -160,6 +160,18 @@ const server=app.listen(0,"127.0.0.1",async()=>{
       await other.locator('label[for="'+id+'"]').tap();
       assert.ok(await field.evaluate(el=>document.activeElement===el),id);
     }
+    await other.locator('#studioMenuDrawer [data-page="overlays"]').evaluate(el=>el.click());
+    await other.evaluate(()=>{
+      const devices=navigator.mediaDevices;
+      const original=devices.getUserMedia.bind(devices);
+      devices.getUserMedia=async constraints=>{
+        const stream=await original(constraints);
+        if(constraints.video)window.lastCameraTrack=stream.getVideoTracks()[0];
+        return stream;
+      };
+    });
+    await other.locator("#refreshNativeCameras").click();
+    await other.waitForFunction(()=>window.lastCameraTrack?.readyState==="ended");
     await other.close();
     await require("./secondary.cjs")(browser,origin);
     await hamburger.click();
@@ -262,3 +274,4 @@ new WebSocketServer({server}).on("connection",(socket,request)=>{
   }
   socket.send(JSON.stringify({type:"state",state}));
 });
+
