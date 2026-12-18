@@ -1,3 +1,4 @@
+import { toPublicState } from "./public-state.mjs";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { toPublicState } from "./public-state.mjs";
@@ -31,6 +32,7 @@ Deno.serve(async (req: Request) => {
   try {
     const body = await req.json();
     const action = body.action;
+    if (action !== "load") return json({ error: "legacy_endpoint_read_only" }, 403);
     const supabaseUrl = Deno.env.get("SUPABASE_URL");
     const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
     if (!supabaseUrl || !serviceRoleKey) throw new Error("Supabase function environment is incomplete");
@@ -352,111 +354,12 @@ Deno.serve(async (req: Request) => {
       return json({ authorized: true, email: sessionEmail });
     }
     if (action === "load") {
-      const { data: room, error: roomError } = await db.from("studio_rooms").select("state,owner_email").eq("room_key_hash", room_key_hash).maybeSingle();
-      if (roomError) throw roomError;
-      if (!room) return json({ error: "room_not_found" }, 404);
-      if (sessionToken && String(room.owner_email || "").toLowerCase() !== String(sessionEmail).toLowerCase()) return json({ error: "room_access_denied" }, 403);
-      const state = room.state && typeof room.state === "object" ? room.state : defaultState();
-      // Room keys are intentionally public for OBS/Streamlabs output URLs.
-      // Return only the overlay projection; never serialize arbitrary stored fields.
-      return json({ state: toPublicState(state) });
-    }
-
-    if (action === "save") {
-      if (!(await assertRoomOwner())) return json({ error: "room_access_denied" }, 403);
-      const state = body.state;
-      if (!state || !Array.isArray(state.scenes) || !Array.isArray(state.layers)) return json({ error: "invalid_state" }, 400);
-      const scenes = state.scenes.slice(0, 20).map((s: any, i: number) => ({ id: String(s?.id || "scene-" + i).slice(0, 64), name: String(s?.name || "Cena").trim().slice(0, 40) || "Cena", orientation: s?.orientation === "portrait" ? "portrait" : "landscape", defaultLayers: Array.isArray(s?.defaultLayers) ? s.defaultLayers.slice(0, 80) : undefined }));
-      const sceneIds = new Set(scenes.map((scene: any) => scene.id));
-      const requestedScene = String(state.currentScene || "");
-      const currentScene = sceneIds.has(requestedScene) ? requestedScene : null;
-      const layers = scenes.length ? state.layers.slice(0, 80).map((l: any, i: number) => {
-        const sceneId = String(l?.sceneId || "");
-        if (!sceneIds.has(sceneId)) return null;
-        const type = ["image", "iframe", "text", "camera", "countdown"].includes(l?.type) ? l.type : "image";
-        const rawSrc = typeof l?.src === "string" ? l.src : "";
-        const imageData = type === "image" && rawSrc.length <= 700000 && /^data:image\/(?:webp|png|jpeg|gif);base64,[A-Za-z0-9+/=]+$/.test(rawSrc);
-        let src = "";
-        if (type === "image" && imageData) src = rawSrc;
-        else if (type === "image" || type === "iframe") {
-          try { const parsed = new URL(rawSrc); if (parsed.protocol === "https:") src = rawSrc.slice(0, 700000); } catch {}
-        }
-        const text = typeof l?.text === "string" ? l.text.slice(0, 500) : "";
-        if (!["text", "camera", "countdown"].includes(type) && !src) return null;
-        if (type === "text" && !text.trim()) return null;
-        const durationMinutes = type === "countdown" ? Math.max(1, Math.min(1440, Number(l?.durationMinutes) || 5)) : undefined;
-        const timerStatus = type === "countdown" && ["idle", "running", "paused", "finished"].includes(l?.timerStatus) ? l.timerStatus : "idle";
-        const remainingSeconds = type === "countdown" ? Math.max(0, Math.min(86400, Math.floor(Number(l?.remainingSeconds ?? (durationMinutes ?? 5) * 60) || 0))) : undefined;
-        const endsAt = type === "countdown" && timerStatus === "running" && Number.isFinite(Number(l?.endsAt)) ? Math.max(0, Math.min(Date.now() + 86400000, Number(l.endsAt))) : null;
-        const finishedAt = type === "countdown" && timerStatus === "finished" && Number.isFinite(Number(l?.finishedAt)) ? Math.max(0, Math.min(Date.now(), Number(l.finishedAt))) : null;
-        return {
-          id: String(l?.id || "layer-" + i).slice(0, 50), type, sceneId, src, text,
-          ...(type === "countdown" ? { durationMinutes, timerStatus, remainingSeconds, endsAt, finishedAt } : {}),
-          name: String(l?.name || "Camada").slice(0, 100), color: /^#[0-9a-f]{6}$/i.test(l?.color || "") ? l.color : "#ffffff",
-          fontSize: Math.max(8, Math.min(240, Number(l?.fontSize) || 56)),
-          cameraDeviceId: type === "camera" ? String(l?.cameraDeviceId || "").slice(0, 256) : "",
-          cameraStreamId: type === "camera" ? String(l?.cameraStreamId || "camera").slice(0, 64) : "",
-          mirror: type === "camera" && l?.mirror === true, visible: l?.visible !== false, locked: l?.locked === true,
-          x: Math.max(0, Math.min(100, Number(l?.x) || 0)), y: Math.max(0, Math.min(100, Number(l?.y) || 0)),
-          width: Math.max(1, Math.min(100, Number(l?.width) || 30)), height: Math.max(1, Math.min(200, Number(l?.height) || 20))
-        };
-      }).filter(Boolean) : [];
-      const deck = [...new Set((Array.isArray(state.deck) ? state.deck : []).map((id: any) => String(id)).filter((id: string) => sceneIds.has(id)))].slice(0, 20);
-      const rawSettings = state.settings && typeof state.settings === "object" ? state.settings : {};
-      const rawStinger = rawSettings.stinger && typeof rawSettings.stinger === "object" ? rawSettings.stinger : {};
-      const rawCountdown = rawSettings.countdown && typeof rawSettings.countdown === "object" ? rawSettings.countdown : {};
-      const safeHttps = (v: any) => { if (typeof v !== "string" || !v.trim()) return ""; try { const u = new URL(v); return u.protocol === "https:" ? v.slice(0, 2048) : ""; } catch { return ""; } };
-      const entryMs = Math.max(250, Math.min(3000, Number(rawStinger.entryMs) || 850));
-      const holdMs = Math.max(1000, Math.min(10000, Number(rawStinger.holdMs) || 2500));
-      const exitMs = Math.max(250, Math.min(3000, Number(rawStinger.exitMs) || 850));
-      const stinger = { type: ["slide", "wipe", "flash"].includes(rawStinger.type) ? rawStinger.type : "slide", duration: entryMs + holdMs + exitMs, entryMs, holdMs, exitMs, cut: Math.max(10, Math.min(90, Number(rawStinger.cut) || 50)), volume: Math.max(0, Math.min(1, Number(rawStinger.volume ?? 0.7))), imageUrl: safeHttps(rawStinger.imageUrl), audioUrl: safeHttps(rawStinger.audioUrl) };
-      const countdownStatus = ["idle", "running", "paused", "finished"].includes(rawCountdown.status) ? rawCountdown.status : "idle";
-      const countdown = { status: countdownStatus, remainingSeconds: Math.max(0, Math.min(86400, Math.floor(Number(rawCountdown.remainingSeconds ?? 300) || 0))), endsAt: countdownStatus === "running" && Number.isFinite(Number(rawCountdown.endsAt)) ? Math.max(0, Math.min(Date.now() + 86400000, Number(rawCountdown.endsAt))) : null, finishedAt: countdownStatus === "finished" && Number.isFinite(Number(rawCountdown.finishedAt)) ? Math.max(0, Math.min(Date.now(), Number(rawCountdown.finishedAt))) : null };
-      const safeState = { currentScene, scenes, deck, cameraUrl: safeHttps(state.cameraUrl), layers, settings: { stinger, countdown }, updatedAt: Date.now() };
-      const { error } = await db.from("studio_rooms").upsert({ room_key_hash, state: safeState }, { onConflict: "room_key_hash" });
+      const { data, error } = await db.from("studio_rooms").select("state").eq("room_key_hash", room_key_hash).maybeSingle();
       if (error) throw error;
-      return json({ ok: true, updatedAt: safeState.updatedAt });
+      if (!data) return json({ error: "room_not_found" }, 404);
+      return json({ state: toPublicState(data.state) });
     }
-
-    if (["create-upload", "list-assets", "delete-asset"].includes(action)) {
-      if (!(await assertRoomOwner())) return json({ error: "room_access_denied" }, 403);
-    }
-
-    if (action === "create-upload") {
-      const name = typeof body.name === "string" ? body.name : "";
-      const mime = typeof body.mime === "string" ? body.mime.toLowerCase() : "";
-      const size = Number(body.size);
-      if (!ALLOWED_TYPES.has(mime) || !Number.isFinite(size) || size <= 0 || size > MAX_FILE_SIZE) return json({ error: "invalid_file" }, 400);
-      const ext = ({ "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif", "audio/mpeg": "mp3", "audio/wav": "wav", "audio/x-wav": "wav", "audio/ogg": "ogg", "audio/mp4": "m4a", "audio/x-m4a": "m4a", "audio/aac": "aac", "audio/webm": "webm" } as Record<string, string>)[mime];
-      const safeName = name.normalize("NFKD").replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48) || (mime.startsWith("audio/") ? "audio" : "imagem");
-      const { data: existingAssets, error: listError } = await db.storage.from(BUCKET).list(room_key_hash, { limit: 100, offset: 0 });
-      if (listError) throw listError;
-      if ((existingAssets || []).filter((item: any) => item.name && item.id).length >= 100) return json({ error: "asset_limit_reached" }, 429);
-      const path = room_key_hash + "/" + crypto.randomUUID() + "-" + safeName + "." + ext;
-      const { data, error } = await db.storage.from(BUCKET).createSignedUploadUrl(path);
-      if (error) throw error;
-      return json({ path, token: data.token, bucket: BUCKET, projectUrl: supabaseUrl });
-    }
-
-    if (action === "list-assets") {
-      const { data, error } = await db.storage.from(BUCKET).list(room_key_hash, { limit: 100, offset: 0, sortBy: { column: "created_at", order: "desc" } });
-      if (error) throw error;
-      const assets = (data || []).filter((item: any) => item.name && item.id).map((item: any) => {
-        const path = room_key_hash + "/" + item.name;
-        return { name: item.name, path, size: item.metadata?.size || null, mime: item.metadata?.mimetype || null, url: supabaseUrl + "/storage/v1/object/public/" + BUCKET + "/" + path };
-      });
-      return json({ assets });
-    }
-
-    if (action === "delete-asset") {
-      const path = typeof body.path === "string" ? body.path : "";
-      if (!path.startsWith(room_key_hash + "/") || path.includes("..")) return json({ error: "invalid_asset_path" }, 400);
-      const { error } = await db.storage.from(BUCKET).remove([path]);
-      if (error) throw error;
-      return json({ ok: true });
-    }
-
-    return json({ error: "invalid_action" }, 400);
+    return json({ error: "legacy_endpoint_read_only" }, 403);
   } catch (error) {
     console.error("studio-sync error", error);
     return json({ error: "internal_error" }, 500);
