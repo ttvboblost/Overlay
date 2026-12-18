@@ -638,7 +638,7 @@ app.get("/studio/:key",(req,res)=>{const user=readStudioSession(req);if(!user)re
 
 app.get("/output/:key",async(req,res)=>{
  const key=String(req.params.key||"");
- console.log("[OUTPUT] page requested",req.path);
+ console.log("[OUTPUT] page requested");
  res.set("Cache-Control","no-store, no-cache, must-revalidate");
  res.set("Pragma","no-cache");
  if(!/^[a-zA-Z0-9_-]{4,80}$/.test(key))return res.status(400).send("Invalid output key");
@@ -768,7 +768,7 @@ wss.on("connection",ws=>{
 server.on("upgrade",async(request,socket,head)=>{
  const url=new URL(request.url,"http://localhost"),match=url.pathname.match(/^\/ws\/([a-zA-Z0-9_-]{4,80})$/);
  if(!match)return socket.destroy();
- const key=match[1],requestedType=url.searchParams.get("type"),clientType=["output","audio","countdown"].includes(requestedType)?requestedType:"studio";if(clientType==="output"||clientType==="audio")console.log("[OUTPUT] websocket upgrade requested",clientType, key);
+ const key=match[1],requestedType=url.searchParams.get("type"),clientType=["output","audio","countdown"].includes(requestedType)?requestedType:"studio";if(clientType==="output"||clientType==="audio")console.log("[OUTPUT] websocket upgrade requested",clientType);
  let session=null;
  if(clientType==="studio"){
   session=readStudioSession(request);
