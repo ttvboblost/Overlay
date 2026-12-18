@@ -161,6 +161,7 @@ const server=app.listen(0,"127.0.0.1",async()=>{
       assert.ok(await field.evaluate(el=>document.activeElement===el),id);
     }
     await other.close();
+    await require("./secondary.cjs")(browser,origin);
     await hamburger.click();
     await mod.click();
     await submenu.locator('[data-mod-view="about"]').click();
