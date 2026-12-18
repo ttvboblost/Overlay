@@ -42,6 +42,20 @@ module.exports=async function secondary(browser,origin){
       }
     }
     if(name==="scene-editor"){
+      await page.waitForFunction(()=>document.getElementById("connection").textContent==="Conectado");
+      await page.evaluate(()=>{
+        const layer={id:"virtual",sceneId:state.currentScene,type:"camera",visible:true,width:25,height:25,x:0,y:0};
+        state.layers.push(layer);
+        render();
+        render();
+      });
+      await page.waitForFunction(()=>document.querySelector("#stage video")?.srcObject?.getVideoTracks()[0]?.readyState==="live");
+      assert.equal(await page.evaluate(()=>{
+        const track=document.querySelector("#stage video").srcObject.getVideoTracks()[0];
+        state.layers=state.layers.filter(l=>l.id!=="virtual");
+        render();
+        return track.readyState;
+      }),"ended");
       await page.locator("#preview").tap();
       await page.locator('#preview[aria-pressed="true"]').waitFor();
       await page.locator("#preview").tap();
