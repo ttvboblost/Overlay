@@ -318,6 +318,13 @@ app.get("/api/mod-center/channels/owned",async(req,res)=>{
   return res.set("Cache-Control","no-store").json({channels,scope,deck});
  }catch(error){return res.status(409).json({error:"owned_channels_unavailable",message:error.message});}
 });
+const deckWrites=new Map();
+async function serializeDeckWrite(scope,write){
+ const previous=deckWrites.get(scope)||Promise.resolve();
+ const current=previous.catch(()=>{}).then(write);
+ deckWrites.set(scope,current);
+ try{return await current;}finally{if(deckWrites.get(scope)===current)deckWrites.delete(scope);}
+}
 app.post("/api/mod-center/deck",async(req,res)=>{
  const user=readStudioSession(req);
  if(!user)return res.status(401).json({error:"authentication_required"});
@@ -326,10 +333,16 @@ app.post("/api/mod-center/deck",async(req,res)=>{
   const scope=deckAccountScope(user,channels);
   const options=validDeckOptions(req.body?.options,channels);
   if(!options||req.body?.scope!==scope)return res.status(409).json({message:"A conta ou os canais mudaram. Atualize o MOD CENTER."});
-  const deck={options,revision:crypto.randomUUID()};
-  if(JSON.stringify(deck).length>1000)return res.status(400).json({message:"Seleção muito grande."});
-  await saveNativeSetting(user,"DECK "+scope,deck);
-  return res.set("Cache-Control","no-store").json({saved:true,deck});
+  return await serializeDeckWrite(scope,async()=>{
+   const current=await getNativeSetting(user,"DECK "+scope,null);
+   if((req.body.revision??null)!==(current?.revision??null)){
+    return res.status(409).json({message:"Outro aparelho já salvou uma alteração. Atualize o MOD CENTER e confira as escolhas antes de salvar novamente."});
+   }
+   const deck={options,revision:crypto.randomUUID()};
+   if(JSON.stringify(deck).length>1000)return res.status(400).json({message:"Seleção muito grande."});
+   await saveNativeSetting(user,"DECK "+scope,deck);
+   return res.set("Cache-Control","no-store").json({saved:true,deck});
+  });
  }catch{return res.status(502).json({message:"Falha ao salvar na conta. Tente novamente."});}
 });
 async function resolveNativeTwitchChannel(account,input){

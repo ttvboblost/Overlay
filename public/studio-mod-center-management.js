@@ -194,7 +194,7 @@
     return;
    }
    const scope=workspace.deckKey(),prefs=workspace.getDeckOptions();
-   const editor={box,scope,dirty:false,saving:false};
+   const editor={box,scope,dirty:false,saving:false,revision:workspace.getDeckRevision()};
    deckEditor=editor;
    box.addEventListener("change",()=>{editor.dirty=true;});
    const preview=document.createElement("select");
@@ -227,9 +227,9 @@
     save.disabled=true;status.textContent="Salvando na conta…";
     const chat=channels.filter((_,index)=>inputs[index].checked).map(c=>String(c.id));
     try{
-     await workspace.syncDeck({preview:preview.value,chat,emotes:emotes.checked,badges:badges.checked,time:time.checked,scroll:scroll.checked},scope);
+     editor.revision=await workspace.syncDeck({preview:preview.value,chat,emotes:emotes.checked,badges:badges.checked,time:time.checked,scroll:scroll.checked},scope,editor.revision);
      status.textContent=editor.dirty?"Há novas alterações para salvar.":chat.length?"Escolhas salvas na sua conta.":"Prévia salva. O chat ficará vazio até você selecionar um canal.";
-    }catch(error){editor.dirty=true;status.textContent="Não foi possível salvar. "+error.message;}finally{editor.saving=false;save.disabled=false;}
+    }catch(error){editor.dirty=error.status!==409;status.textContent="Não foi possível salvar. "+error.message;}finally{editor.saving=false;save.disabled=false;}
    });
    box.append(save,status);
   }

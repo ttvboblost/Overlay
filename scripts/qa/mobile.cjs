@@ -14,10 +14,10 @@ app.get(room,(req,res)=>{
 const owned=[{id:"tw",platform:"twitch",custom_name:"Principal",login:"studio_test",display_name:"Teste Twitch"},
   {id:"yt",platform:"youtube",custom_name:"Principal",provider_id:"yt_test",display_name:"Teste YouTube"}];
 let savedDeck=null;
-let twitchPongs=0;
+let twitchPongs=0,lastTwitch;
 app.get("/api/mod-center/channels/owned",(_,res)=>res.json({channels:owned,scope:"test-account",deck:savedDeck}));
 app.post("/api/mod-center/deck",express.json(),(req,res)=>{
-  if(req.body.scope!=="test-account")return res.sendStatus(409);
+  if(req.body.scope!=="test-account"||req.body.revision!==(savedDeck?.revision??null))return res.sendStatus(409);
   savedDeck={options:req.body.options,revision:"test-revision"};
   res.json({saved:true,deck:savedDeck});
 });
@@ -122,6 +122,20 @@ const server=app.listen(0,"127.0.0.1",async()=>{
     assert.equal(await deckMessages.count(),1);
     assert.match(await deckMessages.first().textContent(),/Mensagem tw/);
     assert.equal(await deckMessages.locator('img[alt="Kappa"]').count(),1);
+    // Only one browser is open here. Require a new JOIN and a PONG on a new socket.
+    const waitForPong=async previous=>{
+      for(let i=0;i<100;i++){
+        if(lastTwitch&&lastTwitch!==previous&&lastTwitch.readyState===1)return lastTwitch;
+        await page.waitForTimeout(100);
+      }
+      throw Error("Twitch did not rejoin the channel");
+    };
+    const initialSocket=await waitForPong(null);
+    initialSocket.send(":tmi.twitch.tv RECONNECT\r\n");
+    const rejoined=await waitForPong(initialSocket);
+    rejoined.terminate();
+    await waitForPong(rejoined);
+    assert.equal(await deckMessages.count(),1);
     const other=await browser.newPage({viewport:{width:800,height:360},isMobile:true,hasTouch:true});
     other.on("pageerror",error=>{errors.push(error.message);console.error("[secondary browser page]",error.stack||error.message);});
     await other.route("https://**/*",r=>r.abort());
@@ -268,10 +282,9 @@ new WebSocketServer({server}).on("connection",(socket,request)=>{
       if(!pingSent&&message.startsWith("JOIN ")&&socket.readyState===1){
         pingSent=true;
         socket.send("PING :studio-test\r\n");
-      }else if(message.trim()==="PONG :studio-test")twitchPongs++;
+      }else if(message.trim()==="PONG :studio-test"){twitchPongs++;lastTwitch=socket;}
     });
     return;
   }
   socket.send(JSON.stringify({type:"state",state}));
 });
-
