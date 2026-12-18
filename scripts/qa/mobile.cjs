@@ -97,8 +97,18 @@ const server=app.listen(0,"127.0.0.1",async()=>{
     assert.equal(await preview.locator("option").count(),2);
     await preview.selectOption("yt");
     await page.locator("#deckPreferences input").nth(1).uncheck();
+    const savedResponse=page.waitForResponse(response=>response.url()===origin+"/api/mod-center/deck"&&response.request().method()==="POST");
     await page.locator("#deckPreferences button").click();
-    await page.waitForFunction(()=>document.querySelector("#studioModCenterPreviewHost iframe")?.src.includes("youtube.com/embed/test_video"));
+    const response=await savedResponse;
+    assert.equal(response.status(),200);
+    assert.equal(savedDeck.options.preview,"yt");
+    try{
+      await page.waitForFunction(()=>document.querySelector("#studioModCenterPreviewHost iframe")?.src.includes("youtube.com/embed/test_video"));
+    }catch(error){
+      console.error("Deck preview diagnostics",await page.locator("#studioModCenterPreviewHost").innerHTML(),JSON.stringify(savedDeck));
+      await page.screenshot({path:"mobile-deck-failure.png"});
+      throw error;
+    }
     const deckMessages=page.locator('[data-scope="deck"] article');
     assert.equal(await deckMessages.count(),1);
     assert.match(await deckMessages.first().textContent(),/Mensagem tw/);
