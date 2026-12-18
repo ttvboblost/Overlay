@@ -544,7 +544,7 @@ function packageLabel(group){
         if(revision!==channelRevision)return false;
         state.channels=Array.from(new Map((data.channels||[]).filter(channel=>channel.platform==="twitch"||channel.platform==="youtube").map(channel=>[channel.platform+":"+String(channel.provider_id||channel.id),channel])).values());
         let ownedData={channels:[]};
-        try{ownedData=await api("/api/mod-center/channels/owned");}catch(error){console.warn("[DECK OWN CHANNELS]",error.message);}
+        try{ownedData=await api("/api/mod-center/channels/owned");}catch(error){console.warn("[DECK OWN CHANNELS]");}
         if(revision!==channelRevision)return false;
         state.deckChannels=Array.from(new Map((ownedData.channels||[]).filter(channel=>channel.platform==="twitch"||channel.platform==="youtube").map(channel=>[channel.platform+":"+String(channel.provider_id||channel.id),channel])).values());
         channelSelect.replaceChildren();

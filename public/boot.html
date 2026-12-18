@@ -42,7 +42,7 @@ if ("serviceWorker" in navigator) {
           }
         });
       });
-    }).catch(error => console.warn("PWA boot update:", error));
+    }).catch(error => console.warn("PWA boot update"));
 }
 (async()=>{
  const status=document.getElementById("status"),retry=document.getElementById("retry");

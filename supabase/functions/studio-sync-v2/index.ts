@@ -521,7 +521,7 @@ Deno.serve(async (req: Request) => {
 
     return json({ error: "invalid_action" }, 400);
   } catch (error) {
-    console.error("studio-sync error", error);
+    console.error("studio-sync error");
     return json({ error: "internal_error" }, 500);
   }
 });

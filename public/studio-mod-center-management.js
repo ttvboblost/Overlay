@@ -126,7 +126,7 @@
     }catch(error){
      const reason=error?.message||"Falha desconhecida ao adicionar o canal.";
      if(feedback?.isConnected)showFeedback(reason,"error");else message(panel("channels"),reason);
-     console.error("[MOD CENTER CHANNEL ADD]",error);
+     console.error("[MOD CENTER CHANNEL ADD]");
     }finally{
      if(submit.isConnected)submit.disabled=false;
     }
@@ -303,13 +303,13 @@
   function cardElement(){const el=document.createElement("article");el.className="mod-management-card";el.style.cssText="border:1px solid var(--mod-border,rgba(255,255,255,.1));border-radius:12px;padding:14px;min-width:0";return el;}
   function renderAbout(){const host=panel("about");if(!host)return;host.replaceChildren();const item=card();const title=document.createElement("h3"),text=document.createElement("p");title.textContent="MOD CENTER · Community Control";text.className="small";text.textContent="Central privada de gerenciamento e moderação para Twitch e YouTube. Os canais, mensagens, eventos e preferências são gerenciados dentro do Bob Lost Studio, com isolamento por conta.";item.append(title,text);host.appendChild(item);}
   function renderWorkspace(){if(!data||typeof data!=="object"||Array.isArray(data))data={};data.preferences=normalizePreferences(data.preferences);data.channels=Array.isArray(data.channels)?data.channels:[];data.events=Array.isArray(data.events)?data.events:[];data.connections=Array.isArray(data.connections)?data.connections:[];renderEvents();renderModeration();renderSettings();renderConnections();renderAbout();}
-  async function loadWorkspaceData(){try{const response=await api("/api/mod-center/workspace");data=response&&typeof response==="object"&&!Array.isArray(response)?response:{};data.preferences=normalizePreferences(data.preferences??{});data.channels=Array.isArray(data.channels)?data.channels.filter(Boolean):[];data.events=Array.isArray(data.events)?data.events.filter(Boolean):[];data.connections=Array.isArray(data.connections)?data.connections.filter(Boolean):[];credentials=null;if(data.isAdmin){try{credentials=await api("/api/mod-center/credentials");}catch(error){credentials={error:error?.message||String(error)};}}renderWorkspace();return data;}catch(error){data=null;credentials=null;["events","moderation","settings","connections","about"].forEach(function(id){showPanelError(id,error);});console.error("[MOD CENTER] Falha ao carregar dados de gerenciamento:",error);return null;}}
-  async function loadManagement(){try{const results=await Promise.allSettled([reloadChannels(),loadWorkspaceData()]);return results[0]?.status==="fulfilled"&&results[1]?.status==="fulfilled"&&Boolean(data);}catch(error){console.error("[MOD CENTER] Falha ao carregar abas:",error);showPanelError(shell.dataset.activeModView||"live",error);return false;}}
+  async function loadWorkspaceData(){try{const response=await api("/api/mod-center/workspace");data=response&&typeof response==="object"&&!Array.isArray(response)?response:{};data.preferences=normalizePreferences(data.preferences??{});data.channels=Array.isArray(data.channels)?data.channels.filter(Boolean):[];data.events=Array.isArray(data.events)?data.events.filter(Boolean):[];data.connections=Array.isArray(data.connections)?data.connections.filter(Boolean):[];credentials=null;if(data.isAdmin){try{credentials=await api("/api/mod-center/credentials");}catch(error){credentials={error:error?.message||String(error)};}}renderWorkspace();return data;}catch(error){data=null;credentials=null;["events","moderation","settings","connections","about"].forEach(function(id){showPanelError(id,error);});console.error("[MOD CENTER] Falha ao carregar dados de gerenciamento");return null;}}
+  async function loadManagement(){try{const results=await Promise.allSettled([reloadChannels(),loadWorkspaceData()]);return results[0]?.status==="fulfilled"&&results[1]?.status==="fulfilled"&&Boolean(data);}catch(error){console.error("[MOD CENTER] Falha ao carregar abas");showPanelError(shell.dataset.activeModView||"live",error);return false;}}
   let oauthRefreshRunning=false;
   async function refreshAfterPlatformReturn(){
     if(oauthRefreshRunning||document.visibilityState==="hidden")return;
     oauthRefreshRunning=true;
-    try{await loadWorkspaceData();if(workspace.load)await workspace.load();}catch(error){console.warn("MOD CENTER refresh after OAuth:",error);}
+    try{await loadWorkspaceData();if(workspace.load)await workspace.load();}catch(error){console.warn("MOD CENTER refresh after OAuth");}
     finally{oauthRefreshRunning=false;}
   }
   window.addEventListener("focus",refreshAfterPlatformReturn);
