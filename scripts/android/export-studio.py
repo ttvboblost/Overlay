@@ -34,3 +34,6 @@ with ZipFile("BobLostStudio-AndroidStudio.zip","w",ZIP_DEFLATED) as out:
         for notice in module.parent.glob("LICENSE*"):
             if notice.is_file() and not notice.is_symlink():
                 out.write(notice)
+
+    for tool in ("device-check.py", "check-packages.py", "VALIDACAO.md"):
+        out.write(Path(__file__).with_name(tool), "validacao/" + tool)
