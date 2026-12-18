@@ -72,7 +72,7 @@
     try {
       await registration.update();
       checkWaiting();
-    } catch (error) { console.warn("PWA update check:", error); }
+    } catch (error) { console.warn("PWA update check"); }
   }
 
   function finishOAuth() {
@@ -97,7 +97,7 @@
         });
       });
       await checkForUpdate();
-    } catch (error) { console.warn("PWA registration:", error); }
+    } catch (error) { console.warn("PWA registration"); }
   });
 
   window.addEventListener("focus", () => { if (!oauthInProgress) void checkForUpdate(); });

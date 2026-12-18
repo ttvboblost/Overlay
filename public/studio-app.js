@@ -69,7 +69,7 @@
 
   let cameraFrameUrl = "";
   let micStream=null,micAnalyser=null,micAudioContext=null,micSourceNode=null,micPcmProcessor=null,micSilentGain=null,micDevices=[],audioListenerCount=0,audioBytesSent=0,audioStatsTimer=null,micMeterRaf=null,micInputGain=3;
-  let micOpening=false, micNeedsSelection=false, micRevision=0, micRefreshId=0;
+  let micMutedByUser=false, micOpening=false, micNeedsSelection=false, micRevision=0, micRefreshId=0;
   const micPref=name=>"studio.mic."+key+"."+name;
   function readMicPref(name){
     try{return localStorage.getItem(micPref(name));}catch{return null;}
@@ -139,8 +139,15 @@
     const socketText=ws?.readyState===WebSocket.OPEN?"servidor WSS conectado":"servidor reconectando";
     const reduction=document.getElementById("micReduction");
     if(reduction)reduction.textContent="Redução de ganho "+Math.max(0,-20*Math.log10(voiceGain*peakGain)).toFixed(1).replace(".",",")+" dB";
-    const muteText=track?.enabled===false?" • MUTADO":"";
-    status.textContent= "MIC: "+name+" • GANHO "+Math.round(micInputGain*100)+"% • PCM 24 kHz enviado • "+(audioBytesSent/1024).toFixed(1)+" KB enviados • "+listenerText+" • "+socketText+muteText;
+    const transport=track?.enabled===false?"MUTADO":
+      !ws||ws.readyState!==WebSocket.OPEN?"envio pausado":
+      ws.bufferedAmount>48*1024?"envio pausado por congestionamento":
+      audioBytesSent===0?"aguardando o primeiro pacote":"PCM 24 kHz";
+    const settings=track?.getSettings?.()||{};
+    const filters=[["Eco",settings.echoCancellation],["Ruído",settings.noiseSuppression]]
+      .filter(([,value])=>typeof value==="boolean")
+      .map(([name,value])=>name+": "+(value?"filtro ligado":"filtro desligado"));
+    status.textContent= "MIC: "+name+" • GANHO "+Math.round(micInputGain*100)+"% • "+transport+" • "+(audioBytesSent/1024).toFixed(1)+" KB enviados • "+listenerText+" • "+socketText+(filters.length?" • "+filters.join(" • "):"");
   }
   function startMicPcmTransport(){
     if(!micStream)throw new Error("A entrada de áudio não está ativa.");
@@ -234,11 +241,14 @@
       if(!activeTrack||activeTrack.readyState==="ended"||(audio.deviceId&&actualId&&actualId!==chosen)){
         throw new Error("A entrada selecionada não está disponível.");
       }
+      // Apply the user's mute before attaching the replacement input to Web Audio.
+      if(micMutedByUser)activeTrack.enabled=false;
       activeTrack.addEventListener("ended",()=>{
         if(stream===micStream)stopStudioMicrophone("A entrada de áudio foi desconectada pelo Android.");
       },{once:true});
       await refreshMicrophoneDevices();
       if(revision!==micRevision)return;
+      audioBytesSent=0;
       await startMicPcmTransport();
       if(revision!==micRevision)return;
       const data=new Uint8Array(micAnalyser.frequencyBinCount);
@@ -250,9 +260,8 @@
         micMeterRaf=requestAnimationFrame(meter);
       };
       meter();
-      start.disabled=false;start.textContent="DESATIVAR MIC";mute.disabled=false;mute.textContent="MUTAR";if(stop)stop.disabled=false;
+      start.disabled=false;start.textContent="DESATIVAR MIC";mute.disabled=false;mute.textContent=activeTrack.enabled?"MUTAR":"ATIVAR MIC";if(stop)stop.disabled=false;
       status.textContent="Microfone ativo.";
-      audioBytesSent=0;
       if(audioStatsTimer)clearInterval(audioStatsTimer);
       audioStatsTimer=setInterval(updateMicAudioStatus,800);
       updateMicAudioStatus();
@@ -266,7 +275,7 @@
   function toggleStudioMute(){
     if(!micStream)return;
     const track=micStream.getAudioTracks()[0];if(!track)return;
-    track.enabled=!track.enabled;resetDynamics();
+    track.enabled=!track.enabled;micMutedByUser=!track.enabled;resetDynamics();
     const button=document.getElementById("micMute");
     button.textContent=track.enabled?"MUTAR":"ATIVAR MIC";
     updateMicAudioStatus();
@@ -347,7 +356,7 @@
   function applySharedSettings(){if(!state)return;const cfg=state.settings?.stinger||{};const type=document.getElementById("stingerType"),hold=document.getElementById("stingerHold"),cut=document.getElementById("stingerCut"),volume=document.getElementById("stingerVolume");if(type)type.value=cfg.type||"slide";if(hold)hold.value=String((Number(cfg.holdMs)||2500)/1000);if(cut)cut.value=String(cfg.cut||50);if(volume)volume.value=String(cfg.volume??.7);stingerImageUrl=cfg.imageUrl||"";stingerAudioUrl=cfg.audioUrl||"";const shape=document.querySelector("#sceneTransitionOverlay .stinger-shape");if(shape)shape.style.backgroundImage=stingerImageUrl?"url("+JSON.stringify(stingerImageUrl)+")":"";}
   function persistSharedSettings(){if(!state)return;state.settings=state.settings||{};const cfg=stingerConfig();state.settings.stinger={type:cfg.type,duration:cfg.duration,entryMs:cfg.entryMs,holdMs:cfg.holdMs,exitMs:cfg.exitMs,cut:cfg.cut,volume:cfg.volume,imageUrl:stingerImageUrl||"",audioUrl:stingerAudioUrl||""};send();}
   ["stingerType","stingerHold","stingerCut","stingerVolume"].forEach(id=>{const el=document.getElementById(id);el?.addEventListener("change",persistSharedSettings);el?.addEventListener("input",()=>{if(id==="stingerVolume")persistSharedSettings();});});
-  function playStingerSound(){const cfg=stingerConfig();if(stingerAudioUrl){const a=new Audio(stingerAudioUrl);a.volume=cfg.volume;a.play().catch(()=>{});return;}try{const C=window.AudioContext||window.webkitAudioContext;if(!C)return;const ctx=new C(),osc=ctx.createOscillator(),gain=ctx.createGain();osc.type="sawtooth";osc.frequency.setValueAtTime(620,ctx.currentTime);osc.frequency.exponentialRampToValueAtTime(95,ctx.currentTime+.42);gain.gain.setValueAtTime(.0001,ctx.currentTime);gain.gain.linearRampToValueAtTime(.22*cfg.volume,ctx.currentTime+.025);gain.gain.exponentialRampToValueAtTime(.0001,ctx.currentTime+.48);osc.connect(gain);gain.connect(ctx.destination);osc.start();osc.stop(ctx.currentTime+.5);osc.onended=()=>ctx.close();}catch(e){console.warn("Stinger audio unavailable",e);}}
+  function playStingerSound(){const cfg=stingerConfig();if(stingerAudioUrl){const a=new Audio(stingerAudioUrl);a.volume=cfg.volume;a.play().catch(()=>{});return;}try{const C=window.AudioContext||window.webkitAudioContext;if(!C)return;const ctx=new C(),osc=ctx.createOscillator(),gain=ctx.createGain();osc.type="sawtooth";osc.frequency.setValueAtTime(620,ctx.currentTime);osc.frequency.exponentialRampToValueAtTime(95,ctx.currentTime+.42);gain.gain.setValueAtTime(.0001,ctx.currentTime);gain.gain.linearRampToValueAtTime(.22*cfg.volume,ctx.currentTime+.025);gain.gain.exponentialRampToValueAtTime(.0001,ctx.currentTime+.48);osc.connect(gain);gain.connect(ctx.destination);osc.start();osc.stop(ctx.currentTime+.5);osc.onended=()=>ctx.close();}catch(e){console.warn("Stinger audio unavailable");}}
   function animateStingerOverlay(cfg,imageUrl){const overlay=document.getElementById("sceneTransitionOverlay");if(!overlay)return;overlay.className="";overlay.classList.add("run",cfg.type||"slide");const entry=Math.max(250,Math.min(3000,Number(cfg.entryMs)||850)),hold=Math.max(1000,Math.min(10000,Number(cfg.holdMs)||2500)),exit=Math.max(250,Math.min(3000,Number(cfg.exitMs)||850)),total=entry+hold+exit;overlay.style.setProperty("--stinger-duration",total+"ms");const shape=overlay.querySelector(".stinger-shape");if(shape)shape.style.backgroundImage=imageUrl?"url("+JSON.stringify(imageUrl)+")":"";let dyn=document.getElementById("stingerDynamicKeyframes");if(!dyn){dyn=document.createElement("style");dyn.id="stingerDynamicKeyframes";document.head.append(dyn);}const enterPct=entry/total*100,holdPct=(entry+hold)/total*100;dyn.textContent="@keyframes stingerSlide{0%{transform:translateX(-110%)}"+enterPct+"%{transform:translateX(0)}"+holdPct+"%{transform:translateX(0)}100%{transform:translateX(110%)}}@keyframes stingerWipe{0%{clip-path:inset(0 100% 0 0)}"+enterPct+"%{clip-path:inset(0)}"+holdPct+"%{clip-path:inset(0)}100%{clip-path:inset(0 0 0 100%)}}"}
   function runStinger(nextSceneId,commitScene=true){if(sceneTransitionBusy||!nextSceneId||(commitScene&&nextSceneId===state.currentScene))return;sceneTransitionBusy=true;const cfg=stingerConfig();if(commitScene){state.currentScene=nextSceneId;renderStudio();}if(ws&&ws.readyState===WebSocket.OPEN){pendingSave=true;ws.send(JSON.stringify({type:"scene-switch",nextSceneId,state,config:cfg,imageUrl:cfg.imageUrl,audioUrl:cfg.audioUrl}));}else if(commitScene){send();}/* A troca é persistida primeiro; só depois o servidor envia a transição à saída. */setTimeout(()=>{sceneTransitionBusy=false;},Math.max(1350,Math.min(16000,Number(cfg.duration)||4200))+100);}
   function switchSceneWithTransition(id){if(sceneTransitionBusy||!state.scenes.some(x=>x.id===id))return;runStinger(id,true);}
@@ -398,7 +407,7 @@
       try{
         const snapshot=JSON.stringify(state);
         if(snapshot.length<=1800000)localStorage.setItem("blsStudioState:"+key,snapshot);
-      }catch(error){console.warn("[STUDIO] cache local indisponível:",error);}
+      }catch(error){console.warn("[STUDIO] cache local indisponível");}
     }
     if(state.scenes.length&&!state.scenes.some(scene=>scene.id===state.currentScene)){state.currentScene=state.scenes[0].id;if(!studioStateFromCache)send();}
     applySharedSettings();
@@ -540,7 +549,7 @@
     const pc=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});cameraPeer=pc;
     pc.onicecandidate=e=>{if(e.candidate)sendCameraSignal({candidate:e.candidate});};
     pc.ontrack=e=>{if(mode!=="output")return;const stream=e.streams?.[0]||new MediaStream([e.track]);outputCameraStreams.set("camera",stream);lastOutputSignature="";if(state)renderOutput();};
-    pc.onnegotiationneeded=async()=>{if(mode!=="studio")return;try{const offer=await pc.createOffer();await pc.setLocalDescription(offer);sendCameraSignal({description:pc.localDescription});}catch(error){console.warn("[CAMERA] Falha ao negociar câmera:",error);}};
+    pc.onnegotiationneeded=async()=>{if(mode!=="studio")return;try{const offer=await pc.createOffer();await pc.setLocalDescription(offer);sendCameraSignal({description:pc.localDescription});}catch(error){console.warn("[CAMERA] Falha ao negociar câmera");}};
     if(mode==="studio"&&nativeCameraStream)nativeCameraStream.getTracks().forEach(track=>pc.addTrack(track,nativeCameraStream));
     return pc;
   }
@@ -556,7 +565,7 @@
       }else if(signal.candidate){
         if(pc.remoteDescription)await pc.addIceCandidate(signal.candidate);else cameraPendingCandidates.push(signal.candidate);
       }
-    }catch(error){console.warn("[CAMERA] Sinalização WebRTC falhou:",error);}
+    }catch(error){console.warn("[CAMERA] Sinalização WebRTC falhou");}
   }
   async function refreshNativeCameraDevices(requestPermission=false){const sel=document.getElementById("nativeCameraDevice"),status=document.getElementById("nativeCameraStatus");if(!sel||!navigator.mediaDevices?.enumerateDevices){if(status)status.textContent="Câmera indisponível. Abra o Studio pelo endereço HTTPS no Chrome.";return;}try{if(requestPermission){if(!navigator.mediaDevices.getUserMedia)throw new Error("Este navegador não oferece acesso à câmera.");status.textContent="Solicitando autorização da câmera…";const savedLayer=state?.layers?.find(layer=>layer.type==="camera"&&String(layer.sceneId)===String(state.currentScene));let permissionStream;try{permissionStream=await navigator.mediaDevices.getUserMedia(savedLayer?.cameraDeviceId?{video:{deviceId:{exact:savedLayer.cameraDeviceId},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:30}},audio:false}:{video:{facingMode:{ideal:"user"},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:30}},audio:false});}catch(firstError){permissionStream=await navigator.mediaDevices.getUserMedia({video:true,audio:false});}if(nativeCameraStream)nativeCameraStream.getTracks().forEach(track=>track.stop());nativeCameraStream=permissionStream;const activeTrack=permissionStream.getVideoTracks()[0];if(savedLayer){savedLayer.cameraStreamId="camera";savedLayer.cameraDeviceId=activeTrack.getSettings().deviceId||savedLayer.cameraDeviceId||"";if(cameraPeer){const sender=cameraPeer.getSenders().find(item=>item.track?.kind==="video");if(sender)await sender.replaceTrack(activeTrack);else cameraPeer.addTrack(activeTrack,permissionStream);}renderStudio();send();status.textContent="Câmera reativada na posição salva: "+(activeTrack.label||"câmera conectada");}}const devices=await navigator.mediaDevices.enumerateDevices();nativeCameraDeviceList=devices.filter(d=>d.kind==="videoinput");const previous=sel.value;sel.replaceChildren(new Option("Câmera padrão",""));nativeCameraDeviceList.forEach((d,i)=>sel.add(new Option(d.label||("Câmera "+(i+1)),d.deviceId)));if(previous&&nativeCameraDeviceList.some(d=>d.deviceId===previous))sel.value=previous;if(status)status.textContent=nativeCameraDeviceList.length?"Permissão da câmera disponível • "+nativeCameraDeviceList.length+" câmera(s) encontrada(s).":"Nenhuma câmera encontrada. Verifique as permissões do Android/Chrome."; }catch(e){if(status)status.textContent="Falha na autorização da câmera: "+(e.name==="NotAllowedError"?"acesso negado. No Android, permita Câmera para o Chrome e para o site.":e.name==="NotFoundError"?"nenhuma câmera disponível.":e.message);}}
   async function addNativeCameraLayer(){if(!navigator.mediaDevices?.getUserMedia){const status=document.getElementById("nativeCameraStatus");if(status)status.textContent="Captura de câmera indisponível. Abra o Studio em HTTPS e permita a câmera no Android.";return;}try{const deviceId=document.getElementById("nativeCameraDevice")?.value||"";let stream;try{stream=await navigator.mediaDevices.getUserMedia({video:deviceId&&deviceId!=="default"?{deviceId:{exact:deviceId},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:30}}:{facingMode:{ideal:"user"},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:30}},audio:false});}catch(deviceError){stream=await navigator.mediaDevices.getUserMedia({video:true,audio:false});}if(nativeCameraStream)nativeCameraStream.getTracks().forEach(t=>t.stop());nativeCameraStream=stream;const track=stream.getVideoTracks()[0];if(!track)throw new Error("O Android não retornou uma faixa de vídeo.");const activePeer=createCameraPeer();const sender=activePeer.getSenders().find(item=>item.track?.kind==="video");if(sender)await sender.replaceTrack(track);else activePeer.addTrack(track,stream);const layer={id:(crypto.randomUUID?crypto.randomUUID():String(Date.now())),type:"camera",sceneId:state.currentScene,src:"",cameraDeviceId:track.getSettings().deviceId||deviceId||"",cameraStreamId:"camera",mirror:document.getElementById("nativeCameraMirror").checked,x:68,y:65,width:28,height:30,visible:true};state.layers.push(layer);selectedLayerId=layer.id;document.getElementById("nativeCameraStatus").textContent="Câmera ativa: "+(track.label||"dispositivo conectado");renderStudio();send();}catch(e){document.getElementById("nativeCameraStatus").textContent="Falha ao abrir a câmera ("+(e.name||"erro")+"): "+(e.message||"erro desconhecido");}}
@@ -797,7 +806,7 @@
     }catch(error){
       const status=document.getElementById("audioOutputStatus");
       if(status)status.textContent="Não foi possível tocar o áudio da transição: "+error.message;
-      console.warn("Transition audio output failed:",error);
+      console.warn("Transition audio output failed");
     }
   }
   function trimTransparentImage(img){
@@ -820,7 +829,7 @@
       const cctx=cropped.getContext("2d");if(!cctx)return;
       cctx.drawImage(canvas,left,top,cw,ch,0,0,cw,ch);
       img.src=cropped.toDataURL("image/png");
-    }catch(error){console.warn("[IMAGE] Não foi possível recortar margens transparentes:",error);}
+    }catch(error){console.warn("[IMAGE] Não foi possível recortar margens transparentes");}
   }
   function prepareSceneImage(img,layer){
     const fullFrame=Number(layer.width||0)>=95&&Number(layer.height||0)>=95&&Math.abs(Number(layer.x??0)-50)<=2&&Math.abs(Number(layer.y??0)-50)<=2;
@@ -944,7 +953,7 @@
         el.draggable=false;
         el.style.imageRendering="auto";
         el.style.objectFit=fullFrameImage?"fill":"contain";
-        el.addEventListener("error",()=>console.warn("Falha ao carregar camada de imagem/GIF na saída:",layer.name||layer.id,layer.src),{once:true});
+        el.addEventListener("error",()=>console.warn("Falha ao carregar camada de imagem/GIF na saída"),{once:true});
         prepareSceneImage(el,layer);
       }else if(layer.type==="iframe"&&validHttps(layer.src)){
         el.title="Widget externo";el.loading="eager";
@@ -977,7 +986,7 @@
       if(status)status.textContent="Sala recuperada • painel carregado.";
       return true;
     }catch(error){
-      console.error("[STUDIO] recuperação HTTP do estado falhou:",error);
+      console.error("[STUDIO] recuperação HTTP do estado falhou");
       const status=document.getElementById("studioStartupStatus");
       if(status)status.textContent="Não foi possível recuperar a sala agora. Verifique sua conexão e tente novamente. ("+String(error?.message||"falha de conexão")+")";
   const startupRetry=document.getElementById("studioStartupRetry");if(startupRetry)startupRetry.style.display="inline-flex";
@@ -993,7 +1002,7 @@
         studio.classList.remove("hidden");
         document.getElementById("studioLayout")?.classList.remove("hidden");
         document.getElementById("bootMessage")?.classList.add("hidden");
-        try{renderStudio();}catch(error){console.error("[STUDIO] render local inicial falhou:",error);}
+        try{renderStudio();}catch(error){console.error("[STUDIO] render local inicial falhou");}
       }else{
         const startup=document.getElementById("studioStartupScreen");
         const status=document.getElementById("studioStartupStatus");
@@ -1032,7 +1041,7 @@
         else if (message.type === "saved") { pendingSave = false; const c = document.getElementById("connection"); if (c) c.textContent = "Conectado • alterações salvas"; const saveButton=document.getElementById("saveEditorNow");if(saveButton)saveButton.textContent="Salvo ✓"; }
         else if (message.type === "error") { const c = document.getElementById("connection"); if (c) c.textContent = "Falha ao sincronizar • tentando novamente em segundo plano"; if (mode === "studio" && state&&!studioStateIsPlaceholder) { pendingSave = true; setTimeout(() => { if (ws && ws.readyState === WebSocket.OPEN) send(); }, 1800); } }
       } catch (error) {
-        console.error("[STUDIO] Falha ao processar mensagem do servidor:",error);
+        console.error("[STUDIO] Falha ao processar mensagem do servidor");
         if(mode==="studio"&&state){
           document.getElementById("studio")?.classList.remove("hidden");
           document.getElementById("studioLayout")?.classList.remove("hidden");
@@ -1065,7 +1074,7 @@
         preloadOutputAssets(state);
         renderOutput();
       }
-    }catch(error){console.warn("Falha ao atualizar cenas do output:",error);}
+    }catch(error){console.warn("Falha ao atualizar cenas do output");}
     finally{outputStatePollBusy=false;}
   }
   if(mode==="output"){
@@ -1093,7 +1102,7 @@
   document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")recoverStudioConnection();});
   window.addEventListener("pageshow",recoverStudioConnection);
 
-  if(mode==="output"&&state){try{renderOutput();}catch(error){console.error("[OUTPUT] initial render failed:",error);}}
+  if(mode==="output"&&state){try{renderOutput();}catch(error){console.error("[OUTPUT] initial render failed");}}
 
   if (mode === "studio") {
     const chatDeckView=document.getElementById("chatDeckView");
@@ -1313,7 +1322,7 @@
         connectionPanel.querySelector("#"+disconnectId).addEventListener("click",async event=>{const button=event.currentTarget;button.disabled=true;status.textContent="Desconectando…";try{await connectionRequest("/api/platform-connections/"+platform,{method:"DELETE"});await refreshNativePlatformStatus();await modCenterWorkspace.load();renderDeckChatChannelOptions();status.textContent="Conta desconectada do Studio.";}catch(error){status.textContent="Falha ao desconectar: "+error.message;}finally{button.disabled=false;}});
       }
       const authParams=new URLSearchParams(location.search),authPlatform=authParams.get("platformAuth"),authResult=authParams.get("result");
-      window.addEventListener("bls-platform-oauth-result",async event=>{const result=event.detail;if(!result||!["twitch","youtube"].includes(result.platform))return;try{await refreshNativePlatformStatus();await modCenterWorkspace.load();renderDeckChatChannelOptions();const target=result.platform==="twitch"?twitchStatus:youtubeStatus;if(target)target.textContent=result.result==="connected"?"Conta vinculada ao Studio.":result.reason||"Autorização não concluída.";}catch(error){console.warn("Falha ao atualizar Studio após OAuth:",error);}});if(authPlatform&&["twitch","youtube"].includes(authPlatform)){const status=authPlatform==="twitch"?twitchStatus:youtubeStatus;if(authResult==="connected")status.textContent="Autorização concluída. Conta vinculada ao Studio.";else if(authResult==="cancelled")status.textContent="Autorização cancelada.";else if(authResult==="error")status.textContent="Falha na autorização: "+(authParams.get("reason")||"verifique as credenciais OAuth do servidor.");const modCenterNav=document.querySelector('.dashboard-nav [data-page="modcenter"]');if(modCenterNav)modCenterNav.click();const modCenterConnections=document.querySelector('.modcenter-module [data-mod-view="connections"]');if(modCenterConnections)modCenterConnections.click();history.replaceState({},document.title,location.pathname+location.hash);}const clipsAuth=authParams.get("clipsAuth");if(clipsAuth){platformLoginStatus.textContent=clipsAuth==="connected"?"Bob Lost Clips conectado diretamente ao Studio.":clipsAuth==="cancelled"?"Autorização do CLIPS cancelada.":"Não foi possível concluir a autorização do CLIPS.";history.replaceState({},document.title,location.pathname+location.hash);}
+      window.addEventListener("bls-platform-oauth-result",async event=>{const result=event.detail;if(!result||!["twitch","youtube"].includes(result.platform))return;try{await refreshNativePlatformStatus();await modCenterWorkspace.load();renderDeckChatChannelOptions();const target=result.platform==="twitch"?twitchStatus:youtubeStatus;if(target)target.textContent=result.result==="connected"?"Conta vinculada ao Studio.":result.reason||"Autorização não concluída.";}catch(error){console.warn("Falha ao atualizar Studio após OAuth");}});if(authPlatform&&["twitch","youtube"].includes(authPlatform)){const status=authPlatform==="twitch"?twitchStatus:youtubeStatus;if(authResult==="connected")status.textContent="Autorização concluída. Conta vinculada ao Studio.";else if(authResult==="cancelled")status.textContent="Autorização cancelada.";else if(authResult==="error")status.textContent="Falha na autorização: "+(authParams.get("reason")||"verifique as credenciais OAuth do servidor.");const modCenterNav=document.querySelector('.dashboard-nav [data-page="modcenter"]');if(modCenterNav)modCenterNav.click();const modCenterConnections=document.querySelector('.modcenter-module [data-mod-view="connections"]');if(modCenterConnections)modCenterConnections.click();history.replaceState({},document.title,location.pathname+location.hash);}const clipsAuth=authParams.get("clipsAuth");if(clipsAuth){platformLoginStatus.textContent=clipsAuth==="connected"?"Bob Lost Clips conectado diretamente ao Studio.":clipsAuth==="cancelled"?"Autorização do CLIPS cancelada.":"Não foi possível concluir a autorização do CLIPS.";history.replaceState({},document.title,location.pathname+location.hash);}
       window.BobLostStudioConnectClips=()=>{platformLoginStatus.textContent="Abrindo autorização segura do Bob Lost Clips…";if(window.startStudioNativeAuth)return window.startStudioNativeAuth("clips");location.href="/auth/clips";};
       connectionPanel.querySelector("#connectClipsTwitch").addEventListener("click",()=>window.BobLostStudioConnectClips());
       const refreshClipConnectionStatus=async()=>{try{const response=await connectionRequest("/api/clip/status");if(response.configured){const extra=savedClipConnection?.secretConfigured?" • chave individual protegida":" • credencial padrão do servidor";clipStatus.textContent="Bob Lost Clips disponível para o Studio"+extra+".";}else{clipStatus.textContent="A aba CLIPS pode estar autenticada, mas o Studio ainda não tem uma chave de API vinculada. Gere uma chave em CLIPS > APIs e bots e cole-a aqui.";}}catch(error){clipStatus.textContent="Não foi possível verificar a API de clips: "+error.message;}};
@@ -1560,7 +1569,7 @@
     if(state&&studioStateFromCache)renderStudio();
   }
 })().catch(error=>{
-  console.error("[STUDIO STARTUP]",error);
+  console.error("[STUDIO STARTUP]");
   const studio=document.getElementById("studio");
   if(studio)studio.classList.remove("hidden");
   let panel=document.getElementById("studioStartupError");

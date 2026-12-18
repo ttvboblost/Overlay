@@ -241,6 +241,31 @@ Deno.serve(async (req: Request) => {
       if (error) throw error;
       return json({ connections: data || [] });
     }
+    if (action === "change-platform-connection") {
+      const { id, kind, label, accountId, revision, operation, secretCiphertext, notes } = body;
+      const base = kind === "twitch" ? "Twitch" : kind === "youtube" ? "YouTube" : "";
+      if (!base || (label !== base && label !== base + " [STAGING]") ||
+          !id || typeof accountId !== "string" || !accountId ||
+          typeof revision !== "string" || !Number.isFinite(Date.parse(revision))) {
+        return json({ error: "invalid_connection" }, 400);
+      }
+      const updated_at = new Date(Math.max(Date.now(), Date.parse(revision) + 1)).toISOString();
+      const table = db.from("studio_connections");
+      const mutation = operation === "disconnect" ? table.delete()
+        : operation === "refresh" && typeof secretCiphertext === "string" &&
+          secretCiphertext.startsWith("v1.") && secretCiphertext.length <= 12000
+          ? table.update({ secret_ciphertext: secretCiphertext, updated_at })
+        : operation === "metadata" && typeof notes === "string" && notes.length <= 1000
+          ? table.update({ notes, updated_at }) : null;
+      if (!mutation) return json({ error: "invalid_operation" }, 400);
+      // One conditional statement. A stale refresh must never recreate a deleted row.
+      const { data, error } = await mutation.eq("owner_email", sessionEmail).eq("id", id)
+        .eq("kind", kind).eq("label", label).eq("public_value", accountId)
+        .eq("updated_at", revision).select("id").maybeSingle();
+      if (error) throw error;
+      if (!data) return json({ error: "connection_changed" }, 409);
+      return json({ ok: true, id: data.id });
+    }
     if (action === "save-connection") {
       const kind = String(body.kind || "").trim().toLowerCase();
       const label = String(body.label || "").trim().slice(0, 100);
@@ -496,7 +521,7 @@ Deno.serve(async (req: Request) => {
 
     return json({ error: "invalid_action" }, 400);
   } catch (error) {
-    console.error("studio-sync error", error);
+    console.error("studio-sync error");
     return json({ error: "internal_error" }, 500);
   }
 });

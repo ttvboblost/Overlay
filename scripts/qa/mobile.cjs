@@ -14,6 +14,7 @@ app.get(room,(req,res)=>{
 const owned=[{id:"tw",platform:"twitch",custom_name:"Principal",login:"studio_test",display_name:"Teste Twitch"},
   {id:"yt",platform:"youtube",custom_name:"Principal",provider_id:"yt_test",display_name:"Teste YouTube"}];
 let savedDeck=null;
+let twitchPongs=0;
 app.get("/api/mod-center/channels/owned",(_,res)=>res.json({channels:owned,scope:"test-account",deck:savedDeck}));
 app.post("/api/mod-center/deck",express.json(),(req,res)=>{
   if(req.body.scope!=="test-account")return res.sendStatus(409);
@@ -35,11 +36,22 @@ const server=app.listen(0,"127.0.0.1",async()=>{
     const page=await browser.newPage({viewport:{width:360,height:800},hasTouch:true,isMobile:true});
     page.setDefaultTimeout(15000);
     const errors=[];
-    page.on("pageerror",e=>{errors.push(e.message);console.error(e.message);});
+    page.on("pageerror",e=>{errors.push(e.message);console.error("[primary browser page]",e.stack||e.message);});
     page.on("framenavigated",f=>{if(f===page.mainFrame())console.log("Navigation",f.url());});
     await page.route("https://**/*",r=>r.abort());
     await page.route("https://static-cdn.jtvnw.net/**",r=>r.fulfill({contentType:"image/svg+xml",body:'<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"></svg>'}));
-    await page.routeWebSocket(/wss:.*chat\.twitch\.tv/,()=>{});
+    // Redirect only Twitch to a local IRC fixture. Keep native WebSocket lifecycle for Studio.
+    const installTwitchFixture=async target=>target.addInitScript(({endpoint})=>{
+      const NativeWebSocket=window.WebSocket;
+      window.WebSocket=class extends NativeWebSocket {
+        constructor(url,protocols){
+          const parsed=new URL(String(url),location.href);
+          const target=parsed.hostname==="irc-ws.chat.twitch.tv"?endpoint:url;
+          if(protocols===undefined)super(target);else super(target,protocols);
+        }
+      };
+    },{endpoint:origin.replace(/^http/,"ws")+"/mock-twitch"});
+    await installTwitchFixture(page);
     await page.goto(origin+"/icon.svg");
     await page.evaluate(async()=>{await navigator.serviceWorker.register("/sw.js");await navigator.serviceWorker.ready;});
     await page.waitForFunction(()=>navigator.serviceWorker.controller!==null);
@@ -85,21 +97,40 @@ const server=app.listen(0,"127.0.0.1",async()=>{
     assert.equal(await preview.locator("option").count(),2);
     await preview.selectOption("yt");
     await page.locator("#deckPreferences input").nth(1).uncheck();
+    const refreshed=page.waitForResponse(r=>r.url()===origin+"/api/mod-center/workspace");
+    await page.evaluate(()=>{
+      window.beforeRefresh=document.querySelector("#page-modcenter [data-mod-panel=settings] form");
+      document.querySelector("#modCenterRefreshTop").click();
+    });
+    await refreshed;
+    await page.waitForFunction(()=>window.beforeRefresh&&!window.beforeRefresh.isConnected);
+    assert.equal(await preview.inputValue(),"yt");
+    assert.equal(await page.locator("#deckPreferences input").nth(1).isChecked(),false);
+    const savedResponse=page.waitForResponse(response=>response.url()===origin+"/api/mod-center/deck"&&response.request().method()==="POST");
     await page.locator("#deckPreferences button").click();
-    await page.waitForFunction(()=>document.querySelector("#studioModCenterPreviewHost iframe")?.src.includes("youtube.com/embed/test_video"));
+    const response=await savedResponse;
+    assert.equal(response.status(),200);
+    assert.equal(savedDeck.options.preview,"yt");
+    try{
+      await page.waitForFunction(()=>document.querySelector("#studioModCenterPreviewHost iframe")?.src.includes("youtube.com/embed/test_video"));
+    }catch(error){
+      console.error("Deck preview diagnostics",await page.locator("#studioModCenterPreviewHost").innerHTML(),JSON.stringify(savedDeck));
+      await page.screenshot({path:"mobile-deck-failure.png"});
+      throw error;
+    }
     const deckMessages=page.locator('[data-scope="deck"] article');
     assert.equal(await deckMessages.count(),1);
     assert.match(await deckMessages.first().textContent(),/Mensagem tw/);
     assert.equal(await deckMessages.locator('img[alt="Kappa"]').count(),1);
     const other=await browser.newPage({viewport:{width:800,height:360},isMobile:true,hasTouch:true});
-    other.on("pageerror",error=>errors.push(error.message));
+    other.on("pageerror",error=>{errors.push(error.message);console.error("[secondary browser page]",error.stack||error.message);});
     await other.route("https://**/*",r=>r.abort());
-    await other.routeWebSocket(/wss:.*chat\.twitch\.tv/,()=>{});
+    await installTwitchFixture(other);
     await other.goto(origin+room,{waitUntil:"domcontentloaded"});
     await other.waitForFunction(()=>document.querySelector("#studioModCenterPreviewHost iframe")?.src.includes("youtube.com/embed/test_video"));
     assert.equal(await other.locator('[data-scope="deck"] article').count(),1);
     assert.match(await other.locator('[data-scope="deck"] article').textContent(),/Mensagem tw/);
-    for(const [width,height] of [[800,360],[360,800]]){
+    for(const [width,height] of [[800,360],[360,800],[320,568],[568,320],[412,915],[915,412]]){
       await other.setViewportSize({width,height});
       for(const theme of ["light","dark"]){
         await other.evaluate(theme=>{
@@ -116,6 +147,18 @@ const server=app.listen(0,"127.0.0.1",async()=>{
           assert.ok(layout.active&&layout.width>0&&layout.overflow<=1,JSON.stringify({id,width,layout}));
         }
       }
+    }
+    for(const id of ["nativeCameraDevice","layerType","layerValue","layerScene","layerX","layerY","layerW","layerH","assetFile"]){
+      const control=other.locator("#"+id);
+      assert.ok(await control.evaluate(el=>Array.from(el.labels||[]).some(l=>l.textContent.trim())),id);
+    }
+    await other.evaluate(()=>window.dispatchEvent(new Event("pageshow")));
+    await other.waitForFunction(()=>document.querySelector("#studioModCenterPreviewHost iframe")?.src.includes("youtube.com/embed/test_video"));
+    await other.locator('#studioMenuDrawer [data-page="scenes"]').evaluate(el=>el.click());
+    for(const id of ["layerValue","layerX","layerY","layerW","layerH"]){
+      const field=other.locator("#"+id);
+      await other.locator('label[for="'+id+'"]').tap();
+      assert.ok(await field.evaluate(el=>document.activeElement===el),id);
     }
     await other.close();
     await hamburger.click();
@@ -151,6 +194,11 @@ const server=app.listen(0,"127.0.0.1",async()=>{
     assert.ok(await page.locator("#micMute").isEnabled());
     assert.equal(await page.locator("#micStart").innerText(),"DESATIVAR MIC");
     await page.locator("#micMute").click();
+    await page.locator("#micStart").click();
+    await page.locator("#micStart").click();
+    await page.waitForFunction(()=>!document.getElementById("micMute").disabled);
+    assert.equal(await page.locator("#micMute").innerText(),"ATIVAR MIC");
+    assert.match(await page.locator("#micStatus").textContent(),/MUTADO/);
     await hamburger.click();
     await page.locator('#studioMenuDrawer [data-page="overview"]').click();
     await page.locator("#productionOpenDeck").click();
@@ -194,8 +242,22 @@ const server=app.listen(0,"127.0.0.1",async()=>{
     await page.locator("#micStart").click();
     await page.locator("#micSettings").waitFor();
     assert.ok(await page.locator("#micMute").isDisabled());
+    assert.ok(twitchPongs>0,"Twitch fixture must receive at least one PONG through a native WebSocket");
     assert.deepEqual(errors,[]);
   }catch(error){console.error(error);process.exitCode=1;}
   finally{await browser?.close();server.close();server.closeAllConnections();}
 });
-new WebSocketServer({server}).on("connection",socket=>socket.send(JSON.stringify({type:"state",state})));
+new WebSocketServer({server}).on("connection",(socket,request)=>{
+  if(request.url==="/mock-twitch"){
+    let pingSent=false;
+    socket.on("message",raw=>{
+      const message=String(raw);
+      if(!pingSent&&message.startsWith("JOIN ")&&socket.readyState===1){
+        pingSent=true;
+        socket.send("PING :studio-test\r\n");
+      }else if(message.trim()==="PONG :studio-test")twitchPongs++;
+    });
+    return;
+  }
+  socket.send(JSON.stringify({type:"state",state}));
+});

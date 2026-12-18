@@ -33,3 +33,18 @@ for (const [route, directory, title] of [
     }
   });
 }
+
+test("privacy requests, external providers and support are reachable without embedding a personal email",()=>{
+  for(const name of ["privacy/index","terms/index","login","support"]){
+    const html=readFileSync(path.join(publicDir,name+".html"),"utf8");
+    assert.match(html,/href="\/privacy\/"/);
+    assert.match(html,/href="\/terms\/"/);
+    if(name.includes("/")){
+      assert.doesNotMatch(html,/mailto:|[\w.+-]+@[\w.-]+\.[a-z]+/i);
+      assert.match(html,/href="\/support"/);
+      assert.match(html,/https:\/\/www.youtube.com\/t\/terms/);
+    }
+  }
+  const support=readFileSync(path.join(publicDir,"support.html"),"utf8");
+  assert.match(support,/<option>Privacidade e dados pessoais<\/option>/);
+});

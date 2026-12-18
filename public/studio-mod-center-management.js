@@ -126,7 +126,7 @@
     }catch(error){
      const reason=error?.message||"Falha desconhecida ao adicionar o canal.";
      if(feedback?.isConnected)showFeedback(reason,"error");else message(panel("channels"),reason);
-     console.error("[MOD CENTER CHANNEL ADD]",error);
+     console.error("[MOD CENTER CHANNEL ADD]");
     }finally{
      if(submit.isConnected)submit.disabled=false;
     }
@@ -179,6 +179,7 @@
    }
    search.addEventListener("input",draw);filter.addEventListener("change",draw);draw();
   }
+  let deckEditor=null;
   function renderDeckChannelSelection(host){
    const box=card(),heading=document.createElement("h3"),note=document.createElement("p");
    heading.textContent="Deck + Chat do Studio";
@@ -193,6 +194,9 @@
     return;
    }
    const scope=workspace.deckKey(),prefs=workspace.getDeckOptions();
+   const editor={box,scope,dirty:false,saving:false};
+   deckEditor=editor;
+   box.addEventListener("change",()=>{editor.dirty=true;});
    const preview=document.createElement("select");
    preview.id="deckPreviewChannel";
    preview.setAttribute("aria-label","Canal da prévia");
@@ -218,12 +222,14 @@
    const status=document.createElement("p");
    status.setAttribute("role","status");
    const save=button("Salvar Deck + Chat",async()=>{
+    editor.saving=true;
+    editor.dirty=false;
     save.disabled=true;status.textContent="Salvando na conta…";
     const chat=channels.filter((_,index)=>inputs[index].checked).map(c=>String(c.id));
     try{
      await workspace.syncDeck({preview:preview.value,chat,emotes:emotes.checked,badges:badges.checked,time:time.checked,scroll:scroll.checked},scope);
-     status.textContent=chat.length?"Escolhas salvas na sua conta.":"Prévia salva. O chat ficará vazio até você selecionar um canal.";
-    }catch(error){status.textContent="Não foi possível salvar. "+error.message;}finally{save.disabled=false;}
+     status.textContent=editor.dirty?"Há novas alterações para salvar.":chat.length?"Escolhas salvas na sua conta.":"Prévia salva. O chat ficará vazio até você selecionar um canal.";
+    }catch(error){editor.dirty=true;status.textContent="Não foi possível salvar. "+error.message;}finally{editor.saving=false;save.disabled=false;}
    });
    box.append(save,status);
   }
@@ -254,7 +260,16 @@
    }
   }
   function renderSettings(){
-   const host=panel("settings");if(!host)return;host.replaceChildren();renderDeckChannelSelection(host);const form=document.createElement("form"),label=document.createElement("label"),input=document.createElement("input"),save=document.createElement("button");form.className="panel";
+   const host=panel("settings");if(!host)return;
+   // A focus or workspace refresh can finish between editing the preview and saving.
+   if(deckEditor?.box.parentNode===host && (deckEditor.dirty||deckEditor.saving) && deckEditor.scope===workspace.deckKey()){
+    for(const child of Array.from(host.children))if(child!==deckEditor.box)child.remove();
+   }else{
+    deckEditor=null;
+    host.replaceChildren();
+    renderDeckChannelSelection(host);
+   }
+   const form=document.createElement("form"),label=document.createElement("label"),input=document.createElement("input"),save=document.createElement("button");form.className="panel";
    label.className="small";label.textContent="NOME DE EXIBIÇÃO";input.name="display_name";input.required=true;input.maxLength=80;input.value=data&&data.profile&&data.profile.display_name||"";input.style.display="block";input.style.width="100%";input.style.margin="8px 0 12px";save.type="submit";save.textContent="Salvar perfil";form.append(label,input,save);
    form.addEventListener("submit",async function(event){event.preventDefault();if(!input.value.trim()){message(host,"Informe um nome de exibição.");input.focus();return;}save.disabled=true;try{await post("/api/mod-center/profile",{display_name:input.value});await loadWorkspaceData();message(panel("settings"),"Perfil atualizado.");}catch(error){message(panel("settings"),error?.message||"Não foi possível atualizar o perfil.");}finally{if(save.isConnected)save.disabled=false;}});host.appendChild(form);
    if(data&&data.isAdmin){
@@ -288,13 +303,13 @@
   function cardElement(){const el=document.createElement("article");el.className="mod-management-card";el.style.cssText="border:1px solid var(--mod-border,rgba(255,255,255,.1));border-radius:12px;padding:14px;min-width:0";return el;}
   function renderAbout(){const host=panel("about");if(!host)return;host.replaceChildren();const item=card();const title=document.createElement("h3"),text=document.createElement("p");title.textContent="MOD CENTER · Community Control";text.className="small";text.textContent="Central privada de gerenciamento e moderação para Twitch e YouTube. Os canais, mensagens, eventos e preferências são gerenciados dentro do Bob Lost Studio, com isolamento por conta.";item.append(title,text);host.appendChild(item);}
   function renderWorkspace(){if(!data||typeof data!=="object"||Array.isArray(data))data={};data.preferences=normalizePreferences(data.preferences);data.channels=Array.isArray(data.channels)?data.channels:[];data.events=Array.isArray(data.events)?data.events:[];data.connections=Array.isArray(data.connections)?data.connections:[];renderEvents();renderModeration();renderSettings();renderConnections();renderAbout();}
-  async function loadWorkspaceData(){try{const response=await api("/api/mod-center/workspace");data=response&&typeof response==="object"&&!Array.isArray(response)?response:{};data.preferences=normalizePreferences(data.preferences??{});data.channels=Array.isArray(data.channels)?data.channels.filter(Boolean):[];data.events=Array.isArray(data.events)?data.events.filter(Boolean):[];data.connections=Array.isArray(data.connections)?data.connections.filter(Boolean):[];credentials=null;if(data.isAdmin){try{credentials=await api("/api/mod-center/credentials");}catch(error){credentials={error:error?.message||String(error)};}}renderWorkspace();return data;}catch(error){data=null;credentials=null;["events","moderation","settings","connections","about"].forEach(function(id){showPanelError(id,error);});console.error("[MOD CENTER] Falha ao carregar dados de gerenciamento:",error);return null;}}
-  async function loadManagement(){try{const results=await Promise.allSettled([reloadChannels(),loadWorkspaceData()]);return results[0]?.status==="fulfilled"&&results[1]?.status==="fulfilled"&&Boolean(data);}catch(error){console.error("[MOD CENTER] Falha ao carregar abas:",error);showPanelError(shell.dataset.activeModView||"live",error);return false;}}
+  async function loadWorkspaceData(){try{const response=await api("/api/mod-center/workspace");data=response&&typeof response==="object"&&!Array.isArray(response)?response:{};data.preferences=normalizePreferences(data.preferences??{});data.channels=Array.isArray(data.channels)?data.channels.filter(Boolean):[];data.events=Array.isArray(data.events)?data.events.filter(Boolean):[];data.connections=Array.isArray(data.connections)?data.connections.filter(Boolean):[];credentials=null;if(data.isAdmin){try{credentials=await api("/api/mod-center/credentials");}catch(error){credentials={error:error?.message||String(error)};}}renderWorkspace();return data;}catch(error){data=null;credentials=null;["events","moderation","settings","connections","about"].forEach(function(id){showPanelError(id,error);});console.error("[MOD CENTER] Falha ao carregar dados de gerenciamento");return null;}}
+  async function loadManagement(){try{const results=await Promise.allSettled([reloadChannels(),loadWorkspaceData()]);return results[0]?.status==="fulfilled"&&results[1]?.status==="fulfilled"&&Boolean(data);}catch(error){console.error("[MOD CENTER] Falha ao carregar abas");showPanelError(shell.dataset.activeModView||"live",error);return false;}}
   let oauthRefreshRunning=false;
   async function refreshAfterPlatformReturn(){
     if(oauthRefreshRunning||document.visibilityState==="hidden")return;
     oauthRefreshRunning=true;
-    try{await loadWorkspaceData();if(workspace.load)await workspace.load();}catch(error){console.warn("MOD CENTER refresh after OAuth:",error);}
+    try{await loadWorkspaceData();if(workspace.load)await workspace.load();}catch(error){console.warn("MOD CENTER refresh after OAuth");}
     finally{oauthRefreshRunning=false;}
   }
   window.addEventListener("focus",refreshAfterPlatformReturn);

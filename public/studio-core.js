@@ -7,7 +7,7 @@
     try {
       return global.localStorage.getItem(name);
     } catch (error) {
-      console.warn("[STORAGE] read unavailable:", name, error);
+      console.warn("[STORAGE] read unavailable");
       return null;
     }
   }
@@ -17,7 +17,7 @@
       global.localStorage.setItem(name, value);
       return true;
     } catch (error) {
-      console.warn("[STORAGE] write unavailable:", name, error);
+      console.warn("[STORAGE] write unavailable");
       return false;
     }
   }

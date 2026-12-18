@@ -78,23 +78,23 @@
     <section class="panel" id="nativeCameraPanel">
       <h2>Câmera nativa do dispositivo</h2>
       <p class="small">Captura direta pelo navegador. Use HTTPS e permita o acesso à câmera quando solicitado.</p>
-      <div class="field"><label>Dispositivo de câmera</label><select id="nativeCameraDevice"><option value="">Câmera padrão</option></select></div>
+      <div class="field"><label for="nativeCameraDevice">Dispositivo de câmera</label><select id="nativeCameraDevice"><option value="">Câmera padrão</option></select></div>
       <div class="row"><label class="small"><input id="nativeCameraMirror" type="checkbox" checked> Espelhar imagem</label><button id="refreshNativeCameras" class="secondary">Ativar / atualizar câmera</button><button id="addNativeCamera">＋ Adicionar câmera à cena</button></div>
       <p class="small" id="nativeCameraStatus">Nenhuma câmera iniciada.</p>
     </section>
     <section class="panel">
       <h2>Adicionar elementos à cena</h2>
-      <div class="field"><label>Tipo de elemento</label><select id="layerType"><option value="image">Imagem / GIF por link</option><option value="iframe">Widget externo / MidFielder</option><option value="text">Texto</option><option value="countdown">Cronômetro de pré-live</option></select></div>
-      <div class="field"><label>Link HTTPS, texto ou duração do cronômetro (min)</label><input id="layerValue" placeholder="Cole um link de GIF, overlay ou widget"></div>
-      <div class="field"><label>Adicionar à cena</label><select id="layerScene"></select></div>
-      <div class="row"><div class="field"><label>Posição X (%)</label><input id="layerX" type="number" min="0" max="100" value="50"></div><div class="field"><label>Posição Y (%)</label><input id="layerY" type="number" min="0" max="100" value="50"></div></div>
-      <div class="row"><div class="field"><label>Largura (%)</label><input id="layerW" type="number" min="5" max="100" value="30"></div><div class="field"><label>Altura (%)</label><input id="layerH" type="number" min="5" max="200" value="20"></div></div><div class="field" id="countdownFontSizeField"><label for="countdownFontSize">Tamanho da fonte do cronômetro (px)</label><input id="countdownFontSize" type="number" min="12" max="300" value="110" step="2" inputmode="numeric"></div>
+      <div class="field"><label for="layerType">Tipo de elemento</label><select id="layerType"><option value="image">Imagem / GIF por link</option><option value="iframe">Widget externo / MidFielder</option><option value="text">Texto</option><option value="countdown">Cronômetro de pré-live</option></select></div>
+      <div class="field"><label for="layerValue">Link HTTPS, texto ou duração do cronômetro (min)</label><input id="layerValue" placeholder="Cole um link de GIF, overlay ou widget"></div>
+      <div class="field"><label for="layerScene">Adicionar à cena</label><select id="layerScene"></select></div>
+      <div class="row"><div class="field"><label for="layerX">Posição X (%)</label><input id="layerX" type="number" min="0" max="100" value="50"></div><div class="field"><label for="layerY">Posição Y (%)</label><input id="layerY" type="number" min="0" max="100" value="50"></div></div>
+      <div class="row"><div class="field"><label for="layerW">Largura (%)</label><input id="layerW" type="number" min="5" max="100" value="30"></div><div class="field"><label for="layerH">Altura (%)</label><input id="layerH" type="number" min="5" max="200" value="20"></div></div><div class="field" id="countdownFontSizeField"><label for="countdownFontSize">Tamanho da fonte do cronômetro (px)</label><input id="countdownFontSize" type="number" min="12" max="300" value="110" step="2" inputmode="numeric"></div>
       <button id="addLayer">Adicionar elemento</button>
       <label class="field" for="nativeCountdownMinutes">Duração do cronômetro (minutos)<input id="nativeCountdownMinutes" type="number" min="1" max="1440" step="1" value="5" inputmode="numeric"></label><button id="addNativeCountdown" class="secondary" type="button">＋ Adicionar cronômetro nativo</button><section class="panel" id="sceneCountdownControls" style="margin-top:12px"><h3>CONTROLE DO CRONÔMETRO</h3><label class="field">Cronômetro desta cena<select id="sceneCountdownSelect"><option value="">Nenhum cronômetro nesta cena</option></select></label><label class="field" for="sceneCountdownColor">Cor dos números<input id="sceneCountdownColor" type="color" value="#ffffff" aria-label="Cor dos números do cronômetro"></label><div id="sceneCountdownDisplay" class="deck-timer-display">--:--</div><p id="sceneCountdownStatus" class="small">Adicione um cronômetro à cena para controlar.</p><div class="row" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px"><button id="sceneCountdownStart" type="button">▶ INICIAR</button><button id="sceneCountdownPause" type="button" class="secondary">Ⅱ PAUSAR</button><button id="sceneCountdownStop" type="button" class="secondary">■ PARAR</button></div></section>
     </section>
     <section class="panel">
       <h2>Biblioteca de imagens e GIFs</h2>
-      <div class="field"><label>Enviar da galeria do celular (PNG, JPG, WEBP ou GIF • até 50 MB)</label><input id="assetFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple></div>
+      <div class="field"><label for="assetFile">Enviar da galeria do celular (PNG, JPG, WEBP ou GIF • até 50 MB)</label><input id="assetFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple></div>
       <div class="row"><button id="uploadAsset">Enviar arquivo</button><button id="refreshAssets" class="secondary">Atualizar biblioteca</button></div>
       <p id="assetStatus" class="small">Arquivos ficam guardados no armazenamento do projeto e podem ser usados em qualquer cena (até 100 arquivos por sala).</p>
       <div id="assetList"></div>
@@ -140,8 +140,8 @@
 <script src="/studio-core.js"></script>
 <script src="/studio-clips.js?v=5"></script>
 <script src="/studio-mod-center.js?v=30"></script>
-<script src="/studio-mod-center-management.js?v=26"></script>
-<script src="/studio-app.js?v=40"></script>
+<script src="/studio-mod-center-management.js?v=27"></script>
+<script src="/studio-app.js?v=41"></script>
 <script src="/studio-theme-controller.js"></script>
 <script src="/studio-experience.js?v=8" defer></script>
 <div id="sceneTransitionOverlay" aria-hidden="true"><div class="stinger-shape"></div></div><script>
@@ -157,8 +157,20 @@ document.getElementById("studioStartupRetry")?.addEventListener("click",()=>loca
   if(data.user?.role==="owner"){
    const nav=document.querySelector(".dashboard-nav");if(nav&&!nav.querySelector("[data-owner-support]")){const central=document.createElement("button");central.type="button";central.dataset.ownerSupport="true";central.textContent="🎧 Central de Suporte";central.addEventListener("click",()=>location.href="/admin/support");nav.appendChild(central);}
   }
-  const logout=document.createElement("button");logout.type="button";logout.className="secondary";logout.textContent="SAIR";logout.addEventListener("click",async()=>{try{await fetch("/auth/logout",{method:"POST",credentials:"same-origin"});}finally{location.href="/login?next="+encodeURIComponent(location.pathname);}});actions.appendChild(logout);
- }catch(error){console.warn("[AUTH UI]",error);}
+  const logout=document.createElement("button");logout.type="button";logout.className="secondary";logout.textContent="SAIR";
+  logout.addEventListener("click",async()=>{
+   if(logout.disabled)return;
+   logout.disabled=true;
+   try{
+    const response=await fetch("/auth/logout",{method:"POST",credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(20000)});
+    if(response.status!==204)throw new Error("session_revoke_unavailable");
+    location.replace("/login?next="+encodeURIComponent(location.pathname));
+   }catch{
+    alert("Não foi possível encerrar sua sessão. Verifique a conexão e tente sair novamente.");
+    logout.disabled=false;
+   }
+  });actions.appendChild(logout);
+ }catch(error){console.warn("[AUTH UI]");}
 })();
 </script>
 
