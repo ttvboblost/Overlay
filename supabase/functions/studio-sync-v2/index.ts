@@ -242,7 +242,7 @@ Deno.serve(async (req: Request) => {
       return json({ connections: data || [] });
     }
     if (action === "save-connection") {
-      const kind = String(body.kind || "");
+      const kind = String(body.kind || "").trim().toLowerCase();
       const label = String(body.label || "").trim().slice(0, 100);
       const endpoint = String(body.endpoint || "").trim().slice(0, 2048);
       const publicValue = String(body.publicValue || "").slice(0, 2048);
@@ -255,7 +255,11 @@ Deno.serve(async (req: Request) => {
       if (id) {
         const { data: existing, error: existingError } = await db.from("studio_connections").select("id").eq("id", id).eq("owner_email", sessionEmail).maybeSingle();
         if (existingError) throw existingError;
-        if (!existing) return json({ error: "connection_not_found" }, 404);
+        if (!existing) {
+          const { data: recovered, error: insertError } = await db.from("studio_connections").insert({ owner_email: sessionEmail, kind, label, endpoint, public_value: publicValue, secret_ciphertext: secretCiphertext || null, notes }).select("id").single();
+          if (insertError) throw insertError;
+          return json({ ok: true, id: recovered.id, recovered: true });
+        }
         const update: { kind: string; label: string; endpoint: string; public_value: string; notes: string; updated_at: string; secret_ciphertext?: string | null } = { kind, label, endpoint, public_value: publicValue, notes, updated_at: new Date().toISOString() };
         if (secretCiphertext) update.secret_ciphertext = secretCiphertext;
         if (body.clearSecret === true) update.secret_ciphertext = null;
@@ -281,8 +285,8 @@ Deno.serve(async (req: Request) => {
       const id = String(body.id || "");
       const { data, error } = await db.from("studio_connections").delete().eq("id", id).eq("owner_email", sessionEmail).select("id").maybeSingle();
       if (error) throw error;
-      if (!data) return json({ error: "connection_not_found" }, 404);
-      return json({ ok: true });
+      if (!data) return json({ ok: true, deleted: false });
+      return json({ ok: true, deleted: true });
     }
 
     if (action === "upload-support-image") {

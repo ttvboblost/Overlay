@@ -24,3 +24,4 @@ jobs:
       - uses: denoland/setup-deno@v2
       - run: deno check --config supabase/functions/studio-sync/deno.json supabase/functions/studio-sync/index.ts
       - run: deno check --config supabase/functions/studio-sync-v2/deno.json supabase/functions/studio-sync-v2/index.ts
+      - run: deno check --config supabase/functions/studio-native-handoff/deno.json supabase/functions/studio-native-handoff/index.ts

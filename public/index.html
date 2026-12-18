@@ -2,6 +2,15 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
+<script>
+(() => {
+  const page=new URL(location.href);
+  if (page.searchParams.get("__bls_ready")==="1") {
+    page.searchParams.delete("__bls_ready");
+    history.replaceState(history.state,"",page.href);
+  }
+})();
+</script>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#111612">
 <link rel="manifest" href="/manifest.webmanifest">
@@ -17,7 +26,7 @@
 <link rel="stylesheet" href="/studio-layout.css">
 <link rel="stylesheet" href="/studio-final-overrides.css?v=8">
 <link rel="stylesheet" href="/studio-theme.css?v=3">
-<link rel="stylesheet" href="/studio-experience.css?v=19">
+<link rel="stylesheet" href="/studio-experience.css?v=24">
 <link rel="stylesheet" href="/studio-premium.css?v=4">
 
 
@@ -102,19 +111,39 @@
       <p class="small">As configurações são persistidas no Supabase. O estado é carregado ao abrir o painel ou a URL de saída e salvo automaticamente após cada alteração.</p>
     </section>
   </div>
-  <section id="chatDeckView" class="chatdeck-view" aria-label="Chat e Deck"><div class="chatdeck-pane"><h2>DECK • 40%</h2><div id="chatDeckButtons" class="chatdeck-buttons"></div><section class="audio-control"><h3>ÁUDIO • MICROFONE INTERNO A01</h3><div class="audio-call-mode">MODO LIGAÇÃO • voz em tempo real</div><div class="audio-device"><select id="micDevice" aria-label="Entrada de áudio"><option value="">Selecione a entrada de áudio</option></select><button id="refreshMicDevices" type="button" class="secondary">ATUALIZAR ENTRADAS</button></div><label class="audio-call-mode" style="display:flex;align-items:center;gap:7px;margin:8px 0"><input id="micEchoCancellation" type="checkbox" checked style="width:18px;height:18px"> CANCELAMENTO DE ECO</label><label class="audio-call-mode" style="display:flex;align-items:center;gap:7px;margin:8px 0"><input id="micNoiseSuppression" type="checkbox" checked style="width:18px;height:18px"> SUPRESSÃO DE RUÍDO / CHIADO</label><p class="small">Use o microfone interno do A01. Não conecte a entrada de microfone da V8 neste celular.</p><div class="audio-actions"><button id="micStart" type="button">ATIVAR MIC</button><button id="micMute" class="secondary" type="button" disabled>MUTAR</button><button id="micStop" class="secondary" type="button" disabled>DESCONECTAR</button></div><div class="audio-meter"><span id="micMeter"></span></div><p id="micStatus" class="chatdeck-note">ENVIO UNIDIRECIONAL: microfone interno A01 → BOB LOST STUDIO → Streamlabs. Sem retorno de áudio.</p></section></div><div class="chatdeck-pane"><h2>CHAT AO VIVO</h2><p id="chatDeckStatus" class="chatdeck-note">Chat fornecido pelo MOD CENTER.</p></div></section>
+  <section id="chatDeckView" class="chatdeck-view" aria-label="Chat e Deck"><div class="chatdeck-pane"><h2>DECK • 40%</h2><div id="chatDeckButtons" class="chatdeck-buttons"></div><section class="audio-control"><h3>ÁUDIO • MICROFONE</h3><div class="audio-actions"><button id="micStart" type="button">ATIVAR MIC</button><button id="micMute" class="secondary" type="button" disabled>MUTAR</button><button id="micStop" class="secondary" type="button" disabled>DESCONECTAR</button></div><div class="audio-meter"><span id="micMeter"></span></div><p id="micStatus" class="chatdeck-note">Microfone → Studio → fonte de áudio do Streamlabs.</p></section></div><div class="chatdeck-pane"><h2>CHAT AO VIVO</h2><p id="chatDeckStatus" class="chatdeck-note">Chat fornecido pelo MOD CENTER.</p></div></section>
 </div>
 <button id="focusEditor" class="hidden" type="button" aria-hidden="true"></button>
 <div id="output" class="hidden"></div>
 <script src="/pwa-update.js?v=4" defer></script>
 
+<dialog id="micSettings" aria-labelledby="micTitle" style="width:min(90vw,420px);max-height:85dvh;overflow:auto;background:var(--panel,#121e32);color:inherit;border:1px solid var(--line);border-radius:14px">
+  <div id="micInputs"><h2 id="micTitle">Microfone • BM800 e mesa V8</h2>
+  <label style="display:flex;align-items:center;gap:8px"><input id="micExternal" type="checkbox" style="width:18px"> Mesa externa • V8</label>
+  <p>Ao trocar a entrada ou os filtros, ative o microfone de novo.</p>
+  <div class="audio-device"><select id="micDevice" aria-label="Entrada de áudio"><option value="">Selecione a entrada de áudio</option></select><button id="refreshMicDevices" type="button" class="secondary">ATUALIZAR ENTRADAS</button></div><label class="audio-call-mode" style="display:flex;align-items:center;gap:7px;margin:8px 0"><input id="micEchoCancellation" type="checkbox" checked style="width:18px;height:18px"> CANCELAMENTO DE ECO</label><label class="audio-call-mode" style="display:flex;align-items:center;gap:7px;margin:8px 0"><input id="micNoiseSuppression" type="checkbox" checked style="width:18px;height:18px"> SUPRESSÃO DE RUÍDO / CHIADO</label>
+  <fieldset class="mic-dynamics">
+    <legend>Controle da voz</legend>
+    <label><input type="checkbox" id="micCompressor"> Compressor</label>
+    <p>Suaviza as partes mais altas da fala. Acima de −18 dB, cada aumento de 3 dB vira 1 dB.</p>
+    <label><input type="checkbox" id="micLimiter" checked> Limitador de picos</label>
+    <p>Limita os picos digitais a −1 dB antes do envio. Se o som já sair distorcido da mesa, reduza o ganho na V8.</p>
+    <output id="micReduction">Redução de ganho 0,0 dB</output>
+  </fieldset>
+  <p id="micDeviceNote" role="status"></p>
+  <details><summary>Como testar o BM800 com a V8</summary>
+  <p>Conecte o Studio à LIVE1 via P2 e monitore pelos fones na V8. Atualize as entradas e escolha a da mesa. O Android pode mostrar apenas “headset”. Comece com ganho de 100%.</p>
+  <p>No celular da live, use a fonte web de áudio separada da imagem. Grave um teste e mute o mic no Studio. Se a voz continuar após alguns segundos, confira se o Streamlabs também capta pelo hub USB ou pelo próprio celular. Desative a captura duplicada e repita o teste.</p></details>
+  </div><form method="dialog"><button type="submit">FECHAR</button></form>
+</dialog>
+<script src="/native-auth.js"></script>
 <script src="/studio-core.js"></script>
 <script src="/studio-clips.js?v=5"></script>
-<script src="/studio-mod-center.js?v=26"></script>
-<script src="/studio-mod-center-management.js?v=24"></script>
-<script src="/studio-app.js?v=33"></script>
+<script src="/studio-mod-center.js?v=30"></script>
+<script src="/studio-mod-center-management.js?v=26"></script>
+<script src="/studio-app.js?v=40"></script>
 <script src="/studio-theme-controller.js"></script>
-<script src="/studio-experience.js?v=6" defer></script>
+<script src="/studio-experience.js?v=8" defer></script>
 <div id="sceneTransitionOverlay" aria-hidden="true"><div class="stinger-shape"></div></div><script>
 document.getElementById("studioStartupRetry")?.addEventListener("click",()=>location.reload());
 (async()=>{

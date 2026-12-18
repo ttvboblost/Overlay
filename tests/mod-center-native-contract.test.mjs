@@ -36,5 +36,27 @@ test("MOD CENTER exposes native platform moderation actions", async () => {
   assert.match(management, /Limpar chat Twitch/);
   assert.ok(server.includes("moderator:manage:banned_users"));
   assert.ok(server.includes('query.set("user_id",targetUserId)'));
-  assert.ok(server.includes("forHandle:handle.slice(1)"));
+  assert.ok(server.includes("forHandle:handle"));
+});
+
+test("live status verification distinguishes live, offline and API errors", async () => {
+  const [server, module, chat] = await Promise.all([
+    read("../server.js"),
+    read("../public/studio-mod-center.js"),
+    read("../public/chat.html")
+  ]);
+  assert.match(server, /status:"live"/);
+  assert.match(server, /status:"offline"/);
+  assert.match(server, /status:"error"/);
+  assert.match(server, /Cache-Control","no-store"/);
+  assert.match(server, /result\?30000:15000/);
+  assert.match(server, /liveBroadcasts\?/);
+  assert.match(server, /_refreshAfterUnauthorized/);
+  assert.match(server, /accountLogin/);
+  assert.match(server, /account\.login/);
+  assert.match(server, /chat-view\/:channel/);
+  assert.match(chat, /location\.pathname\.startsWith\("\/chat-view\/"\)/);
+  assert.match(module, /ERRO DE VERIFICAÇÃO/);
+  assert.match(module, /Tentar novamente/);
+  assert.doesNotMatch(module, /embed\/live_stream\?channel=/);
 });

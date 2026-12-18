@@ -6,7 +6,6 @@
   const workspace=original(makePage),page=workspace.page,shell=page.querySelector(".modcenter-module");
   if(!shell)return workspace;
   const nav=shell.querySelector(".module-sidebar-nav"),main=shell.querySelector(".module-main");
-  const deckSelectionLabel=global.location&&global.location.hostname.includes("staging")?"Canais exibidos no Deck + Chat [STAGING]":"Canais exibidos no Deck + Chat";
   const titles={
    live:["Prévia / Chat","Acompanhe a transmissão e modere Twitch e YouTube na mesma tela."],
    channels:["Canais","Cadastre, organize, favorite e gerencie seus canais."],
@@ -180,47 +179,53 @@
    }
    search.addEventListener("input",draw);filter.addEventListener("change",draw);draw();
   }
-  async function renderDeckChannelSelection(host){
-   if(!host)return;
-   try{
-    const box=card(),heading=document.createElement("h3"),note=document.createElement("p"),list=document.createElement("div");
-    heading.textContent=deckSelectionLabel;note.className="small";note.textContent="Selecione quais canais aparecem no painel de chat do Deck. O Deck permanece somente leitura, sem caixa para enviar mensagens.";
-    const save=button("Salvar canais do Deck + Chat",async function(){
-     const ids=Array.from(list.querySelectorAll('input[type="checkbox"]:checked')).map(function(input){return String(input.value);});
-     save.disabled=true;
-     try{
-      const result=await api("/api/connections");
-      const rows=Array.isArray(result?.connections)?result.connections:[];
-      const existing=rows.find(function(item){return item&&item.kind==="chat"&&item.label===deckSelectionLabel;});
-      await post("/api/connections",{id:existing?.id||"",kind:"chat",label:deckSelectionLabel,endpoint:"",publicValue:JSON.stringify(ids),notes:"Seleção de canais do chat somente leitura do Deck + Chat."});
-      try{workspace.setDeckChannels?.(ids);}catch(error){console.warn("[MOD CENTER] Não foi possível atualizar os canais do Deck:",error);}
-      clearPanelErrors("channels");
-      message(box,ids.length?ids.length+" canal(is) salvo(s) para o Deck + Chat.":"Nenhum canal selecionado; o chat do Deck ficará vazio.");
-     }catch(error){message(box,"Não foi possível salvar: "+(error?.message||String(error)));}
-     finally{save.disabled=false;}
-    });
-    box.append(heading,note,list,save);host.appendChild(box);
-    let selected=channels.filter(Boolean).map(function(channel){return String(channel.id??"");}).filter(Boolean);
+  function renderDeckChannelSelection(host){
+   const box=card(),heading=document.createElement("h3"),note=document.createElement("p");
+   heading.textContent="Deck + Chat do Studio";
+   note.className="small";
+   note.textContent="Escolha a prévia e os canais do chat somente leitura. Salve para aplicar nos outros aparelhos ao abrir ou atualizar o Studio. A troca rápida no Deck vale só neste dispositivo.";
+   box.id="deckPreferences";
+   box.append(heading,note);
+   host.appendChild(box);
+   const channels=workspace.getDeckChannels();
+   if(!channels.length){
+    message(box,"Conecte sua conta Twitch ou YouTube em Conexões para liberar as opções.");
+    return;
+   }
+   const scope=workspace.deckKey(),prefs=workspace.getDeckOptions();
+   const preview=document.createElement("select");
+   preview.id="deckPreviewChannel";
+   preview.setAttribute("aria-label","Canal da prévia");
+   const names=channels.map(channel=>(channel.platform==="twitch"?"Twitch":"YouTube")+" · "+(channel.display_name||channel.login||"Seu canal"));
+   channels.forEach((channel,index)=>preview.add(new Option(names[index],String(channel.id))));
+   preview.value=prefs.preview;
+   const chatTitle=document.createElement("h4");
+   chatTitle.textContent="Canais do chat";
+   box.append("Canal da prévia",preview,chatTitle);
+   function toggle(text,checked){
+    const label=document.createElement("label"),input=document.createElement("input");
+    label.style.cssText="display:flex;gap:8px;align-items:center;min-height:42px";
+    input.type="checkbox";input.checked=checked;input.style.width="18px";
+    label.append(input,text);box.appendChild(label);
+    return input;
+   }
+   const inputs=channels.map((channel,index)=>toggle(names[index],prefs.chat.includes(String(channel.id))));
+   box.appendChild(document.createElement("hr"));
+   const badges=toggle("Mostrar emblemas",prefs.badges);
+   const emotes=toggle("Mostrar emotes da Twitch",prefs.emotes);
+   const time=toggle("Mostrar horário",prefs.time);
+   const scroll=toggle("Rolagem automática",prefs.scroll);
+   const status=document.createElement("p");
+   status.setAttribute("role","status");
+   const save=button("Salvar Deck + Chat",async()=>{
+    save.disabled=true;status.textContent="Salvando na conta…";
+    const chat=channels.filter((_,index)=>inputs[index].checked).map(c=>String(c.id));
     try{
-     const result=await api("/api/connections");
-     const rows=Array.isArray(result?.connections)?result.connections:[];
-     const existing=rows.find(function(item){return item&&item.kind==="chat"&&item.label===deckSelectionLabel;});
-     if(existing){
-      try{
-       const parsed=JSON.parse(existing.public_value??"[]");
-       selected=Array.isArray(parsed)?parsed.map(String):selected;
-      }catch(error){console.warn("[MOD CENTER] Seleção salva do Deck inválida; usando canais cadastrados.",error);}
-     }
-    }catch(error){message(box,"Não foi possível recuperar a seleção atual: "+(error?.message||String(error)));}
-    try{workspace.setDeckChannels?.(selected);}catch(error){console.warn("[MOD CENTER] Não foi possível aplicar a seleção do Deck:",error);}
-    if(!channels.length){message(list,"Cadastre pelo menos um canal para selecionar o que aparece no Deck.");return;}
-    channels.filter(function(channel){return channel&&typeof channel==="object";}).forEach(function(channel){
-     const label=document.createElement("label");label.style.cssText="display:flex;align-items:center;gap:9px;padding:8px 0;border-bottom:1px solid rgba(145,162,170,.12)";
-     const input=document.createElement("input");input.type="checkbox";input.value=String(channel.id??"");input.checked=selected.includes(String(channel.id??""));input.style.width="18px";input.style.height="18px";
-     const name=document.createElement("span");name.textContent=(channel.platform==="twitch"?"Twitch":"YouTube")+" · "+(channel.custom_name||channel.display_name||channel.login||"Canal sem nome");
-     label.append(input,name);list.appendChild(label);
-    });
-   }catch(error){console.error("[MOD CENTER] Falha isolada ao montar seleção de canais do Deck:",error);showPanelError("channels",error);}
+     await workspace.syncDeck({preview:preview.value,chat,emotes:emotes.checked,badges:badges.checked,time:time.checked,scroll:scroll.checked},scope);
+     status.textContent=chat.length?"Escolhas salvas na sua conta.":"Prévia salva. O chat ficará vazio até você selecionar um canal.";
+    }catch(error){status.textContent="Não foi possível salvar. "+error.message;}finally{save.disabled=false;}
+   });
+   box.append(save,status);
   }
   function renderEvents(){
    const host=panel("events");if(!host)return;host.replaceChildren();const events=data&&data.events||[];
@@ -249,7 +254,7 @@
    }
   }
   function renderSettings(){
-   const host=panel("settings");if(!host)return;host.replaceChildren();const form=document.createElement("form"),label=document.createElement("label"),input=document.createElement("input"),save=document.createElement("button");form.className="panel";
+   const host=panel("settings");if(!host)return;host.replaceChildren();renderDeckChannelSelection(host);const form=document.createElement("form"),label=document.createElement("label"),input=document.createElement("input"),save=document.createElement("button");form.className="panel";
    label.className="small";label.textContent="NOME DE EXIBIÇÃO";input.name="display_name";input.required=true;input.maxLength=80;input.value=data&&data.profile&&data.profile.display_name||"";input.style.display="block";input.style.width="100%";input.style.margin="8px 0 12px";save.type="submit";save.textContent="Salvar perfil";form.append(label,input,save);
    form.addEventListener("submit",async function(event){event.preventDefault();if(!input.value.trim()){message(host,"Informe um nome de exibição.");input.focus();return;}save.disabled=true;try{await post("/api/mod-center/profile",{display_name:input.value});await loadWorkspaceData();message(panel("settings"),"Perfil atualizado.");}catch(error){message(panel("settings"),error?.message||"Não foi possível atualizar o perfil.");}finally{if(save.isConnected)save.disabled=false;}});host.appendChild(form);
    if(data&&data.isAdmin){
@@ -275,7 +280,7 @@
    });
    host.appendChild(cards);
    const actions=cardElement(),note=document.createElement("p");note.className="small";note.textContent="A autorização é iniciada no próprio Bob Lost Studio. Ao concluir, você retorna ao Studio e os canais ficam disponíveis nesta central.";
-   function openPlatformAuthorization(platform){window.dispatchEvent(new Event("bls-platform-oauth-start"));const popup=window.open("/auth/platform/"+platform,"bobLostStudio"+platform+"OAuth","popup,width=520,height=720");if(!popup){window.dispatchEvent(new Event("bls-platform-oauth-cancel"));message(host,"O navegador bloqueou a janela de autorização. Permita pop-ups para o Bob Lost Studio e tente novamente.");return;}try{popup.focus();}catch{}}
+   function openPlatformAuthorization(platform){if(window.startStudioNativeAuth)return window.startStudioNativeAuth(platform);window.dispatchEvent(new Event("bls-platform-oauth-start"));const popup=window.open("/auth/platform/"+platform,"bobLostStudio"+platform+"OAuth","popup,width=520,height=720");if(!popup){window.dispatchEvent(new Event("bls-platform-oauth-cancel"));message(host,"O navegador bloqueou a janela de autorização. Permita pop-ups para o Bob Lost Studio e tente novamente.");return;}try{popup.focus();}catch{}}
    const twitch=button("Autorizar / atualizar Twitch",function(){openPlatformAuthorization("twitch");});
    const youtube=button("Autorizar / atualizar YouTube",function(){openPlatformAuthorization("youtube");});
    actions.append(note,twitch,youtube);host.appendChild(actions);

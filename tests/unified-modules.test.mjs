@@ -57,7 +57,7 @@ test("CLIPS authorization returns directly to Studio without opening the Clips a
 });
 
 test("MOD CENTER refresh reports failures and refreshes its management workspace", () => {
-  assert.match(management, /results\.every\(function\(result\)\{return result\.status==="fulfilled";\}\)&&Boolean\(data\)/);
+  assert.match(management, /results\[0\]\?\.status==="fulfilled"&&results\[1\]\?\.status==="fulfilled"&&Boolean\(data\)/);
   assert.match(management, /data=null;credentials=null;/);
   assert.match(management, /topRefresh\.addEventListener\("click",function\(\)\{void loadWorkspaceData\(\);\}\)/);
 });

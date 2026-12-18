@@ -11,7 +11,7 @@ test("Twitch and YouTube OAuth are native to the deployed Studio server", async 
   const management = await read("public/studio-mod-center-management.js");
   assert.match(server, /app\.get\("\/auth\/platform\/:platform"/);
   assert.match(server, /app\.get\("\/auth\/platform\/:platform\/callback"/);
-  assert.match(server, /readPlatformState\(req\.query\.state,platform,user\)/);
+  assert.match(server, /readPlatformState\(req\.query\.state,platform,user,nativeStateBinding\(req,platform\)\)/);
   assert.match(server, /saveNativePlatformConnection/);
   assert.match(server, /new BroadcastChannel\("bob-lost-studio-platform-oauth"\)/);
   assert.match(server, /Sessão do Studio não encontrada/);
@@ -67,16 +67,16 @@ test("Unified chat and the Deck + Chat read-only surface remain inside Studio", 
   const center = await read("public/studio-mod-center.js");
   const management = await read("public/studio-mod-center-management.js");
   const html = await read("public/index.html");
-  assert.match(app, /modCenterWorkspace\.mountChat\(mainChatPane,\{readOnly:true\}\)/);
-  assert.match(app, /savedRaw=savedDeckChatConnection\?\(savedDeckChatConnection\.public_value\?\?savedDeckChatConnection\.publicValue\?\?"\[\]"\):null/);
-  assert.match(app, /if\(!channels\.length\)\{modCenterWorkspace\.setDeckChannels\(\[\]\)/);
-  const centerSource = await read("public/studio-mod-center.js");
-  assert.match(centerSource, /deckSelected=state\.deckChannelIds/);
-  assert.match(centerSource, /deckChannelIds: \[\]/);
-  assert.match(centerSource, /setDeckChannels\(ids\)\{state\.deckChannelIds=Array\.from\(new Set\(\(ids\|\|\[\]\)\.map\(String\)\)\);renderMessages\(\);\}/);
-  assert.doesNotMatch(centerSource, /bobLostDeckChatChannelIds/);
-  assert.match(management, /if\(workspace\.setDeckChannels\)workspace\.setDeckChannels\(selected\)/);
-  assert.match(management, /else\{selected=channels\.map\(function\(channel\)\{return String\(channel\.id\);\}\);\}/);
+  assert.match(app, /modCenterWorkspace\.mountChat\(mainChatPane,\{readOnly:true(?:,scope:"deck")?\}\)/);
+  assert.match(management, /const channels=workspace\.getDeckChannels\(\)/);
+  assert.match(management, /workspace\.syncDeck\(/);
+  assert.match(app, /modCenterWorkspace\.setLegacyDeckSelection\(legacy\?\.public_value\)/);
+  assert.match(center, /api\("\/api\/mod-center\/channels\/owned"\)/);
+  assert.match(center, /const ids=ownedChannels\(\)\.map\(c=>String\(c\.id\)\)/);
+  assert.match(center, /ids\.filter\(id=>input\.chat\.includes\(id\)\)/);
+  assert.match(center, /scope!==deckKey\(\)/);
+  assert.doesNotMatch(center, /bobLostDeckChatChannelIds/);
+  assert.doesNotMatch(app, /modCenterWorkspace\.setDeckChannels\(\)/);
   assert.doesNotMatch(management, /localStorage\.getItem\("bobLostDeckChatChannelIds"\)/);
   assert.match(app, /saveDeckChatChannels/);
   assert.match(center, /mountChat\(chatPane, options=\{\}\)/);
@@ -86,13 +86,14 @@ test("Unified chat and the Deck + Chat read-only surface remain inside Studio", 
   assert.match(html, /studio-mod-center-management\.js/);
 });
 
-test("The shared Deck preview and PWA OAuth-safe update flow stay inside Studio", async () => {
+test("The independent Deck preview and PWA OAuth-safe update flow stay inside Studio", async () => {
   const app = await read("public/studio-app.js");
   const updater = await read("public/pwa-update.js");
   const worker = await read("public/sw.js");
-  assert.match(app, /modCenterWorkspace\.mountPreview\(studioModCenterPreviewHost\)/);
+  assert.match(app, /modCenterWorkspace\.mountDeckPreview\(studioModCenterPreviewHost\)/);
+  assert.doesNotMatch(app, /modCenterWorkspace\.mountPreview\(studioModCenterPreviewHost\)/);
   assert.match(app, /modCenterWorkspace\.mountPreview\(modCenterPreviewHost\)/);
-  assert.match(app, /modCenterWorkspace\.mountChat\(mainChatPane,\{readOnly:true\}\)/);
+  assert.match(app, /modCenterWorkspace\.mountChat\(mainChatPane,\{readOnly:true(?:,scope:"deck")?\}\)/);
   assert.match(updater, /bls-platform-oauth-start/);
   assert.match(updater, /event\.key !== "bls-platform-oauth-result"/);
   assert.match(updater, /oauthTimeout = window\.setTimeout\(finishOAuth, 600000\)/);

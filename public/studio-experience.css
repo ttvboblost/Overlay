@@ -752,3 +752,114 @@ body.deck-chat-fullscreen.studio-menu-open #studio>.studio-menu-backdrop{display
  .studio-about-card p{font-size:12px;line-height:1.65}
  .studio-about-intro{padding:18px}
 }
+
+/* Keep the Deck controls visible without scrolling the mixer. */
+body.deck-chat-fullscreen #chatDeckView>.studio-workspace-topbar {
+ padding-inline-start:54px!important;height:40px!important;min-height:40px!important;max-height:none!important
+}
+body.deck-chat-fullscreen #studio>#studioHamburgerButton:not(#chatDeckView){
+ top:calc(env(safe-area-inset-top) + 5px)!important;height:38px!important;min-height:38px!important
+}
+body.deck-chat-fullscreen #chatDeckView>.chatdeck-pane:has(#chatDeckButtons)>h2{
+ min-height:16px!important;line-height:16px!important;padding:0!important;margin:0 0 3px!important;flex-shrink:0!important
+}
+@media (orientation:portrait){
+ body.deck-chat-fullscreen #chatDeckView{grid-template-rows:40px minmax(132px,22dvh) minmax(0,1fr) 108px!important}
+}
+@media (orientation:landscape){
+ body.deck-chat-fullscreen #chatDeckView{
+  grid-template-columns:minmax(92px,.35fr) minmax(230px,1fr) minmax(0,1fr)!important;
+  grid-template-rows:40px minmax(0,1fr)!important
+ }
+ body.deck-chat-fullscreen #chatDeckView #studioMonitorColumn{grid-template-rows:minmax(0,1fr) 108px!important}
+}
+body.deck-chat-fullscreen #chatDeckView #studioMonitorColumn>#studioMixerPane{
+ display:flex!important;flex-direction:column!important;padding:4px!important;height:108px!important;min-height:108px!important;max-height:108px!important;gap:0!important
+}
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>h2,
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control>h3{display:none!important}
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control{
+ display:grid!important;grid-template-columns:minmax(0,1fr)!important;
+ grid-template-rows:40px 25px 6px auto!important;gap:3px!important;padding:4px!important;
+ margin:0!important;height:100%!important;min-height:0!important;max-height:none!important;overflow:auto!important
+}
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control .audio-actions{
+ grid-row:1!important;display:grid!important;grid-template-columns:1fr 1fr!important;gap:5px!important;margin:0!important
+}
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control .audio-actions :is(#micStart,#micMute){
+ grid-column:auto!important;grid-row:1!important;min-height:40px!important;height:40px!important;padding:2px!important;min-width:0!important;font-size:10px!important
+}
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control .audio-device:has(#micGain){
+ grid-row:2!important;display:grid!important;grid-template-columns:auto minmax(0,1fr)!important;
+ align-items:center!important;gap:6px!important;margin:0!important;padding:0!important
+}
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control label[for=micGain]{font-size:10px!important;margin:0!important}
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control #micGain{min-width:0!important;min-height:24px!important;margin:0!important}
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control .audio-meter{grid-row:3!important;margin:0!important;height:6px!important}
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control #micStatus{
+ grid-row:4!important;display:block!important;white-space:nowrap!important;text-overflow:ellipsis!important;overflow:hidden!important;line-height:11px!important
+}
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control #micStop,
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control .audio-device:has(#micGain) p.small,
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control>p.small,
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control>div.audio-call-mode{display:none!important}
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control>.audio-device:not(:has(#micGain)){
+ grid-row:5!important;grid-template-columns:1fr 1fr!important;margin-top:6px!important
+}
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control>label.audio-call-mode{
+ display:flex!important;align-items:center!important;margin:4px 0!important
+}
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control>label.audio-call-mode input{display:inline-block!important}
+
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control .audio-device:has(#micGain){
+ grid-template-columns:auto minmax(0,1fr) auto!important
+}
+#micSettings::backdrop{background:rgba(0,0,0,.65)}
+#micSettings .audio-device{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+#micSettings :is(select,button){min-height:40px;width:100%}
+#micSettings form{margin-top:14px}
+
+#studioMenuDrawer #studioModSections[hidden]{display:none!important}
+#studioMenuDrawer #studioModSections:not([hidden]){
+ display:flex!important;flex-direction:column;position:static!important;
+ padding-inline-start:12px!important;border-inline-start:2px solid var(--border);box-sizing:border-box
+}
+#studioMenuDrawer [aria-expanded=true] .production-nav-arrow{transform:rotate(90deg)}
+#page-tutorials details{border-bottom:1px solid var(--border);line-height:1.55}
+#page-tutorials summary{cursor:pointer;padding:14px 8px;font-weight:700}
+#page-tutorials ol{margin:0 0 16px;padding-inline-start:28px}
+#page-tutorials li{margin-bottom:6px}
+
+/* Um player por área. O seletor do Deck ocupa a linha do título. */
+#page-modcenter .preview-picker{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:4px 0 8px}
+#page-modcenter #modCenterChannel{flex:1 1 120px;min-width:0;width:auto;max-width:100%}
+#modLiveSwitch,#studioModCenterPreviewHost .live-switch{display:flex;gap:4px;overflow-x:auto;max-width:100%;flex-shrink:0}
+#modLiveSwitch button,#studioModCenterPreviewHost .live-switch button{
+ flex:1 0 auto;min-width:0;width:auto;min-height:32px;padding:4px 7px;border-radius:7px;
+ font-size:11px;line-height:1.2;background:var(--surface-2,#192338);color:var(--text);border:1px solid var(--border)
+}
+#studioModCenterPreviewHost .live-switch button{min-height:24px;height:24px;padding:2px 4px}
+#modLiveSwitch button[aria-pressed=true],#studioModCenterPreviewHost .live-switch button[aria-pressed=true]{
+ background:#2456b4;color:white;border-color:#85aeff
+}
+#page-modcenter #modCenterPlayer{position:relative;display:block!important;min-height:120px!important;flex:1 0 120px!important}
+#page-modcenter #modCenterPlayer .single-live,
+#page-modcenter #modCenterPlayer .single-live-stage{position:absolute!important;inset:0;width:100%!important;height:100%!important;aspect-ratio:auto!important}
+#page-modcenter #modCenterPlayer .single-live>strong{position:absolute;z-index:1;left:6px;top:6px;pointer-events:none;background:#09111cd9;color:white;padding:3px 6px;border-radius:5px;max-width:90%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#page-modcenter .modcenter-live-chat-view>.panel{overflow-y:auto!important}
+#page-audio .audio-workspace{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:14px;align-items:start}
+#page-audio .audio-workspace>*{min-width:0;line-height:1.5}
+#page-audio .audio-control{margin:0;background:var(--surface-2);padding:14px;color:var(--text)}
+#page-audio #micInputs label{display:flex;gap:8px;align-items:center;min-height:38px;font-size:12px;color:inherit}
+#page-audio #micSettingsButton,#page-audio #micDeviceNote{display:none!important}
+#page-audio .audio-device{display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
+#page-audio :is(button,select){min-height:42px;font-size:12px}
+#page-audio #micGain,#page-audio #micDevice{width:100%}
+#page-audio #micStatus{white-space:normal;overflow-wrap:anywhere;font-size:12px}
+#page-audio summary{cursor:pointer;padding:10px 0;font-weight:700}
+#micInputs .mic-dynamics{min-width:0;margin:12px 0;padding:12px;border:1px solid var(--border);border-radius:12px}
+#micInputs .mic-dynamics legend{font-weight:700;padding:0 5px}
+#micInputs .mic-dynamics label{display:flex;align-items:center;gap:8px;min-height:40px;cursor:pointer}
+#micInputs .mic-dynamics input{width:19px;height:19px;flex-shrink:0}
+#micInputs .mic-dynamics p{margin:0 0 10px;font-size:12px;line-height:1.45}
+#micInputs .mic-dynamics output{display:block;font-size:13px;font-variant-numeric:tabular-nums}

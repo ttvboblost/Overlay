@@ -10,7 +10,7 @@
     // A interface completa é renderizada localmente no Studio e usa os proxies autenticados do servidor.
     const panel = document.createElement("section");
     panel.className = "panel";
-    panel.innerHTML = '<div class="row" style="justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div><h2>PRÉVIA DA TRANSMISSÃO</h2><p class="small" id="modCenterLiveStatus">Carregando canais…</p></div><button type="button" class="secondary" id="modCenterRefresh">Atualizar</button></div><label class="small" for="modCenterChannel">CANAL DA PRÉVIA AO VIVO</label><select id="modCenterChannel" style="width:100%;margin:8px 0 12px"></select><div id="modCenterPlayer" style="width:100%;aspect-ratio:16/9;background:#050b0d;border-radius:12px;overflow:hidden;display:grid;place-items:center;color:#91a2aa">Aguardando canal conectado</div>';
+    panel.innerHTML = '<div class="row" style="justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div><h2>PRÉVIA DA TRANSMISSÃO</h2><p class="small" id="modCenterLiveStatus">Carregando canais…</p></div><button type="button" class="secondary" id="modCenterRefresh">Atualizar</button></div><label class="small" for="modCenterChannel">CANAL DA PRÉVIA AO VIVO</label><div class="preview-picker"><select id="modCenterChannel"></select><div id="modLiveSwitch" class="live-switch" role="group" aria-label="Plataforma da prévia"></div></div><div id="modCenterPlayer" style="width:100%;aspect-ratio:16/9;background:#050b0d;border-radius:12px;overflow:hidden;display:grid;place-items:center;color:#91a2aa">Aguardando canal conectado</div>';
     shell.querySelector('[data-mod-panel="live"]').appendChild(panel);
     const liveView=shell.querySelector('[data-mod-panel="live"]');
     const chatHost=document.createElement("div");chatHost.className="modcenter-chat-host";chatHost.setAttribute("aria-label","Chat unificado");
@@ -56,6 +56,58 @@ function packageLabel(group){
       return state.channels.filter(channel=>selected.has(channel.id));
     }
     function selectedPreviewChannel() { return selectedPreviewChannels()[0]||null; }
+    function deckKey(scoped=true){
+      const ids=ownedChannels().map(c=>[c.platform,String(c.id)]).sort();
+      return "bls.deck.v1."+JSON.stringify([location.pathname,ids])+(scoped&&state.deckScope?"."+state.deckScope:"");
+    }
+    function deckOptions(input){
+      const ids=ownedChannels().map(c=>String(c.id));
+      const chat=Array.isArray(input?.chat)?ids.filter(id=>input.chat.includes(id)):ids;
+      return {preview:ids.includes(input?.preview)?input.preview:String(ownedChannels().find(c=>c.platform==="twitch")?.id??ids[0]??""),chat,
+        emotes:input?.emotes!==false,badges:input?.badges!==false,time:input?.time===true,scroll:input?.scroll!==false};
+    }
+    function setLegacyDeckSelection(raw){
+      let ids;
+      try{ids=JSON.parse(raw);}catch{}
+      state.previousSelection=Array.isArray(ids)?ids.map(String):undefined;
+    }
+    function restoreDeck(remote){
+      let value;
+      try{
+        value=JSON.parse(localStorage.getItem(deckKey()));
+        if(!value&&!remote&&state.deckScope){
+          const older=JSON.parse(localStorage.getItem(deckKey(false)));
+          if(older){
+            value=deckOptions(older);
+            localStorage.setItem(deckKey(),JSON.stringify(value));
+          }
+        }
+      }catch{}
+      if(remote?.revision&&remote.options&&remote.revision!==value?.revision){
+        value={...deckOptions(remote.options),revision:remote.revision};
+        try{localStorage.setItem(deckKey(),JSON.stringify(value));}catch{}
+      }
+      state.deckRevision=value?.revision;
+      state.deckOptions=deckOptions(value??{chat:state.previousSelection});
+      state.deckChannelIds=state.deckOptions.chat;
+    }
+    function saveDeck(input,scope){
+      if(scope!==deckKey()||!state.deckChannels.length)throw new Error("Os canais mudaram. Reabra as configurações.");
+      const options=deckOptions(input);
+      try{localStorage.setItem(scope,JSON.stringify({...options,revision:state.deckRevision}));}catch{}
+      state.deckOptions=options;
+      state.deckChannelIds=options.chat;
+      renderMessages();
+      void renderDeckPreview();
+    }
+    async function syncDeck(input,scope){
+      if(scope!==deckKey()||!state.deckScope)throw new Error("Atualize os canais antes de salvar.");
+      const account=state.deckScope;
+      const result=await api("/api/mod-center/deck",{method:"POST",body:JSON.stringify({scope:account,options:deckOptions(input)})});
+      if(scope!==deckKey()||!result?.saved||!result.deck?.revision)throw new Error("Atualize o MOD CENTER para conferir as escolhas.");
+      state.deckRevision=result.deck.revision;
+      saveDeck(result.deck.options,scope);
+    }
     function ownedChannels(){return state.deckChannels.slice();}
     function setLiveStatus(message) { status.textContent = message; }
     function setChatStatus(message) {
@@ -68,13 +120,52 @@ function packageLabel(group){
       state.messages = Array.from(byId.values()).sort((a, b) => String(a.received_at).localeCompare(String(b.received_at))).slice(-500);
       renderMessages();
     }
+    function twitchPieces(text,tag){
+      if(!tag||typeof tag!=="string"||tag.length>512)return [text];
+      const points=Array.from(text),spans=[];
+      for(const group of tag.split("/")){
+        const match=/^([a-zA-Z0-9_-]{1,80}):(\d{1,4}-\d{1,4}(?:,\d{1,4}-\d{1,4})*)$/.exec(group);
+        if(!match)return [text];
+        for(const pair of match[2].split(",")){
+          const [start,end]=pair.split("-").map(Number);
+          if(start<=end&&end<points.length&&end-start<64)spans.push({id:match[1],start,end});
+        }
+      }
+      const pieces=[];
+      let cursor=0;
+      for(const {id,start,end} of spans.sort((a,b)=>a.start-b.start).slice(0,32)){
+        if(start<cursor)continue;
+        const name=points.slice(start,end+1).join("");
+        if(/\s/.test(name))continue;
+        if(start>cursor)pieces.push(points.slice(cursor,start).join(""));
+        pieces.push({id,name});
+        cursor=end+1;
+      }
+      pieces.push(points.slice(cursor).join(""));
+      return pieces;
+    }
+    function drawChatText(element,message,emotes){
+      const text=String(message.content||"");
+      if(!emotes||!message.emotes){element.textContent=text;return;}
+      for(const piece of twitchPieces(text,message.emotes)){
+        if(typeof piece==="string"){element.append(piece);continue;}
+        const image=document.createElement("img");
+        image.alt=piece.name;image.title=piece.name;
+        image.loading="lazy";image.referrerPolicy="no-referrer";
+        image.style.cssText="display:inline-block;vertical-align:middle;height:1.65em;width:auto;max-width:5em";
+        image.addEventListener("error",()=>image.replaceWith(document.createTextNode(piece.name)),{once:true});
+        image.src="https://static-cdn.jtvnw.net/emoticons/v2/"+piece.id+"/static/dark/1.0";
+        element.appendChild(image);
+      }
+    }
     function renderMessages() {
       const channelMap = new Map(state.channels.map(channel => [channel.id, channel]));
       for(const mount of state.mounts){
-        const list=mount.querySelector("[data-mod-chat-list]");if(!list)continue;list.replaceChildren();
+        const list=mount.querySelector("[data-mod-chat-list]");if(!list)continue;const previousScroll=list.scrollTop;list.replaceChildren();
         if(!state.messages.length){const empty=document.createElement("p");empty.className="small";empty.textContent="Aguardando mensagens dos canais selecionados…";list.appendChild(empty);continue;}
         const channelFilter=mount.querySelector("[data-mod-chat-channel]")?.value||"all";
         const scope=mount.dataset.scope||"modcenter";
+        const prefs=scope==="deck"?state.deckOptions:null;
         const allowedIds=scope==="deck"?state.deckChannelIds:state.selectedPreviewIds;
         const visibleMessages=state.messages.filter(message=>allowedIds.includes(String(message.studio_channel_id))&&(scope==="deck"||channelFilter==="all"||message.studio_channel_id===channelFilter));
         if(!visibleMessages.length){const empty=document.createElement("p");empty.className="small";empty.textContent="Nenhuma mensagem neste canal ainda.";list.appendChild(empty);continue;}
@@ -84,60 +175,196 @@ function packageLabel(group){
           const body=document.createElement("div"),meta=document.createElement("div");meta.style.cssText="display:flex;gap:7px;align-items:center;flex-wrap:wrap;font-size:10px;color:#91a2aa";
           const platform=document.createElement("span");const isTwitch=channel?.platform==="twitch";platform.textContent=isTwitch?"▣":channel?"▶":"•";platform.style.cssText="display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border-radius:5px;background:"+(isTwitch?"#9147ff24":"#ff303024")+";color:"+(isTwitch?"#bf9aff":"#ff7777")+";font-weight:800;letter-spacing:.02em";
           const channelName=document.createElement("span");channelName.textContent=channel?(channel.custom_name||channel.display_name||channel.login):"";meta.append(platform,channelName);
+          if(prefs?.time&&message.received_at){
+            const date=new Date(message.received_at);
+            if(Number.isFinite(date.getTime())){
+              const time=document.createElement("time");
+              time.dateTime=date.toISOString();
+              time.textContent=date.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
+              meta.appendChild(time);
+            }
+          }
           const author=document.createElement("strong");author.textContent=message.author_name||"Usuário";
           const authorLine=document.createElement("div");authorLine.style.cssText="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-top:3px";authorLine.appendChild(author);
           const badgeNames={broadcaster:"TRANSMISSOR",moderator:"MOD",vip:"VIP",subscriber:"SUB",founder:"FUNDADOR",premium:"PREMIUM",member:"MEMBRO",owner:"DONO",verified:"VERIFICADO",bits:"BITS"};
-          const badges=Array.isArray(message.badges)?message.badges:[];for(const badge of badges){const key=String(badge.name||badge.type||"").toLowerCase();const chip=document.createElement("span");chip.textContent=badgeNames[key]||String(badge.label||key||"").toUpperCase();if(key==="subscriber"&&badge.version)chip.textContent+=" "+badge.version+"M";if(key==="bits"&&badge.version)chip.textContent+=" "+badge.version;chip.style.cssText="padding:1px 5px;border-radius:4px;background:"+(isTwitch?"#6441a522":"#d9302522")+";color:"+(isTwitch?"#d0b8ff":"#ffaaa5")+";font-size:9px;font-weight:800";authorLine.appendChild(chip);}
-          if(message.bits&&!badges.some(b=>String(b.name)==="bits")){const chip=document.createElement("span");chip.textContent="BITS "+message.bits;chip.style.cssText="padding:1px 5px;border-radius:4px;background:#6441a522;color:#d0b8ff;font-size:9px;font-weight:800";authorLine.appendChild(chip);}
-          const content=document.createElement("p");content.style.cssText="margin:3px 0 0;white-space:pre-wrap;overflow-wrap:anywhere";content.textContent=message.content||"";body.append(meta,authorLine,content);
+          const badges=prefs?.badges!==false&&Array.isArray(message.badges)?message.badges:[];for(const badge of badges){const key=String(badge.name||badge.type||"").toLowerCase();const chip=document.createElement("span");chip.textContent=badgeNames[key]||String(badge.label||key||"").toUpperCase();if(key==="subscriber"&&badge.version)chip.textContent+=" "+badge.version+"M";if(key==="bits"&&badge.version)chip.textContent+=" "+badge.version;chip.style.cssText="padding:1px 5px;border-radius:4px;background:"+(isTwitch?"#6441a522":"#d9302522")+";color:"+(isTwitch?"#d0b8ff":"#ffaaa5")+";font-size:9px;font-weight:800";authorLine.appendChild(chip);}
+          if(prefs?.badges!==false&&message.bits&&!badges.some(b=>String(b.name)==="bits")){const chip=document.createElement("span");chip.textContent="BITS "+message.bits;chip.style.cssText="padding:1px 5px;border-radius:4px;background:#6441a522;color:#d0b8ff;font-size:9px;font-weight:800";authorLine.appendChild(chip);}
+          const content=document.createElement("p");content.style.cssText="margin:3px 0 0;white-space:pre-wrap;overflow-wrap:anywhere";drawChatText(content,message,isTwitch&&prefs?.emotes!==false);body.append(meta,authorLine,content);
           if(!mount.dataset.readOnly){const actions=document.createElement("div");actions.style.cssText="display:flex;flex-wrap:wrap;gap:4px;align-self:start";const remove=document.createElement("button");remove.type="button";remove.className="secondary";remove.textContent="Excluir";remove.title="Excluir mensagem na plataforma";remove.style.cssText="padding:4px 7px";remove.addEventListener("click",()=>removeMessage(message));actions.appendChild(remove);if(message.author_platform_id){for(const [label,action] of [["Timeout","timeout"],["Banir","ban"]]){const control=document.createElement("button");control.type="button";control.className="secondary";control.textContent=label;control.style.cssText="padding:4px 7px";control.addEventListener("click",()=>moderateMessage(message,action));actions.appendChild(control);}}item.append(body,actions);}
           else item.append(body);
           list.appendChild(item);
         }
-        list.scrollTop=list.scrollHeight;
+        list.scrollTop=prefs?.scroll===false?previousScroll:list.scrollHeight;
       }
     }
+    let channelRevision=0;
     async function loadHistory() {
+      const revision=channelRevision;
       const channels = state.channels.slice();
       const results = await Promise.allSettled(channels.map(async channel => {
         const data = await api("/api/mod-center/chat/messages?"+new URLSearchParams({channelId:channel.id,limit:"500"}));
         return (data.messages || []).map(message => ({...message,studio_channel_id:channel.id}));
       }));
+      if(revision!==channelRevision)return;
       const successful = results.filter(result=>result.status==="fulfilled").flatMap(result=>result.value);
       addMessages(successful);
       const failed = results.filter(result=>result.status==="rejected").length;
       if(failed)setChatStatus("Histórico parcial: "+failed+" canal(is) indisponível(is).");
     }
-    async function refreshLive() {
-      const selected=selectedPreviewChannels();
-      player.replaceChildren();
-      if(!selected.length){setLiveStatus("Selecione um canal ou pacote.");player.textContent="Nenhum canal selecionado.";return;}
-      const results=await Promise.all(selected.map(async channel=>{
-        const card=document.createElement("div");card.style.cssText="min-width:0;display:flex;flex-direction:column;gap:5px";
-        const label=document.createElement("strong");label.className="small";label.textContent=(channel.platform==="twitch"?"TWITCH • ":"YOUTUBE • ")+(channel.custom_name||channel.display_name||channel.login);card.appendChild(label);
-        const stage=document.createElement("div");stage.style.cssText="width:100%;aspect-ratio:16/9;background:#050b0d;border-radius:10px;overflow:hidden;display:grid;place-items:center;color:#91a2aa;font-size:12px";stage.textContent="Verificando transmissão…";card.appendChild(stage);player.appendChild(card);
-        try{
-          const data=await api("/api/mod-center/live?"+new URLSearchParams({channelId:channel.id}));
-          if(!state.selectedPreviewIds.includes(channel.id))return null;
-          if(data.status==="live"){
-            let src="";
-            if(channel.platform==="youtube"&&data.videoId)src="https://www.youtube.com/embed/"+encodeURIComponent(data.videoId)+"?autoplay=0";
-            if(channel.platform==="twitch"){const url=new URL("https://player.twitch.tv/");url.search=new URLSearchParams({channel:channel.login||channel.display_name,parent:location.hostname,autoplay:"false"}).toString();src=url.toString();}
-            stage.replaceChildren();
-            if(src){const frame=document.createElement("iframe");frame.src=src;frame.title="Prévia da transmissão "+channel.display_name;frame.allow="autoplay; fullscreen; picture-in-picture";frame.allowFullscreen=true;frame.referrerPolicy=channel.platform==="youtube"?"strict-origin-when-cross-origin":"no-referrer";frame.style.cssText="width:100%;height:100%;border:0";stage.appendChild(frame);}
-            else stage.textContent="Transmissão ao vivo detectada.";
-            label.textContent+=" • AO VIVO";
-            return "live";
+    function showVerificationError(stage,channel,message,retryAction=refreshLive){stage.replaceChildren();const text=document.createElement("div");text.textContent="ERRO DE VERIFICAÇÃO • "+String(message||"Não foi possível confirmar o status.");stage.appendChild(text);const retry=document.createElement("button");retry.type="button";retry.className="secondary";retry.textContent="↻ Tentar novamente";retry.addEventListener("click",()=>{void retryAction();});stage.appendChild(retry);}
+    const pendingLive = new Map();
+    const previews = new Map();
+    function verifyLive(channel) {
+      const key = channel.id;
+      if (!pendingLive.has(key)) {
+        const request = api("/api/mod-center/live?" + new URLSearchParams({channelId:key}))
+          .then(data => {
+            if (data.status !== "live" && data.status !== "offline")
+              throw new Error(data.message || "Resposta de transmissão inválida.");
+            return data;
+          })
+          .finally(() => { if (pendingLive.get(key) === request) pendingLive.delete(key); });
+        pendingLive.set(key, request);
+      }
+      return pendingLive.get(key);
+    }
+
+    function previewSource(channel, data) {
+      if (channel.platform === "youtube" && data.videoId)
+        return "https://www.youtube.com/embed/" + encodeURIComponent(data.videoId) + "?autoplay=0&mute=1";
+      if (channel.platform === "twitch" && (data.login || channel.login))
+        return "https://player.twitch.tv/?" + new URLSearchParams({
+          channel:data.login || channel.login, parent:location.hostname, autoplay:"false", muted:"true"
+        });
+      throw new Error("Canal ao vivo sem identificador para reprodução.");
+    }
+
+    async function updatePreview(host, channels, deck, choices=channels) {
+      if (!host) return;
+      const key = JSON.stringify([channels.map(c => [c.id, c.platform, c.provider_id]),deck?choices.map(c=>c.id):null]);
+      let view = previews.get(host);
+      if (!view || view.key !== key || !host.contains(view.first)) {
+        host.replaceChildren();
+        if (!channels.length) {
+          previews.delete(host);
+          host.textContent = deck ? "Conecte sua própria conta Twitch ou YouTube para exibir a prévia do seu canal." : "Nenhum canal selecionado.";
+          if (!deck) setLiveStatus("Selecione um canal ou pacote.");
+          return;
+        }
+        if (deck) {
+          const heading = document.createElement("div");
+          heading.className="small live-switch";
+          heading.setAttribute?.("role","group");
+          heading.setAttribute?.("aria-label","Prévia do Deck");
+          if(choices.length<2)heading.textContent="PRÉVIA DO SEU CANAL";
+          else fillSwitch(heading,choices,channels[0].id,channel=>{
+            const options={...state.deckOptions,preview:String(channel.id)};
+            try{saveDeck(options,deckKey());}
+            catch{
+              state.deckOptions=options;
+              void renderDeckPreview();
+            }
+            const picker=document.getElementById("deckPreviewChannel");
+            if(picker)picker.value=options.preview;
+          });
+          host.appendChild(heading);
+        }
+        const cards = channels.map(() => {
+          const card = document.createElement("div");
+          card.style.cssText = "min-width:0;display:flex;flex-direction:column;gap:5px";
+          if (deck) card.style.marginTop = "0";
+          else card.className="single-live";
+          const label = document.createElement("strong");
+          label.className = "small";
+          const stage = document.createElement("div");
+          stage.style.cssText = "position:relative;width:100%;aspect-ratio:16/9;background:#050b0d;border-radius:10px;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:#91a2aa;font-size:12px;text-align:center;isolation:isolate";
+          if(!deck)stage.className="single-live-stage";
+          stage.textContent = "Verificando transmissão…";
+          card.append(label, stage);
+          host.appendChild(card);
+          return {label, stage};
+        });
+        view = {key, cards, first:host.firstChild, version:0};
+        previews.set(host, view);
+      }
+      const version = ++view.version;
+      const current = () => previews.get(host) === view && version === view.version;
+      const results = await Promise.all(channels.map(async (channel, index) => {
+        const {stage, label} = view.cards[index];
+        const name = (channel.platform === "twitch" ? "TWITCH • " : "YOUTUBE • ") +
+          (channel.custom_name || channel.display_name || channel.login);
+        if (!label.textContent) label.textContent = name;
+        try {
+          const data = await verifyLive(channel);
+          if (!current()) return;
+          if (data.status === "offline") {
+            label.textContent = name + " • OFFLINE";
+            stage.textContent = "OFFLINE • ausência confirmada pela API.";
+            return "offline";
           }
-          stage.textContent=data.status==="offline"?"Canal offline.":"Não foi possível confirmar a transmissão.";
-          return data.status||"unknown";
-        }catch(error){
-          if(channel.platform==="youtube"&&channel.provider_id){const frame=document.createElement("iframe");frame.src="https://www.youtube.com/embed/live_stream?channel="+encodeURIComponent(channel.provider_id);frame.title="Prévia ao vivo do YouTube";frame.allow="autoplay; encrypted-media; picture-in-picture; fullscreen";frame.allowFullscreen=true;frame.referrerPolicy="strict-origin-when-cross-origin";frame.style.cssText="width:100%;height:100%;border:0";stage.replaceChildren(frame);return "fallback";}
-          stage.textContent=error.message;return "error";
+          const src = previewSource(channel, data);
+          if (stage.querySelector("iframe")?.src !== src) {
+            const frame = document.createElement("iframe");
+            frame.src = src;
+            frame.title = "Prévia da transmissão " + name;
+            frame.allow = "autoplay; fullscreen; picture-in-picture";
+            frame.allowFullscreen = true;
+            frame.referrerPolicy = "strict-origin-when-cross-origin";
+            frame.style.cssText = "position:absolute;inset:0;display:block;width:100%;height:100%;min-width:100%;min-height:100%;max-width:none;max-height:none;border:0;margin:0;padding:0";
+            stage.replaceChildren(frame);
+          }
+          label.textContent = name + " • AO VIVO";
+          return "live";
+        } catch (error) {
+          if (!current()) return;
+          label.textContent = name + " • ERRO DE VERIFICAÇÃO";
+          if (!stage.querySelector("iframe"))
+            showVerificationError(stage, channel, error.message, deck ? renderDeckPreview : refreshLive);
+          return "error";
         }
       }));
-      const liveCount=results.filter(result=>result==="live"||result==="fallback").length;
-      setLiveStatus(selected.length+" canal(is) no pacote • "+liveCount+" prévia(s) ao vivo.");
+      if (current() && !deck) {
+        const count = status => results.filter(value => value === status).length;
+        setLiveStatus(count("live")+" AO VIVO • "+count("offline")+" OFFLINE • "+count("error")+" ERRO(S) DE VERIFICAÇÃO.");
+      }
+    }
+    function fillSwitch(host,choices,current,choose){
+      host.replaceChildren();
+      for(const item of choices){
+        const button=document.createElement("button");
+        button.type="button";
+        const platform=item.platform==="twitch"?"Twitch":"YouTube";
+        const name=item.display_name||item.login||item.custom_name||"";
+        button.textContent=choices.filter(c=>c.platform===item.platform).length>1?platform+" · "+name:platform;
+        button.title=platform+" · "+name;
+        button.dataset.platform=item.platform;
+        button.setAttribute("aria-pressed",String(item.id===current));
+        button.addEventListener("click",()=>{if(item.id!==current)choose(item);});
+        host.appendChild(button);
+      }
+    }
+    function refreshLive() {
+      const group=selectedPreviewChannels();
+      const active=group.find(c=>c.id===state.selectedPreview)||group[0];
+      const choices=group.slice();
+      for(const platform of ["twitch","youtube"]){
+        if(choices.some(c=>c.platform===platform))continue;
+        const own=ownedChannels().find(c=>c.platform===platform);
+        if(own)choices.push(own);
+      }
+      fillSwitch(panel.querySelector("#modLiveSwitch"),choices,active?.id,item=>{
+        if(!group.some(c=>c.id===item.id)){
+          void selectPreviewChannel(item.id,item.id);
+          return;
+        }
+        state.selectedPreview=item.id;
+        void refreshLive();
+      });
+      return updatePreview(player,active?[active]:[],false);
+    }
+    function renderDeckPreview() {
+      const selected=ownedChannels().filter(c=>String(c.id)===state.deckOptions?.preview);
+      return updatePreview(state.deckPreviewHost,selected.slice(0,1),true,ownedChannels());
     }
     function parseTwitch(line) {
       const match = line.match(/^@([^ ]+) :([^! ]+)(?:![^ ]+)? PRIVMSG #([a-z0-9_]+) :(.*)$/i);
@@ -150,7 +377,7 @@ function packageLabel(group){
       if (!tags.id || !tags["tmi-sent-ts"]) return null;
       const stamp = Number(tags["tmi-sent-ts"]);
       if (!Number.isFinite(stamp)) return null;
-      const badges=String(tags.badges||"").split(",").filter(Boolean).map(value=>{const parts=value.split("/");return {name:parts[0],version:parts[1]||""};});const badgeInfo=String(tags["badge-info"]||"").split(",").find(value=>value.startsWith("subscriber/"));const addBadge=(name,version="")=>{if(!badges.some(badge=>badge.name===name))badges.push({name,version});};if(tags.subscriber==="1")addBadge("subscriber",badgeInfo?.split("/")[1]||"");if(tags.mod==="1")addBadge("moderator");if(tags.vip==="1")addBadge("vip");if(tags["user-type"]==="admin")addBadge("admin");const bits=Math.max(0,Number(tags.bits)||0);if(bits)addBadge("bits",String(bits));return { channelLogin:match[3].toLowerCase(), id:tags.id, userId:tags["user-id"] || "", author:tags["display-name"] || tags.login || match[2], content:match[4], time:new Date(stamp).toISOString(), kind:"chat",badges,bits };
+      const badges=String(tags.badges||"").split(",").filter(Boolean).map(value=>{const parts=value.split("/");return {name:parts[0],version:parts[1]||""};});const badgeInfo=String(tags["badge-info"]||"").split(",").find(value=>value.startsWith("subscriber/"));const addBadge=(name,version="")=>{if(!badges.some(badge=>badge.name===name))badges.push({name,version});};if(tags.subscriber==="1")addBadge("subscriber",badgeInfo?.split("/")[1]||"");if(tags.mod==="1")addBadge("moderator");if(tags.vip==="1")addBadge("vip");if(tags["user-type"]==="admin")addBadge("admin");const bits=Math.max(0,Number(tags.bits)||0);if(bits)addBadge("bits",String(bits));return { channelLogin:match[3].toLowerCase(), id:tags.id, userId:tags["user-id"] || "", author:tags["display-name"] || tags.login || match[2], content:match[4], emotes:tags.emotes||"", time:new Date(stamp).toISOString(), kind:"chat",badges,bits };
     }
     function flushTwitchQueue() {
       if (!state.queue.length) return;
@@ -172,20 +399,23 @@ function packageLabel(group){
       if (!channels.length) return;
       const byLogin = new Map(channels.map(channel => [String(channel.login || "").toLowerCase(), channel]));
       const socket = new WebSocket("wss://irc-ws.chat.twitch.tv:443"); state.socket = socket;
+      const current=()=>state.socket===socket&&socket.readyState===WebSocket.OPEN;
       socket.onopen = () => {
+        if(!current())return;
         socket.send("CAP REQ :twitch.tv/tags twitch.tv/commands");
         socket.send("NICK justinfan"+(100000+Math.floor(Math.random()*899999)));
         for (const channel of channels) if(channel.login) socket.send("JOIN #"+String(channel.login).toLowerCase());
         setChatStatus("Chat unificado conectado • Twitch e YouTube.");
       };
       socket.onmessage = event => {
+        if(!current())return;
         for (const line of String(event.data).split("\r\n")) {
           if (line.startsWith("PING")) { socket.send(line.replace("PING","PONG")); continue; }
           const parsed = parseTwitch(line); if (!parsed) continue;
           const channel = byLogin.get(parsed.channelLogin); if (!channel) continue;
-          const message = {id:parsed.id,author:parsed.author,content:parsed.content,time:parsed.time,kind:parsed.kind,badges:parsed.badges,bits:parsed.bits};
+          const message = {id:parsed.id,userId:parsed.userId,emotes:parsed.emotes,author:parsed.author,content:parsed.content,time:parsed.time,kind:parsed.kind,badges:parsed.badges,bits:parsed.bits};
           state.queue.push({channelId:channel.id,message});
-          addMessages([{provider_message_id:message.id,author_name:message.author,content:message.content,received_at:message.time,platform:"twitch",studio_channel_id:channel.id,badges:message.badges,bits:message.bits}]);
+          addMessages([{provider_message_id:message.id,author_platform_id:message.userId,emotes:message.emotes,author_name:message.author,content:message.content,received_at:message.time,platform:"twitch",studio_channel_id:channel.id,badges:message.badges,bits:message.bits}]);
         }
       };
       socket.onerror = () => { if (state.socket===socket) setChatStatus("Falha na conexão Twitch; o histórico continua disponível."); };
@@ -193,12 +423,13 @@ function packageLabel(group){
       state.persistTimer = setInterval(flushTwitchQueue,3000);
     }
     async function pollYouTube(channel) {
+      const revision=channelRevision;
       if (state.paused || !state.channels.some(item=>item.id===channel.id)) return;
       try {
         const query = new URLSearchParams({channelId:channel.id});
         const pageToken=state.pageTokens.get(channel.id);if(pageToken)query.set("pageToken",pageToken);
         const data = await api("/api/mod-center/chat/poll?"+query.toString());
-        if (!state.channels.some(item=>item.id===channel.id)) return;
+        if (revision!==channelRevision || state.paused || !state.channels.some(item=>item.id===channel.id)) return;
         if(data.nextPageToken)state.pageTokens.set(channel.id,data.nextPageToken);else state.pageTokens.delete(channel.id);
         if(data.live===false){setChatStatus("YouTube sem transmissão ao vivo ou sem chat ativo neste canal. O Studio continuará verificando automaticamente.");}
         if (data.messages && data.messages.length) {
@@ -208,12 +439,14 @@ function packageLabel(group){
         const delay=Math.max(3000,data.pollingIntervalMillis||5000);
         state.pollTimers.set(channel.id,setTimeout(()=>pollYouTube(channel),delay));
       } catch (error) {
-        if (state.paused || !state.channels.some(item=>item.id===channel.id)) return;
+        if (revision!==channelRevision || state.paused || !state.channels.some(item=>item.id===channel.id)) return;
         setChatStatus("Falha no chat YouTube: "+error.message);
         state.pollTimers.set(channel.id,setTimeout(()=>pollYouTube(channel),10000));
       }
     }
     function stopRealtime() {
+      channelRevision++;
+      previews.clear(); pendingLive.clear();
       state.stopped = true;
       if (state.socket) { try { state.socket.close(); } catch {} state.socket = null; }
       if (state.persistTimer) { clearInterval(state.persistTimer); state.persistTimer = 0; }
@@ -294,35 +527,25 @@ function packageLabel(group){
         else setChatStatus("Falha ao enviar: "+results.map(result=>result.status==="rejected"?result.reason.message:"").filter(Boolean).join(" • "));
       } finally { button.disabled=false; }
     }
-    async function selectPreviewChannel(packageKey) {
+    async function selectPreviewChannel(packageKey,preferred) {
       const group=channelPackages(state.channels).find(item=>item.key===packageKey)||channelPackages(state.channels).find(item=>item.channels.some(channel=>channel.id===packageKey));
       state.selectedPreviewIds=group?group.channels.map(channel=>channel.id):[];
-      state.selectedPreview=state.selectedPreviewIds[0]||"";
+      state.selectedPreview=preferred||group?.channels.find(c=>c.platform==="twitch")?.id||state.selectedPreviewIds[0]||"";
       channelSelect.value=group?.key||"";
       renderMessages();
       syncChatTargets();
       await refreshLive();
     }
-    async function renderDeckPreview(){
-      if(!state.deckPreviewHost)return;
-      const host=state.deckPreviewHost;host.replaceChildren();
-      const own=ownedChannels();
-      if(!own.length){host.textContent="Conecte sua própria conta Twitch ou YouTube para exibir a prévia do seu canal.";return;}
-      const heading=document.createElement("div");heading.className="small";heading.textContent="PRÉVIA DO SEU CANAL";host.appendChild(heading);
-      for(const channel of own){
-        const card=document.createElement("div");card.style.cssText="display:flex;flex-direction:column;gap:5px;margin-top:8px";
-        const title=document.createElement("strong");title.className="small";title.textContent=(channel.platform==="twitch"?"TWITCH • ":"YOUTUBE • ")+(channel.display_name||channel.login);card.appendChild(title);
-        const stage=document.createElement("div");stage.style.cssText="width:100%;aspect-ratio:16/9;background:#050b0d;border-radius:10px;overflow:hidden;display:grid;place-items:center;color:#91a2aa;font-size:12px";stage.textContent="Verificando seu canal…";card.appendChild(stage);host.appendChild(card);
-        try{const data=await api("/api/mod-center/live?"+new URLSearchParams({channelId:channel.id}));if(data.status==="live"){let src="";if(channel.platform==="youtube"&&data.videoId)src="https://www.youtube.com/embed/"+encodeURIComponent(data.videoId)+"?autoplay=0";if(channel.platform==="twitch"){const url=new URL("https://player.twitch.tv/");url.search=new URLSearchParams({channel:channel.login||channel.display_name,parent:location.hostname,autoplay:"false"}).toString();src=url.toString();}if(src){const frame=document.createElement("iframe");frame.src=src;frame.title="Sua transmissão "+channel.display_name;frame.allow="autoplay; fullscreen; picture-in-picture";frame.allowFullscreen=true;frame.style.cssText="width:100%;height:100%;border:0";stage.replaceChildren(frame);}else stage.textContent="Seu canal está ao vivo.";}else stage.textContent="Seu canal está offline.";}catch(error){stage.textContent="Prévia indisponível: "+error.message;}
-      }
-    }
     async function loadChannels() {
       stopRealtime();
+      const revision=channelRevision;
       try {
         const data=await api("/api/mod-center/channels");
+        if(revision!==channelRevision)return false;
         state.channels=Array.from(new Map((data.channels||[]).filter(channel=>channel.platform==="twitch"||channel.platform==="youtube").map(channel=>[channel.platform+":"+String(channel.provider_id||channel.id),channel])).values());
         let ownedData={channels:[]};
         try{ownedData=await api("/api/mod-center/channels/owned");}catch(error){console.warn("[DECK OWN CHANNELS]",error.message);}
+        if(revision!==channelRevision)return false;
         state.deckChannels=Array.from(new Map((ownedData.channels||[]).filter(channel=>channel.platform==="twitch"||channel.platform==="youtube").map(channel=>[channel.platform+":"+String(channel.provider_id||channel.id),channel])).values());
         channelSelect.replaceChildren();
         for(const group of channelPackages(state.channels)){const option=document.createElement("option");option.value=group.key;option.textContent=packageLabel(group);channelSelect.appendChild(option);}
@@ -332,23 +555,27 @@ function packageLabel(group){
           const channelFilter=mount.querySelector("[data-mod-chat-channel]");
           if(channelFilter){const previous=channelFilter.value;channelFilter.replaceChildren();const all=document.createElement("option");all.value="all";all.textContent="Todos os canais do pacote";channelFilter.appendChild(all);for(const group of channelPackages(state.channels)){const groupNode=document.createElement("optgroup");groupNode.label=group.name;for(const channel of group.channels){const option=document.createElement("option");option.value=channel.id;option.textContent=(channel.platform==="twitch"?"Twitch":"YouTube")+" · "+(channel.display_name||channel.login);groupNode.appendChild(option);}channelFilter.appendChild(groupNode);}channelFilter.value=state.channels.some(channel=>channel.id===previous)?previous:"all";}
         }
-        state.deckChannelIds=ownedChannels().map(channel=>channel.id);
-        if(!state.channels.length){state.messages=[];state.selectedPreviewIds=[];state.selectedPreview="";renderMessages();setStatus("Nenhum canal configurado no MOD CENTER.");player.textContent="Adicione seus canais no MOD CENTER.";await renderDeckPreview();return true;}
+        state.deckScope=ownedData.scope||"";
+        restoreDeck(ownedData.deck);
+        if(!state.channels.length){state.messages=[];state.selectedPreviewIds=[];state.selectedPreview="";renderMessages();setStatus("Nenhum canal configurado no MOD CENTER.");panel.querySelector("#modLiveSwitch").replaceChildren();player.textContent="Adicione seus canais no MOD CENTER.";await renderDeckPreview();return true;}
         state.messages=[];state.paused=false;renderMessages();
         const previous=state.selectedPreviewIds.slice();
         const groups=channelPackages(state.channels),priorGroup=groups.find(group=>group.channels.some(channel=>previous.includes(channel.id))),initial=priorGroup||groups[0];
-        state.selectedPreviewIds=initial.channels.map(channel=>channel.id);state.selectedPreview=state.selectedPreviewIds[0]||"";channelSelect.value=initial.key;syncChatTargets();
-        await loadHistory();await refreshLive();
+        state.selectedPreviewIds=initial.channels.map(channel=>channel.id);
+        if(!state.selectedPreviewIds.includes(state.selectedPreview))state.selectedPreview=initial.channels.find(c=>c.platform==="twitch")?.id||state.selectedPreviewIds[0]||"";channelSelect.value=initial.key;syncChatTargets();
+        await loadHistory();
+        if(revision!==channelRevision)return false;
+        await Promise.all([refreshLive(),renderDeckPreview()]);
+        if(revision!==channelRevision)return false;
         connectTwitch(state.channels.filter(channel=>channel.platform==="twitch"));
         for(const channel of state.channels.filter(channel=>channel.platform==="youtube"))void pollYouTube(channel);
         state.liveTimer=setInterval(()=>{if(selectedPreviewChannels().length)void refreshLive();if(state.deckPreviewHost)void renderDeckPreview();},30000);
-        await renderDeckPreview();
         setChatStatus("Chat unificado ativo • pacote "+packageLabel(initial)+".");
         return true;
-      }catch(error){state.channels=[];state.deckChannels=[];state.messages=[];state.queue=[];state.selectedPreview="";state.selectedPreviewIds=[];channelSelect.replaceChildren();renderMessages();setStatus("Conexão indisponível: "+error.message);player.textContent="Autorize Twitch ou YouTube na aba Conexões do Studio.";await renderDeckPreview();return false;}
+      }catch(error){if(revision!==channelRevision)return false;state.channels=[];state.deckChannels=[];state.messages=[];state.queue=[];state.selectedPreview="";state.selectedPreviewIds=[];channelSelect.replaceChildren();renderMessages();setStatus("Conexão indisponível: "+error.message);panel.querySelector("#modLiveSwitch").replaceChildren();player.textContent="Autorize Twitch ou YouTube na aba Conexões do Studio.";await renderDeckPreview();return false;}
     }
     function disconnect() {
-      state.channels=[];state.queue=[];stopRealtime();state.messages=[];state.selectedPreview="";state.selectedPreviewIds=[];channelSelect.replaceChildren();player.textContent="Autorize Twitch ou YouTube na aba Conexões do Studio.";renderMessages();setStatus("MOD CENTER desconectado.");
+      state.channels=[];state.deckChannels=[];state.queue=[];stopRealtime();void renderDeckPreview();state.messages=[];state.selectedPreview="";state.selectedPreviewIds=[];channelSelect.replaceChildren();panel.querySelector("#modLiveSwitch").replaceChildren();player.textContent="Autorize Twitch ou YouTube na aba Conexões do Studio.";renderMessages();setStatus("MOD CENTER desconectado.");
     }
     channelSelect.addEventListener("change",()=>selectPreviewChannel(channelSelect.value));
     refreshButton.addEventListener("click",()=>{void loadChannels();});
@@ -379,8 +606,8 @@ function packageLabel(group){
       return mount;
     }
     window.addEventListener("beforeunload",stopRealtime);
-    function mountPreview(host){if(!host)return null;host.replaceChildren();host.appendChild(panel);if(host===liveView)host.appendChild(chatHost);return panel;}
-    return { page, mountChat, mountPreview, mountDeckPreview(host){state.deckPreviewHost=host;void renderDeckPreview();return host;}, chatHost, load:loadChannels, stop:disconnect, setPaused, getChannels:()=>state.channels.slice(), getDeckChannels:()=>ownedChannels(), setDeckChannels(){state.deckChannelIds=ownedChannels().map(channel=>channel.id);renderMessages();} };
+    function mountPreview(host){if(!host)return null;if(panel.parentNode===host)return panel;host.replaceChildren();host.appendChild(panel);if(host===liveView)host.appendChild(chatHost);return panel;}
+    return { page, mountChat, mountPreview, mountDeckPreview(host){state.deckPreviewHost=host;void renderDeckPreview();return host;}, chatHost, load:loadChannels, stop:disconnect, setPaused, getChannels:()=>state.channels.slice(), getDeckChannels:()=>ownedChannels(), getDeckOptions:()=>deckOptions(state.deckOptions), deckKey, saveDeck, syncDeck, setLegacyDeckSelection };
   }
 
   global.BobLostStudioModCenter = { createWorkspace };

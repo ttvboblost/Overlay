@@ -1,0 +1,27 @@
+{
+  "appId": "com.boblost.studio",
+  "appName": "BOB LOST STUDIO",
+  "webDir": "public",
+  "server": {
+    "url": "https://bob-lost-studio.onrender.com/?bls_native=1",
+    "cleartext": false,
+    "allowNavigation": [
+      "bob-lost-studio.onrender.com"
+    ],
+    "errorPath": "android-offline.html"
+  },
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 1500,
+      "backgroundColor": "#090d16",
+      "showSpinner": false
+    },
+    "StatusBar": {
+      "style": "DARK",
+      "backgroundColor": "#090d16"
+    }
+  }
+}

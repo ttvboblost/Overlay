@@ -1,4 +1,4 @@
-const CACHE_NAME = "bob-lost-studio-pwa-v123";
+const CACHE_NAME = "bob-lost-studio-pwa-v125";
 const APP_SHELL = ["/manifest.webmanifest", "/icon.svg", "/scene-editor.html", "/startup.html", "/pwa-update.js"];
 const NEVER_CACHE = /^\/(?:api\/|auth\/|login(?:\/|$)|logout(?:\/|$)|ws\/)/;
 
@@ -71,11 +71,13 @@ self.addEventListener("fetch", event => {
   if (NEVER_CACHE.test(url.pathname)) return;
 
   if (request.mode === "navigate") {
+    // The startup page has already confirmed this destination responds.
+    if (url.searchParams.get("__bls_ready")==="1") return;
     // Keep the branded startup page visible while Render wakes or responds
     // with a gateway error. A successful login redirect or current page wins.
     if (url.pathname === "/" || /^\/studio\/[a-zA-Z0-9_-]{4,80}$/.test(url.pathname)) {
       event.respondWith(navigationWithStartupCover(request));
-    } else {
+    } else if (APP_SHELL.includes(url.pathname)) {
       event.respondWith(networkFirst(request, request));
     }
     return;

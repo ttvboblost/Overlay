@@ -69,11 +69,46 @@
 
   let cameraFrameUrl = "";
   let micStream=null,micAnalyser=null,micAudioContext=null,micSourceNode=null,micPcmProcessor=null,micSilentGain=null,micDevices=[],audioListenerCount=0,audioBytesSent=0,audioStatsTimer=null,micMeterRaf=null,micInputGain=3;
-  safeStorageSet("bobLostMicGain","3");
+  let micOpening=false, micNeedsSelection=false, micRevision=0, micRefreshId=0;
+  const micPref=name=>"studio.mic."+key+"."+name;
+  function readMicPref(name){
+    try{return localStorage.getItem(micPref(name));}catch{return null;}
+  }
+  const externalMic=()=>document.getElementById("micExternal")?.checked===true;
+  const gainPref=()=>externalMic()?"externalGain":"gain";
+  function restoreMicGain(){
+    const saved=Number(readMicPref(gainPref()));
+    micInputGain=saved>=0.5&&saved<=4?saved:(externalMic()?1:3);
+  }
   let audioRxContext=null,audioRxGain=null,audioRxNextTime=0,audioRxBytes=0,audioRxPackets=0;
   const AUDIO_PCM_RATE=24000;
   const isExternalAudioInput=device=>/bluetooth|\bbt\b|hands.?free|headset|v8|usb|external|wired|line.?in/i.test(device?.label||"");
+  // Gain reduction follows the 24 kHz output clock, including across PCM blocks.
+  const compressorAttack=Math.exp(-1/(AUDIO_PCM_RATE*0.005));
+  const compressorRelease=Math.exp(-1/(AUDIO_PCM_RATE*0.150));
+  const limiterRelease=Math.exp(-1/(AUDIO_PCM_RATE*0.080));
+  const voiceThreshold=10**(-18/20);
+  const peakCeiling=10**(-1/20);
+  let compressVoice=false,limitPeaks=true,voiceGain=1,peakGain=1;
+  function resetDynamics(){voiceGain=1;peakGain=1;}
+  function processMicSample(sample){
+    if(!Number.isFinite(sample))return 0;
+    if(compressVoice){
+      const level=Math.abs(sample);
+      const target=level>voiceThreshold?(voiceThreshold/level)**(2/3):1;
+      voiceGain=target+(voiceGain-target)*(target<voiceGain?compressorAttack:compressorRelease);
+      sample*=voiceGain;
+    }
+    if(limitPeaks){
+      // Immediate attenuation with gradual recovery. No lookahead or added queue.
+      peakGain=Math.min(1+(peakGain-1)*limiterRelease,peakCeiling/Math.max(Math.abs(sample),peakCeiling));
+      sample*=peakGain;
+    }
+    return Math.max(-1,Math.min(1,sample));
+  }
   function stopMicPcmTransport(){
+    resetDynamics();
+    const reduction=document.getElementById("micReduction");if(reduction)reduction.textContent="Redução de ganho 0,0 dB";
     if(micMeterRaf!==null){cancelAnimationFrame(micMeterRaf);micMeterRaf=null;}
     if(audioStatsTimer){clearInterval(audioStatsTimer);audioStatsTimer=null;}
     if(micPcmProcessor){micPcmProcessor.onaudioprocess=null;try{micPcmProcessor.disconnect();}catch{}micPcmProcessor=null;}
@@ -90,7 +125,7 @@
       const position=i*ratio,index=Math.floor(position),fraction=position-index;
       const a=input[Math.min(index,input.length-1)]||0;
       const b=input[Math.min(index+1,input.length-1)]||a;
-      const sample=Math.max(-1,Math.min(1,(a+(b-a)*fraction)*micInputGain));
+      const sample=processMicSample((a+(b-a)*fraction)*micInputGain);
       pcm[i]=sample<0?Math.round(sample*32768):Math.round(sample*32767);
     }
     return pcm;
@@ -102,8 +137,10 @@
     const name=actual?.label||track?.label||"entrada selecionada";
     const listenerText=audioListenerCount>0?audioListenerCount+" receptor(es) de áudio conectado(s)":"aguardando o receptor de áudio do Streamlabs";
     const socketText=ws?.readyState===WebSocket.OPEN?"servidor WSS conectado":"servidor reconectando";
+    const reduction=document.getElementById("micReduction");
+    if(reduction)reduction.textContent="Redução de ganho "+Math.max(0,-20*Math.log10(voiceGain*peakGain)).toFixed(1).replace(".",",")+" dB";
     const muteText=track?.enabled===false?" • MUTADO":"";
-    status.textContent= "MIC A01: "+name+" • GANHO "+Math.round(micInputGain*100)+"% • PCM 24 kHz enviado • "+(audioBytesSent/1024).toFixed(1)+" KB enviados • "+listenerText+" • "+socketText+muteText;
+    status.textContent= "MIC: "+name+" • GANHO "+Math.round(micInputGain*100)+"% • PCM 24 kHz enviado • "+(audioBytesSent/1024).toFixed(1)+" KB enviados • "+listenerText+" • "+socketText+muteText;
   }
   function startMicPcmTransport(){
     if(!micStream)throw new Error("A entrada de áudio não está ativa.");
@@ -119,7 +156,9 @@
     micSilentGain=micAudioContext.createGain();micSilentGain.gain.value=0;
     micSourceNode.connect(micPcmProcessor);
     micPcmProcessor.connect(micSilentGain);micSilentGain.connect(micAudioContext.destination);
+    const sourceStream=micStream;
     micPcmProcessor.onaudioprocess=event=>{
+      if(micStream!==sourceStream||!sourceStream.getAudioTracks()[0]?.enabled)return;
       if(!micStream||!ws||ws.readyState!==WebSocket.OPEN||ws.bufferedAmount>48*1024)return;
       const input=event.inputBuffer.getChannelData(0);
       const pcm=pcm16FromFloat(input,micAudioContext.sampleRate);
@@ -131,13 +170,18 @@
   async function refreshMicrophoneDevices(requestPermission=false){
     const select=document.getElementById("micDevice");if(!select||!navigator.mediaDevices?.enumerateDevices)return;
     const status=document.getElementById("micStatus");
+    const refreshId=++micRefreshId;
     try{
-      if(requestPermission){
+      if(requestPermission===true&&!micStream&&!micOpening){
+        micOpening=true;
+        try{
         status.textContent="Autorizando a identificação das entradas de áudio…";
         const permissionStream=await navigator.mediaDevices.getUserMedia({audio:true,video:false});
         permissionStream.getTracks().forEach(track=>track.stop());
+        }finally{micOpening=false;}
       }
       const devices=await navigator.mediaDevices.enumerateDevices();
+      if(refreshId!==micRefreshId)return;
       micDevices=devices.filter(d=>d.kind==="audioinput");
       const previous=select.value;
       select.replaceChildren();
@@ -148,7 +192,12 @@
         option.dataset.external=isExternalAudioInput(device)?"true":"false";select.appendChild(option);
       });
       if(previous&&micDevices.some(d=>d.deviceId===previous))select.value=previous;
-      else if(micDevices.length)select.value=micDevices[0].deviceId;
+      else if(previous){
+        micNeedsSelection=true;
+        stopStudioMicrophone("Entrada removida. Selecione outra entrada antes de ativar.");
+        return;
+      }else if(!micNeedsSelection&&!externalMic()&&micDevices.length)select.value=micDevices[0].deviceId;
+      if(micNeedsSelection||micStream)return;
       if(status)status.textContent=micDevices.length
         ? micDevices.length+" entrada(s) de áudio disponíveis. Selecione manualmente a que deseja usar."
         : "Nenhuma entrada de áudio disponível. Conecte um microfone e atualize as entradas.";
@@ -156,21 +205,42 @@
       if(status)status.textContent="Não foi possível atualizar as entradas: "+(error.name==="NotAllowedError"?"permissão de microfone negada. Autorize o microfone para este site nas permissões do Chrome.":error.message);
     }
   }
-  function stopStudioMicrophone(message="Microfone desconectado."){const status=document.getElementById("micStatus"),start=document.getElementById("micStart"),mute=document.getElementById("micMute"),stop=document.getElementById("micStop");if(micStream){micStream.getTracks().forEach(track=>track.stop());micStream=null;}stopMicPcmTransport();if(start){start.disabled=false;start.textContent="ATIVAR MIC";}if(mute){mute.disabled=true;mute.textContent="MUTAR";}if(stop)stop.disabled=true;["micMeter","deckMicMeter"].forEach(id=>{const bar=document.getElementById(id);if(bar)bar.style.width="0%";});["micLevelText","deckMicLevelText"].forEach(id=>{const el=document.getElementById(id);if(el)el.textContent="SEM SINAL • "+message;});if(status)status.textContent=message;}
+  function stopStudioMicrophone(message="Microfone desconectado."){micRevision++;const status=document.getElementById("micStatus"),start=document.getElementById("micStart"),mute=document.getElementById("micMute"),stop=document.getElementById("micStop");if(micStream){micStream.getTracks().forEach(track=>track.stop());micStream=null;}stopMicPcmTransport();if(start){start.disabled=false;start.textContent="ATIVAR MIC";}if(mute){mute.disabled=true;mute.textContent="MUTAR";}if(stop)stop.disabled=true;["micMeter","deckMicMeter"].forEach(id=>{const bar=document.getElementById(id);if(bar)bar.style.width="0%";});["micLevelText","deckMicLevelText"].forEach(id=>{const el=document.getElementById(id);if(el)el.textContent="SEM SINAL • "+message;});if(status)status.textContent=message;}
   async function startStudioMicrophone(){
     const status=document.getElementById("micStatus"),start=document.getElementById("micStart"),mute=document.getElementById("micMute"),stop=document.getElementById("micStop"),select=document.getElementById("micDevice");
+    if(micOpening)return;
     if(micStream?.active){stopStudioMicrophone("Microfone desativado pelo controle do mixer.");return;}
     if(!navigator.mediaDevices?.getUserMedia){status.textContent="Captura de áudio indisponível. Abra o Studio em HTTPS no Chrome.";return;}
+    const chosen=select?.value||"";
+    if((micNeedsSelection&&!chosen)||(externalMic()&&(!chosen||chosen==="default"))){
+      status.textContent="Em Entrada, atualize e escolha o microfone da mesa ou outra entrada específica.";
+      if(document.getElementById("micInputs")?.closest?.("#page-audio"))select.focus();
+      else document.getElementById("micSettings").showModal();
+      return;
+    }
+    const revision=++micRevision;
+    micOpening=true;
     try{
       start.disabled=true;status.textContent="Solicitando acesso ao microfone do Android…";
-      const chosen=select?.value||micDevices[0]?.deviceId||"";
       const echoControl=document.getElementById("micEchoCancellation");const antiEcho=echoControl?echoControl.checked:true;const noiseControl=document.getElementById("micNoiseSuppression");const noiseSuppression=noiseControl?noiseControl.checked:true;const audio={echoCancellation:antiEcho,noiseSuppression,autoGainControl:false,channelCount:1};
       if(chosen&&chosen!=="default")audio.deviceId={exact:chosen};
-      try{micStream=await navigator.mediaDevices.getUserMedia({audio,video:false});}
-      catch(deviceError){if(!audio.deviceId)throw deviceError;delete audio.deviceId;micStream=await navigator.mediaDevices.getUserMedia({audio,video:false});}
+      let stream;
+      try{stream=await navigator.mediaDevices.getUserMedia({audio,video:false});}
+      catch(deviceError){if(!audio.deviceId)throw deviceError;throw new Error("Não foi possível abrir a entrada selecionada. Reconecte a mesa ou selecione outra entrada manualmente. "+(deviceError.message||""));}
+      if(revision!==micRevision){stream.getTracks().forEach(track=>track.stop());return;}
+      micStream=stream;
+      const activeTrack=stream.getAudioTracks()[0];
+      const actualId=activeTrack?.getSettings?.().deviceId;
+      if(!activeTrack||activeTrack.readyState==="ended"||(audio.deviceId&&actualId&&actualId!==chosen)){
+        throw new Error("A entrada selecionada não está disponível.");
+      }
+      activeTrack.addEventListener("ended",()=>{
+        if(stream===micStream)stopStudioMicrophone("A entrada de áudio foi desconectada pelo Android.");
+      },{once:true});
       await refreshMicrophoneDevices();
+      if(revision!==micRevision)return;
       await startMicPcmTransport();
-      const activeTrack=micStream.getAudioTracks()[0];activeTrack?.addEventListener("ended",()=>stopStudioMicrophone("A entrada de áudio foi desconectada pelo Android."),{once:true});
+      if(revision!==micRevision)return;
       const data=new Uint8Array(micAnalyser.frequencyBinCount);
       const meter=()=>{
         if(!micAnalyser||!micStream?.active){micMeterRaf=null;return;}
@@ -180,22 +250,23 @@
         micMeterRaf=requestAnimationFrame(meter);
       };
       meter();
-      start.disabled=false;start.textContent="DESATIVAR MIC";mute.disabled=false;mute.textContent="MUTAR";if(stop)stop.disabled=true;
-      status.textContent="MICROFONE DO A01 ATIVO • aplicando boost e supressão de ruído…";
+      start.disabled=false;start.textContent="DESATIVAR MIC";mute.disabled=false;mute.textContent="MUTAR";if(stop)stop.disabled=false;
+      status.textContent="Microfone ativo.";
       audioBytesSent=0;
       if(audioStatsTimer)clearInterval(audioStatsTimer);
       audioStatsTimer=setInterval(updateMicAudioStatus,800);
       updateMicAudioStatus();
     }catch(error){
-      micStream?.getTracks().forEach(track=>track.stop());micStream=null;stopMicPcmTransport();
+      if(revision!==micRevision)return;
+      stopStudioMicrophone();
       start.disabled=false;start.textContent="ATIVAR MIC";if(stop)stop.disabled=true;
       status.textContent="Falha ao iniciar áudio ("+(error.name||"erro")+"): "+(error.message||"erro desconhecido");
-    }
+    }finally{micOpening=false;}
   }
   function toggleStudioMute(){
     if(!micStream)return;
     const track=micStream.getAudioTracks()[0];if(!track)return;
-    track.enabled=!track.enabled;
+    track.enabled=!track.enabled;resetDynamics();
     const button=document.getElementById("micMute");
     button.textContent=track.enabled?"MUTAR":"ATIVAR MIC";
     updateMicAudioStatus();
@@ -675,18 +746,18 @@
     button.id="activateStudioAudio";button.textContent="ATIVAR ÁUDIO";
     button.style.cssText="margin-top:18px;padding:14px 22px;border:0;border-radius:12px;background:#3388ff;color:white;font-weight:800";
     const status=document.createElement("p");
-    status.id="audioOutputStatus";status.textContent="Conectando ao servidor e aguardando o áudio do A01…";
+    status.id="audioOutputStatus";status.textContent="Conectando ao servidor e aguardando o áudio do Studio…";
     status.style.cssText="font-size:12px;color:#91a2bb;line-height:1.5;max-width:330px";
     button.onclick=async()=>{
       try{
         await ensureAudioReceiverRunning();
         button.textContent="ÁUDIO ATIVO";
-        status.textContent=audioRxPackets?"Reprodução ativa • "+(audioRxBytes/1024).toFixed(1)+" KB recebidos.":"Reprodução liberada. Aguardando o áudio do A01…";
+        status.textContent=audioRxPackets?"Reprodução ativa • "+(audioRxBytes/1024).toFixed(1)+" KB recebidos.":"Reprodução liberada. Aguardando o áudio do Studio…";
       }catch(error){status.textContent=error.message;}
     };
     content.append(heading,button,status);panel.appendChild(content);output.appendChild(panel);
     ensureAudioReceiverRunning().then(()=>{
-      if(!audioRxPackets)status.textContent="Reprodução automática liberada. Aguardando o áudio do A01…";
+      if(!audioRxPackets)status.textContent="Reprodução automática liberada. Aguardando o áudio do Studio…";
       button.textContent="ÁUDIO ATIVO";
     }).catch(()=>{status.textContent="Servidor conectado. Toque em ATIVAR ÁUDIO uma vez para liberar a reprodução nesta fonte.";});
   }
@@ -936,7 +1007,7 @@
     // Busca o estado HTTP em paralelo com o WebSocket: não espera o timeout de sincronização para liberar a interface.
     if(mode==="studio"&&(studioStateIsPlaceholder||studioStateFromCache))void recoverStudioStateViaHttp(true);
     if(mode==="studio"&&!state){initialStateTimer=setTimeout(()=>{initialStateTimer=null;if(!state){const status=document.getElementById("studioStartupStatus");if(status)status.textContent="Conectando ao Studio… a sincronização continua em segundo plano.";const retry=document.getElementById("studioStartupRetry");if(retry)retry.style.display="inline-flex"; }},15000);}
-    ws.addEventListener("open", () => { reconnectDelay = 1000; awaitingInitialState = true; if(initialStateTimer)clearTimeout(initialStateTimer); if(mode==="studio"&&!state){initialStateTimer=setTimeout(()=>{initialStateTimer=null;if(!state&&!studioHttpFallbackBusy){void recoverStudioStateViaHttp();const status=document.getElementById("studioStartupStatus");if(status)status.textContent="A conexão está demorando mais que o normal. Você pode tentar novamente sem sair desta tela.";const retry=document.getElementById("studioStartupRetry");if(retry)retry.style.display="inline-flex";}},12000);} if(mode==="output")ws.send(JSON.stringify({type:"rtc-ready"})); if(mode==="audio")resetAudioRxBuffer(true); if(mode==="studio"&&micAudioContext?.state==="suspended")micAudioContext.resume().catch(()=>{}); const c = document.getElementById("connection"); if (c) c.textContent = pendingSave ? "Reconectado • sincronizando…" : "Conectado"; const audioStatus=document.getElementById("audioOutputStatus"); if(mode==="audio"&&audioStatus)audioStatus.textContent="Conectado ao servidor seguro. Aguardando o áudio do A01…"; if(mode==="studio"){const startupStatus=document.getElementById("studioStartupStatus");if(startupStatus)startupStatus.textContent="Servidor ativo • recuperando suas cenas e configurações…";updateMicAudioStatus();} });
+    ws.addEventListener("open", () => { reconnectDelay = 1000; awaitingInitialState = true; if(initialStateTimer)clearTimeout(initialStateTimer); if(mode==="studio"&&!state){initialStateTimer=setTimeout(()=>{initialStateTimer=null;if(!state&&!studioHttpFallbackBusy){void recoverStudioStateViaHttp();const status=document.getElementById("studioStartupStatus");if(status)status.textContent="A conexão está demorando mais que o normal. Você pode tentar novamente sem sair desta tela.";const retry=document.getElementById("studioStartupRetry");if(retry)retry.style.display="inline-flex";}},12000);} if(mode==="output")ws.send(JSON.stringify({type:"rtc-ready"})); if(mode==="audio")resetAudioRxBuffer(true); if(mode==="studio"&&micAudioContext?.state==="suspended")micAudioContext.resume().catch(()=>{}); const c = document.getElementById("connection"); if (c) c.textContent = pendingSave ? "Reconectado • sincronizando…" : "Conectado"; const audioStatus=document.getElementById("audioOutputStatus"); if(mode==="audio"&&audioStatus)audioStatus.textContent="Conectado ao servidor seguro. Aguardando o áudio do Studio…"; if(mode==="studio"){const startupStatus=document.getElementById("studioStartupStatus");if(startupStatus)startupStatus.textContent="Servidor ativo • recuperando suas cenas e configurações…";updateMicAudioStatus();} });
     ws.addEventListener("close", () => { if(initialStateTimer){clearTimeout(initialStateTimer);initialStateTimer=null;} if(mode==="studio"&&studioStateIsPlaceholder){const status=document.getElementById("studioStartupStatus");if(status)status.textContent="Conexão interrompida. Tentando reconectar e recuperar sua sala…";setTimeout(()=>recoverStudioStateViaHttp(true),900);} const c = document.getElementById("connection"); if (c) c.textContent = "Conexão perdida • reconectando em segundo plano…"; clearTimeout(reconnectTimer); reconnectTimer = setTimeout(connect, reconnectDelay); reconnectDelay = Math.min(reconnectDelay * 2, 30000); });
     ws.addEventListener("error", () => { const c = document.getElementById("connection"); if (c) c.textContent = "Instabilidade na conexão…"; const status=document.getElementById("studioStartupStatus");if(mode==="studio"&&status&&studioStateIsPlaceholder)status.textContent="Aguardando o servidor responder. O painel será aberto assim que a sala for recuperada."; });
     ws.addEventListener("message", event => {
@@ -944,7 +1015,7 @@
       try { const message = JSON.parse(event.data);
         if(message.type==="rtc"||message.type==="rtc-ready"){handleCameraSignal(message);return;}
         if(message.type==="audio-listeners"&&mode==="studio"){audioListenerCount=Math.max(0,Number(message.count)||0);updateMicAudioStatus();return;}
-        if(message.type==="audio-transport"&&mode==="audio"){const status=document.getElementById("audioOutputStatus");if(status)status.textContent="Servidor seguro conectado • aguardando áudio do A01…";return;}
+        if(message.type==="audio-transport"&&mode==="audio"){const status=document.getElementById("audioOutputStatus");if(status)status.textContent="Servidor seguro conectado • aguardando áudio do Studio…";return;}
         if(message.type==="transition"&&mode==="audio"){const cfg=message.config||{};playTransitionOnAudioOutput(message.audioUrl,cfg.volume);return;}
         if(message.type==="transition"&&mode==="output"){const cfg=message.config||{type:"slide",duration:5000,cut:50};animateStingerOverlay(cfg,message.imageUrl||"");const overlay=document.getElementById("sceneTransitionOverlay");const duration=Math.max(250,Math.min(15000,Number(cfg.duration)||5000));if(overlay){clearTimeout(outputTransitionCleanup);outputTransitionCleanup=setTimeout(()=>{overlay.className="";overlay.style.removeProperty("--stinger-duration");},duration+80);overlay.addEventListener("animationend",()=>{overlay.className="";clearTimeout(outputTransitionCleanup);},{once:true});}return;}
         if (message.type === "state") { if(initialStateTimer){clearTimeout(initialStateTimer);initialStateTimer=null;} if (pendingSave && mode === "studio"&&!studioStateIsPlaceholder) { if (awaitingInitialState) { awaitingInitialState = false; send(); } return; } awaitingInitialState = false; state = message.state; studioStateFromCache=false; studioStateIsPlaceholder=false; if(mode==="output"||mode==="audio")preloadOutputAssets(state); if (mode === "output" || mode === "audio") renderOutput(); else renderStudio(); }
@@ -1062,6 +1133,7 @@
       modcenter:modCenterWorkspace.page,
       deck:makePage("deck","Deck e chat","Atalhos manuais e chat ao vivo."),
       settings:makePage("settings","Configurações","Estado da conexão e informações de funcionamento."),
+      tutorials:makePage("tutorials","Tutoriais","Abra um tópico para ver o passo a passo."),
       about:makePage("about","Sobre o Bob Lost Studio","Conheça a proposta, os módulos integrados e os cuidados de segurança da plataforma."),
 
     };
@@ -1105,8 +1177,15 @@
       const target=document.getElementById("studioAudioSummaryStatus"),source=document.getElementById("micStatus");
       if(target)target.textContent=source?.textContent||"Entrada de áudio ainda não conectada.";
     };
-    const navItems=[["overview","⌂ Início"],["scenes","🎬 Cenas"],["overlays","▧ Overlays"],["audio","🎙 Áudio"],["clips","✂ CLIPS"],["modcenter","◉ MOD CENTER"],["links","🔗 Conexões"],["deck","▦ Deck + Chat"],["settings","⚙ Ajustes"],["about","ⓘ Sobre"]];
-    navItems.forEach(([id,label])=>{const b=document.createElement("button");b.type="button";b.textContent=label;b.dataset.page=id;b.className=id==="overview"?"active":"";b.addEventListener("click",()=>navigateDashboard(id));dashboardNav.appendChild(b);});
+    const navItems=[["overview","⌂ Início"],["scenes","🎬 Cenas"],["overlays","▧ Overlays"],["audio","🎙 Áudio"],["clips","✂ CLIPS"],["modcenter","◉ MOD CENTER"],["links","🔗 Conexões"],["deck","▦ Deck + Chat"],["settings","⚙ Ajustes"],["tutorials","? Tutoriais"],["about","ⓘ Sobre"]];
+    navItems.forEach(([id,label])=>{const b=document.createElement("button");b.type="button";b.textContent=label;b.dataset.page=id;b.className=id==="overview"?"active":"";b.addEventListener("click",event=>{
+      if(id==="modcenter"&&modCenterNav&&document.body.classList.contains("studio-menu-open")){
+        event.stopPropagation();
+        setModMenuOpen(modCenterNav.hidden);
+        return;
+      }
+      navigateDashboard(id);
+    });dashboardNav.appendChild(b);});
     const aboutContent=document.createElement("div");
     aboutContent.className="studio-about-content";
     aboutContent.innerHTML=`
@@ -1140,6 +1219,36 @@
       <footer class="studio-about-footer">© 2026 Bob Lost Setup Pro — Todos os direitos reservados.</footer>
     `;
     pages.about.appendChild(aboutContent);
+    const guides=[
+      ["Primeira transmissão","Entre com a conta autorizada.","Prepare uma cena e abra Conexões.","Faça uma gravação curta antes de iniciar a live."],
+      ["Login e acesso","Escolha a conta Google que recebeu acesso.","Conclua a autorização e volte ao Studio. Se não entrar, confira a conta selecionada."],
+      ["Visão geral","Confira a cena no monitor e o nível no mixer.","Toque em BOB LOST STUDIO para voltar ao início."],
+      ["Cenas","Abra Cenas e escolha a cena que deseja editar.","Ajuste os elementos no editor e confira o resultado na prévia antes de trocar a cena ao vivo."],
+      ["Overlays","Adicione uma imagem, texto ou câmera à cena.","Ajuste a posição e a ordem das camadas. Se algo sumir, confira se outra camada está na frente."],
+      ["Áudio e mixer","No Deck + Chat, toque em Entrada e atualize a lista.","Escolha o microfone e toque em Ativar mic. Fale e reduza o ganho se o nível indicar pico.","Use Mutar para interromper o envio da voz."],
+      ["Mesa V8 e BM800","Conecte o BM800 à mesa e o celular do Studio à LIVE1 via P2. Use os fones na V8.","Em Entrada, marque Mesa externa, atualize a lista e selecione a entrada da mesa. Comece com ganho de 100%."],
+      ["Conexões e Streamlabs","Copie os links privados de imagem e áudio em Conexões.","No Streamlabs, adicione cada link como fonte web uma única vez. Mantenha os links em segredo."],
+      ["Teste de retorno","Grave sua voz e mute o mic do Studio por alguns segundos.","Se a voz continuar, verifique a captura USB da V8 e o microfone do celular da live. Desative a fonte duplicada e grave de novo."],
+      ["Deck + Chat","Use os botões do Deck para trocar de cena.","Acompanhe a prévia e leia as mensagens. Para moderar, abra MOD CENTER e escolha Prévia / Chat."],
+      ["Clips","Entre em CLIPS e confira a conta Twitch conectada.","Copie o link do comando para o bot e teste durante uma live. Confira o histórico e mantenha a chave privada."],
+      ["MOD CENTER","Abra o menu e toque em MOD CENTER para ver as opções.","Confira as autorizações em Conexões e selecione seus canais em Canais.","Use Prévia / Chat para acompanhar a live, Eventos para revisar a atividade e Moderação para ajustar o chat."],
+      ["Configurações e Stinger","Em Configurações, escolha a transição e ajuste o ponto de corte.","Se quiser, adicione uma imagem e áudio. Toque em Testar transição e ajuste o volume."],
+      ["Sobre e ajuda","Abra Sobre para conhecer os módulos do Studio.","No submenu do MOD CENTER, abra Configurações para revisar preferências ou Sobre para conhecer os recursos do módulo."],
+      ["Reportar bugs","Abra Reportar bugs e indique a aba, o aparelho e o que você fez antes do erro.","Descreva o resultado esperado e o que aconteceu. Oculte links privados, códigos e chaves nas capturas."]
+    ];
+    for(const [title,...steps] of guides){
+      const guide=document.createElement("details");
+      const summary=document.createElement("summary");
+      summary.textContent=title;
+      const list=document.createElement("ol");
+      for(const step of steps){
+        const item=document.createElement("li");
+        item.textContent=step;
+        list.appendChild(item);
+      }
+      guide.append(summary,list);
+      pages.tutorials.appendChild(guide);
+    }
     const reportBugTab=document.createElement("button");reportBugTab.type="button";reportBugTab.textContent="🐞 Reportar Bugs";reportBugTab.addEventListener("click",()=>location.href="/support");dashboardNav.appendChild(reportBugTab);
     // Navegação global em menu hambúrguer, acessível inclusive no Deck + Chat.
     const menuButton=document.createElement("button");menuButton.type="button";menuButton.id="studioHamburgerButton";menuButton.className="studio-hamburger-button";menuButton.setAttribute("aria-label","Abrir menu do Studio");menuButton.setAttribute("aria-controls","studioMenuDrawer");menuButton.setAttribute("aria-expanded","false");menuButton.title="Menu principal";menuButton.innerHTML='<span></span><span></span><span></span>';
@@ -1147,28 +1256,38 @@
     const menuDrawer=document.createElement("aside");menuDrawer.id="studioMenuDrawer";menuDrawer.className="studio-menu-drawer";menuDrawer.setAttribute("aria-label","Todas as áreas do Studio");
     const menuHeading=document.createElement("div");menuHeading.className="studio-menu-heading";menuHeading.innerHTML='<strong>BOB LOST STUDIO</strong><span>MENU PRINCIPAL</span>';
     const modCenterNav=modCenterWorkspace.page?.querySelector(".module-sidebar-nav");
-    const modCenterMenuHeading=document.createElement("div");modCenterMenuHeading.className="studio-menu-modcenter-heading";modCenterMenuHeading.textContent="MOD CENTER";
-    if(modCenterNav){modCenterNav.classList.add("studio-menu-modcenter-nav");modCenterNav.setAttribute("aria-label","Seções do MOD CENTER");}
-    menuDrawer.append(menuHeading,dashboardNav,modCenterMenuHeading);
-    if(modCenterNav)menuDrawer.appendChild(modCenterNav);
+    const modButton=dashboardNav.querySelector('[data-page="modcenter"]');
+    function setModMenuOpen(open){
+      if(!modCenterNav)return;
+      modCenterNav.hidden=!open;
+      modButton.setAttribute("aria-expanded",String(open));
+    }
+    menuDrawer.append(menuHeading,dashboardNav);
+    if(modCenterNav){
+      modCenterNav.id="studioModSections";
+      modCenterNav.classList.add("studio-menu-modcenter-nav");
+      modCenterNav.setAttribute("aria-label","Seções do MOD CENTER");
+      modButton.setAttribute("aria-controls",modCenterNav.id);
+      modButton.after(modCenterNav);
+      setModMenuOpen(false);
+    }
     studio.append(menuBackdrop,menuDrawer,menuButton);
     studioLayout.appendChild(pageRoot);
-    const closeStudioMenu=()=>{document.body.classList.remove("studio-menu-open");menuButton.setAttribute("aria-expanded","false");menuButton.setAttribute("aria-label","Abrir menu do Studio");};
-    menuButton.addEventListener("click",()=>{const open=!document.body.classList.contains("studio-menu-open");document.body.classList.toggle("studio-menu-open",open);menuButton.setAttribute("aria-expanded",String(open));menuButton.setAttribute("aria-label",open?"Fechar menu do Studio":"Abrir menu do Studio");});
+    const closeStudioMenu=()=>{setModMenuOpen(false);document.body.classList.remove("studio-menu-open");menuButton.setAttribute("aria-expanded","false");menuButton.setAttribute("aria-label","Abrir menu do Studio");};
+    menuButton.addEventListener("click",()=>{setModMenuOpen(false);const open=!document.body.classList.contains("studio-menu-open");document.body.classList.toggle("studio-menu-open",open);menuButton.setAttribute("aria-expanded",String(open));menuButton.setAttribute("aria-label",open?"Fechar menu do Studio":"Abrir menu do Studio");});
     menuBackdrop.addEventListener("click",closeStudioMenu);
     dashboardNav.addEventListener("click",event=>{const button=event.target.closest("button");if(button)closeStudioMenu();});
-    if(modCenterNav)modCenterNav.addEventListener("click",event=>{if(event.target.closest("[data-mod-view]"))closeStudioMenu();});
+    if(modCenterNav)modCenterNav.addEventListener("click",event=>{if(event.target.closest("[data-mod-view]"))closeStudioMenu();},true);
     document.addEventListener("keydown",event=>{if(event.key==="Escape")closeStudioMenu();});
     const linkFields=Array.from(scenePanel.querySelectorAll(".field")).filter(field=>/LINK GERAL|LINK EXCLUSIVO/.test(field.querySelector("label")?.textContent||""));
     linkFields.forEach(field=>pages.links.appendChild(field));
     
      const linkHelp=scenePanel.querySelector("p.small");if(linkHelp)pages.links.appendChild(linkHelp);
      const connectionPanel=document.createElement("section");connectionPanel.className="panel";
-     connectionPanel.innerHTML='<div class="row" style="justify-content:space-between;align-items:center"><h2>Conexões</h2><button type="button" class="secondary" id="refreshConnections">↻ Atualizar status</button></div><p class="small">Autorize Twitch e YouTube diretamente no Bob Lost Studio. O chat, canais, moderação e prévia ficam no próprio Studio.</p><div style="display:grid;gap:16px;margin-top:14px"><section class="panel" style="margin:0"><h3>TWITCH</h3><p class="small">Autorize seu canal Twitch para conectar chat, envio de mensagens e ferramentas de moderação.</p><div class="row"><button type="button" id="connectNativeTwitch">Autorizar Twitch</button><button type="button" class="secondary" id="disconnectNativeTwitch">Desconectar</button></div><p class="small" id="nativeTwitchStatus" aria-live="polite">Verificando autorização…</p></section><section class="panel" style="margin:0"><h3>YOUTUBE</h3><p class="small">Autorize seu canal YouTube para conectar chat ao vivo, envio de mensagens e ferramentas de moderação.</p><div class="row"><button type="button" id="connectNativeYouTube">Autorizar YouTube</button><button type="button" class="secondary" id="disconnectNativeYouTube">Desconectar</button></div><p class="small" id="nativeYouTubeStatus" aria-live="polite">Verificando autorização…</p></section><section class="panel" style="margin:0"><h3>BOB LOST CLIPS • integração com o Studio</h3><p class="small">A aba CLIPS mantém o gerenciamento completo. Aqui você configura a credencial que permite ao Studio acionar a API pelo Deck e consultar os registros.</p><form id="clipConnectionForm" style="display:grid;gap:9px"><label>URL da API (opcional)<input id="clipApiEndpoint" type="url" maxlength="2048" placeholder="Vazio = Bob Lost Clips padrão"></label><label>Chave pessoal da API (opcional)<input id="clipApiSecret" type="password" maxlength="4096" autocomplete="new-password" placeholder="Cole sua chave do Bob Lost Clips"></label><p class="small">A chave é criptografada no servidor. Se deixar o campo vazio, a chave já salva será mantida.</p><div class="row"><button type="submit" id="saveClipConnection">Salvar URL da API</button><button type="button" class="secondary" id="clearClipConnection">Usar padrão</button></div><p class="small" id="clipConnectionStatus" aria-live="polite"></p></form></section><section class="panel" style="margin:0"><h3>DECK + CHAT • ESCOLHER CANAIS DO CHAT</h3><p class="small">Marque os canais cujas mensagens devem aparecer no Deck + Chat.</p><div id="deckChatChannelOptions" style="display:grid;gap:8px;margin:10px 0"><p class="small">Carregando canais cadastrados…</p></div><button type="button" id="saveDeckChatChannels">Salvar canais do chat</button><p class="small" id="deckChatChannelStatus" aria-live="polite"></p></section><section class="panel" style="margin:0"><h3>LOGIN DO BOB LOST CLIPS</h3><p class="small">A conta Twitch do CLIPS mantém sua autorização própria e independente da autorização Twitch usada pelo Studio.</p><button type="button" class="secondary" id="connectClipsTwitch">Conectar Twitch ao CLIPS</button><p class="small" id="platformLoginStatus" aria-live="polite">Autorização do CLIPS em janela segura.</p></section></div>';
+     connectionPanel.innerHTML='<div class="row" style="justify-content:space-between;align-items:center"><h2>Conexões</h2><button type="button" class="secondary" id="refreshConnections">↻ Atualizar status</button></div><p class="small">Autorize Twitch e YouTube diretamente no Bob Lost Studio. O chat, canais, moderação e prévia ficam no próprio Studio.</p><div style="display:grid;gap:16px;margin-top:14px"><section class="panel" style="margin:0"><h3>TWITCH</h3><p class="small">Autorize seu canal Twitch para conectar chat, envio de mensagens e ferramentas de moderação.</p><div class="row"><button type="button" id="connectNativeTwitch">Autorizar Twitch</button><button type="button" class="secondary" id="disconnectNativeTwitch">Desconectar</button></div><p class="small" id="nativeTwitchStatus" aria-live="polite">Verificando autorização…</p></section><section class="panel" style="margin:0"><h3>YOUTUBE</h3><p class="small">Autorize seu canal YouTube para conectar chat ao vivo, envio de mensagens e ferramentas de moderação.</p><div class="row"><button type="button" id="connectNativeYouTube">Autorizar YouTube</button><button type="button" class="secondary" id="disconnectNativeYouTube">Desconectar</button></div><p class="small" id="nativeYouTubeStatus" aria-live="polite">Verificando autorização…</p></section><section class="panel" style="margin:0"><h3>BOB LOST CLIPS • integração com o Studio</h3><p class="small">A aba CLIPS mantém o gerenciamento completo. Aqui você configura a credencial que permite ao Studio acionar a API pelo Deck e consultar os registros.</p><form id="clipConnectionForm" style="display:grid;gap:9px"><label>URL da API (opcional)<input id="clipApiEndpoint" type="url" maxlength="2048" placeholder="Vazio = Bob Lost Clips padrão"></label><label>Chave pessoal da API (opcional)<input id="clipApiSecret" type="password" maxlength="4096" autocomplete="new-password" placeholder="Cole sua chave do Bob Lost Clips"></label><p class="small">A chave é criptografada no servidor. Se deixar o campo vazio, a chave já salva será mantida.</p><div class="row"><button type="submit" id="saveClipConnection">Salvar URL da API</button><button type="button" class="secondary" id="clearClipConnection">Usar padrão</button></div><p class="small" id="clipConnectionStatus" aria-live="polite"></p></form></section><section class="panel" style="margin:0"><h3>DECK + CHAT • CONTAS CONECTADAS</h3><p class="small">Escolha a prévia e o chat em MOD CENTER → Configurações.</p><div id="deckChatChannelOptions" style="display:grid;gap:8px;margin:10px 0"><p class="small">Carregando canais cadastrados…</p></div><button type="button" id="saveDeckChatChannels">Configurar Deck + Chat</button><p class="small" id="deckChatChannelStatus" aria-live="polite"></p></section><section class="panel" style="margin:0"><h3>LOGIN DO BOB LOST CLIPS</h3><p class="small">A conta Twitch do CLIPS mantém sua autorização própria e independente da autorização Twitch usada pelo Studio.</p><button type="button" class="secondary" id="connectClipsTwitch">Conectar Twitch ao CLIPS</button><p class="small" id="platformLoginStatus" aria-live="polite">Autorização do CLIPS em janela segura.</p></section></div>';
      pages.links.appendChild(connectionPanel);
      const connectionRequest=async(url,options={})=>{const response=await fetch(url,{credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json",...(options.headers||{})},...options});const data=await response.json().catch(()=>({}));if(!response.ok){const error=new Error(data.message||data.error||"Falha na conexão");error.status=response.status;throw error;}return data;};
-     let savedClipConnection=null,savedDeckChatConnection=null;
-     const deckChatConnectionLabel=location.hostname.includes("staging")?"Canais exibidos no Deck + Chat [STAGING]":"Canais exibidos no Deck + Chat";
+     let savedClipConnection=null;
       const clipStatus=connectionPanel.querySelector("#clipConnectionStatus"),platformLoginStatus=connectionPanel.querySelector("#platformLoginStatus");
       const twitchStatus=connectionPanel.querySelector("#nativeTwitchStatus"),youtubeStatus=connectionPanel.querySelector("#nativeYouTubeStatus");
       const deckChatChannelOptions=connectionPanel.querySelector("#deckChatChannelOptions"),deckChatChannelStatus=connectionPanel.querySelector("#deckChatChannelStatus");
@@ -1179,30 +1298,30 @@
         deckChatChannelOptions.replaceChildren();
         if(!channels.length){const empty=document.createElement("p");empty.className="small";empty.textContent="Conecte sua própria conta Twitch ou YouTube para exibir exclusivamente o chat do seu canal no Deck + Chat.";deckChatChannelOptions.appendChild(empty);}
         else{channels.forEach(channel=>{const label=document.createElement("div");label.className="small";label.style.cssText="padding:9px 10px;border:1px solid var(--border,#344);border-radius:9px;margin:5px 0";label.textContent=(channel.platform==="twitch"?"TWITCH • ":"YOUTUBE • ")+(channel.display_name||channel.login||"Seu canal");deckChatChannelOptions.appendChild(label);});}
-        modCenterWorkspace.setDeckChannels();
-        if(deckChatChannelStatus)deckChatChannelStatus.textContent="Deck + Chat bloqueado nos canais próprios da conta conectada. A seleção do MOD CENTER não altera esta área.";
-        const saveButton=connectionPanel.querySelector("#saveDeckChatChannels");if(saveButton)saveButton.hidden=true;
+        if(deckChatChannelStatus)deckChatChannelStatus.textContent="Somente canais das suas contas conectadas ficam disponíveis.";
       }
-      connectionPanel.querySelector("#saveDeckChatChannels").addEventListener("click",async()=>{
-        const button=connectionPanel.querySelector("#saveDeckChatChannels"),selected=Array.from(deckChatChannelOptions.querySelectorAll('input[type="checkbox"]:checked')).map(input=>input.value);
-        button.disabled=true;if(deckChatChannelStatus)deckChatChannelStatus.textContent="Salvando seleção nesta conta…";
-        try{await saveConnection({id:savedDeckChatConnection?.id||"",kind:"chat",label:deckChatConnectionLabel,endpoint:"",publicValue:JSON.stringify(selected),notes:"Seleção de canais do chat somente leitura do Deck + Chat."});await loadConnections();modCenterWorkspace.setDeckChannels(selected);if(deckChatChannelStatus)deckChatChannelStatus.textContent=selected.length?selected.length+" canal(is) salvos e exibidos no Deck + Chat.":"Nenhum canal selecionado; o chat ficará vazio.";}
-        catch(error){if(deckChatChannelStatus)deckChatChannelStatus.textContent="Falha ao salvar: "+error.message;}finally{button.disabled=false;}
+      connectionPanel.querySelector("#saveDeckChatChannels").addEventListener("click",()=>{
+        modCenterWorkspace.activateView("settings");
+        document.getElementById("deckPreferences")?.scrollIntoView({block:"nearest"});
       });
       async function refreshNativePlatformStatus(){
         const data=await connectionRequest("/api/platform-connections");
         for(const [platform,status] of [["twitch",twitchStatus],["youtube",youtubeStatus]]){const item=(data.connections||[]).find(row=>row.platform===platform);status.textContent=item?.connected?("Conectado • "+(item.accountName||item.accountId)):"Não conectado.";}
       }
       for(const [platform,connectId,disconnectId,status] of [["twitch","connectNativeTwitch","disconnectNativeTwitch",twitchStatus],["youtube","connectNativeYouTube","disconnectNativeYouTube",youtubeStatus]]){
-        connectionPanel.querySelector("#"+connectId).addEventListener("click",()=>{status.textContent="Abrindo autorização segura…";window.dispatchEvent(new Event("bls-platform-oauth-start"));const popup=window.open("/auth/platform/"+platform,"bobLostStudio"+platform+"OAuth","popup,width=520,height=720");if(!popup){window.dispatchEvent(new Event("bls-platform-oauth-cancel"));status.textContent="O navegador bloqueou a janela de autorização. Permita pop-ups para o Bob Lost Studio e tente novamente.";return;}try{popup.focus();}catch{}});
+        connectionPanel.querySelector("#"+connectId).addEventListener("click",()=>{status.textContent="Abrindo autorização segura…";if(window.startStudioNativeAuth)return window.startStudioNativeAuth(platform);window.dispatchEvent(new Event("bls-platform-oauth-start"));const popup=window.open("/auth/platform/"+platform,"bobLostStudio"+platform+"OAuth","popup,width=520,height=720");if(!popup){window.dispatchEvent(new Event("bls-platform-oauth-cancel"));status.textContent="O navegador bloqueou a janela de autorização. Permita pop-ups para o Bob Lost Studio e tente novamente.";return;}try{popup.focus();}catch{}});
         connectionPanel.querySelector("#"+disconnectId).addEventListener("click",async event=>{const button=event.currentTarget;button.disabled=true;status.textContent="Desconectando…";try{await connectionRequest("/api/platform-connections/"+platform,{method:"DELETE"});await refreshNativePlatformStatus();await modCenterWorkspace.load();renderDeckChatChannelOptions();status.textContent="Conta desconectada do Studio.";}catch(error){status.textContent="Falha ao desconectar: "+error.message;}finally{button.disabled=false;}});
       }
       const authParams=new URLSearchParams(location.search),authPlatform=authParams.get("platformAuth"),authResult=authParams.get("result");
       window.addEventListener("bls-platform-oauth-result",async event=>{const result=event.detail;if(!result||!["twitch","youtube"].includes(result.platform))return;try{await refreshNativePlatformStatus();await modCenterWorkspace.load();renderDeckChatChannelOptions();const target=result.platform==="twitch"?twitchStatus:youtubeStatus;if(target)target.textContent=result.result==="connected"?"Conta vinculada ao Studio.":result.reason||"Autorização não concluída.";}catch(error){console.warn("Falha ao atualizar Studio após OAuth:",error);}});if(authPlatform&&["twitch","youtube"].includes(authPlatform)){const status=authPlatform==="twitch"?twitchStatus:youtubeStatus;if(authResult==="connected")status.textContent="Autorização concluída. Conta vinculada ao Studio.";else if(authResult==="cancelled")status.textContent="Autorização cancelada.";else if(authResult==="error")status.textContent="Falha na autorização: "+(authParams.get("reason")||"verifique as credenciais OAuth do servidor.");const modCenterNav=document.querySelector('.dashboard-nav [data-page="modcenter"]');if(modCenterNav)modCenterNav.click();const modCenterConnections=document.querySelector('.modcenter-module [data-mod-view="connections"]');if(modCenterConnections)modCenterConnections.click();history.replaceState({},document.title,location.pathname+location.hash);}const clipsAuth=authParams.get("clipsAuth");if(clipsAuth){platformLoginStatus.textContent=clipsAuth==="connected"?"Bob Lost Clips conectado diretamente ao Studio.":clipsAuth==="cancelled"?"Autorização do CLIPS cancelada.":"Não foi possível concluir a autorização do CLIPS.";history.replaceState({},document.title,location.pathname+location.hash);}
-      window.BobLostStudioConnectClips=()=>{platformLoginStatus.textContent="Abrindo autorização segura do Bob Lost Clips…";location.href="/auth/clips";};
+      window.BobLostStudioConnectClips=()=>{platformLoginStatus.textContent="Abrindo autorização segura do Bob Lost Clips…";if(window.startStudioNativeAuth)return window.startStudioNativeAuth("clips");location.href="/auth/clips";};
       connectionPanel.querySelector("#connectClipsTwitch").addEventListener("click",()=>window.BobLostStudioConnectClips());
       const refreshClipConnectionStatus=async()=>{try{const response=await connectionRequest("/api/clip/status");if(response.configured){const extra=savedClipConnection?.secretConfigured?" • chave individual protegida":" • credencial padrão do servidor";clipStatus.textContent="Bob Lost Clips disponível para o Studio"+extra+".";}else{clipStatus.textContent="A aba CLIPS pode estar autenticada, mas o Studio ainda não tem uma chave de API vinculada. Gere uma chave em CLIPS > APIs e bots e cole-a aqui.";}}catch(error){clipStatus.textContent="Não foi possível verificar a API de clips: "+error.message;}};
-     const loadConnections=async()=>{try{const data=await connectionRequest("/api/connections");savedClipConnection=(data.connections||[]).find(item=>item.kind==="clips")||null;savedDeckChatConnection=(data.connections||[]).find(item=>item.kind==="chat"&&item.label===deckChatConnectionLabel)||null;await refreshNativePlatformStatus();const healthy=await modCenterWorkspace.load();renderDeckChatChannelOptions();if(!healthy)twitchStatus.textContent="Conecte Twitch ou YouTube para ativar o chat e a prévia nativos.";if(savedClipConnection)connectionPanel.querySelector("#clipApiEndpoint").value=savedClipConnection.endpoint||"";await refreshClipConnectionStatus();}catch(error){twitchStatus.textContent="Não foi possível carregar as conexões: "+error.message;youtubeStatus.textContent=error.message;clipStatus.textContent=error.message;}};
+     const loadConnections=async()=>{try{const data=await connectionRequest("/api/connections");savedClipConnection=(data.connections||[]).find(item=>item.kind==="clips")||null;
+       const label=location.hostname.includes("staging")?"Canais exibidos no Deck + Chat [STAGING]":"Canais exibidos no Deck + Chat";
+       const legacy=(data.connections||[]).find(item=>item.kind==="chat"&&item.label===label);
+       modCenterWorkspace.setLegacyDeckSelection(legacy?.public_value);
+       await refreshNativePlatformStatus();const healthy=await modCenterWorkspace.load();renderDeckChatChannelOptions();if(!healthy)twitchStatus.textContent="Conecte Twitch ou YouTube para ativar o chat e a prévia nativos.";if(savedClipConnection)connectionPanel.querySelector("#clipApiEndpoint").value=savedClipConnection.endpoint||"";await refreshClipConnectionStatus();}catch(error){twitchStatus.textContent="Não foi possível carregar as conexões: "+error.message;youtubeStatus.textContent=error.message;clipStatus.textContent=error.message;}};
       connectionPanel.querySelector("#clipConnectionForm").addEventListener("submit",async event=>{event.preventDefault();const button=connectionPanel.querySelector("#saveClipConnection");let endpoint=connectionPanel.querySelector("#clipApiEndpoint").value.trim();let secret=connectionPanel.querySelector("#clipApiSecret").value.trim();try{if(endpoint){const parsed=new URL(endpoint);const legacyKey=parsed.searchParams.get("key")||"";if(legacyKey){if(!secret)secret=legacyKey;parsed.searchParams.delete("key");endpoint=parsed.toString();}}}catch{}connectionPanel.querySelector("#clipApiEndpoint").value=endpoint;button.disabled=true;clipStatus.textContent="Salvando conexão segura…";try{if(endpoint&&!/^https:\/\//i.test(endpoint))throw new Error("Use uma URL HTTPS válida.");const payload={id:savedClipConnection?.id||"",kind:"clips",label:"API de clips",endpoint,publicValue:"",notes:"Endpoint personalizado de clips."};if(secret)payload.secret=secret;const result=await saveConnection(payload);savedClipConnection={...(savedClipConnection||{}),id:result.id||savedClipConnection?.id,kind:"clips",endpoint,secretConfigured:Boolean(secret)||Boolean(savedClipConnection?.secretConfigured),secretMasked:secret?"••••"+secret.slice(-4):savedClipConnection?.secretMasked||""};connectionPanel.querySelector("#clipApiSecret").value="";clipStatus.textContent=endpoint?"URL salva nesta conta. "+(savedClipConnection.secretConfigured?"Chave protegida no servidor.":"Sem chave individual; confirme se o endpoint não exige chave."):"Bob Lost Clips padrão ativado."; }catch(error){clipStatus.textContent="Falha ao salvar: "+error.message;}finally{button.disabled=false;}});
      connectionPanel.querySelector("#clearClipConnection").addEventListener("click",async()=>{const button=connectionPanel.querySelector("#clearClipConnection");button.disabled=true;try{if(savedClipConnection?.public_value==="studio-oauth"){try{await connectionRequest("/api/clip/management/revoke",{method:"POST",body:"{}"});}catch(error){if(error.status!==401&&error.status!==403)throw error;}}if(savedClipConnection?.id)await connectionRequest("/api/connections/"+encodeURIComponent(savedClipConnection.id),{method:"DELETE"});savedClipConnection=null;connectionPanel.querySelector("#clipApiEndpoint").value="";connectionPanel.querySelector("#clipApiSecret").value="";clipStatus.textContent="Conexão dedicada do Bob Lost Clips revogada e removida do Studio."; }catch(error){clipStatus.textContent=error.message;}finally{button.disabled=false;}});
      connectionPanel.querySelector("#refreshConnections").addEventListener("click",async()=>{const button=connectionPanel.querySelector("#refreshConnections");button.disabled=true;button.textContent="Atualizando…";try{await loadConnections();}finally{button.disabled=false;button.textContent="↻ Atualizar status";}});
@@ -1211,14 +1330,75 @@
     pages.scenes.appendChild(scenePanel);pages.scenes.appendChild(deckPanel);pages.scenes.appendChild(previewCardPanel);pages.scenes.appendChild(addLayerPanel);
     pages.overlays.append(nativeCameraPanel,libraryPanel,layersPanel);
     const audioControl=document.querySelector("#chatDeckView .audio-control");
-    if(audioControl){audioControl.removeAttribute("hidden");audioControl.style.setProperty("display","flex","important");audioControl.style.setProperty("visibility","visible","important");studioMixerPane.appendChild(audioControl);const startButton=audioControl.querySelector("#micStart"),refreshButton=audioControl.querySelector("#refreshMicDevices"),muteButton=audioControl.querySelector("#micMute"),stopButton=audioControl.querySelector("#micStop");[startButton,refreshButton,muteButton,stopButton].forEach(button=>{if(button)button.onclick=null;});if(startButton)startButton.addEventListener("click",async()=>{if(micStream?.active){stopStudioMicrophone("Microfone desativado pelo controle do mixer.");return;}startButton.disabled=true;try{await startStudioMicrophone();}finally{if(!micStream?.active)startButton.disabled=false;}});
+    if(audioControl){audioControl.removeAttribute("hidden");audioControl.style.setProperty("visibility","visible","important");studioMixerPane.appendChild(audioControl);const startButton=audioControl.querySelector("#micStart"),refreshButton=document.querySelector("#refreshMicDevices"),muteButton=audioControl.querySelector("#micMute"),stopButton=audioControl.querySelector("#micStop");[startButton,refreshButton,muteButton,stopButton].forEach(button=>{if(button)button.onclick=null;});if(startButton)startButton.addEventListener("click",async()=>{if(micStream?.active){stopStudioMicrophone("Microfone desativado pelo controle do mixer.");return;}startButton.disabled=true;try{await startStudioMicrophone();}finally{if(!micStream?.active)startButton.disabled=false;}});
     if(refreshButton)refreshButton.addEventListener("click",()=>refreshMicrophoneDevices(true));
     if(muteButton)muteButton.addEventListener("click",toggleStudioMute);
-    if(stopButton)stopButton.addEventListener("click",()=>stopStudioMicrophone("Microfone desconectado."));const gain=document.createElement("div");gain.className="audio-device";gain.innerHTML='<label for="micGain" style="font-size:10px;color:#91a2bb">GANHO DO MICROFONE <span id="micGainValue">400%</span></label><input id="micGain" type="range" min="50" max="400" step="5" value="100" style="padding:0;height:20px"><p class="small">BOOST DIGITAL DO MICROFONE. Até 400% de boost digital. Em 400%, a voz pode distorcer e o ruído fica mais alto; reduza até o áudio ficar limpo.</p>';audioControl.appendChild(gain);const slider=gain.querySelector("#micGain");slider.value=String(Math.round(micInputGain*100));slider.oninput=()=>{micInputGain=Number(slider.value)/100;safeStorageSet("bobLostMicGain",String(micInputGain));document.getElementById("micGainValue").textContent=slider.value+"%";const deck=document.getElementById("deckMicGain");if(deck)deck.value=slider.value;const deckValue=document.getElementById("deckMicGainValue");if(deckValue)deckValue.textContent=slider.value+"%";};}
+    if(stopButton)stopButton.addEventListener("click",()=>stopStudioMicrophone("Microfone desconectado."));
+    const settings=document.getElementById("micSettings");
+    const device=document.getElementById("micDevice");
+    const note=document.getElementById("micDeviceNote");
+    const micStatus=document.getElementById("micStatus");
+    const syncNote=()=>{note.textContent=micStatus.textContent;};
+    new MutationObserver(syncNote).observe(micStatus,{childList:true});
+    syncNote();
+    for(const id of ["micCompressor","micLimiter"]){
+      const control=document.getElementById(id);
+      const saved=readMicPref(id);
+      if(saved!==null)control.checked=saved==="true";
+      const apply=()=>{
+        if(id==="micCompressor"){compressVoice=control.checked;voiceGain=1;}
+        else{limitPeaks=control.checked;peakGain=1;}
+      };
+      apply();
+      control.addEventListener("change",()=>{
+        apply();
+        safeStorageSet(micPref(id),String(control.checked));
+      });
+    }
+    for(const id of ["micExternal","micNoiseSuppression","micEchoCancellation"]){
+      const control=document.getElementById(id);
+      const stored=readMicPref(id);
+      if(stored!==null)control.checked=stored==="true";
+      control.addEventListener("change",()=>{
+        safeStorageSet(micPref(id),String(control.checked));
+        if(micStream||micOpening)stopStudioMicrophone("Configuração alterada. Ative o microfone novamente.");
+        if(id==="micExternal"){
+          device.value="";
+          micNeedsSelection=true;
+          restoreMicGain();
+          slider.value=String(Math.round(micInputGain*100));
+          slider.oninput();
+          micStatus.textContent="Atualize e escolha a entrada antes de ativar.";
+        }
+      });
+    }
+    restoreMicGain();
+    const gain=document.createElement("div");gain.className="audio-device";gain.innerHTML='<label for="micGain" style="font-size:10px;color:#91a2bb">GANHO <span id="micGainValue"></span></label><input id="micGain" type="range" min="50" max="400" step="5" value="100" style="padding:0;height:20px"><p class="small">O medidor mostra o nível antes do compressor e do limitador. Se atingir o vermelho, reduza o ganho.</p>';audioControl.appendChild(gain);const slider=gain.querySelector("#micGain");slider.value=String(Math.round(micInputGain*100));gain.querySelector("#micGainValue").textContent=slider.value+"%";slider.oninput=()=>{micInputGain=Number(slider.value)/100;safeStorageSet(micPref(gainPref()),String(micInputGain));document.getElementById("micGainValue").textContent=slider.value+"%";const deck=document.getElementById("deckMicGain");if(deck)deck.value=slider.value;const deckValue=document.getElementById("deckMicGainValue");if(deckValue)deckValue.textContent=slider.value+"%";};
+    const settingsButton=document.createElement("button");
+    settingsButton.type="button";
+    settingsButton.textContent="ENTRADA";
+    settingsButton.id="micSettingsButton";
+    settingsButton.style.cssText="width:auto;min-height:24px;height:24px;font-size:10px;padding:0 5px";
+    settingsButton.onclick=()=>settings.showModal();
+    gain.appendChild(settingsButton);
+    }
     const deckPane=document.querySelector("#chatDeckView .chatdeck-pane");
     const transitionSettings=document.getElementById("transitionSettings");
     if(transitionSettings)pages.settings.appendChild(transitionSettings);
-    // O Mixer original permanece no painel dedicado do Deck/Chat; não criar um painel paralelo.
+    const audioWorkspace=document.createElement("section");
+    audioWorkspace.className="panel audio-workspace";
+    pages.audio.appendChild(audioWorkspace);
+    function placeMixer(id){
+      const inputs=document.getElementById("micInputs");
+      const dialog=document.getElementById("micSettings");
+      if(id==="audio"){
+        if(dialog.open)dialog.close();
+        audioWorkspace.append(inputs,audioControl);
+      }else if(inputs.parentNode===audioWorkspace){
+        dialog.prepend(inputs);
+        studioMixerPane.appendChild(audioControl);
+      }
+    }
     const audioStatusNode=document.getElementById("micStatus");if(audioStatusNode)new MutationObserver(updateAudioSummary).observe(audioStatusNode,{childList:true,subtree:true,characterData:true});updateAudioSummary();
     // A conexão do chat permanece no painel Deck + Chat, acima do iframe, para configurar e reconectar sem sair da tela.
     // chatDeckView permanece como filho direto de #studio para permitir isolamento total em tela cheia.
@@ -1228,7 +1408,7 @@
     fetch("/api/clip/status",{cache:"no-store",credentials:"same-origin"}).then(response=>response.json()).then(data=>{const target=document.getElementById("clipApiStatus");if(target)target.textContent=data.configured?(data.source==="custom"?"Configurada • URL personalizada":"Configurada • Bob Lost Clips padrão"):"Pendente • verifique a configuração do serviço padrão";}).catch(()=>{const target=document.getElementById("clipApiStatus");if(target)target.textContent="Não foi possível verificar a integração.";});
     document.getElementById("dashboardRoomKey").textContent=key;
     const connectionObserver=new MutationObserver(()=>{const value=document.getElementById("connection")?.textContent||"Aguardando conexão…";const target=document.getElementById("dashboardConnection");if(target)target.textContent=value;const workspace=document.getElementById("workspaceConnection");if(workspace)workspace.textContent=value;});connectionObserver.observe(document.getElementById("connection"),{childList:true,subtree:true,characterData:true});
-    function navigateDashboard(id){if(!pages[id])return;menuDrawer.classList.toggle("studio-menu-modcenter-active",id==="modcenter");if(id!=="modcenter"&&modCenterNav)modCenterNav.querySelectorAll("[data-mod-view]").forEach(button=>{button.classList.remove("active");button.setAttribute("aria-current","false");});else if(id==="modcenter"&&modCenterWorkspace.activateView)modCenterWorkspace.activateView(modCenterWorkspace.getActiveView?.()||"live",false);const wasDeck=chatDeckView.classList.contains("active");if(id==="deck"&&!wasDeck)history.pushState({bobLostDeckGuard:true},"",location.href);if(id!=="deck"&&wasDeck){deckBackPressedAt=0;history.replaceState({bobLostStudioGuard:true},"",location.href);}Object.entries(pages).forEach(([key,page])=>page.classList.toggle("hidden",key!==id));dashboardNav.querySelectorAll("button").forEach(button=>button.classList.toggle("active",button.dataset.page===id));chatDeckView.classList.toggle("active",id==="deck");document.body.classList.toggle("deck-chat-fullscreen",id==="deck");document.getElementById("openChatDeck").textContent=id==="deck"?"VOLTAR AO STUDIO":"CHAT / DECK";if(id==="deck"){modCenterWorkspace.mountPreview(studioModCenterPreviewHost);renderChatDeck();}else if(id==="modcenter"){modCenterWorkspace.mountPreview(modCenterPreviewHost);}if(id==="audio")refreshMicrophoneDevices();if(id==="clips")clipsWorkspace.loadHistory();}
+    function navigateDashboard(id){if(!pages[id])return;placeMixer(id);menuDrawer.classList.toggle("studio-menu-modcenter-active",id==="modcenter");if(id!=="modcenter"&&modCenterNav)modCenterNav.querySelectorAll("[data-mod-view]").forEach(button=>{button.classList.remove("active");button.setAttribute("aria-current","false");});else if(id==="modcenter"&&modCenterWorkspace.activateView)modCenterWorkspace.activateView(modCenterWorkspace.getActiveView?.()||"live",false);const wasDeck=chatDeckView.classList.contains("active");if(id==="deck"&&!wasDeck)history.pushState({bobLostDeckGuard:true},"",location.href);if(id!=="deck"&&wasDeck){deckBackPressedAt=0;history.replaceState({bobLostStudioGuard:true},"",location.href);}Object.entries(pages).forEach(([key,page])=>page.classList.toggle("hidden",key!==id));dashboardNav.querySelectorAll("button[data-page]").forEach(button=>button.classList.toggle("active",button.dataset.page===id));chatDeckView.classList.toggle("active",id==="deck");document.body.classList.toggle("deck-chat-fullscreen",id==="deck");document.getElementById("openChatDeck").textContent=id==="deck"?"VOLTAR AO STUDIO":"CHAT / DECK";if(id==="deck"){renderChatDeck();}else if(id==="modcenter"){modCenterWorkspace.mountPreview(modCenterPreviewHost);}if(id==="audio")refreshMicrophoneDevices();if(id==="clips")clipsWorkspace.loadHistory();}
     // Android/PWA: um único toque em Voltar sai do Deck + Chat e retorna ao Studio.
     let deckBackPressedAt=0;
     window.addEventListener("popstate",()=>{
@@ -1240,7 +1420,11 @@
       navigator.vibrate?.(25);
     });
     // Chat do Deck é fornecido exclusivamente pelo MOD CENTER; nenhuma URL ou camada externa é criada aqui.
-    document.getElementById("micDevice").onchange=()=>{if(micStream)stopStudioMicrophone("Entrada alterada. Inicie a ligação novamente para usar este microfone.");};document.getElementById("micEchoCancellation")?.addEventListener("change",()=>{if(micStream)stopStudioMicrophone("Anti-eco alterado. Inicie a ligação novamente para aplicar.");});navigator.mediaDevices?.addEventListener?.("devicechange",refreshMicrophoneDevices);
+    document.getElementById("micDevice").onchange=event=>{
+      micNeedsSelection=!event.target.value;
+      if(micStream||micOpening)stopStudioMicrophone("Entrada alterada. Ative o microfone novamente.");
+    };
+    navigator.mediaDevices?.addEventListener?.("devicechange",()=>refreshMicrophoneDevices(false));
     document.getElementById("openChatDeck").onclick=()=>navigateDashboard(chatDeckView.classList.contains("active")?"overview":"deck");
     document.getElementById("uploadAsset").onclick = uploadAsset;
     document.getElementById("refreshAssets").onclick = refreshAssets;
