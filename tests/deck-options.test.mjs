@@ -79,3 +79,17 @@ test("failed save leaves current chat and selection intact",async()=>{
   assert.equal(a.renderDeckPreview(),"t");
   assert.equal(a.state.deckChannelIds.length,2);
 });
+
+test("a draft keeps its original revision even after a workspace reload",async()=>{
+  const a=deck(async (_,options)=>{
+    assert.equal(JSON.parse(options.body).revision,"before");
+    throw Object.assign(new Error("conflict"),{status:409});
+  });
+  a.state.deckScope="owner";
+  a.restoreDeck({options:{preview:"y",chat:["y"]},revision:"before"});
+  const initial=a.state.deckRevision;
+  a.restoreDeck({options:{preview:"t",chat:["t"]},revision:"after"});
+  await assert.rejects(a.syncDeck({preview:"y",chat:[]},a.deckKey(),initial),{status:409});
+  assert.equal(a.state.deckRevision,"after");
+  assert.equal(a.renderDeckPreview(),"t");
+});

@@ -34,7 +34,7 @@
         ...(options || {})
       });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.message || data.error || "Falha ao acessar o MOD CENTER.");
+      if (!response.ok) throw Object.assign(new Error(data.message || data.error || "Falha ao acessar o MOD CENTER."),{status:response.status});
       return data;
     }
 function channelPackages(channels){
@@ -100,13 +100,14 @@ function packageLabel(group){
       renderMessages();
       void renderDeckPreview();
     }
-    async function syncDeck(input,scope){
+    async function syncDeck(input,scope,revision=state.deckRevision??null){
       if(scope!==deckKey()||!state.deckScope)throw new Error("Atualize os canais antes de salvar.");
       const account=state.deckScope;
-      const result=await api("/api/mod-center/deck",{method:"POST",body:JSON.stringify({scope:account,options:deckOptions(input)})});
+      const result=await api("/api/mod-center/deck",{method:"POST",body:JSON.stringify({scope:account,revision,options:deckOptions(input)})});
       if(scope!==deckKey()||!result?.saved||!result.deck?.revision)throw new Error("Atualize o MOD CENTER para conferir as escolhas.");
       state.deckRevision=result.deck.revision;
       saveDeck(result.deck.options,scope);
+      return result.deck.revision;
     }
     function ownedChannels(){return state.deckChannels.slice();}
     function setLiveStatus(message) { status.textContent = message; }
@@ -396,7 +397,8 @@ function packageLabel(group){
       }
     }
     function connectTwitch(channels) {
-      if (!channels.length) return;
+      if (!channels.length||state.stopped||state.paused||state.socket?.readyState<=1) return;
+      cancelTwitchRetry();
       const byLogin = new Map(channels.map(channel => [String(channel.login || "").toLowerCase(), channel]));
       const socket = new WebSocket("wss://irc-ws.chat.twitch.tv:443"); state.socket = socket;
       const current=()=>state.socket===socket&&socket.readyState===WebSocket.OPEN;
@@ -405,12 +407,14 @@ function packageLabel(group){
         socket.send("CAP REQ :twitch.tv/tags twitch.tv/commands");
         socket.send("NICK justinfan"+(100000+Math.floor(Math.random()*899999)));
         for (const channel of channels) if(channel.login) socket.send("JOIN #"+String(channel.login).toLowerCase());
-        setChatStatus("Chat unificado conectado • Twitch e YouTube.");
+        setChatStatus("Chat da Twitch conectado.");
       };
       socket.onmessage = event => {
         if(!current())return;
         for (const line of String(event.data).split("\r\n")) {
+          if (/^(?::[^ ]+ )?RECONNECT(?: |$)/.test(line)) {socket.close();return;}
           if (line.startsWith("PING")) { socket.send(line.replace("PING","PONG")); continue; }
+          state.retryAttempt=0;
           const parsed = parseTwitch(line); if (!parsed) continue;
           const channel = byLogin.get(parsed.channelLogin); if (!channel) continue;
           const message = {id:parsed.id,userId:parsed.userId,emotes:parsed.emotes,author:parsed.author,content:parsed.content,time:parsed.time,kind:parsed.kind,badges:parsed.badges,bits:parsed.bits};
@@ -419,12 +423,43 @@ function packageLabel(group){
         }
       };
       socket.onerror = () => { if (state.socket===socket) setChatStatus("Falha na conexão Twitch; o histórico continua disponível."); };
-      socket.onclose = () => { if (state.socket===socket) setChatStatus("Chat Twitch desconectado; o YouTube continua ativo."); };
-      state.persistTimer = setInterval(flushTwitchQueue,3000);
+      socket.onclose = () => {
+        if(state.socket!==socket)return;
+        state.socket=null;
+        if(state.paused||state.stopped)return;
+        const attempt=state.retryAttempt||0;
+        state.retryAttempt=Math.min(5,attempt+1);
+        const delay=Math.min(30000,1000*2**attempt);
+        setChatStatus("Twitch desconectada. Nova tentativa em "+delay/1000+" s.");
+        const timer=setTimeout(()=>{
+          if(state.retryTimer!==timer||state.stopped||state.paused)return;
+          state.retryTimer=null;
+          connectTwitch(state.channels.filter(channel=>channel.platform==="twitch"));
+        },delay);
+        state.retryTimer=timer;
+      };
+      if(!state.persistTimer)state.persistTimer=setInterval(flushTwitchQueue,3000);
+    }
+    function cancelTwitchRetry(){
+      if(state.retryTimer!=null)clearTimeout(state.retryTimer);
+      state.retryTimer=null;
+    }
+    function stopChatStreams(){
+      cancelTwitchRetry();
+      state.retryAttempt=0;
+      const socket=state.socket;
+      state.socket=null;
+      try{socket?.close();}catch{}
+      if(state.persistTimer){clearInterval(state.persistTimer);state.persistTimer=0;}
+      state.pollEpoch=(state.pollEpoch||0)+1;
+      for(const timer of state.pollTimers.values())clearTimeout(timer);
+      state.pollTimers.clear();
+      flushTwitchQueue();
     }
     async function pollYouTube(channel) {
-      const revision=channelRevision;
-      if (state.paused || !state.channels.some(item=>item.id===channel.id)) return;
+      const revision=channelRevision,epoch=state.pollEpoch;
+      const active=()=>revision===channelRevision&&epoch===state.pollEpoch&&!state.stopped&&!state.paused&&state.channels.some(item=>item.id===channel.id);
+      if(!active())return;
       try {
         const query = new URLSearchParams({channelId:channel.id});
         const cursor=state.pageTokens.get(channel.id);
@@ -433,7 +468,7 @@ function packageLabel(group){
           if(cursor.videoId)query.set("videoId",cursor.videoId);
         }
         const data = await api("/api/mod-center/chat/poll?"+query.toString());
-        if (revision!==channelRevision || state.paused || !state.channels.some(item=>item.id===channel.id)) return;
+        if(!active())return;
         if(data.nextPageToken)state.pageTokens.set(channel.id,{token:data.nextPageToken,videoId:data.videoId});else state.pageTokens.delete(channel.id);
         if(data.live===false){setChatStatus("YouTube sem transmissão ao vivo ou sem chat ativo neste canal. O Studio continuará verificando automaticamente.");}
         if (data.messages && data.messages.length) {
@@ -441,33 +476,28 @@ function packageLabel(group){
         }
         if(state.paused)return;
         const delay=Math.max(3000,data.pollingIntervalMillis||5000);
-        state.pollTimers.set(channel.id,setTimeout(()=>pollYouTube(channel),delay));
+        state.pollTimers.set(channel.id,setTimeout(()=>{if(active())void pollYouTube(channel);},delay));
       } catch (error) {
-        if (revision!==channelRevision || state.paused || !state.channels.some(item=>item.id===channel.id)) return;
+        if(!active())return;
         setChatStatus("Falha no chat YouTube: "+error.message);
-        state.pollTimers.set(channel.id,setTimeout(()=>pollYouTube(channel),10000));
+        state.pollTimers.set(channel.id,setTimeout(()=>{if(active())void pollYouTube(channel);},10000));
       }
     }
     function stopRealtime() {
       channelRevision++;
       previews.clear(); pendingLive.clear();
       state.stopped = true;
-      if (state.socket) { try { state.socket.close(); } catch {} state.socket = null; }
-      if (state.persistTimer) { clearInterval(state.persistTimer); state.persistTimer = 0; }
-      for (const timer of state.pollTimers.values()) clearTimeout(timer);
-      state.pollTimers.clear(); state.pageTokens.clear();
+      stopChatStreams();
+      state.pageTokens.clear();
       if(state.liveTimer){clearInterval(state.liveTimer);state.liveTimer=0;}
-      flushTwitchQueue();
     }
     function setPaused(paused) {
+      if(state.paused===Boolean(paused))return;
       state.paused=Boolean(paused);
       if(state.paused){
-        if(state.socket){try{state.socket.close();}catch{}state.socket=null;}
-        if(state.persistTimer){clearInterval(state.persistTimer);state.persistTimer=0;}
-        for(const timer of state.pollTimers.values())clearTimeout(timer);
-        state.pollTimers.clear();flushTwitchQueue();
+        stopChatStreams();
         setChatStatus("Recebimento pausado • histórico preservado.");
-      }else{
+      }else if(!state.stopped){
         connectTwitch(state.channels.filter(channel=>channel.platform==="twitch"));
         for(const channel of state.channels.filter(channel=>channel.platform==="youtube"))void pollYouTube(channel);
         setChatStatus("Recebimento retomado • chat unificado ativo.");
@@ -563,7 +593,7 @@ function packageLabel(group){
         state.deckScope=ownedData.scope||"";
         restoreDeck(ownedData.deck);
         if(!state.channels.length){state.messages=[];state.selectedPreviewIds=[];state.selectedPreview="";renderMessages();setStatus("Nenhum canal configurado no MOD CENTER.");panel.querySelector("#modLiveSwitch").replaceChildren();player.textContent="Adicione seus canais no MOD CENTER.";await renderDeckPreview();return true;}
-        state.messages=[];state.paused=false;renderMessages();
+        state.messages=[];renderMessages();
         const previous=state.selectedPreviewIds.slice();
         const groups=channelPackages(state.channels),priorGroup=groups.find(group=>group.channels.some(channel=>previous.includes(channel.id))),initial=priorGroup||groups[0];
         state.selectedPreviewIds=initial.channels.map(channel=>channel.id);
@@ -572,10 +602,13 @@ function packageLabel(group){
         if(revision!==channelRevision)return false;
         await Promise.all([refreshLive(),renderDeckPreview()]);
         if(revision!==channelRevision)return false;
-        connectTwitch(state.channels.filter(channel=>channel.platform==="twitch"));
-        for(const channel of state.channels.filter(channel=>channel.platform==="youtube"))void pollYouTube(channel);
+        state.stopped=false;
+        if(!state.paused){
+          connectTwitch(state.channels.filter(channel=>channel.platform==="twitch"));
+          for(const channel of state.channels.filter(channel=>channel.platform==="youtube"))void pollYouTube(channel);
+        }
         state.liveTimer=setInterval(()=>{if(selectedPreviewChannels().length)void refreshLive();if(state.deckPreviewHost)void renderDeckPreview();},30000);
-        setChatStatus("Chat unificado ativo • pacote "+packageLabel(initial)+".");
+        setChatStatus(state.paused?"Recebimento pausado.":"Chat unificado ativo • pacote "+packageLabel(initial)+".");
         return true;
       }catch(error){if(revision!==channelRevision)return false;state.channels=[];state.deckChannels=[];state.messages=[];state.queue=[];state.selectedPreview="";state.selectedPreviewIds=[];channelSelect.replaceChildren();renderMessages();setStatus("Conexão indisponível: "+error.message);panel.querySelector("#modLiveSwitch").replaceChildren();player.textContent="Autorize Twitch ou YouTube na aba Conexões do Studio.";await renderDeckPreview();return false;}
     }
@@ -612,7 +645,7 @@ function packageLabel(group){
     }
     window.addEventListener("beforeunload",stopRealtime);
     function mountPreview(host){if(!host)return null;if(panel.parentNode===host)return panel;host.replaceChildren();host.appendChild(panel);if(host===liveView)host.appendChild(chatHost);return panel;}
-    return { page, mountChat, mountPreview, mountDeckPreview(host){state.deckPreviewHost=host;void renderDeckPreview();return host;}, chatHost, load:loadChannels, stop:disconnect, setPaused, getChannels:()=>state.channels.slice(), getDeckChannels:()=>ownedChannels(), getDeckOptions:()=>deckOptions(state.deckOptions), deckKey, saveDeck, syncDeck, setLegacyDeckSelection };
+    return { page, mountChat, mountPreview, mountDeckPreview(host){state.deckPreviewHost=host;void renderDeckPreview();return host;}, chatHost, load:loadChannels, stop:disconnect, setPaused, getChannels:()=>state.channels.slice(), getDeckChannels:()=>ownedChannels(), getDeckRevision:()=>state.deckRevision??null, getDeckOptions:()=>deckOptions(state.deckOptions), deckKey, saveDeck, syncDeck, setLegacyDeckSelection };
   }
 
   global.BobLostStudioModCenter = { createWorkspace };

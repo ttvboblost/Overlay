@@ -35,3 +35,14 @@ test("account isolation for Deck preferences, including two sessions with the sa
 test("no reads or writes without a session",async()=>{
  for(const method of ["get","post"])assert.equal((await run(method,null)).code,401);
 });
+
+test("Concurrent sessions cannot overwrite a newer Deck revision in one Studio process",async()=>{
+ const email="same", {scope}=(await run("get",email)).value;
+ const save=(time,revision)=>run("post",email,{scope,revision,options:{chat:["own"],preview:"own",time}});
+ const both=await Promise.all([save(true,null),save(false,null)]);
+ assert.deepEqual(both.map(r=>r.code).sort(),[200,409]);
+ const first=(await run("get",email)).value.deck;
+ assert.equal((await save(!first.options.time,first.revision)).code,200);
+ assert.equal((await save(first.options.time,first.revision)).code,409);
+ assert.equal((await run("get",email)).value.deck.options.time,!first.options.time);
+});
