@@ -142,3 +142,36 @@ test("dynamics preserve duration and bypass, no invalid or overflowing PCM",()=>
   assert.ok(output.every(n=>Math.abs(n)<=29205));
   assert.ok(output.some(n=>Math.abs(n)>1000));
 });
+
+test("reconnecting a muted desk keeps the new track silent until explicit unmute",async()=>{
+  const m=mixer();
+  await m.start();
+  m.mute();
+  m.devices.ids=["phone"];
+  await m.refresh();
+  m.devices.ids=["phone","v8"];
+  await m.refresh();
+  assert.equal(m.el("micDevice").value,"");
+  m.el("micDevice").value="v8";
+  const next={...m.track,enabled:true,stopped:false};
+  m.devices.getUserMedia=async()=>({active:true,getTracks:()=>[next],getAudioTracks:()=>[next]});
+  await m.start();
+  assert.equal(next.enabled,false);
+  assert.equal(m.el("micMute").textContent,"ATIVAR MIC");
+  m.frame();
+  assert.equal(m.packets.length,0);
+  m.mute();m.frame();
+  assert.equal(m.packets.length,1);
+});
+test("capture reports pending audio and respects independent echo and noise options",async()=>{
+  const m=mixer();
+  m.el("micEchoCancellation").checked=false;
+  m.el("micNoiseSuppression").checked=true;
+  await m.start();
+  assert.equal(m.calls[0].audio.echoCancellation,false);
+  assert.equal(m.calls[0].audio.noiseSuppression,true);
+  assert.match(m.el("micStatus").textContent,/aguardando o primeiro pacote/);
+  m.frame();m.mute();
+  assert.match(m.el("micStatus").textContent,/MUTADO/);
+  assert.equal(m.packets.length,1);
+});

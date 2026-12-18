@@ -154,6 +154,12 @@ const server=app.listen(0,"127.0.0.1",async()=>{
     }
     await other.evaluate(()=>window.dispatchEvent(new Event("pageshow")));
     await other.waitForFunction(()=>document.querySelector("#studioModCenterPreviewHost iframe")?.src.includes("youtube.com/embed/test_video"));
+    await other.locator('#studioMenuDrawer [data-page="scenes"]').evaluate(el=>el.click());
+    for(const id of ["layerValue","layerX","layerY","layerW","layerH"]){
+      const field=other.locator("#"+id);
+      await other.locator('label[for="'+id+'"]').tap();
+      assert.ok(await field.evaluate(el=>document.activeElement===el),id);
+    }
     await other.close();
     await hamburger.click();
     await mod.click();
@@ -188,6 +194,11 @@ const server=app.listen(0,"127.0.0.1",async()=>{
     assert.ok(await page.locator("#micMute").isEnabled());
     assert.equal(await page.locator("#micStart").innerText(),"DESATIVAR MIC");
     await page.locator("#micMute").click();
+    await page.locator("#micStart").click();
+    await page.locator("#micStart").click();
+    await page.waitForFunction(()=>!document.getElementById("micMute").disabled);
+    assert.equal(await page.locator("#micMute").innerText(),"ATIVAR MIC");
+    assert.match(await page.locator("#micStatus").textContent(),/MUTADO/);
     await hamburger.click();
     await page.locator('#studioMenuDrawer [data-page="overview"]').click();
     await page.locator("#productionOpenDeck").click();

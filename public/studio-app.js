@@ -69,7 +69,7 @@
 
   let cameraFrameUrl = "";
   let micStream=null,micAnalyser=null,micAudioContext=null,micSourceNode=null,micPcmProcessor=null,micSilentGain=null,micDevices=[],audioListenerCount=0,audioBytesSent=0,audioStatsTimer=null,micMeterRaf=null,micInputGain=3;
-  let micOpening=false, micNeedsSelection=false, micRevision=0, micRefreshId=0;
+  let micMutedByUser=false, micOpening=false, micNeedsSelection=false, micRevision=0, micRefreshId=0;
   const micPref=name=>"studio.mic."+key+"."+name;
   function readMicPref(name){
     try{return localStorage.getItem(micPref(name));}catch{return null;}
@@ -139,8 +139,15 @@
     const socketText=ws?.readyState===WebSocket.OPEN?"servidor WSS conectado":"servidor reconectando";
     const reduction=document.getElementById("micReduction");
     if(reduction)reduction.textContent="Redução de ganho "+Math.max(0,-20*Math.log10(voiceGain*peakGain)).toFixed(1).replace(".",",")+" dB";
-    const muteText=track?.enabled===false?" • MUTADO":"";
-    status.textContent= "MIC: "+name+" • GANHO "+Math.round(micInputGain*100)+"% • PCM 24 kHz enviado • "+(audioBytesSent/1024).toFixed(1)+" KB enviados • "+listenerText+" • "+socketText+muteText;
+    const transport=track?.enabled===false?"MUTADO":
+      !ws||ws.readyState!==WebSocket.OPEN?"envio pausado":
+      ws.bufferedAmount>48*1024?"envio pausado por congestionamento":
+      audioBytesSent===0?"aguardando o primeiro pacote":"PCM 24 kHz";
+    const settings=track?.getSettings?.()||{};
+    const filters=[["Eco",settings.echoCancellation],["Ruído",settings.noiseSuppression]]
+      .filter(([,value])=>typeof value==="boolean")
+      .map(([name,value])=>name+": "+(value?"filtro ligado":"filtro desligado"));
+    status.textContent= "MIC: "+name+" • GANHO "+Math.round(micInputGain*100)+"% • "+transport+" • "+(audioBytesSent/1024).toFixed(1)+" KB enviados • "+listenerText+" • "+socketText+(filters.length?" • "+filters.join(" • "):"");
   }
   function startMicPcmTransport(){
     if(!micStream)throw new Error("A entrada de áudio não está ativa.");
@@ -234,11 +241,14 @@
       if(!activeTrack||activeTrack.readyState==="ended"||(audio.deviceId&&actualId&&actualId!==chosen)){
         throw new Error("A entrada selecionada não está disponível.");
       }
+      // Apply the user's mute before attaching the replacement input to Web Audio.
+      if(micMutedByUser)activeTrack.enabled=false;
       activeTrack.addEventListener("ended",()=>{
         if(stream===micStream)stopStudioMicrophone("A entrada de áudio foi desconectada pelo Android.");
       },{once:true});
       await refreshMicrophoneDevices();
       if(revision!==micRevision)return;
+      audioBytesSent=0;
       await startMicPcmTransport();
       if(revision!==micRevision)return;
       const data=new Uint8Array(micAnalyser.frequencyBinCount);
@@ -250,9 +260,8 @@
         micMeterRaf=requestAnimationFrame(meter);
       };
       meter();
-      start.disabled=false;start.textContent="DESATIVAR MIC";mute.disabled=false;mute.textContent="MUTAR";if(stop)stop.disabled=false;
+      start.disabled=false;start.textContent="DESATIVAR MIC";mute.disabled=false;mute.textContent=activeTrack.enabled?"MUTAR":"ATIVAR MIC";if(stop)stop.disabled=false;
       status.textContent="Microfone ativo.";
-      audioBytesSent=0;
       if(audioStatsTimer)clearInterval(audioStatsTimer);
       audioStatsTimer=setInterval(updateMicAudioStatus,800);
       updateMicAudioStatus();
@@ -266,7 +275,7 @@
   function toggleStudioMute(){
     if(!micStream)return;
     const track=micStream.getAudioTracks()[0];if(!track)return;
-    track.enabled=!track.enabled;resetDynamics();
+    track.enabled=!track.enabled;micMutedByUser=!track.enabled;resetDynamics();
     const button=document.getElementById("micMute");
     button.textContent=track.enabled?"MUTAR":"ATIVAR MIC";
     updateMicAudioStatus();
