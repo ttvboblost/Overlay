@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Disposable CI runner only. No credentials, release keys or production sessions.
+set -euo pipefail
+[[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]
+export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+export ANDROID_SERIAL=emulator-5554
+image='system-images;android-33;google_apis;x86_64'
+sudo chown "$(id -u)" /dev/kvm
+sdkmanager "platforms;android-36" "build-tools;36.0.0" "emulator" "$image" > "$RUNNER_TEMP/install.log"
+echo no | avdmanager create avd -f -n studio33 -k "$image" -d pixel_5
+emulator -avd studio33 -port 5554 -no-window -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back emulated -camera-front emulated -noaudio > "$RUNNER_TEMP/avd.log" 2>&1 &
+pid=$!
+trap 'kill "$pid" 2>/dev/null || true' EXIT
+npm ci --ignore-scripts
+node scripts/android/prepare-android.mjs
+npx cap sync android
+# Only this job replaces the web entry point. Its APK is never uploaded.
+assets=android/app/src/main/assets
+cp scripts/qa/capture.html "$assets/public/index.html"
+node -e 'const fs=require("node:fs"),p="android/app/src/main/assets/capacitor.config.json",c=JSON.parse(fs.readFileSync(p));delete c.server;fs.writeFileSync(p,JSON.stringify(c))'
+apk=android/app/build/outputs/apk/debug/app-debug.apk
+(cd android && ./gradlew assembleDebug --console=plain)
+kill -0 "$pid" || { tail -25 "$RUNNER_TEMP/avd.log"; exit 1; }
+timeout 180 adb wait-for-device
+timeout 180 bash -c 'until [[ $(adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 2; done'
+adb shell input keyevent 82
+adb shell getprop ro.build.version.sdk | grep -w 33
+app=com.boblost.studio
+adb install "$apk"
+adb shell run-as "$app" touch bls-marker
+adb shell pm grant "$app" android.permission.CAMERA
+adb shell pm grant "$app" android.permission.RECORD_AUDIO
+start(){
+  adb logcat -c
+  adb shell am start -W -n "$app/.MainActivity"
+  for attempt in {1..40}; do
+    log=$(adb logcat -d | grep -E 'BLS_(TRACK|CAPTURE)_' || true)
+    if grep -q 'BLS_CAPTURE_OK' <<<"$log"; then echo "$log"; return 0; fi
+    if grep -q 'BLS_CAPTURE_FAILED' <<<"$log"; then break; fi
+    sleep 2
+  done
+  adb logcat -d | grep -E 'BLS_|FATAL EXCEPTION|AndroidRuntime|Permission denied' | tail -25 || true
+  return 1
+}
+start
+adb shell input keyevent KEYCODE_HOME
+adb shell am start -W -n "$app/.MainActivity"
+adb shell pm revoke "$app" android.permission.RECORD_AUDIO
+adb shell pm revoke "$app" android.permission.CAMERA
+adb shell am get-current-user
+adb shell dumpsys package "$app" | grep -E 'User [0-9]+:|android.permission.(CAMERA|RECORD_AUDIO): granted=' || true
+python3 scripts/android/device-check.py "$RUNNER_TEMP/denied.csv"
+adb shell pm grant "$app" android.permission.CAMERA
+adb shell pm grant "$app" android.permission.RECORD_AUDIO
+BLS_VERSION_CODE=2 BLS_VERSION_NAME=1.0.1 BLS_PREVIOUS_VERSION_CODE=1 node scripts/android/prepare-android.mjs
+(cd android && ./gradlew assembleDebug --console=plain)
+adb install -r "$apk"
+adb shell run-as "$app" ls bls-marker
+start
+adb shell dumpsys package "$app" | grep -E 'User [0-9]+:|android.permission.(CAMERA|RECORD_AUDIO): granted=' || true
+python3 scripts/android/device-check.py "$RUNNER_TEMP/granted.csv"
+python3 - "$RUNNER_TEMP" <<'PY'
+import csv,sys,pathlib
+for state,version,value in [('denied','1','false'),('granted','2','true')]:
+    with open(pathlib.Path(sys.argv[1])/(state+'.csv')) as f:
+        row=next(csv.DictReader(f))
+        print(row)
+        assert row['versao']==version and row['microfone']==row['camera']==value
+PY

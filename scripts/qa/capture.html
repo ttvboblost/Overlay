@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8"><title>Validação local</title>
+<body>Validação do WebView
+<script>
+(async()=>{
+  for(const kind of ["audio","video"]){
+    const stream=await navigator.mediaDevices.getUserMedia({[kind]:true});
+    const [track]=stream.getTracks();
+    if(!track||track.kind!==kind||track.readyState!=="live")throw Error("Missing "+kind);
+    track.enabled=false;
+    if(track.enabled)throw Error("Mute");
+    track.enabled=true;
+    stream.getTracks().forEach(t=>t.stop());
+    if(track.readyState!=="ended")throw Error("Stop");
+    console.log("BLS_TRACK_OK_"+kind);
+  }
+  console.log("BLS_CAPTURE_OK");
+})().catch(e=>console.error("BLS_CAPTURE_FAILED "+e.name));
+</script></body></html>

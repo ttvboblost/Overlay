@@ -130,4 +130,25 @@ jobs:
           grep -F "package: name='com.boblost.studio'" "$RUNNER_TEMP/studio-badging.txt"
           grep -F "name='android.permission.RECORD_AUDIO'" "$RUNNER_TEMP/studio-badging.txt"
           grep -F "name='android.permission.CAMERA'" "$RUNNER_TEMP/studio-badging.txt"
+          grep -F "name='android.permission.MODIFY_AUDIO_SETTINGS'" "$RUNNER_TEMP/studio-badging.txt"
+          if grep -E "name='android.permission.READ_(MEDIA_|EXTERNAL_STORAGE)" "$RUNNER_TEMP/studio-badging.txt"; then exit 1; fi
           python3 scripts/android/check-packages.py BobLostStudio-AndroidStudio.zip "$apk" android/app/build/outputs/bundle/release/*.aab
+
+  android-13:
+    name: Android 13 WebView and update
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@v4
+      - name: Build isolated WebView fixture and test in a disposable emulator
+        run: bash scripts/qa/android-13.sh
