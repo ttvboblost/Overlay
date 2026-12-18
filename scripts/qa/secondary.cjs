@@ -48,6 +48,14 @@ module.exports=async function secondary(browser,origin){
     }
     for(const [width,height] of [[320,568],[568,320],[360,800],[800,360],[412,915],[915,412]]){
       await page.setViewportSize({width,height});
+      if(name==="scene-editor"){
+        if(width<=760)await page.locator("#mobileLayers").evaluate(el=>el.click());
+        await page.waitForFunction(()=>["back","save","preview","closePanel","savePanel"].every(id=>{
+          const el=document.getElementById(id),r=el.getBoundingClientRect();
+          return r.width>0&&r.height>0&&r.left>=-1&&r.right<=innerWidth+1&&r.top>=-1&&r.bottom<=innerHeight+1;
+        }));
+        assert.ok(await page.locator(".bottom-tools button").evaluateAll(items=>items.every(b=>b.scrollWidth<=b.clientWidth+1)));
+      }
       const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
       if(overflow>1)errors.push({name,width,overflow});
       if(width===320||width===800)await page.screenshot({path:"mobile-"+name+"-"+width+".png"});
