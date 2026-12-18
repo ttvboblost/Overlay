@@ -427,10 +427,14 @@ function packageLabel(group){
       if (state.paused || !state.channels.some(item=>item.id===channel.id)) return;
       try {
         const query = new URLSearchParams({channelId:channel.id});
-        const pageToken=state.pageTokens.get(channel.id);if(pageToken)query.set("pageToken",pageToken);
+        const cursor=state.pageTokens.get(channel.id);
+        if(cursor){
+          query.set("pageToken",cursor.token);
+          if(cursor.videoId)query.set("videoId",cursor.videoId);
+        }
         const data = await api("/api/mod-center/chat/poll?"+query.toString());
         if (revision!==channelRevision || state.paused || !state.channels.some(item=>item.id===channel.id)) return;
-        if(data.nextPageToken)state.pageTokens.set(channel.id,data.nextPageToken);else state.pageTokens.delete(channel.id);
+        if(data.nextPageToken)state.pageTokens.set(channel.id,{token:data.nextPageToken,videoId:data.videoId});else state.pageTokens.delete(channel.id);
         if(data.live===false){setChatStatus("YouTube sem transmissão ao vivo ou sem chat ativo neste canal. O Studio continuará verificando automaticamente.");}
         if (data.messages && data.messages.length) {
           addMessages(data.messages.map(message=>({provider_message_id:message.id,author_name:message.author,content:message.content,author_platform_id:message.userId,received_at:message.time,platform:"youtube",studio_channel_id:channel.id,kind:message.kind,badges:message.badges||[]})));
@@ -514,7 +518,8 @@ function packageLabel(group){
       const input=mount.querySelector("[data-mod-chat-input]");
       const target=mount.querySelector("[data-mod-chat-target]");
       const button=mount.querySelector("[data-mod-chat-send]");
-      const message=input.value.trim();if(!message)return;
+      if(button.disabled)return;
+      const draft=input.value,message=draft.trim();if(!message)return;
       const channels=channelsForSend(mount,target);
       if(!channels.length){setChatStatus("Não há canais conectados para este destino.");return;}
       if(channels.some(channel=>channel.platform==="youtube")&&message.length>200){setChatStatus("Para enviar também ao YouTube, use até 200 caracteres.");return;}
@@ -523,7 +528,7 @@ function packageLabel(group){
         const results=await Promise.allSettled(channels.map(channel=>api("/api/mod-center/chat/send",{method:"POST",body:JSON.stringify({channelId:channel.id,message})})));
         const sent=results.filter(result=>result.status==="fulfilled").length;
         const failed=results.length-sent;
-        if(sent){input.value="";setChatStatus(failed?"Mensagem enviada para "+sent+" canal(is); "+failed+" falharam.":"Mensagem enviada para "+sent+" canal(is).");}
+        if(sent){if(input.value===draft)input.value="";setChatStatus(failed?"Envio confirmado em "+sent+" canal(is). "+failed+(failed===1?" falhou.":" falharam."):"Mensagem enviada para "+sent+" canal(is).");}
         else setChatStatus("Falha ao enviar: "+results.map(result=>result.status==="rejected"?result.reason.message:"").filter(Boolean).join(" • "));
       } finally { button.disabled=false; }
     }

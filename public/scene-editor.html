@@ -31,6 +31,19 @@ input,select,textarea{background:#101116!important;border:1px solid #3b3e47!impo
 .layer.selected{outline-color:#f4bd00!important}
 .handle{border-color:#f4bd00!important;background:#fff!important}
 .tabs button.active,.bottom-tools button.active{color:#ffd438!important;border-color:#f4bd00!important;background:#30290f!important}
+
+/* Keep labels and actions inside the operator controls, including short landscape screens. */
+.top .brand{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.top button{flex:none}
+.bottom-tools{overflow-x:auto;justify-content:safe center}
+.bottom-tools button{flex:none;white-space:nowrap}
+@media(max-width:760px){
+ .bottom-tools{justify-content:flex-start}
+ .top button{min-width:36px;min-height:40px}
+ .side .footer-actions{flex:none}
+}
+@media(max-width:375px){.top .brand{font-size:10px;letter-spacing:0}}
+@media(prefers-reduced-motion:reduce){.side{transition:none}}
 </style></head><body><div class="app">
 <header class="top"><button id="back" aria-label="Voltar ao Studio">←</button><div class="brand">BOB LOST STUDIO</div><span class="status" id="connection">Conectando…</span><div class="grow"></div><button id="undo" title="Desfazer">↶</button><button id="redo" title="Refazer">↷</button><button id="preview" aria-label="Prévia da cena" aria-pressed="false">◉</button><button class="save" id="save">SALVAR</button></header>
 <main class="main"><section class="work"><div class="canvas-head"><span id="sceneName">CENA</span><span>•</span><span id="aspectLabel">2000 × 1100</span><span>•</span><span id="zoomLabel">100%</span></div><div class="canvas-wrap"><div id="stage" class="stage"><div class="empty" id="empty">Adicione uma fonte para começar</div></div></div><div class="bottom-tools"><button id="add"><span>＋</span>Fontes</button><button id="layers"><span>▤</span>Camadas</button><button id="props"><span>⚙</span>Propriedades</button><button id="fit"><span>⛶</span>Ajustar</button><button id="orientation"><span>▯</span>Formato</button><button id="delete" class="danger"><span>⌫</span>Excluir</button></div></section>
