@@ -42,6 +42,17 @@ module.exports=async function secondary(browser,origin){
       }
     }
     if(name==="scene-editor"){
+      await page.waitForFunction(()=>document.getElementById("connection").textContent==="Conectado");
+      await page.setViewportSize({width:915,height:412});
+      await page.locator('[data-tab="sources"]').click();
+      await page.locator('[data-source="camera"]').click();
+      await page.locator('#confirmAdd').click();
+      await page.waitForFunction(()=>document.querySelector("#stage video")?.srcObject?.getVideoTracks()[0]?.readyState==="live");
+      const track=await page.evaluateHandle(()=>document.querySelector("#stage video").srcObject.getVideoTracks()[0]);
+      await page.locator('[data-tab="layers"]').click();
+      await page.locator('[data-del]').click();
+      assert.equal(await track.evaluate(t=>t.readyState),"ended");
+      await track.dispose();
       await page.locator("#preview").tap();
       await page.locator('#preview[aria-pressed="true"]').waitFor();
       await page.locator("#preview").tap();
