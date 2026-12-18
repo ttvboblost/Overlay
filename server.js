@@ -242,14 +242,15 @@ async function allStudioConnections(user){const data=await callSyncFunction({act
 async function persistNativePlatformTokens(user,platform,row,accountId,currentTokens,next){const tokens={...currentTokens,...next,refresh_token:next.refresh_token||currentTokens.refresh_token||"",expires_at:Date.now()+Number(next.expires_in||3600)*1000};await callSyncFunction({action:"save-connection",id:row.id,kind:platform,label:row.label,endpoint:row.endpoint||"",publicValue:row.public_value||accountId,notes:row.notes||"",secretCiphertext:encryptConnectionSecret(JSON.stringify(tokens))},user.sid);for(const key of Object.keys(currentTokens))delete currentTokens[key];Object.assign(currentTokens,tokens);return currentTokens;}
 const nativeRefreshInFlight=new Map();
 async function refreshNativePlatformToken(user,platform,row,accountId,tokens){
- const key=JSON.stringify([platform,row.id,user.sub,user.email]);
+ const key=JSON.stringify([platform,row.id,user.sub,user.email,accountId]);
+ const matchesAccount=item=>item.id===row.id&&item.kind===platform&&String(item.public_value)===String(accountId);
  const authorizedRows=await allStudioConnections(user);
- if(!authorizedRows.some(item=>item.id===row.id&&item.kind===platform&&item.secret_ciphertext))throw new Error("Conexão indisponível. Reconecte a conta.");
+ if(!authorizedRows.some(item=>matchesAccount(item)&&item.secret_ciphertext))throw new Error("Conexão indisponível. Reconecte a conta.");
  let pending=nativeRefreshInFlight.get(key);
  if(!pending){
   pending=(async()=>{
    const rows=await allStudioConnections(user);
-   const latest=rows.find(item=>item.id===row.id&&item.kind===platform);
+   const latest=rows.find(matchesAccount);
    if(!latest?.secret_ciphertext)throw new Error("Conexão indisponível. Reconecte a conta.");
    const current=JSON.parse(decryptConnectionSecret(latest.secret_ciphertext));
    if(current.access_token!==tokens.access_token&&Number(current.expires_at)>Date.now()+60000)return current;
