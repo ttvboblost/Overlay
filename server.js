@@ -199,7 +199,8 @@ app.get("/api/auth/me",async(req,res)=>{
 });
 app.post("/auth/logout",async(req,res)=>{
  const user=readStudioSession(req);
- if(user){try{await callSyncFunction({action:"revoke-session"},user.sid);}catch(error){console.error("[AUTH] session revoke failed:",error.message);}}
+ res.set("Cache-Control","no-store");
+ if(user){try{const result=await callSyncFunction({action:"revoke-session"},user.sid);if(result?.ok!==true)throw new Error("Invalid session revocation response");}catch{console.error("[AUTH] session revoke failed");return res.status(503).json({error:"session_revoke_unavailable"});}}
  res.clearCookie(GOOGLE_SESSION_COOKIE,{httpOnly:true,secure:true,sameSite:"lax",path:"/"});
  return res.status(204).end();
 });
@@ -670,6 +671,7 @@ async function callSyncFunction(payload,sessionToken){
      (response.status===403&&data?.error==="account_not_authorized"))return {valid:false};
   if(response.ok&&typeof data?.valid!=="boolean")throw new Error("Invalid session validation response");
  }
+ if(payload.action==="revoke-session"&&response.status===401&&data?.error==="session_invalid")return {ok:true};
  if(!response.ok)throw new Error("Supabase "+payload.action+" failed: HTTP "+response.status+" "+raw.slice(0,300));
  return data;
 }
