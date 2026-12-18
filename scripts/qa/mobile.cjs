@@ -35,7 +35,7 @@ const server=app.listen(0,"127.0.0.1",async()=>{
     const page=await browser.newPage({viewport:{width:360,height:800},hasTouch:true,isMobile:true});
     page.setDefaultTimeout(15000);
     const errors=[];
-    page.on("pageerror",e=>{errors.push(e.message);console.error(e.message);});
+    page.on("pageerror",e=>{errors.push(e.message);console.error("[primary browser page]",e.stack||e.message);});
     page.on("framenavigated",f=>{if(f===page.mainFrame())console.log("Navigation",f.url());});
     await page.route("https://**/*",r=>r.abort());
     await page.route("https://static-cdn.jtvnw.net/**",r=>r.fulfill({contentType:"image/svg+xml",body:'<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"></svg>'}));
@@ -92,7 +92,7 @@ const server=app.listen(0,"127.0.0.1",async()=>{
     assert.match(await deckMessages.first().textContent(),/Mensagem tw/);
     assert.equal(await deckMessages.locator('img[alt="Kappa"]').count(),1);
     const other=await browser.newPage({viewport:{width:800,height:360},isMobile:true,hasTouch:true});
-    other.on("pageerror",error=>errors.push(error.message));
+    other.on("pageerror",error=>{errors.push(error.message);console.error("[secondary browser page]",error.stack||error.message);});
     await other.route("https://**/*",r=>r.abort());
     await other.routeWebSocket(/wss:.*chat\.twitch\.tv/,()=>{});
     await other.goto(origin+room,{waitUntil:"domcontentloaded"});
