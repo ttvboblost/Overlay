@@ -240,11 +240,73 @@ function packageLabel(group){
       throw new Error("Canal ao vivo sem identificador para reprodução.");
     }
 
+    // Keep the same cross-origin player mounted. The Twitch notice belongs to Twitch.
+    function fitDeckTwitch(card,label,stage,frame){
+      const row=document.createElement("div");
+      const toggle=document.createElement("button");
+      row.className="deck-twitch-row";
+      toggle.type="button";
+      toggle.className="deck-twitch-size";
+      toggle.textContent="Expandir prévia";
+      toggle.setAttribute("aria-expanded","false");
+      card.classList.add("deck-twitch-card");
+      card.insertBefore(row,stage);
+      row.append(label,toggle);
+      const fit=()=>{
+        const width=stage.clientWidth,height=stage.clientHeight;
+        if(!width||!height)return;
+        // Give the warning room to wrap and scale both axes together. No cropping.
+        const scale=Math.min(1,width/480,height/420);
+        frame.style.setProperty("width",Math.floor(width/scale)+"px","important");
+        frame.style.setProperty("height",Math.floor(height/scale)+"px","important");
+        frame.style.transformOrigin="top left";
+        frame.style.transform="scale("+scale+")";
+      };
+      const observer=new ResizeObserver(fit);
+      observer.observe(stage);
+      let expanded=false;
+      const close=()=>{
+        if(!expanded)return;
+        expanded=false;
+        if(card.hasAttribute("popover")){
+          if(card.matches(":popover-open"))card.hidePopover();
+          card.removeAttribute("popover");
+        }
+        card.classList.remove("deck-twitch-expanded");
+        toggle.textContent="Expandir prévia";
+        toggle.setAttribute("aria-expanded","false");
+        fit();
+      };
+      const onToggle=event=>{if(event.newState==="closed"&&!card.matches(":popover-open"))close();};
+      card.addEventListener("toggle",onToggle);
+      toggle.addEventListener("click",()=>{
+        if(expanded){close();return;}
+        expanded=true;
+        card.classList.add("deck-twitch-expanded");
+        if(typeof card.showPopover==="function"){
+          card.setAttribute("popover","auto");
+          try{card.showPopover();}catch{card.removeAttribute("popover");}
+        }
+        toggle.textContent="Voltar ao Deck";
+        toggle.setAttribute("aria-expanded","true");
+        fit();
+      });
+      fit();
+      return ()=>{
+        observer.disconnect();
+        card.removeEventListener("toggle",onToggle);
+        close();
+        card.classList.remove("deck-twitch-card");
+        row.replaceWith(label);
+      };
+    }
+
     async function updatePreview(host, channels, deck, choices=channels) {
       if (!host) return;
       const key = JSON.stringify([channels.map(c => [c.id, c.platform, c.provider_id]),deck?choices.map(c=>c.id):null]);
       let view = previews.get(host);
       if (!view || view.key !== key || !host.contains(view.first)) {
+        view?.cards.forEach(item=>item.release?.());
         host.replaceChildren();
         if (!channels.length) {
           previews.delete(host);
@@ -283,7 +345,7 @@ function packageLabel(group){
           stage.textContent = "Verificando transmissão…";
           card.append(label, stage);
           host.appendChild(card);
-          return {label, stage};
+          return {card,label,stage};
         });
         view = {key, cards, first:host.firstChild, version:0};
         previews.set(host, view);
@@ -291,7 +353,8 @@ function packageLabel(group){
       const version = ++view.version;
       const current = () => previews.get(host) === view && version === view.version;
       const results = await Promise.all(channels.map(async (channel, index) => {
-        const {stage, label} = view.cards[index];
+        const item=view.cards[index];
+        const {card,stage,label}=item;
         const name = (channel.platform === "twitch" ? "TWITCH • " : "YOUTUBE • ") +
           (channel.custom_name || channel.display_name || channel.login);
         if (!label.textContent) label.textContent = name;
@@ -299,6 +362,7 @@ function packageLabel(group){
           const data = await verifyLive(channel);
           if (!current()) return;
           if (data.status === "offline") {
+            item.release?.();item.release=null;
             label.textContent = name + " • OFFLINE";
             stage.textContent = "OFFLINE • ausência confirmada pela API.";
             return "offline";
@@ -312,7 +376,9 @@ function packageLabel(group){
             frame.allowFullscreen = true;
             frame.referrerPolicy = "strict-origin-when-cross-origin";
             frame.style.cssText = "position:absolute;inset:0;display:block;width:100%;height:100%;min-width:100%;min-height:100%;max-width:none;max-height:none;border:0;margin:0;padding:0";
+            item.release?.();
             stage.replaceChildren(frame);
+            if(deck&&channel.platform==="twitch")item.release=fitDeckTwitch(card,label,stage,frame);
           }
           label.textContent = name + " • AO VIVO";
           return "live";
@@ -485,6 +551,7 @@ function packageLabel(group){
     }
     function stopRealtime() {
       channelRevision++;
+      for(const view of previews.values())view.cards.forEach(item=>item.release?.());
       previews.clear(); pendingLive.clear();
       state.stopped = true;
       stopChatStreams();

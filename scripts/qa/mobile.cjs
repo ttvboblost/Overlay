@@ -39,6 +39,7 @@ const server=app.listen(0,"127.0.0.1",async()=>{
     page.on("pageerror",e=>{errors.push(e.message);console.error("[primary browser page]",e.stack||e.message);});
     page.on("framenavigated",f=>{if(f===page.mainFrame())console.log("Navigation",f.url());});
     await page.route("https://**/*",r=>r.abort());
+    await require("./deck-twitch.cjs").fixture(page);
     await page.route("https://static-cdn.jtvnw.net/**",r=>r.fulfill({contentType:"image/svg+xml",body:'<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"></svg>'}));
     // Redirect only Twitch to a local IRC fixture. Keep native WebSocket lifecycle for Studio.
     const installTwitchFixture=async target=>target.addInitScript(({endpoint})=>{
@@ -233,6 +234,7 @@ const server=app.listen(0,"127.0.0.1",async()=>{
     assert.equal(await page.locator("#chatDeckView #micMute").innerText(),"ATIVAR MIC");
     await page.locator("#micMute").click();
     await switchLive("#studioModCenterPreviewHost","#studioModCenterPreviewHost","twitch");
+    await require("./deck-twitch.cjs").check(page);
     assert.equal(await deckMessages.count(),1);
     assert.match(await deckMessages.first().textContent(),/Mensagem tw/);
     await page.waitForFunction(()=>!document.getElementById("micMute").disabled);
