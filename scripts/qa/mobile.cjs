@@ -130,7 +130,7 @@ const server=app.listen(0,"127.0.0.1",async()=>{
     await other.waitForFunction(()=>document.querySelector("#studioModCenterPreviewHost iframe")?.src.includes("youtube.com/embed/test_video"));
     assert.equal(await other.locator('[data-scope="deck"] article').count(),1);
     assert.match(await other.locator('[data-scope="deck"] article').textContent(),/Mensagem tw/);
-    for(const [width,height] of [[800,360],[360,800]]){
+    for(const [width,height] of [[800,360],[360,800],[320,568],[568,320],[412,915],[915,412]]){
       await other.setViewportSize({width,height});
       for(const theme of ["light","dark"]){
         await other.evaluate(theme=>{
@@ -148,6 +148,12 @@ const server=app.listen(0,"127.0.0.1",async()=>{
         }
       }
     }
+    for(const id of ["nativeCameraDevice","layerType","layerValue","layerScene","layerX","layerY","layerW","layerH","assetFile"]){
+      const control=other.locator("#"+id);
+      assert.ok(await control.evaluate(el=>Array.from(el.labels||[]).some(l=>l.textContent.trim())),id);
+    }
+    await other.evaluate(()=>window.dispatchEvent(new Event("pageshow")));
+    await other.waitForFunction(()=>document.querySelector("#studioModCenterPreviewHost iframe")?.src.includes("youtube.com/embed/test_video"));
     await other.close();
     await hamburger.click();
     await mod.click();
