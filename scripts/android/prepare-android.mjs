@@ -1,10 +1,15 @@
 import fs from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
+import {configureVersion} from "./release-version.mjs";
 
 const root = process.cwd();
 const manifestPath = path.join(root, "android/app/src/main/AndroidManifest.xml");
 if (!fs.existsSync(manifestPath)) throw new Error("AndroidManifest.xml não encontrado; execute npx cap add android primeiro.");
+const gradlePath=path.join(root,"android/app/build.gradle");
+const gradle=fs.readFileSync(gradlePath,"utf8");
+const versioned=configureVersion(gradle,process.env);
+if(versioned!==gradle)fs.writeFileSync(gradlePath,versioned);
 let manifest = fs.readFileSync(manifestPath, "utf8");
 const permissions = [
   '    <uses-permission android:name="android.permission.INTERNET" />',

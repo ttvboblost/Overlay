@@ -33,3 +33,15 @@ O app recebe um código aleatório pelo fragmento de `com.boblost.studio://oauth
 1. Entre com Google, volte ao Studio e confira a sala da sua conta após fechar e reabrir o app.
 2. Em Conexões, autorize Twitch, YouTube e Clips com a mesma conta Google do Studio. Verifique também o cancelamento.
 3. Com uma live ativa, compare Deck e MOD CENTER por mais de 30 segundos. Confirme que a reprodução continua e que o chat corresponde ao canal selecionado.
+
+## Versão e assinatura de distribuição
+
+Antes de executar `node scripts/android/prepare-android.mjs`, defina `BLS_VERSION_CODE` e `BLS_VERSION_NAME` no ambiente do build para substituir os valores do projeto. Em uma atualização, informe também `BLS_PREVIOUS_VERSION_CODE` com o código da última versão distribuída. O preparo rejeita um código igual ou inferior ao informado. Exemplo fictício para uma atualização de 7 para 8 em Bash
+
+```bash
+BLS_PREVIOUS_VERSION_CODE=7 BLS_VERSION_CODE=8 BLS_VERSION_NAME=1.2.3 node scripts/android/prepare-android.mjs
+```
+
+Sem essas variáveis o preparo mantém a versão existente. O GitHub Actions continua gerando um APK de depuração e um AAB sem assinatura de distribuição.
+
+Para assinar, use o assistente Generate Signed Bundle / APK do Android Studio na máquina de confiança. Confirme a identidade com.boblost.studio, o canal de instalação e o certificado de assinatura ou upload aplicável antes de prosseguir. Mantenha a chave, as senhas e as respectivas cópias de segurança fora do projeto e do ZIP. A verificação de exportação cobre nomes e padrões conhecidos e não substitui a revisão do pacote. Para distribuição por APK, verifique o certificado do APK com apksigner e compare com a versão anterior. Para AAB, verifique a assinatura com jarsigner e o certificado de upload esperado. Guarde os hashes SHA-256 dos pacotes verificados.
