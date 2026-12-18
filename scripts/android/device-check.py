@@ -18,7 +18,9 @@ def snapshot(read):
     pid = read("pidof", APP).strip()
     user = read("am", "get-current-user").strip()
     sections = re.split(r"^\s*User (\d+):", package, flags=re.M)
-    profile = dict(zip(sections[1::2], sections[2::2])).get(user, "")
+    # Android may list the same user again in a trailing package summary.
+    profile = next((body for uid, body in zip(sections[1::2], sections[2::2])
+                    if uid == user and re.search(r"\binstalled=(true|false)", body)), "")
     def permission(name):
         return metric(r"android\.permission\." + name + r": granted=(true|false)", profile)
     return {

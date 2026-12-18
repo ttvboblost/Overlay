@@ -9,7 +9,7 @@ function python(code) {
 test("Android device report isolates current permissions and excludes raw identifiers",()=>python(String.raw`
 import runpy
 snapshot=runpy.run_path("scripts/android/device-check.py")["snapshot"]
-source={"package":"versionCode=12\nUser 0: installed=true\nandroid.permission.CAMERA: granted=true\nUser 10: installed=true\nandroid.permission.CAMERA: granted=false\nandroid.permission.RECORD_AUDIO: granted=true\nprivate string", "battery":"level: 70\nscale: 100\ntemperature: 335", "meminfo":"TOTAL PSS:  42220", "get-current-user":"10"}
+source={"package":"versionCode=12\nUser 0: installed=true\nandroid.permission.CAMERA: granted=true\nUser 10: installed=true\nandroid.permission.CAMERA: granted=false\nandroid.permission.RECORD_AUDIO: granted=true\nprivate string\nUser 10:\n  unrelated summary", "battery":"level: 70\nscale: 100\ntemperature: 335", "meminfo":"TOTAL PSS:  42220", "get-current-user":"10"}
 data=snapshot(lambda *args: source.get(args[1],""))
 assert data["camera"]=="false" and data["microfone"]=="true" and data["versao"]=="12"
 assert data["pss_kb"]=="42220" and data["bateria_decimos_c"]=="335"

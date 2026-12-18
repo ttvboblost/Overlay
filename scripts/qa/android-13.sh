@@ -47,6 +47,8 @@ adb shell input keyevent KEYCODE_HOME
 adb shell am start -W -n "$app/.MainActivity"
 adb shell pm revoke "$app" android.permission.RECORD_AUDIO
 adb shell pm revoke "$app" android.permission.CAMERA
+adb shell am get-current-user
+adb shell dumpsys package "$app" | grep -E 'User [0-9]+:|android.permission.(CAMERA|RECORD_AUDIO): granted=' || true
 python3 scripts/android/device-check.py "$RUNNER_TEMP/denied.csv"
 adb shell pm grant "$app" android.permission.CAMERA
 adb shell pm grant "$app" android.permission.RECORD_AUDIO
@@ -55,6 +57,7 @@ BLS_VERSION_CODE=2 BLS_VERSION_NAME=1.0.1 BLS_PREVIOUS_VERSION_CODE=1 node scrip
 adb install -r "$apk"
 adb shell run-as "$app" ls bls-marker
 start
+adb shell dumpsys package "$app" | grep -E 'User [0-9]+:|android.permission.(CAMERA|RECORD_AUDIO): granted=' || true
 python3 scripts/android/device-check.py "$RUNNER_TEMP/granted.csv"
 python3 - "$RUNNER_TEMP" <<'PY'
 import csv,sys,pathlib
