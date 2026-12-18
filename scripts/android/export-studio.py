@@ -20,10 +20,15 @@ with ZipFile("BobLostStudio-AndroidStudio.zip","w",ZIP_DEFLATED) as out:
     out.writestr("LEIA-ME.txt", "Extraia tudo e abra a pasta android pelo Android Studio. Mantenha node_modules ao lado dela. Use JDK 21 e SDK 36. A primeira sincronização Gradle requer internet. O Studio usa o servidor de produção. Nenhuma chave de assinatura está incluída.\n")
     for folder in [android,*modules]:
         for f in sorted(folder.rglob("*")):
-            if not f.is_file() or skip.intersection(f.parts) or f.name.startswith(".env"):
+            if not f.is_file() or skip.intersection(f.parts) or f.name.lower().startswith(".env"):
                 continue
-            if f.is_symlink() or not f.resolve().is_relative_to(root) or f.suffix in {".p12",".jks",".keystore",".pem",".key"}:
+            if f.name.lower() in {"key.properties","keystore.properties","signing.properties","release.properties","local.properties","google-services.json"}:
+                continue
+            if f.is_symlink() or not f.resolve().is_relative_to(root) or f.suffix.lower() in {".p12",".pfx",".jks",".keystore",".pem",".key",".pk8",".pkcs12"}:
                 raise RuntimeError(f"Unexpected file in Android project: {f}")
+            if f.suffix.lower() in {".properties", ".gradle", ".kts"}:
+                if re.search(r"(?im)^\s*(?:[\w.-]*[._-])?(?:storePassword|keyPassword|store_password|key_password|signingPassword)\s*(?:[=:]|[ \t])", f.read_text(errors="replace")):
+                    raise RuntimeError(f"Signing configuration must stay outside the exported project: {f.name}")
             out.write(f)
     for module in modules:
         for notice in module.parent.glob("LICENSE*"):
