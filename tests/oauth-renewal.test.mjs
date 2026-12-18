@@ -13,10 +13,13 @@ function simulated(platform,expired,renew,errors=0){
   nativePlatformLabel:()=>platform,platformOAuthCredentials:()=>({clientId:"fake",clientSecret:"fake"}),
   callSyncFunction:async(body,sid)=>{
    if(body.action==="list-connections")return {connections:[rows.get(sid)]};
-   assert.equal(body.action,"save-connection");
+   assert.equal(body.action,"change-platform-connection");
+   assert.equal(body.operation,"refresh");
+   assert.equal(body.revision,rows.get(sid).updated_at);
    assert.equal(rows.get(sid).id,body.id);
    writes.push(sid);
    rows.get(sid).secret_ciphertext=body.secretCiphertext;
+   return {ok:true,id:body.id};
   },
   fetch:async(url,options)=>{
    if(url.endsWith("/token")){
@@ -28,7 +31,7 @@ function simulated(platform,expired,renew,errors=0){
   }
  };
  const api=vm.runInNewContext(source+"\n({getNativePlatform,nativeFetch,encryptConnectionSecret,decryptConnectionSecret})",env);
- for(const sid of ["A","B"])rows.set(sid,{kind:platform,label:platform,id:sid,public_value:sid,notes:'{"accountLogin":"test"}',
+ for(const sid of ["A","B"])rows.set(sid,{kind:platform,label:platform,id:sid,updated_at:new Date().toISOString(),public_value:sid,notes:'{"accountLogin":"test"}',
   secret_ciphertext:api.encryptConnectionSecret(JSON.stringify({access_token:"old",refresh_token:"old-refresh",expires_at:expired?0:Date.now()+3600000}))});
  return {rows,writes,calls,read:sid=>api.getNativePlatform({sid},platform),request:tokens=>api.nativeFetch(platform,tokens,"test")};
 }

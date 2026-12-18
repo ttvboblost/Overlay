@@ -179,6 +179,7 @@
    }
    search.addEventListener("input",draw);filter.addEventListener("change",draw);draw();
   }
+  let deckEditor=null;
   function renderDeckChannelSelection(host){
    const box=card(),heading=document.createElement("h3"),note=document.createElement("p");
    heading.textContent="Deck + Chat do Studio";
@@ -193,6 +194,9 @@
     return;
    }
    const scope=workspace.deckKey(),prefs=workspace.getDeckOptions();
+   const editor={box,scope,dirty:false,saving:false};
+   deckEditor=editor;
+   box.addEventListener("change",()=>{editor.dirty=true;});
    const preview=document.createElement("select");
    preview.id="deckPreviewChannel";
    preview.setAttribute("aria-label","Canal da prévia");
@@ -218,12 +222,14 @@
    const status=document.createElement("p");
    status.setAttribute("role","status");
    const save=button("Salvar Deck + Chat",async()=>{
+    editor.saving=true;
+    editor.dirty=false;
     save.disabled=true;status.textContent="Salvando na conta…";
     const chat=channels.filter((_,index)=>inputs[index].checked).map(c=>String(c.id));
     try{
      await workspace.syncDeck({preview:preview.value,chat,emotes:emotes.checked,badges:badges.checked,time:time.checked,scroll:scroll.checked},scope);
-     status.textContent=chat.length?"Escolhas salvas na sua conta.":"Prévia salva. O chat ficará vazio até você selecionar um canal.";
-    }catch(error){status.textContent="Não foi possível salvar. "+error.message;}finally{save.disabled=false;}
+     status.textContent=editor.dirty?"Há novas alterações para salvar.":chat.length?"Escolhas salvas na sua conta.":"Prévia salva. O chat ficará vazio até você selecionar um canal.";
+    }catch(error){editor.dirty=true;status.textContent="Não foi possível salvar. "+error.message;}finally{editor.saving=false;save.disabled=false;}
    });
    box.append(save,status);
   }
@@ -254,7 +260,16 @@
    }
   }
   function renderSettings(){
-   const host=panel("settings");if(!host)return;host.replaceChildren();renderDeckChannelSelection(host);const form=document.createElement("form"),label=document.createElement("label"),input=document.createElement("input"),save=document.createElement("button");form.className="panel";
+   const host=panel("settings");if(!host)return;
+   // A focus or workspace refresh can finish between editing the preview and saving.
+   if(deckEditor?.box.parentNode===host && (deckEditor.dirty||deckEditor.saving) && deckEditor.scope===workspace.deckKey()){
+    for(const child of Array.from(host.children))if(child!==deckEditor.box)child.remove();
+   }else{
+    deckEditor=null;
+    host.replaceChildren();
+    renderDeckChannelSelection(host);
+   }
+   const form=document.createElement("form"),label=document.createElement("label"),input=document.createElement("input"),save=document.createElement("button");form.className="panel";
    label.className="small";label.textContent="NOME DE EXIBIÇÃO";input.name="display_name";input.required=true;input.maxLength=80;input.value=data&&data.profile&&data.profile.display_name||"";input.style.display="block";input.style.width="100%";input.style.margin="8px 0 12px";save.type="submit";save.textContent="Salvar perfil";form.append(label,input,save);
    form.addEventListener("submit",async function(event){event.preventDefault();if(!input.value.trim()){message(host,"Informe um nome de exibição.");input.focus();return;}save.disabled=true;try{await post("/api/mod-center/profile",{display_name:input.value});await loadWorkspaceData();message(panel("settings"),"Perfil atualizado.");}catch(error){message(panel("settings"),error?.message||"Não foi possível atualizar o perfil.");}finally{if(save.isConnected)save.disabled=false;}});host.appendChild(form);
    if(data&&data.isAdmin){
