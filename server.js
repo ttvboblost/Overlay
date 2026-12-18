@@ -199,7 +199,7 @@ app.get("/api/auth/me",async(req,res)=>{
 });
 app.post("/auth/logout",async(req,res)=>{
  const user=readStudioSession(req);
- if(user){try{await callSyncFunction({action:"revoke-session"},user.sid);}catch(error){console.error("[AUTH] session revoke failed:",error.message);}}
+ if(user){try{await callSyncFunction({action:"revoke-session"},user.sid);}catch{console.error("[AUTH] session revoke failed");return res.status(503).set("Cache-Control","no-store").json({error:"session_revoke_unavailable"});}}
  res.clearCookie(GOOGLE_SESSION_COOKIE,{httpOnly:true,secure:true,sameSite:"lax",path:"/"});
  return res.status(204).end();
 });
