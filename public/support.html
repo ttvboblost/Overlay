@@ -10,14 +10,14 @@
 button:focus-visible,a:focus-visible,textarea:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #69eaff;outline-offset:2px}
 </style></head><body><main class="wrap"><div class="top"><div class="brand">BOB LOST <span>STUDIO</span></div><a href="/">Voltar ao Studio</a></div><h1>Reportar problema</h1><p class="muted">Descreva o que aconteceu. Seu chamado fica privado e a conversa com o suporte permanece salva nesta conta.</p>
 <section class="panel"><strong>Novo chamado</strong>
-<div class="field"><label for="area">Área afetada</label><select id="area"><option>Geral</option><option>Cenas e elementos</option><option>Áudio e microfone</option><option>Chat Deck</option><option>Cronômetro</option><option>Conexões</option><option>PWA / Instalação</option><option>Login e conta</option><option>Outro</option></select></div>
+<div class="field"><label for="area">Área afetada</label><select id="area"><option>Geral</option><option>Privacidade e dados pessoais</option><option>Cenas e elementos</option><option>Áudio e microfone</option><option>Chat Deck</option><option>Cronômetro</option><option>Conexões</option><option>PWA / Instalação</option><option>Login e conta</option><option>Outro</option></select></div>
 <div class="field"><label for="subject">Título</label><input id="subject" maxlength="120" placeholder="Ex.: Cronômetro não salva"></div>
 <div class="field"><label for="description">O que aconteceu?</label><textarea id="description" maxlength="6000" placeholder="Descreva o problema e o resultado esperado."></textarea></div>
 <div class="field"><label for="steps">Como reproduzir (opcional)</label><textarea id="steps" maxlength="5000" placeholder="1. Abra… 2. Toque em… 3. Ocorre…"></textarea></div>
 <div class="field"><label for="screenshots">Capturas de tela (até 3 imagens, 3 MB cada)</label><input id="screenshots" type="file" accept="image/png,image/jpeg,image/webp" multiple></div>
 <button class="btn" id="submit">Enviar chamado</button><div class="message" id="formMessage" role="status"></div></section>
 <section class="panel"><strong>Meus chamados</strong><div id="tickets" class="muted" style="margin-top:10px">Carregando…</div><div id="ticketDetail"></div><div class="message" id="listMessage" role="status"></div></section>
-</main><script>
+<nav aria-label="Informações legais"><a href="/privacy/">Privacidade</a> · <a href="/terms/">Termos de uso</a></nav></main><script>
 const $=id=>document.getElementById(id);
 const labels={received:"Recebido",in_review:"Em análise",resolved:"Resolvido",closed:"Fechado"};
 async function api(action,extra={}){const r=await fetch("/api/support",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify({action,...extra})});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.message||d.error||"Falha na solicitação");return d;}
