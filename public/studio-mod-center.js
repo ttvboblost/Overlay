@@ -551,8 +551,14 @@ function packageLabel(group){
     }
     function stopRealtime() {
       channelRevision++;
-      for(const view of previews.values())view.cards.forEach(item=>item.release?.());
+      // Returning from the Twitch iframe triggers focus and a channel refresh.
+      // Keep consent on the same player until updatePreview checks the channel and URL.
+      const deck=previews.get(state.deckPreviewHost);
       previews.clear(); pendingLive.clear();
+      if(deck?.cards.some(item=>item.release)){
+        deck.version++;
+        previews.set(state.deckPreviewHost,deck);
+      }
       state.stopped = true;
       stopChatStreams();
       state.pageTokens.clear();
