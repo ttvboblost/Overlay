@@ -42,7 +42,8 @@ Deno.serve(async (req: Request) => {
       const tokenInfoResponse = await fetch("https://oauth2.googleapis.com/tokeninfo?id_token=" + encodeURIComponent(idToken));
       if (!tokenInfoResponse.ok) return json({ error: "invalid_google_token" }, 401);
       const identity = await tokenInfoResponse.json();
-      const expectedAudience = "882640420064-2fv3pckeivviq3abs1rh28ts6pu4ios2.apps.googleusercontent.com";
+      const expectedAudience = Deno.env.get("STUDIO_QA_GOOGLE_CLIENT_ID");
+      if (!expectedAudience) return json({ error: "qa_google_unconfigured" }, 503);
       const email = String(identity.email || "").toLowerCase();
       const googleSub = String(identity.sub || "");
       if (identity.aud !== expectedAudience || !["accounts.google.com", "https://accounts.google.com"].includes(String(identity.iss || "")) || identity.email_verified !== "true" || !email || !googleSub) return json({ error: "invalid_google_identity" }, 401);
@@ -98,15 +99,7 @@ Deno.serve(async (req: Request) => {
         }
       } catch {}
       if (!youtubeVideoId && /^[A-Za-z0-9_-]{11}$/.test(youtubeHandle)) { youtubeVideoId = youtubeHandle; youtubeHandle = ""; }
-      const { data: ownerAccount, error: ownerError } = await db.from("studio_users").select("role").eq("email", room.owner_email).maybeSingle();
-      if (ownerError) throw ownerError;
-      if (ownerAccount?.role === "owner") {
-        if (!twitch) twitchChannel = "ttv_boblost_";
-        if (!youtube) {
-          youtubeHandle = "ttv_boblost";
-          youtubeVideoId = "2MQJyQAgG3k";
-        }
-      }
+      // Only explicitly configured channels may be used in the isolated project.
       if (!/^[a-z0-9_]{1,30}$/.test(twitchChannel)) twitchChannel = "";
       if (!/^[A-Za-z0-9._-]{1,100}$/.test(youtubeHandle)) youtubeHandle = "";
       if (!/^[A-Za-z0-9_-]{11}$/.test(youtubeVideoId)) youtubeVideoId = "";

@@ -56,3 +56,5 @@ jobs:
           name: Studio-QA
           path: Bob-Lost-Studio-QA.apk
           retention-days: 14
+      - name: Test QA package and callback on Android 13
+        run: bash scripts/qa/sandbox/device.sh

@@ -9,3 +9,9 @@ assert.equal((await sync.json()).error,"session_invalid");
 const handoff=await request("studio-native-handoff",{});
 assert.equal(handoff.status,403);
 console.log("Local database lookup rejected an unknown session and native handoff rejected an unsigned request");
+import {readFileSync} from "node:fs";
+import handoffClient from "../../../native-handoff.js";
+const store=handoffClient.remoteStore(readFileSync("temp-key.der").toString("base64"),(_unused,options)=>
+ fetch(local+"studio-native-handoff",options));
+await handoffClient.check(store);
+console.log("Signed local Android handoff, single use and replay rejection verified");

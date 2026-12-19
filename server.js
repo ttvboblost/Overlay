@@ -15,6 +15,7 @@ app.disable("x-powered-by");
 // Clips currently has only a production backend. Fail closed before any redirect or API call.
 if(process.env.STUDIO_STAGING==="true"){
  app.get("/qa/android/ready",async(_req,res)=>{
+  if(process.env.STUDIO_QA_ANDROID_ENABLED!=="true"||!handoffKey||!process.env.GOOGLE_CLIENT_ID||!process.env.GOOGLE_CLIENT_SECRET)return res.sendStatus(503);
   res.set("Cache-Control","no-store").set("Access-Control-Allow-Origin","https://localhost");
   try{
    const response=await fetch(SUPABASE_SYNC_URL,{method:"POST",redirect:"error",signal:AbortSignal.timeout(8000),
@@ -94,7 +95,7 @@ function readStudioSession(req){
   return payload;
  }catch{return null;}
 }
-const handoffKey=process.env.STUDIO_HANDOFF_SIGNING_KEY;
+const handoffKey=process.env.STUDIO_STAGING==="true"?process.env.STUDIO_QA_HANDOFF_SIGNING_KEY:process.env.STUDIO_HANDOFF_SIGNING_KEY;
 const handoffStore=handoffKey?require("./native-handoff").remoteStore(handoffKey):undefined;
 if(handoffStore)require("./native-handoff").check(handoffStore).then(
  ()=>console.log("[NATIVE AUTH] Shared store verified"),

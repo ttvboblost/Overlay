@@ -18,7 +18,8 @@ for fn in studio-sync-staging studio-native-handoff; do
  cp -r "$root/supabase/functions/$fn" supabase/functions/
  printf '\n[functions.%s]\nverify_jwt = false\n' "$fn" >>supabase/config.toml
 done
-trap 'supabase stop --no-backup >/dev/null 2>&1 || true' EXIT
+trap 'rm -f temp-key.der; supabase stop --no-backup >/dev/null 2>&1 || true' EXIT
+node "$qa/keys.mjs"
 supabase start >/dev/null
 docker ps --format "{{.Names}}" | grep "^supabase_"
 docker exec -i supabase_db_studio-sandbox psql -U postgres -d postgres -v ON_ERROR_STOP=1 < "$qa/check.sql"
