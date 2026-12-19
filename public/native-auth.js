@@ -26,7 +26,11 @@
   });
   const seen = new Set();
   async function receive(event) {
-    const code = /^com\.boblost\.studio:\/\/oauth\/callback#([\w-]{43})$/.exec(event?.url || "")?.[1];
+    const scheme=location.hostname==="bob-lost-studio-staging.onrender.com"?"com.boblost.studio.qa":"com.boblost.studio";
+    const prefix=scheme+"://oauth/callback#";
+    const url=event?.url||"";
+    const code=url.startsWith(prefix)?url.slice(prefix.length):"";
+    if(!/^[a-zA-Z0-9_-]{43}$/.test(code))return;
     if (!code || seen.has(code)) return;
     seen.add(code);
     try {

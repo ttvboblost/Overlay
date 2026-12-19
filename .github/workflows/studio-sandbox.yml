@@ -1,0 +1,76 @@
+name: Studio isolated QA
+on:
+  push:
+    branches: [qa/studio-sandbox-86]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  supabase:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - run: bash scripts/qa/sandbox/start.sh
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@v4
+      - run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - run: node scripts/android/prepare-android.mjs
+      - run: node scripts/qa/sandbox/android.mjs
+      - run: npx cap sync android
+      - run: cd android && chmod +x gradlew && ./gradlew --no-daemon assembleDebug
+      - run: |
+          apk=android/app/build/outputs/apk/debug/app-debug.apk
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/apksigner" verify "$apk"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/qa.txt"
+          grep -F "package: name='com.boblost.studio.qa'" "$RUNNER_TEMP/qa.txt"
+          grep -F "application-label:'Bob Lost Studio QA'" "$RUNNER_TEMP/qa.txt"
+          unzip -p "$apk" assets/public/index.html | cmp - scripts/qa/sandbox/launcher.html
+          cp "$apk" Bob-Lost-Studio-QA.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Studio-QA
+          path: Bob-Lost-Studio-QA.apk
+          retention-days: 14
+  device:
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Studio-QA
+      - name: Test QA package and callback on Android 13
+        run: bash scripts/qa/sandbox/device.sh

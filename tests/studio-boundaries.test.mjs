@@ -13,7 +13,7 @@ test("only staging intercepts Clips before OAuth and API access",()=>{
  const code=section('if(process.env.STUDIO_STAGING==="true"){','app.set("trust proxy"');
  for(const flag of [undefined,"false","true"]){
   let paths,handler;
-  vm.runInNewContext(code,{process:{env:{STUDIO_STAGING:flag}},app:{use:(p,f)=>{paths=p;handler=f;}}});
+  vm.runInNewContext(code,{process:{env:{STUDIO_STAGING:flag}},app:{get(){},use:(p,f)=>{paths=p;handler=f;}}});
   if(flag!=="true"){assert.equal(handler,undefined);continue;}
   assert.deepEqual([...paths],["/auth/clips","/api/clip","/api/clips"]);
   handler({}, {set(k,v){assert.equal(v,"no-store");return this;},status(n){assert.equal(n,503);return this;},json(data){assert.equal(data.error,"clips_staging_unavailable");}});
