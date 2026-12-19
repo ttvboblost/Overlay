@@ -655,6 +655,18 @@
   document.getElementById("refreshNativeCameras")?.addEventListener("click",()=>refreshNativeCameraDevices(true));
   document.getElementById("addNativeCamera")?.addEventListener("click",addNativeCameraLayer);
   refreshNativeCameraDevices();
+  function deleteSceneLayer(id){
+    if(!id||!state?.currentScene)return false;
+    const target=state.layers.find(x=>x.sceneId===state.currentScene&&x.id===id);
+    if(!target)return false;
+    if(target.locked){alert("Desbloqueie a camada na lista de camadas antes de excluir.");return false;}
+    if(!confirm("Excluir este item da cena?"))return false;
+    state.layers=state.layers.filter(x=>x!==target);
+    if(selectedLayerId===id)selectedLayerId=null;
+    send();
+    renderStudio();
+    return true;
+  }
   function renderEditorStage(){
     const stage=document.getElementById("editorStage");if(!stage||!state)return;stage.innerHTML="";const timerPanel=document.getElementById("editorTimerColorPanel");if(timerPanel){timerPanel.innerHTML="";timerPanel.style.display="none";}const deleteButton=document.getElementById("deleteSelectedLayer");if(deleteButton){const selected=state.layers.find(x=>x.id===selectedLayerId);deleteButton.disabled=!selected||!!selected.locked;}
     const scene=state.scenes.find(x=>x.id===state.currentScene),portrait=scene?.orientation==="portrait";stage.classList.toggle("vertical",portrait);
@@ -718,7 +730,7 @@
           colorTools.append(colorLabel,colorPicker,hexInput);
           if(timerPanel){timerPanel.style.display="block";timerPanel.append(colorTools);}
         }
-        const del=document.createElement("button");del.type="button";del.className="layer-delete";del.textContent="✕ Excluir";del.title="Excluir este item";del.addEventListener("pointerdown",e=>e.stopPropagation());del.onclick=e=>{e.stopPropagation();if(!confirm("Excluir este item da cena?"))return;state.layers=state.layers.filter(x=>x.id!==layer.id);selectedLayerId=null;send();renderStudio();};item.append(del);
+        const del=document.createElement("button");del.type="button";del.className="layer-delete";del.textContent="✕ Excluir";del.title="Excluir este item";del.addEventListener("pointerdown",e=>e.stopPropagation());del.onclick=e=>{e.stopPropagation();deleteSceneLayer(layer.id);};item.append(del);
         const more=document.createElement("button");more.type="button";more.className="layer-more";more.textContent="⋮";more.title="Opções";more.addEventListener("pointerdown",e=>e.stopPropagation());more.onclick=e=>{e.stopPropagation();const a=prompt("Opções:\n1 editar conteúdo\n2 duplicar\n3 excluir","1");if(a==="1"){const v=prompt(layer.type==="text"?"Editar texto:":"Editar URL HTTPS:",layer.type==="text"?layer.text:layer.src);if(v===null||!v.trim())return;if(layer.type!=="text"&&!validHttps(v.trim()))return alert("Use URL HTTPS válida.");if(layer.type==="text")layer.text=v.trim();else layer.src=v.trim();send();renderStudio();}else if(a==="2"){if(state.layers.length>=80)return alert("Limite de 80 camadas.");const c={...layer,id:crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random(),x:Math.min(95,+layer.x+4),y:Math.min(95,+layer.y+4)};state.layers.push(c);selectedLayerId=c.id;send();renderStudio();}else if(a==="3"&&confirm("Excluir camada?")){state.layers=state.layers.filter(x=>x.id!==layer.id);selectedLayerId=null;send();renderStudio();}};item.append(more);
         [["nw",-1,-1],["n",0,-1],["ne",1,-1],["e",1,0],["se",1,1],["s",0,1],["sw",-1,1],["w",-1,0]].forEach(([corner,dx,dy])=>{const h=document.createElement("div");h.className="resize-handle resize-"+corner;h.title="Arraste para redimensionar";h.addEventListener("pointerdown",e=>{e.preventDefault();e.stopPropagation();const r=stage.getBoundingClientRect(),sx=e.clientX,sy=e.clientY,sw=+layer.width,sh=+layer.height,ratio=sw/sh;h.setPointerCapture(e.pointerId);const calc=p=>{let w=Math.max(3,Math.min(100,sw+dx*(p.clientX-sx)/r.width*100)),hh=Math.max(3,Math.min(200,sh+dy*(p.clientY-sy)/r.height*100));if(editorAspectLocked){if(Math.abs(w-sw)>=Math.abs(hh-sh))hh=w/ratio;else w=hh*ratio;}return{w:Math.max(3,Math.min(100,w)),hh:Math.max(3,Math.min(200,hh))};};const move=p=>{const v=calc(p);item.style.width=v.w+"%";item.style.height=v.hh+"%";};const finish=p=>{h.removeEventListener("pointermove",move);h.removeEventListener("pointerup",finish);h.removeEventListener("pointercancel",finish);const v=calc(p);layer.width=Math.round(v.w);layer.height=Math.round(v.hh);if(corner.includes("w"))layer.x=Math.max(0,Math.min(100,Math.round(+layer.x+(sw-layer.width)/2)));if(corner.includes("n"))layer.y=Math.max(0,Math.min(100,Math.round(+layer.y+(sh-layer.height)/2)));renderEditorStage();send();};h.addEventListener("pointermove",move);h.addEventListener("pointerup",finish);h.addEventListener("pointercancel",finish);});item.append(h);});
       }stage.append(item);
@@ -1580,7 +1592,7 @@
         del.className="danger";
         del.textContent="Excluir";
         del.disabled=!!layer.locked;
-        del.onclick=()=>{if(layer.locked)return;if(!confirm("Excluir este item da cena?"))return;state.layers=state.layers.filter(x=>x.id!==layer.id);if(selectedLayerId===layer.id)selectedLayerId=null;send();renderStudio();renderEditorLayerList();};
+        del.onclick=()=>{if(deleteSceneLayer(layer.id))renderEditorLayerList();};
         row.append(pick,vis,up,down,lock,del);
         host.append(row);
       });
@@ -1589,7 +1601,7 @@
     document.getElementById("closeEditor").onclick=()=>{if(previewPanel.classList.contains("editor-workspace-active")){cancelSceneEditor();}else{const roomKey=encodeURIComponent(key||"boblost-demo");location.href="/scene-editor.html?room="+roomKey;}};
     document.getElementById("editorScenePicker").onchange=event=>{if(state.scenes.some(scene=>scene.id===event.target.value)){state.currentScene=event.target.value;selectedLayerId=null;send();renderStudio();}};
     document.getElementById("saveEditorNow").onclick=()=>{send();document.getElementById("saveEditorNow").textContent="Salvando…";editorEntrySnapshot=cloneEditorState();};
-    document.getElementById("deleteSelectedLayer").onclick=()=>{if(!selectedLayerId)return;const target=state.layers.find(x=>x.id===selectedLayerId);if(!target)return;if(!confirm("Excluir este item da cena?"))return;state.layers=state.layers.filter(x=>x.id!==selectedLayerId);selectedLayerId=null;send();renderStudio();};
+    document.getElementById("deleteSelectedLayer").onclick=()=>deleteSceneLayer(selectedLayerId);
     document.getElementById("openAddTools").onclick=()=>document.getElementById("layerDrawer").classList.remove("hidden");
     const closeLayerDrawer=()=>document.getElementById("layerDrawer").classList.add("hidden");
     document.getElementById("closeLayerDrawer").onclick=closeLayerDrawer;
