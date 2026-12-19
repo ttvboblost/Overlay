@@ -248,7 +248,31 @@ app.post("/api/studio/authorize",requireLogin,async(req,res,next)=>{
  try{const result=await createStudioApiKeyForUser(req.session.userId!);res.setHeader("Cache-Control","no-store");res.status(201).json(result);}catch(error){next(error);}
 });
 
-app.post("/api/studio/management/keys/:integration/reset",requireApiKey,async(req,res,next)=>{const label=studioIntegrationLabels[String(req.params.integration||"").toLowerCase()];if(!label)return res.status(400).json({error:"invalid_integration"});const client=await pool.connect();try{const raw="blc_"+crypto.randomBytes(32).toString("hex");await client.query("BEGIN");const previous=await client.query("SELECT id FROM api_keys WHERE user_id=$1 AND label=$2 FOR UPDATE",[req.apiUserId,label]);await client.query("DELETE FROM api_keys WHERE user_id=$1 AND label=$2",[req.apiUserId,label]);const saved=await client.query("INSERT INTO api_keys(user_id,label,key_hash,key_prefix) VALUES($1,$2,$3,$4) RETURNING id,label,key_prefix,created_at",[req.apiUserId,label,digest(raw),raw.slice(0,12)]);await client.query("COMMIT");res.setHeader("Cache-Control","no-store");res.status(201).json({key:raw,apiKey:saved.rows[0],replacedKeyId:previous.rows[0]?.id??null,warning:"A chave anterior desta integração foi invalidada. Copie a nova chave agora."});}catch(error){await client.query("ROLLBACK").catch(()=>{});next(error);}finally{client.release();}});
+app.post("/api/studio/management/keys/:integration/reset",requireApiKey,async(req,res,next)=>{
+ const integration=String(req.params.integration||"").toLowerCase();
+ if(!Object.prototype.hasOwnProperty.call(studioIntegrationLabels,integration))return res.status(400).json({error:"invalid_integration"});
+ const label=studioIntegrationLabels[integration];
+ const expected=req.body?.expectedKeyId;
+ const client=await pool.connect();
+ try{
+  await client.query("BEGIN");
+  // Serialize even the first creation, when there is no key row to lock.
+  await client.query("SELECT id FROM users WHERE id=$1 FOR UPDATE",[req.apiUserId]);
+  const previous=await client.query("SELECT id FROM api_keys WHERE user_id=$1 AND label=$2 ORDER BY created_at DESC,id DESC FOR UPDATE",[req.apiUserId,label]);
+  const current=previous.rows[0]?.id??null;
+  if(expected!==undefined&&String(expected)!==String(current)){
+   await client.query("ROLLBACK");
+   return res.status(409).json({error:"key_changed",message:"A chave já mudou. Atualize o painel antes de continuar."});
+  }
+  const raw="blc_"+crypto.randomBytes(32).toString("hex");
+  await client.query("DELETE FROM api_keys WHERE user_id=$1 AND label=$2",[req.apiUserId,label]);
+  const saved=await client.query("INSERT INTO api_keys(user_id,label,key_hash,key_prefix) VALUES($1,$2,$3,$4) RETURNING id,label,key_prefix,created_at",[req.apiUserId,label,digest(raw),raw.slice(0,12)]);
+  await client.query("COMMIT");
+  res.setHeader("Cache-Control","no-store");
+  res.status(201).json({key:raw,apiKey:saved.rows[0],replacedKeyId:current,warning:"A chave anterior desta integração foi invalidada. Copie a nova chave agora."});
+ }catch(error){await client.query("ROLLBACK").catch(()=>{});next(error);}
+ finally{client.release();}
+});
 app.delete("/api/studio/management/keys/:id",requireApiKey,async(req,res,next)=>{try{const id=Number(req.params.id);if(!Number.isSafeInteger(id)||id<=0)return res.status(400).json({error:"invalid_key_id"});if(id===req.apiKeyId)return res.status(409).json({error:"active_management_key",message:"Esta é a chave usada pelo Studio. Salve outra chave antes de revogá-la."});const deleted=await pool.query("DELETE FROM api_keys WHERE id=$1 AND user_id=$2 RETURNING id",[id,req.apiUserId]);if(!deleted.rowCount)return res.status(404).json({error:"key_not_found"});res.json({revoked:true});}catch(error){next(error);}});
 app.post("/api/studio/management/revoke",requireApiKey,async(req,res,next)=>{
  try{
@@ -278,6 +302,7 @@ app.post("/api/keys/reset",requireLogin,async(req,res,next)=>{
   if(!parsed.success)return res.status(400).json({error:"validation_error",details:parsed.error.flatten()});
   const raw="blc_"+crypto.randomBytes(32).toString("hex");
   await client.query("BEGIN");
+  await client.query("SELECT id FROM users WHERE id=$1 FOR UPDATE",[req.session.userId]);
   await client.query("DELETE FROM api_keys WHERE user_id=$1 AND label=$2",[req.session.userId,parsed.data.label]);
   const saved=await client.query("INSERT INTO api_keys(user_id,label,key_hash,key_prefix) VALUES($1,$2,$3,$4) RETURNING id,label,key_prefix,created_at",
    [req.session.userId,parsed.data.label,digest(raw),raw.slice(0,12)]);
