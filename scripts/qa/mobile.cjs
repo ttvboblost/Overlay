@@ -261,6 +261,16 @@ const server=app.listen(0,"127.0.0.1",async()=>{
         }
         if(!document.querySelector("#deckMicKeys #micStart")||!document.querySelector("#deckMicKeys #micMute")||
           !document.querySelector("#studioMixerPane #micStop"))throw Error("Deck microphone placement");
+        for(const id of ["micStart","micMute"]){
+          const key=document.getElementById(id),text=key.firstChild;
+          for(const match of text.textContent.matchAll(/\S+/g)){
+            const range=document.createRange();
+            range.setStart(text,match.index);
+            range.setEnd(text,match.index+match[0].length);
+            if(range.getClientRects().length>1)throw Error("Split microphone label: "+id);
+          }
+          if(key.scrollWidth>key.clientWidth+1)throw Error("Overflowing microphone label: "+id);
+        }
         const overlap=a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
         const x=a.left+a.width/2,y=a.top+a.height/2;
         return {gainVisible:b.width>0&&b.height>0&&b.bottom<=innerHeight,overlap,visible:a.width>0&&a.height>0&&x>=0&&y>=0&&x<innerWidth&&y<innerHeight,
