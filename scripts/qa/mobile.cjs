@@ -250,6 +250,12 @@ const server=app.listen(0,"127.0.0.1",async()=>{
       const result=await page.evaluate(()=>{
         const rect=id=>document.getElementById(id).getBoundingClientRect();
         const a=rect("micMute"),b=rect("micGain");
+        for(const id of ["micStart","micMute","micStop","micGain","micMeter"]){
+          const box=id==='micMeter'?document.getElementById(id).parentElement.getBoundingClientRect():rect(id);
+          if(!box.width||!box.height||box.left<0||box.right>innerWidth+1||box.bottom>innerHeight+1)throw Error("Offscreen: "+id);
+        }
+        if(!document.querySelector("#deckMicKeys #micStart")||!document.querySelector("#deckMicKeys #micMute")||
+          !document.querySelector("#studioMixerPane #micStop"))throw Error("Deck microphone placement");
         const overlap=a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
         const x=a.left+a.width/2,y=a.top+a.height/2;
         return {gainVisible:b.width>0&&b.height>0&&b.bottom<=innerHeight,overlap,visible:a.width>0&&a.height>0&&x>=0&&y>=0&&x<innerWidth&&y<innerHeight,

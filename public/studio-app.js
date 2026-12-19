@@ -1480,7 +1480,14 @@
     const audioWorkspace=document.createElement("section");
     audioWorkspace.className="panel audio-workspace";
     pages.audio.appendChild(audioWorkspace);
+    // Keep the live controls outside the scene grid, which is rebuilt on every render.
+    const deckMicKeys=document.createElement("div");
+    deckMicKeys.id="deckMicKeys";
+    const mixerActions=micStartButton.parentElement;
+    document.getElementById("chatDeckButtons").after(deckMicKeys);
     function placeMixer(id){
+      if(id==="deck") deckMicKeys.append(micStartButton,micMuteButton);
+      else if(deckMicKeys.childElementCount) mixerActions.prepend(micStartButton,micMuteButton);
       const inputs=document.getElementById("micInputs");
       const dialog=document.getElementById("micSettings");
       if(id==="audio"){
