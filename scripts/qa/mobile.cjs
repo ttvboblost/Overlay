@@ -123,6 +123,11 @@ const server=app.listen(0,"127.0.0.1",async()=>{
     assert.equal(await deckMessages.count(),1);
     assert.match(await deckMessages.first().textContent(),/Mensagem tw/);
     assert.equal(await deckMessages.locator('img[alt="Kappa"]').count(),1);
+    assert.equal(await deckMessages.locator("button").count(),0);
+    assert.equal(await page.locator('[data-scope="deck"] [data-mod-chat-form]').count(),0);
+    const modMessages=page.locator('[data-scope="modcenter"] article');
+    await modMessages.first().waitFor({state:"attached",timeout:5000});
+    assert.ok(await modMessages.locator('button[title="Excluir mensagem na plataforma"]').count());
     // Only one browser is open here. Require a new JOIN and a PONG on a new socket.
     const waitForPong=async previous=>{
       for(let i=0;i<100;i++){
