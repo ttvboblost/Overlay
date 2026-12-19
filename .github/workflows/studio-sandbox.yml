@@ -56,5 +56,21 @@ jobs:
           name: Studio-QA
           path: Bob-Lost-Studio-QA.apk
           retention-days: 14
+  device:
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Studio-QA
       - name: Test QA package and callback on Android 13
         run: bash scripts/qa/sandbox/device.sh

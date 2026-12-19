@@ -8,11 +8,19 @@ image='system-images;android-33;google_apis;x86_64'
 sudo chown "$(id -u)" /dev/kvm
 sdkmanager "platforms;android-36" "build-tools;36.0.0" "emulator" "$image" > "$RUNNER_TEMP/install.log"
 echo no | avdmanager create avd -f -n studio33 -k "$image" -d pixel_5
-emulator -avd studio33 -port 5554 -no-window -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back emulated -camera-front emulated -noaudio > "$RUNNER_TEMP/avd.log" 2>&1 &
+adb start-server
+df -h / | tail -1
+emulator -avd studio33 -port 5554 -no-window -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 2048 -cores 2 -partition-size 2048 -camera-back emulated -camera-front emulated -noaudio > "$RUNNER_TEMP/avd.log" 2>&1 &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 kill -0 "$pid" || { tail -25 "$RUNNER_TEMP/avd.log"; exit 1; }
-timeout 180 adb wait-for-device
+for i in {1..120}; do
+ if ! kill -0 "$pid" 2>/dev/null; then tail -45 "$RUNNER_TEMP/avd.log"; exit 1; fi
+ if [[ "$(adb get-state 2>/dev/null || true)" == device ]]; then break; fi
+ sleep 2
+done
+adb devices
+if [[ "$(adb get-state 2>/dev/null || true)" != device ]]; then tail -45 "$RUNNER_TEMP/avd.log"; exit 1; fi
 timeout 180 bash -c 'until [[ $(adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 2; done'
 adb shell input keyevent 82
 adb shell getprop ro.build.version.sdk | grep -w 33
