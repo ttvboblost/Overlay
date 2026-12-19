@@ -14,6 +14,7 @@ for(const twitch of [true,false]){
   const button={setAttribute(k,v){this[k]=v;}};
   const release=attach(player,twitch,button);
   assert.equal(muted,true);
+  muted=false;release.sync();assert.equal(muted,true);
   muted=false;tick();assert.equal(muted,true);
   button.onclick();tick();assert.equal(muted,false);
   assert.equal(button["aria-pressed"],"false");

@@ -345,7 +345,9 @@ function packageLabel(group){
       };
       sync();
       const timer=setInterval(sync,350);
-      return ()=>{active=false;clearInterval(timer);button.onclick=null;};
+      const dispose=()=>{active=false;clearInterval(timer);button.onclick=null;};
+      dispose.sync=sync;
+      return dispose;
     }
     function mountDeckPlayer(Player,channel,data,item,frame){
       const {card,label,stage}=item;
@@ -378,12 +380,14 @@ function packageLabel(group){
           stage.replaceChildren(slot);
           player=new Player(slot.id,{channel:data.login||channel.login,parent:[location.hostname],width:"100%",height:"100%",autoplay:false,muted:true});
           player.addEventListener(Player.READY,ready);
+          player.addEventListener(Player.PLAY,()=>unlock?.sync());
+          player.addEventListener(Player.PLAYING,()=>unlock?.sync());
           unfit=fitDeckTwitch(card,label,stage,slot);
           label.after(button);
         }else{
           frame.src+="&enablejsapi=1&origin="+encodeURIComponent(location.origin);
           stage.replaceChildren(frame);
-          player=new Player(frame,{events:{onReady:ready}});
+          player=new Player(frame,{events:{onReady:ready,onStateChange:()=>unlock?.sync()}});
           card.parentNode.querySelector(".live-switch").appendChild(button);
         }
         return release;
