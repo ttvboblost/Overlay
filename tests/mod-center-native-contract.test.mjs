@@ -1,3 +1,4 @@
+import resolveStudio from "../studio-environment.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -11,13 +12,14 @@ test("MOD CENTER is implemented in Studio without Lovable runtime dependencies",
     read("../public/studio-mod-center-management.js"),
     read("../public/index.html")
   ]);
-  const source = [server, module, management, html].join("\n").toLowerCase();
+  const source = [server, module, management, html, await read("../studio-environment.js")].join("\n").toLowerCase();
   for (const marker of ["lovable.app", "lovable.dev", "lovable.cloud", "boblostchats"]) {
     assert.equal(source.includes(marker), false, `Unexpected external Lovable dependency marker: ${marker}`);
   }
   assert.match(server, /\/api\/mod-center\/workspace/);
   assert.match(server, /\/auth\/platform\/:platform/);
-  assert.match(server, /wxhmdvbsktdtdtzeweru\.supabase\.co/);
+  assert.ok(server.includes('require("./studio-environment")(process.env).sync'));
+  assert.equal(new URL(resolveStudio({}).sync).hostname, "wxhmdvbsktdtdtzeweru.supabase.co");
   assert.match(server, /MOD_CENTER_SCOPE=process\.env\.STUDIO_STAGING/);
   assert.match(server, /nativePlatformLabel\(platform\)/);
 });
