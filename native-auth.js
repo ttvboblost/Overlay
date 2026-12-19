@@ -3,7 +3,7 @@ const crypto = require("node:crypto");
 
 const {localStore}=require("./native-handoff");
 module.exports = function installNativeAuth(app, {cookieValue, readStudioSession, sessionCookie, store=localStore(), secret=process.env.SESSION_SECRET}) {
-  const origin = "https://bob-lost-studio.onrender.com";
+  const origin = require("./studio-environment").nativeOrigin(process.env);
   const ttl = 15 * 60 * 1000;
   const random = () => crypto.randomBytes(32).toString("base64url");
   const digest = value => crypto.createHash("sha256").update(value).digest("hex");
@@ -54,6 +54,7 @@ module.exports = function installNativeAuth(app, {cookieValue, readStudioSession
   }
   app.post("/auth/native/start",guard,protect(async(req,res)=>{
     const platform = req.body?.platform;
+    if(platform==="clips"&&process.env.STUDIO_STAGING==="true")return res.sendStatus(503);
     if (!["google","youtube","twitch","clips"].includes(platform)) return res.sendStatus(400);
     const user = readStudioSession(req);
     if (platform !== "google" && !user) return res.sendStatus(401);

@@ -35,12 +35,12 @@ test("PWA updates do not force reloads on every controller change", () => {
 import {runInNewContext} from "node:vm";
 const startup=(await readFile(new URL("../public/startup.html",import.meta.url),"utf8")).match(/<script>([\s\S]*?)<\/script>/)[1];
 const origin="https://studio.test";
-async function simulate(path,fetch){
+async function simulate(path,fetch,health=async()=>({ok:true,text:async()=>"ok"})){
   let destination;
   const nodes={};
   const location={origin,href:origin+path,replace(url){destination=url;}};
   runInNewContext(startup,{
-    location,URL,AbortController,fetch,clearTimeout(){},
+    location,URL,AbortController,fetch:(url,opts)=>url==="/healthz"?health(url,opts):fetch(url,opts),clearTimeout(){},
     setTimeout(fn,ms){if(ms===1800)queueMicrotask(fn);},
     window:{addEventListener(){}},
     document:{getElementById(id){return nodes[id]??={style:{},addEventListener(){}};}}
@@ -70,4 +70,31 @@ test("Failed startup stops after five attempts and offers retry without leaving 
   assert.equal(result.destination,undefined);
   assert.equal(result.nodes.retry.style.display,"block");
   assert.equal(result.nodes.login.href,"/login?next=%2F");
+});
+test("a gateway loading page cannot impersonate a ready backend",async()=>{
+ let attempts=0,visits=0;
+ const result=await simulate("/",async()=>{visits++;},async()=>{
+  attempts++;return {ok:true,text:async()=>"<html>Loading</html>"};
+ });
+ assert.equal(attempts,5);
+ assert.equal(visits,0);
+ assert.equal(result.destination,undefined);
+ assert.equal(result.nodes.retry.style.display,"block");
+});
+test("legacy boot stops, allows retry and cannot redirect to itself",async()=>{
+ const boot=(await readFile(new URL("../public/boot.html",import.meta.url),"utf8")).match(/<script>([\s\S]*?)<\/script>/)[1];
+ let attempts=0,destination;
+ const handlers={},nodes={};
+ runInNewContext(boot,{
+  navigator:{},location:{href:origin+"/boot.html",replace:url=>destination=url},URL,AbortController,
+  window:{addEventListener(){}},document:{getElementById:id=>nodes[id]??={style:{},addEventListener:(k,f)=>handlers[k]=f}},
+  clearTimeout(){},setTimeout(fn,ms){if(ms===1800)queueMicrotask(fn);},
+  fetch:async()=>({ok:true,text:async()=>++attempts>5?"ok":"<html>"})
+ });
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(attempts,5);
+ assert.equal(nodes.retry.style.display,"block");
+ assert.equal(destination,undefined);
+ await handlers.click();
+ assert.equal(new URL(destination).pathname,"/");
 });

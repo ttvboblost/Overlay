@@ -191,7 +191,7 @@ function packageLabel(group){
           const badges=prefs?.badges!==false&&Array.isArray(message.badges)?message.badges:[];for(const badge of badges){const key=String(badge.name||badge.type||"").toLowerCase();const chip=document.createElement("span");chip.textContent=badgeNames[key]||String(badge.label||key||"").toUpperCase();if(key==="subscriber"&&badge.version)chip.textContent+=" "+badge.version+"M";if(key==="bits"&&badge.version)chip.textContent+=" "+badge.version;chip.style.cssText="padding:1px 5px;border-radius:4px;background:"+(isTwitch?"#6441a522":"#d9302522")+";color:"+(isTwitch?"#d0b8ff":"#ffaaa5")+";font-size:9px;font-weight:800";authorLine.appendChild(chip);}
           if(prefs?.badges!==false&&message.bits&&!badges.some(b=>String(b.name)==="bits")){const chip=document.createElement("span");chip.textContent="BITS "+message.bits;chip.style.cssText="padding:1px 5px;border-radius:4px;background:#6441a522;color:#d0b8ff;font-size:9px;font-weight:800";authorLine.appendChild(chip);}
           const content=document.createElement("p");content.style.cssText="margin:3px 0 0;white-space:pre-wrap;overflow-wrap:anywhere";drawChatText(content,message,isTwitch&&prefs?.emotes!==false);body.append(meta,authorLine,content);
-          if(!mount.dataset.readOnly){const actions=document.createElement("div");actions.style.cssText="display:flex;flex-wrap:wrap;gap:4px;align-self:start";const remove=document.createElement("button");remove.type="button";remove.className="secondary";remove.textContent="Excluir";remove.title="Excluir mensagem na plataforma";remove.style.cssText="padding:4px 7px";remove.addEventListener("click",()=>removeMessage(message));actions.appendChild(remove);if(message.author_platform_id){for(const [label,action] of [["Timeout","timeout"],["Banir","ban"]]){const control=document.createElement("button");control.type="button";control.className="secondary";control.textContent=label;control.style.cssText="padding:4px 7px";control.addEventListener("click",()=>moderateMessage(message,action));actions.appendChild(control);}}item.append(body,actions);}
+          if(scope==="modcenter" && mount.dataset.readOnly==="false"){const actions=document.createElement("div");actions.style.cssText="display:flex;flex-wrap:wrap;gap:4px;align-self:start";const remove=document.createElement("button");remove.type="button";remove.className="secondary";remove.textContent="Excluir";remove.title="Excluir mensagem na plataforma";remove.style.cssText="padding:4px 7px";remove.addEventListener("click",()=>removeMessage(message));actions.appendChild(remove);if(message.author_platform_id){for(const [label,action] of [["Timeout","timeout"],["Banir","ban"]]){const control=document.createElement("button");control.type="button";control.className="secondary";control.textContent=label;control.style.cssText="padding:4px 7px";control.addEventListener("click",()=>moderateMessage(message,action));actions.appendChild(control);}}item.append(body,actions);}
           else item.append(body);
           list.appendChild(item);
         }
@@ -301,6 +301,99 @@ function packageLabel(group){
       };
     }
 
+    // Load the official API only for a verified live Deck channel.
+    const playerScripts=new Map();
+    let playerSerial=0;
+    function deckPlayerAPI(platform){
+      if(!document.head)return null;
+      const get=()=>platform==="twitch"?window.Twitch?.Player:window.YT?.Player;
+      if(get())return get();
+      if(playerScripts.has(platform))return playerScripts.get(platform);
+      const pending=new Promise(resolve=>{
+        const script=document.createElement("script");
+        script.src=platform==="twitch"?"https://player.twitch.tv/js/embed/v1.js":"https://www.youtube.com/iframe_api";
+        const finish=()=>{clearInterval(check);clearTimeout(deadline);resolve(get()||null);};
+        const check=setInterval(()=>{if(get())finish();},50);
+        const deadline=setTimeout(finish,2500);
+        script.onerror=finish;
+        document.head.appendChild(script);
+      });
+      playerScripts.set(platform,pending);
+      pending.then(()=>playerScripts.delete(platform));
+      return pending;
+    }
+    function previewLock(player,twitch,button){
+      let locked=true,active=true;
+      const write=()=>twitch?player.setMuted(locked):locked?player.mute():player.unMute();
+      const sync=()=>{
+        if(!active)return;
+        try{
+          const muted=twitch?player.getMuted():player.isMuted();
+          if(locked&&muted!==true)write();
+          const icon=locked?(muted===true?"🔇":"…"):"🔊";
+          if(button.textContent!==icon)button.textContent=icon;
+          button.title=locked?"Liberar áudio da prévia":"Bloquear áudio da prévia";
+          button.setAttribute("aria-label",button.title);
+          button.setAttribute("aria-pressed",String(locked));
+        }catch{button.textContent="⚠";button.title="Não foi possível verificar o áudio da prévia";button.setAttribute("aria-label",button.title);}
+      };
+      button.disabled=false;
+      button.onclick=()=>{
+        locked=!locked;
+        try{write();}catch{locked=true;}
+        sync();
+      };
+      sync();
+      const timer=setInterval(sync,350);
+      const dispose=()=>{active=false;clearInterval(timer);button.onclick=null;};
+      dispose.sync=sync;
+      return dispose;
+    }
+    function mountDeckPlayer(Player,channel,data,item,frame){
+      const {card,label,stage}=item;
+      const twitch=channel.platform==="twitch";
+      const button=document.createElement("button");
+      button.type="button";
+      button.className="deck-twitch-size";
+      button.disabled=true;
+      button.textContent="…";
+      button.title="Aguardando o player da prévia";
+      button.setAttribute("aria-label",button.title);
+      let player,unlock,unfit,disposed=false;
+      const ready=()=>{
+        if(disposed)return;
+        unlock?.();
+        unlock=previewLock(player,twitch,button);
+      };
+      const release=()=>{
+        disposed=true;
+        unlock?.();
+        button.remove();
+        unfit?.();
+        try{player?.destroy?.();}catch{}
+      };
+      try{
+        if(twitch){
+          const slot=document.createElement("div");
+          slot.id="deck-player-"+(++playerSerial);
+          slot.style.cssText=frame.style.cssText;
+          stage.replaceChildren(slot);
+          player=new Player(slot.id,{channel:data.login||channel.login,parent:[location.hostname],width:"100%",height:"100%",autoplay:false,muted:true});
+          player.addEventListener(Player.READY,ready);
+          player.addEventListener(Player.PLAY,()=>unlock?.sync());
+          player.addEventListener(Player.PLAYING,()=>unlock?.sync());
+          unfit=fitDeckTwitch(card,label,stage,slot);
+          label.after(button);
+        }else{
+          frame.src+="&enablejsapi=1&origin="+encodeURIComponent(location.origin);
+          stage.replaceChildren(frame);
+          player=new Player(frame,{events:{onReady:ready,onStateChange:()=>unlock?.sync()}});
+          card.parentNode.querySelector(".live-switch").appendChild(button);
+        }
+        return release;
+      }catch{release();return null;}
+    }
+
     async function updatePreview(host, channels, deck, choices=channels) {
       if (!host) return;
       const key = JSON.stringify([channels.map(c => [c.id, c.platform, c.provider_id]),deck?choices.map(c=>c.id):null]);
@@ -362,13 +455,15 @@ function packageLabel(group){
           const data = await verifyLive(channel);
           if (!current()) return;
           if (data.status === "offline") {
-            item.release?.();item.release=null;
+            item.release?.();item.release=null;item.source=null;
             label.textContent = name + " • OFFLINE";
             stage.textContent = "OFFLINE • ausência confirmada pela API.";
             return "offline";
           }
           const src = previewSource(channel, data);
-          if (stage.querySelector("iframe")?.src !== src) {
+          if (item.source !== src || !stage.firstChild) {
+            const Player=deck?await deckPlayerAPI(channel.platform):null;
+            if(!current())return;
             const frame = document.createElement("iframe");
             frame.src = src;
             frame.title = "Prévia da transmissão " + name;
@@ -377,10 +472,16 @@ function packageLabel(group){
             frame.referrerPolicy = "strict-origin-when-cross-origin";
             frame.style.cssText = "position:absolute;inset:0;display:block;width:100%;height:100%;min-width:100%;min-height:100%;max-width:none;max-height:none;border:0;margin:0;padding:0";
             item.release?.();
-            stage.replaceChildren(frame);
-            if(deck&&channel.platform==="twitch")item.release=fitDeckTwitch(card,label,stage,frame);
+            item.release=Player?mountDeckPlayer(Player,channel,data,item,frame):null;
+            item.nativeAudio=deck&&!item.release;
+            if(!item.release){
+              if(frame.src!==src)frame.src=src;
+              stage.replaceChildren(frame);
+              if(deck&&channel.platform==="twitch")item.release=fitDeckTwitch(card,label,stage,frame);
+            }
+            item.source=src;
           }
-          label.textContent = name + " • AO VIVO";
+          label.textContent = name + " • AO VIVO" + (item.nativeAudio?" • Áudio pelo player":"");
           return "live";
         } catch (error) {
           if (!current()) return;
@@ -691,7 +792,7 @@ function packageLabel(group){
     channelSelect.addEventListener("change",()=>selectPreviewChannel(channelSelect.value));
     refreshButton.addEventListener("click",()=>{void loadChannels();});
     function mountChat(chatPane, options={}) {
-      const readOnly=Boolean(options.readOnly);
+      const readOnly=options.scope==="deck" || Boolean(options.readOnly);
       const oldControls=chatPane.querySelector(".studio-chat-toolbar");if(oldControls)oldControls.remove();
       const oldHint=chatPane.querySelector(".studio-chat-hint");if(oldHint)oldHint.remove();
       const mount=document.createElement("section");mount.className="studio-mod-chat";mount.dataset.readOnly=String(readOnly);mount.dataset.scope=options.scope==="deck"?"deck":"modcenter";mount.style.cssText="display:flex;flex-direction:column;gap:9px;min-height:0;height:100%;overflow:hidden";
