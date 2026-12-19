@@ -14,6 +14,16 @@ const SUPABASE_SYNC_URL=require("./studio-environment")(process.env).sync;
 app.disable("x-powered-by");
 // Clips currently has only a production backend. Fail closed before any redirect or API call.
 if(process.env.STUDIO_STAGING==="true"){
+ app.get("/qa/android/ready",async(_req,res)=>{
+  res.set("Cache-Control","no-store").set("Access-Control-Allow-Origin","https://localhost");
+  try{
+   const response=await fetch(SUPABASE_SYNC_URL,{method:"POST",redirect:"error",signal:AbortSignal.timeout(8000),
+    headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"validate-session",sessionToken:crypto.randomUUID()})});
+   if(response.status===401&&(await response.json()).error==="session_invalid")
+    return res.type("text").send("studio-qa-isolated-v1");
+  }catch{}
+  return res.sendStatus(503);
+ });
  app.use(["/auth/clips","/api/clip","/api/clips"],(_req,res)=>{
   res.set("Cache-Control","no-store").status(503).json({
    error:"clips_staging_unavailable",message:"Clips indisponível até a configuração de um serviço isolado de homologação."

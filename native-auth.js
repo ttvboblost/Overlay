@@ -126,7 +126,8 @@ module.exports = function installNativeAuth(app, {cookieValue, readStudioSession
     }catch{unavailable(res);return true;}
     consumed.set(binding,{expires:flow.expires});
     res.clearCookie(browser,options);
-    const link = "com.boblost.studio://oauth/callback#"+code;
+    const scheme=process.env.STUDIO_STAGING==="true"?"com.boblost.studio.qa":"com.boblost.studio";
+    const link = scheme+"://oauth/callback#"+code;
     res.set("Cache-Control","no-store").set("Referrer-Policy","no-referrer").type("html").send(
       '<meta name="viewport" content="width=device-width,initial-scale=1"><title>Bob Lost Studio</title>'+
       '<body style="background:#091422;color:white;font:18px system-ui;padding:32px"><h2>Bob Lost Studio</h2>'+

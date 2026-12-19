@@ -1,0 +1,32 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src https://bob-lost-studio-staging.onrender.com">
+<title>Bob Lost Studio QA</title>
+<style>
+*{box-sizing:border-box}body{min-height:100dvh;margin:0;display:grid;place-items:center;background:radial-gradient(ellipse at top,#153259,#070e1b 85%);color:white;font:16px/1.5 system-ui;padding:24px}main{max-width:410px;text-align:center}strong{color:#ffd568;letter-spacing:.15em;font-size:.8rem}h1{font-size:1.65rem;margin:12px 0}span{color:#ffd568}p{color:#d0ddef}button{border:0;padding:14px 24px;background:#ffd568;color:#101828;border-radius:12px;font-weight:bold;font-size:1rem}button:disabled{opacity:.55}small{display:block;margin:18px auto;color:#adbeda}
+</style></head><body><main>
+<strong>HOMOLOGAÇÃO</strong><h1>BOB LOST <span>STUDIO</span></h1>
+<p role="status" id="status">Verificando o servidor de testes…</p>
+<button id="retry">Verificar novamente</button>
+<small>Aplicativo de testes • com.boblost.studio.qa</small></main>
+<script>
+const originQA="https://bob-lost-studio-staging.onrender.com";
+const label=document.getElementById("status"),button=document.getElementById("retry");
+async function check(){
+ if(button.disabled)return;
+ button.disabled=true;
+ label.textContent="Verificando o ambiente isolado…";
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
+ try{
+  const response=await fetch(originQA+"/qa/android/ready",{cache:"no-store",credentials:"omit",redirect:"error",signal:controller.signal});
+  if(response.status!==200||(await response.text())!=="studio-qa-isolated-v1")throw Error();
+  location.replace(originQA+"/?bls_native=1");
+ }catch{
+  label.textContent="O ambiente isolado ainda não está disponível. A entrada permanece bloqueada para proteger sua conta.";
+  button.disabled=false;
+ }finally{clearTimeout(timer);}
+}
+button.onclick=check;
+window.addEventListener("online",check);
+check();
+</script></body></html>
