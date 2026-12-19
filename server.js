@@ -29,7 +29,7 @@ app.use(express.static(PUBLIC_DIR,{etag:true,maxAge:"1h",index:false,setHeaders:
 app.get("/login",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"login.html")));
 app.get("/welcome",(req,res)=>{if(!readStudioSession(req))return res.redirect(302,"/login?next=/welcome");return res.sendFile(path.join(PUBLIC_DIR,"welcome.html"));});
 
-const GOOGLE_REDIRECT_URI=process.env.GOOGLE_REDIRECT_URI||"https://bob-lost-studio.onrender.com/auth/google/callback";
+const GOOGLE_REDIRECT_URI=require("./studio-environment").googleCallback(process.env);
 const GOOGLE_SESSION_COOKIE="bob_studio_session";
 const GOOGLE_TX_COOKIE_PREFIX="bob_google_oauth_tx_";
 const GOOGLE_OAUTH_TTL_MS=15*60*1000;
@@ -217,7 +217,9 @@ const nativeModLabel=(suffix)=>"MOD CENTER "+MOD_CENTER_SCOPE+suffix;
 const nativePlatformLabel=(platform)=>(platform==="twitch"?"Twitch":"YouTube")+(MOD_CENTER_SCOPE?" [STAGING]":"");
 function platformOAuthCredentials(platform){if(platform==="twitch")return{clientId:process.env.TWITCH_CLIENT_ID||process.env.TWITCH_OAUTH_CLIENT_ID||process.env.TWITCH_APP_ID||"",clientSecret:process.env.TWITCH_CLIENT_SECRET||process.env.TWITCH_OAUTH_CLIENT_SECRET||process.env.TWITCH_APP_SECRET||""};return{clientId:process.env.YOUTUBE_CLIENT_ID||process.env.GOOGLE_CLIENT_ID||"",clientSecret:process.env.YOUTUBE_CLIENT_SECRET||process.env.GOOGLE_CLIENT_SECRET||""};}
 // Native Twitch + YouTube authorization and MOD CENTER API. All platform features run inside Studio.
-function platformRedirectUri(req,platform){const host=String(req.get("host")||"").toLowerCase(),path="/auth/platform/"+platform+"/callback",configured=platform==="twitch"?process.env.TWITCH_REDIRECT_URI:process.env.YOUTUBE_REDIRECT_URI;try{const candidate=new URL(configured||"");if(candidate.host.toLowerCase()===host&&candidate.pathname===path&&!candidate.search&&!candidate.hash)return candidate.toString();}catch{}return "https://"+host+path;}
+function platformRedirectUri(req,platform){
+ if(process.env.STUDIO_STAGING==="true")return require("./studio-environment").nativeOrigin(process.env)+"/auth/platform/"+platform+"/callback";
+ const host=String(req.get("host")||"").toLowerCase(),path="/auth/platform/"+platform+"/callback",configured=platform==="twitch"?process.env.TWITCH_REDIRECT_URI:process.env.YOUTUBE_REDIRECT_URI;try{const candidate=new URL(configured||"");if(candidate.host.toLowerCase()===host&&candidate.pathname===path&&!candidate.search&&!candidate.hash)return candidate.toString();}catch{}return "https://"+host+path;}
 function nativeStateBinding(req,platform){
  const binding=cookieValue(req,"__Host-bls-browser");
  return nativeAuth.flowFor(req,platform)?crypto.createHash("sha256").update(binding).digest("base64url"):"";

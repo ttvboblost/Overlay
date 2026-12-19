@@ -1,3 +1,4 @@
+import environment from "../studio-environment.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
@@ -52,4 +53,10 @@ test("failed persistence never starts a Stinger and slow persistence precedes ti
   if(fail)await assert.rejects(result,/unsaved/);else await result;
   assert.deepEqual(order,fail?[]:["saved","transition","start",2500]);
  }
+});
+test("staging platform callbacks ignore a production host and production redirect overrides",()=>{
+ const code=source.slice(source.indexOf("function platformRedirectUri"),source.indexOf('return "https://"+host+path;}')+'return "https://"+host+path;}'.length);
+ const env={STUDIO_STAGING:"true",TWITCH_REDIRECT_URI:"https://bob-lost-studio.onrender.com/auth/platform/twitch/callback"};
+ const get=vm.runInNewContext(code+";platformRedirectUri",{process:{env},require:()=>environment});
+ for(const platform of ["twitch","youtube"])assert.equal(get({get:()=>"bob-lost-studio.onrender.com"},platform),"https://bob-lost-studio-staging.onrender.com/auth/platform/"+platform+"/callback");
 });

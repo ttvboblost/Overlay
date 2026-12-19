@@ -31,3 +31,15 @@ function studioEnvironment(env) {
 }
 
 module.exports = studioEnvironment;
+
+// OAuth callback hosts are independent of incoming Host or forwarded headers in staging.
+const stagingOrigin="https://bob-lost-studio-staging.onrender.com";
+studioEnvironment.nativeOrigin = env => env.STUDIO_STAGING==="true"
+  ? stagingOrigin : "https://bob-lost-studio.onrender.com";
+studioEnvironment.googleCallback = env => {
+  const expected=studioEnvironment.nativeOrigin(env)+"/auth/google/callback";
+  if(env.STUDIO_STAGING==="true" && env.GOOGLE_REDIRECT_URI && env.GOOGLE_REDIRECT_URI!==expected){
+    throw new Error("Google callback must use the isolated staging host");
+  }
+  return env.GOOGLE_REDIRECT_URI||expected;
+};

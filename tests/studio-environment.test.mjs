@@ -25,3 +25,10 @@ test("sync and Android handoff use the same isolated host", () => {
   assert.deepEqual(config, {sync:base+"studio-sync-staging",handoff:base+"studio-native-handoff"});
   assert.deepEqual(resolve({...staging,SUPABASE_SYNC_URL:config.sync}),config);
 });
+test("staging Google and native login must return to staging",()=>{
+ const isolated="https://bob-lost-studio-staging.onrender.com";
+ assert.equal(resolve.nativeOrigin(staging),isolated);
+ assert.equal(resolve.googleCallback(staging),isolated+"/auth/google/callback");
+ assert.throws(()=>resolve.googleCallback({...staging,GOOGLE_REDIRECT_URI:resolve.googleCallback({})}));
+ assert.equal(resolve.googleCallback({GOOGLE_REDIRECT_URI:"https://approved.test/auth/google/callback"}),"https://approved.test/auth/google/callback");
+});
