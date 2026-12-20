@@ -137,8 +137,21 @@
     handle.addEventListener("lostpointercapture", finish);
   }
 
+  function preserveStreamlabsChatTransparency(frame, source) {
+    try {
+      const url = new global.URL(source);
+      if (url.protocol === "https:" &&
+          (url.hostname === "streamlabs.com" || url.hostname === "www.streamlabs.com") &&
+          url.pathname.startsWith("/widgets/chat-box/")) {
+        // A light/default child under a dark iframe inherits an opaque browser canvas.
+        // This matches the chat document's scheme without changing its theme or sandbox.
+        frame.style.colorScheme = "light";
+      }
+    } catch { /* Widget validation is handled by the renderer. */ }
+  }
+
   global.BobLostStudioCore = Object.freeze({
     safeStorageGet, safeStorageSet, esc, validHttps, validImageSource,
-    isAnimatedGifSource, formatNativeCountdown, calculateOutputCanvasGeometry, calculateLayerResize, startLayerResize
+    isAnimatedGifSource, formatNativeCountdown, calculateOutputCanvasGeometry, calculateLayerResize, startLayerResize, preserveStreamlabsChatTransparency
   });
 })(window);
