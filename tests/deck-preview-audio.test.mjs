@@ -1,0 +1,63 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import vm from "node:vm";
+import {readFileSync} from "node:fs";
+const ui=readFileSync(new URL("../public/studio-mod-center.js",import.meta.url),"utf8");
+const source=ui.slice(ui.indexOf("function previewLock("),ui.indexOf("function mountDeckPlayer("));
+for(const twitch of [true,false]){
+ test((twitch?"Twitch":"YouTube")+" lock is scoped to the preview, survives player unmute and disposes",()=>{
+  let tick,cleared=false,muted=false;
+  const attach=vm.runInNewContext(source+";previewLock",{
+   setInterval(fn){tick=fn;return 42;},clearInterval(id){cleared=id===42;}
+  });
+  const player=twitch?{getMuted:()=>muted,setMuted:v=>muted=v}:{isMuted:()=>muted,mute:()=>muted=true,unMute:()=>muted=false};
+  const button={setAttribute(k,v){this[k]=v;}};
+  const release=attach(player,twitch,button);
+  assert.equal(muted,true);
+  muted=false;release.sync();assert.equal(muted,true);
+  muted=false;tick();assert.equal(muted,true);
+  button.onclick();tick();assert.equal(muted,false);
+  assert.equal(button["aria-pressed"],"false");
+  button.onclick();assert.equal(muted,true);
+  release();assert.equal(cleared,true);assert.equal(button.onclick,null);
+  muted=false;tick();assert.equal(muted,false);
+ });
+}
+
+const mountCode=ui.slice(ui.indexOf("function previewLock("),ui.indexOf("async function updatePreview("));
+test("Twitch timeout keeps consent iframe mounted, handles late readiness and releases listeners",()=>{
+  let timeout,ready,muted=false,disposed=0,removed=0;
+  class Player {
+    static READY="ready";static PLAY="play";static PLAYING="playing";
+    addEventListener(name,fn){if(name==="ready")ready=fn;}
+    setMuted(v){muted=v;}
+    getMuted(){return muted;}
+  }
+  const button={setAttribute(){},remove(){removed++;}};
+  const slot={style:{}};
+  const ctx={playerSerial:0,location:{hostname:"test.invalid"},
+    document:{createElement:n=>n==="button"?button:slot},
+    setTimeout(fn){timeout=fn;return 1;},clearTimeout(){},
+    setInterval(){return 5;},clearInterval(){disposed++;},fitDeckTwitch:()=>()=>{}};
+  const mount=vm.runInNewContext(mountCode+";mountDeckPlayer",ctx);
+  let changes=0;
+  const item={card:{},label:{after(){}},stage:{replaceChildren(){changes++;},querySelector:()=>({})}};
+  const release=mount(Player,{platform:"twitch"},{login:"test"},item,{style:{}});
+  timeout();
+  assert.equal(item.nativeAudio,true);
+  assert.equal(changes,1);
+  ready();
+  assert.equal(muted,true);
+  assert.equal(item.nativeAudio,false);
+  assert.equal(button.disabled,false);
+  release();ready();
+  assert.equal(disposed,1);
+  assert.equal(removed,1);
+  assert.equal(button.onclick,null);
+});
+test("YouTube player creation failure leaves a clean fallback path",()=>{
+  const mount=vm.runInNewContext(mountCode+";mountDeckPlayer",{
+    document:{createElement:()=>({setAttribute(){},remove(){}})},clearTimeout(){},location:{origin:"https://test.invalid"}});
+  const item={card:{},label:{},stage:{replaceChildren(){}}};
+  assert.equal(mount(class{constructor(){throw Error("unavailable");}},{platform:"youtube"},{},item,{src:"https://www.youtube.com/embed/id?mute=1"}),null);
+});

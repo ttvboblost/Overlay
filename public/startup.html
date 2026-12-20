@@ -36,6 +36,9 @@ h1{margin:0;font-size:18px;font-weight:750}p{margin:10px 0 0;color:#b5c4d8;font-
       const controller=new AbortController();
       const timer=setTimeout(()=>controller.abort(),15000);
       try {
+        // A gateway can serve HTML with HTTP 200 while the Node process is waking.
+        const check=await fetch("/healthz",{cache:"no-store",credentials:"same-origin",redirect:"error",signal:controller.signal});
+        if(!check.ok||(await check.text()).trim()!=="ok")throw new Error("startup_pending");
         const response=await fetch(target.href,{cache:"no-store",credentials:"same-origin",redirect:"follow",signal:controller.signal});
         const finalUrl=new URL(response.url);
         if(finalUrl.origin!==location.origin)return showError("Não foi possível confirmar o endereço do Studio.");
