@@ -168,9 +168,12 @@ async function loadAccount(userId: number): Promise<Account> {
   const token = await request<{access_token:string;refresh_token:string;expires_in:number}>(`${OAUTH}/token`, {
     method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:form
   },refreshBudgetMs);
-  await pool.query("UPDATE twitch_accounts SET access_token=$1,refresh_token=$2,expires_at=NOW()+($3 * INTERVAL '1 second'),updated_at=NOW() WHERE user_id=$4",
-    [seal(token.access_token),seal(token.refresh_token),token.expires_in,userId]);
-  return { ...account,access_token:token.access_token,refresh_token:token.refresh_token,expires_at:new Date(Date.now()+token.expires_in*1000) };
+  const refreshToken=token.refresh_token||unseal(account.refresh_token);
+  const saved=await pool.query(
+    "UPDATE twitch_accounts SET access_token=$1,refresh_token=$2,expires_at=NOW()+($3 * INTERVAL '1 second'),updated_at=NOW() WHERE user_id=$4 AND twitch_user_id=$5 AND refresh_token=$6 AND access_token=$7",
+    [seal(token.access_token),seal(refreshToken),token.expires_in,userId,account.twitch_user_id,account.refresh_token,account.access_token]);
+  if(saved.rowCount!==1)throw Object.assign(new Error("Conexão Twitch alterada. Verifique a conta antes de tentar novamente."),{status:409});
+  return { ...account,access_token:token.access_token,refresh_token:refreshToken,expires_at:new Date(Date.now()+token.expires_in*1000) };
 }
 
  
