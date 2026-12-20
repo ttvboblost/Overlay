@@ -1074,15 +1074,14 @@
       const layerW=Number(layer.width||0),layerH=Number(layer.height||0);
       const animated=layer.type==="image"&&isAnimatedGifSource(layer.src);
       const fullFrameImage=layer.type==="image"&&layerW>=95&&layerH>=95&&Math.abs(layerX-50)<=2&&Math.abs(layerY-50)<=2;
-      // Overscan discreto nas animações de tela cheia para não deixar bordas/faixas
-      // transparentes revelarem fontes que estejam por baixo no Streamlabs.
-      const overscan=1;
+      // A imagem já reconhecida como tela cheia deve alcançar os quatro limites.
+      // Pequenos deslocamentos do editor não podem deixar bordas descobertas.
       el.className="layer-out"+(layer.type==="text"?" text-out":"")+(layer.type==="camera"?" camera-out":"")+(animated?" gif-out":"");
       el.style.zIndex=String(layerIndex+1);
-      el.style.left=layerX+"%";
-      el.style.top=layerY+"%";
-      el.style.width=(layerW*overscan)+"%";
-      el.style.height=(layerH*overscan)+"%";
+      el.style.left=(fullFrameImage?50:layerX)+"%";
+      el.style.top=(fullFrameImage?50:layerY)+"%";
+      el.style.width=(fullFrameImage?Math.max(100,layerW):layerW)+"%";
+      el.style.height=(fullFrameImage?Math.max(100,layerH):layerH)+"%";
       if(layer.type==="countdown"){el.className="layer-out native-countdown";el.dataset.status=layer.timerStatus||"idle";el.dataset.endsAt=layer.endsAt||"";el.dataset.remaining=layer.remainingSeconds??(Number(layer.durationMinutes||5)*60);el.dataset.finishedAt=layer.finishedAt||"";el.dataset.fontSize=layer.fontSize||110;el.style.display="grid";el.style.placeItems="center";el.style.overflow="hidden";el.style.boxSizing="border-box";el.style.background="transparent";el.style.color=layer.color||"#ffffff";el.style.fontWeight="900";el.style.fontSize=Math.max(12,Number(layer.fontSize)||110)+"px";el.style.border="0";el.style.borderRadius="0";el.style.textShadow="0 3px 12px #000";el.textContent=layer.timerStatus==="finished"?"PREPARANDO TRANSMISSÃO...":"05:00";}
       else if(layer.type==="text")el.textContent=layer.text||"";
       else if(layer.type==="camera"){el.autoplay=true;el.muted=true;el.playsInline=true;el.srcObject=outputCameraStreams.get(layer.cameraStreamId||"camera")||null;el.style.objectFit="cover";if(layer.mirror)el.style.transform="translate(-50%,-50%) scaleX(-1)";}
