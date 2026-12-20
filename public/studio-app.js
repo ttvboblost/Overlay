@@ -31,24 +31,33 @@
     // Em Browser Sources móveis, o viewport interno pode mudar sem window.innerWidth
     // refletir imediatamente o novo tamanho.
     const bounds = output.getBoundingClientRect();
-    const width = Math.max(1, Math.round(bounds.width || document.documentElement.clientWidth || window.innerWidth || 1));
-    const height = Math.max(1, Math.round(bounds.height || document.documentElement.clientHeight || window.innerHeight || 1));
+    // Do not install a bogus 1px layout while a host temporarily hides its source.
+    if (!(bounds.width > 0 && bounds.height > 0)) return;
+    const width = bounds.width;
+    const height = bounds.height;
     const scene = mode === "output" && state?.scenes?.find(item => String(item.id) === String(state.currentScene));
     const portrait = scene?.orientation === "portrait";
-    // Mantém a proporção original e dimensiona a composição para cobrir a área real.
-    const { baseWidth, baseHeight, scale } = calculateOutputCanvasGeometry(width, height, portrait);
+    // Preenche exatamente o retângulo da fonte, sem cortar nenhuma borda da cena.
+    const { baseWidth, baseHeight, scaleX, scaleY } = calculateOutputCanvasGeometry(width, height, portrait);
     outputCanvas.style.width = baseWidth + "px";
     outputCanvas.style.height = baseHeight + "px";
-    outputCanvas.style.left = "50%";
-    outputCanvas.style.top = "50%";
-    outputCanvas.style.transform = "translate(-50%,-50%) scale(" + scale + ")";
-    outputCanvas.style.transformOrigin = "center center";
-    outputCanvas.style.setProperty("--canvas-scale", String(scale));
+    outputCanvas.style.left = "0";
+    outputCanvas.style.top = "0";
+    outputCanvas.style.transform = "scale(" + scaleX + "," + scaleY + ")";
+    outputCanvas.style.transformOrigin = "0 0";
   }
   if (mode === "output" || mode === "audio") {
     fitOutputCanvas();
     window.addEventListener("resize", fitOutputCanvas, {passive:true});
     window.addEventListener("orientationchange", fitOutputCanvas, {passive:true});
+    // Embedded hosts may restore a WebView without a window resize event.
+    const refitRestoredOutput = () => {
+      if (document.hidden) return;
+      fitOutputCanvas();
+      requestAnimationFrame(fitOutputCanvas);
+    };
+    window.addEventListener("pageshow", refitRestoredOutput, {passive:true});
+    document.addEventListener("visibilitychange", refitRestoredOutput);
     if (window.visualViewport) window.visualViewport.addEventListener("resize", fitOutputCanvas, {passive:true});
     if ("ResizeObserver" in window) {
       const outputSizeObserver = new ResizeObserver(() => fitOutputCanvas());
