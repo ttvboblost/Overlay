@@ -26,7 +26,7 @@
 <link rel="stylesheet" href="/studio-layout.css">
 <link rel="stylesheet" href="/studio-final-overrides.css?v=8">
 <link rel="stylesheet" href="/studio-theme.css?v=3">
-<link rel="stylesheet" href="/studio-experience.css?v=25">
+<link rel="stylesheet" href="/studio-experience.css?v=28">
 <link rel="stylesheet" href="/studio-premium.css?v=4">
 
 
@@ -64,7 +64,7 @@
         <strong>Transição de cena • Stinger</strong>
         <div class="row" style="margin-top:9px">
           <label>Tipo<select id="stingerType"><option value="slide">Slide lateral</option><option value="wipe">Cortina / Wipe</option><option value="flash">Flash / Zoom</option></select></label>
-          <label>Permanência animada (s)<input id="stingerHold" type="number" min="1" max="10" step="0.5" value="2.5"></label>
+          <label>Duração total (s)<input id="stingerHold" type="number" min="2.7" max="11.7" step="0.1" value="4.2"></label>
           <label>Ponto de corte (%)<input id="stingerCut" type="number" min="10" max="90" value="50"></label>
           <label>Volume <input id="stingerVolume" type="range" min="0" max="1" step=".05" value=".7"></label>
         </div>
@@ -111,7 +111,7 @@
       <p class="small">As configurações são persistidas no Supabase. O estado é carregado ao abrir o painel ou a URL de saída e salvo automaticamente após cada alteração.</p>
     </section>
   </div>
-  <section id="chatDeckView" class="chatdeck-view" aria-label="Chat e Deck"><div class="chatdeck-pane"><h2>DECK • 40%</h2><div id="chatDeckButtons" class="chatdeck-buttons"></div><section class="audio-control"><h3>ÁUDIO • MICROFONE</h3><div class="audio-actions"><button id="micStart" type="button">ATIVAR MIC</button><button id="micMute" class="secondary" type="button" disabled>MUTAR</button><button id="micStop" class="secondary" type="button" disabled>DESCONECTAR</button></div><div class="audio-meter"><span id="micMeter"></span></div><p id="micStatus" class="chatdeck-note">Microfone → Studio → fonte de áudio do Streamlabs.</p></section></div><div class="chatdeck-pane"><h2>CHAT AO VIVO</h2><p id="chatDeckStatus" class="chatdeck-note">Chat fornecido pelo MOD CENTER.</p></div></section>
+  <section id="chatDeckView" class="chatdeck-view" aria-label="Chat e Deck"><div class="chatdeck-pane"><h2>DECK • 40%</h2><div id="chatDeckButtons" class="chatdeck-buttons"></div><section class="audio-control"><h3>ÁUDIO • MICROFONE</h3><div class="audio-actions"><button id="micStart" type="button">ATIVAR MIC</button><button id="micMute" class="secondary" type="button" disabled>MUTAR</button><button id="micStop" class="secondary" type="button" disabled>DESCONECTAR</button></div><div class="audio-meter" role="img" aria-label="Sem sinal"><span id="micMeter"></span></div><p id="micStatus" class="chatdeck-note">Microfone → Studio → fonte de áudio do Streamlabs.</p></section></div><div class="chatdeck-pane"><h2>CHAT AO VIVO</h2><p id="chatDeckStatus" class="chatdeck-note">Chat fornecido pelo MOD CENTER.</p></div></section>
 </div>
 <button id="focusEditor" class="hidden" type="button" aria-hidden="true"></button>
 <div id="output" class="hidden"></div>
@@ -138,10 +138,10 @@
 </dialog>
 <script src="/native-auth.js"></script>
 <script src="/studio-core.js"></script>
-<script src="/studio-clips.js?v=5"></script>
-<script src="/studio-mod-center.js?v=31"></script>
+<script src="/studio-clips.js?v=6"></script>
+<script src="/studio-mod-center.js?v=32"></script>
 <script src="/studio-mod-center-management.js?v=27"></script>
-<script src="/studio-app.js?v=41"></script>
+<script src="/studio-app.js?v=49"></script>
 <script src="/studio-theme-controller.js"></script>
 <script src="/studio-experience.js?v=8" defer></script>
 <div id="sceneTransitionOverlay" aria-hidden="true"><div class="stinger-shape"></div></div><script>

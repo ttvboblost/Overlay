@@ -68,7 +68,7 @@
   let cameraFrame = null;
 
   let cameraFrameUrl = "";
-  let micStream=null,micAnalyser=null,micAudioContext=null,micSourceNode=null,micPcmProcessor=null,micSilentGain=null,micDevices=[],audioListenerCount=0,audioBytesSent=0,audioStatsTimer=null,micMeterRaf=null,micInputGain=3;
+  let micStream=null,micAnalyser=null,micAudioContext=null,micSourceNode=null,micPcmProcessor=null,micSilentGain=null,micDevices=[],audioListenerCount=0,audioBytesSent=0,audioStatsTimer=null,micMeterRaf=null,micInputGain=1;
   let micMutedByUser=false, micOpening=false, micNeedsSelection=false, micRevision=0, micRefreshId=0;
   const micPref=name=>"studio.mic."+key+"."+name;
   function readMicPref(name){
@@ -78,7 +78,46 @@
   const gainPref=()=>externalMic()?"externalGain":"gain";
   function restoreMicGain(){
     const saved=Number(readMicPref(gainPref()));
-    micInputGain=saved>=0.5&&saved<=4?saved:(externalMic()?1:3);
+    micInputGain=saved>=0.5&&saved<=4?saved:1;
+  }
+  let micSkipped=0,rxUnderruns=0;
+  let micCutEnabled=false,micCutGraph=null,micCutButton=null;
+  function renderMicCut(){
+    if(!micCutButton)return;
+    const unavailable=!!micAudioContext&&!micCutGraph;
+    micCutButton.disabled=unavailable;
+    micCutButton.setAttribute("aria-pressed",String(!unavailable&&micCutEnabled));
+    micCutButton.textContent="Corte de graves · "+(unavailable?"Indisponível":micCutEnabled?"80 Hz":"Desligado");
+  }
+  function setMicCut(enabled){
+    micCutEnabled=enabled;
+    if(micCutGraph){
+      const {dry,wet,ctx}=micCutGraph,now=ctx.currentTime;
+      // Complementary envelopes share a clock and continue from their current values.
+      dry.gain.setTargetAtTime(enabled?0:1,now,0.008);
+      wet.gain.setTargetAtTime(enabled?1:0,now,0.008);
+    }
+    renderMicCut();
+  }
+  function micVoicePath(ctx,source){
+    micCutGraph=null;
+    let filter,dry,wet,sum;
+    try{
+      filter=ctx.createBiquadFilter();
+      filter.type="highpass";
+      filter.frequency.value=80;
+      filter.Q.value=20*Math.log10(Math.SQRT1_2); // Web Audio highpass Q in dB, Butterworth response.
+      dry=ctx.createGain();wet=ctx.createGain();sum=ctx.createGain();
+      dry.gain.value=micCutEnabled?0:1;
+      wet.gain.value=micCutEnabled?1:0;
+      dry.connect(sum);filter.connect(wet);wet.connect(sum);
+      source.connect(filter);source.connect(dry);
+      micCutGraph={ctx,dry,wet};
+    }catch{
+      for(const node of [filter,dry,wet,sum])try{node?.disconnect();}catch{}
+    }
+    renderMicCut();
+    return micCutGraph?sum:source;
   }
   let audioRxContext=null,audioRxGain=null,audioRxNextTime=0,audioRxBytes=0,audioRxPackets=0;
   const AUDIO_PCM_RATE=24000;
@@ -116,6 +155,7 @@
     if(micAnalyser){try{micAnalyser.disconnect();}catch{}micAnalyser=null;}
     if(micSilentGain){try{micSilentGain.disconnect();}catch{}micSilentGain=null;}
     if(micAudioContext){const old=micAudioContext;micAudioContext=null;try{old.close().catch(()=>{});}catch{}}
+    micCutGraph=null;renderMicCut();
   }
   function pcm16FromFloat(input,inputRate){
     const ratio=inputRate/AUDIO_PCM_RATE;
@@ -147,7 +187,7 @@
     const filters=[["Eco",settings.echoCancellation],["Ruído",settings.noiseSuppression]]
       .filter(([,value])=>typeof value==="boolean")
       .map(([name,value])=>name+": "+(value?"filtro ligado":"filtro desligado"));
-    status.textContent= "MIC: "+name+" • GANHO "+Math.round(micInputGain*100)+"% • "+transport+" • "+(audioBytesSent/1024).toFixed(1)+" KB enviados • "+listenerText+" • "+socketText+(filters.length?" • "+filters.join(" • "):"");
+    status.textContent= "MIC: "+name+" • GANHO "+Math.round(micInputGain*100)+"% • "+transport+" • "+(audioBytesSent/1024).toFixed(1)+" KB enviados • "+micSkipped+" blocos não enviados • "+listenerText+" • "+socketText+(filters.length?" • "+filters.join(" • "):"");
   }
   function startMicPcmTransport(){
     if(!micStream)throw new Error("A entrada de áudio não está ativa.");
@@ -157,20 +197,21 @@
     const resume=micAudioContext.resume();
     micSourceNode=micAudioContext.createMediaStreamSource(micStream);
     micAnalyser=micAudioContext.createAnalyser();micAnalyser.fftSize=256;
-    micSourceNode.connect(micAnalyser);
+    const voice=micVoicePath(micAudioContext,micSourceNode);
+    voice.connect(micAnalyser);
     if(typeof micAudioContext.createScriptProcessor!=="function")throw new Error("O navegador não oferece o processador de áudio necessário.");
     micPcmProcessor=micAudioContext.createScriptProcessor(2048,1,1);
     micSilentGain=micAudioContext.createGain();micSilentGain.gain.value=0;
-    micSourceNode.connect(micPcmProcessor);
+    voice.connect(micPcmProcessor);
     micPcmProcessor.connect(micSilentGain);micSilentGain.connect(micAudioContext.destination);
     const sourceStream=micStream;
     micPcmProcessor.onaudioprocess=event=>{
       if(micStream!==sourceStream||!sourceStream.getAudioTracks()[0]?.enabled)return;
-      if(!micStream||!ws||ws.readyState!==WebSocket.OPEN||ws.bufferedAmount>48*1024)return;
+      if(!micStream||!ws||ws.readyState!==WebSocket.OPEN||ws.bufferedAmount>48*1024){micSkipped++;return;}
       const input=event.inputBuffer.getChannelData(0);
       const pcm=pcm16FromFloat(input,micAudioContext.sampleRate);
       if(!pcm.length)return;
-      try{ws.send(pcm.buffer);audioBytesSent+=pcm.byteLength;}catch{}
+      try{ws.send(pcm.buffer);audioBytesSent+=pcm.byteLength;}catch{micSkipped++;}
     };
     return resume;
   }
@@ -212,7 +253,7 @@
       if(status)status.textContent="Não foi possível atualizar as entradas: "+(error.name==="NotAllowedError"?"permissão de microfone negada. Autorize o microfone para este site nas permissões do Chrome.":error.message);
     }
   }
-  function stopStudioMicrophone(message="Microfone desconectado."){micRevision++;const status=document.getElementById("micStatus"),start=document.getElementById("micStart"),mute=document.getElementById("micMute"),stop=document.getElementById("micStop");if(micStream){micStream.getTracks().forEach(track=>track.stop());micStream=null;}stopMicPcmTransport();if(start){start.disabled=false;start.textContent="ATIVAR MIC";}if(mute){mute.disabled=true;mute.textContent="MUTAR";}if(stop)stop.disabled=true;["micMeter","deckMicMeter"].forEach(id=>{const bar=document.getElementById(id);if(bar)bar.style.width="0%";});["micLevelText","deckMicLevelText"].forEach(id=>{const el=document.getElementById(id);if(el)el.textContent="SEM SINAL • "+message;});if(status)status.textContent=message;}
+  function stopStudioMicrophone(message="Microfone desconectado."){micRevision++;const status=document.getElementById("micStatus"),start=document.getElementById("micStart"),mute=document.getElementById("micMute"),stop=document.getElementById("micStop");if(micStream){micStream.getTracks().forEach(track=>track.stop());micStream=null;}stopMicPcmTransport();if(start){start.disabled=false;start.textContent="ATIVAR MIC";}if(mute){mute.disabled=true;mute.textContent="MUTAR";}if(stop)stop.disabled=true;["micMeter","deckMicMeter"].forEach(id=>{const bar=document.getElementById(id);if(bar){bar.style.width="0%";bar.parentElement?.classList?.remove("mic-clipping");bar.parentElement?.setAttribute?.("aria-label","Sem sinal");}});["micLevelText","deckMicLevelText"].forEach(id=>{const el=document.getElementById(id);if(el)el.textContent="SEM SINAL • "+message;});if(status)status.textContent=message;}
   async function startStudioMicrophone(){
     const status=document.getElementById("micStatus"),start=document.getElementById("micStart"),mute=document.getElementById("micMute"),stop=document.getElementById("micStop"),select=document.getElementById("micDevice");
     if(micOpening)return;
@@ -248,7 +289,7 @@
       },{once:true});
       await refreshMicrophoneDevices();
       if(revision!==micRevision)return;
-      audioBytesSent=0;
+      audioBytesSent=0;micSkipped=0;
       await startMicPcmTransport();
       if(revision!==micRevision)return;
       const data=new Uint8Array(micAnalyser.frequencyBinCount);
@@ -256,11 +297,15 @@
         if(!micAnalyser||!micStream?.active){micMeterRaf=null;return;}
         micAnalyser.getByteTimeDomainData(data);let sum=0;
         for(const value of data){const n=(value-128)/128;sum+=n*n;}
-        const rms=Math.sqrt(sum/data.length)*micInputGain;let peak=0;for(const value of data)peak=Math.max(peak,Math.abs((value-128)/128)*micInputGain);const level=Math.max(rms,peak*.72);const percent=Math.min(100,Math.round(level*100));const label=peak>=.98?"PICO / CLIP":level<.06?"SINAL BAIXO":level<.45?"NÍVEL BOM":level<.75?"ALTO — REDUZA":"MUITO ALTO";["micMeter","deckMicMeter"].forEach(id=>{const bar=document.getElementById(id);if(bar)bar.style.width=percent+"%";});["micLevelText","deckMicLevelText"].forEach(id=>{const el=document.getElementById(id);if(el)el.textContent=label+" • "+Math.round(percent)+"%";});
+        const rms=Math.sqrt(sum/data.length)*micInputGain;let peak=0;for(const value of data)peak=Math.max(peak,Math.abs((value-128)/128)*micInputGain);const level=Math.max(rms,peak*.72);const percent=Math.min(100,Math.round(level*100));const label=peak>=.98?"PICO / CLIP":level<.06?"SINAL BAIXO":level<.45?"NÍVEL BOM":level<.75?"ALTO — REDUZA":"MUITO ALTO";["micMeter","deckMicMeter"].forEach(id=>{const bar=document.getElementById(id);if(bar){
+          bar.style.width=percent+"%";
+          bar.parentElement?.classList?.toggle("mic-clipping",peak>=.98);
+          bar.parentElement?.setAttribute?.("aria-label",label+" "+percent+"%");
+        }});["micLevelText","deckMicLevelText"].forEach(id=>{const el=document.getElementById(id);if(el)el.textContent=label+" • "+Math.round(percent)+"%";});
         micMeterRaf=requestAnimationFrame(meter);
       };
       meter();
-      start.disabled=false;start.textContent="DESATIVAR MIC";mute.disabled=false;mute.textContent=activeTrack.enabled?"MUTAR":"ATIVAR MIC";if(stop)stop.disabled=false;
+      start.disabled=false;start.textContent="DESATIVAR MIC";mute.disabled=false;mute.textContent=activeTrack.enabled?"MUTAR":"DESMUTAR";if(stop)stop.disabled=false;
       status.textContent="Microfone ativo.";
       if(audioStatsTimer)clearInterval(audioStatsTimer);
       audioStatsTimer=setInterval(updateMicAudioStatus,800);
@@ -277,7 +322,7 @@
     const track=micStream.getAudioTracks()[0];if(!track)return;
     track.enabled=!track.enabled;micMutedByUser=!track.enabled;resetDynamics();
     const button=document.getElementById("micMute");
-    button.textContent=track.enabled?"MUTAR":"ATIVAR MIC";
+    button.textContent=track.enabled?"MUTAR":"DESMUTAR";
     updateMicAudioStatus();
   }
   async function ensureAudioReceiverRunning(){
@@ -325,6 +370,7 @@
     }
     audioRxLastArrival=arrival;audioRxLastFrameMs=frameMs;
     const now=audioRxContext.currentTime,targetSeconds=audioRxTargetMs/1000;
+    if(audioRxNextTime>0&&audioRxNextTime<now)rxUnderruns++;
     if(!audioRxNextTime||audioRxNextTime<now+0.015||audioRxNextTime>now+targetSeconds+0.30){
       resetAudioRxBuffer(true);
       audioRxNextTime=now+targetSeconds;
@@ -334,7 +380,7 @@
     source.start(audioRxNextTime);audioRxNextTime+=audioBuffer.duration;
     if(audioRxPackets===1||audioRxPackets%12===0){
       const status=document.getElementById("audioOutputStatus");
-      if(status)status.textContent="ÁUDIO AO VIVO • "+(audioRxBytes/1024).toFixed(1)+" KB recebidos pelo servidor • reprodução ativa.";
+      if(status)status.textContent="ÁUDIO AO VIVO • "+(audioRxBytes/1024).toFixed(1)+" KB recebidos pelo servidor • reprodução ativa • "+rxUnderruns+" lacunas de reprodução.";
     }
   }
 
@@ -352,8 +398,8 @@
   if(stingerImageUrl&&stingerShape)stingerShape.style.backgroundImage="url("+JSON.stringify(stingerImageUrl)+")";
   async function uploadStingerAsset(file){if(!file)throw new Error("Arquivo não selecionado.");const signed=await assetApi("create-upload",{name:file.name,mime:file.type,size:file.size});const safePath=signed.path.split("/").map(encodeURIComponent).join("/");const uploadUrl=signed.projectUrl+"/storage/v1/object/upload/sign/"+encodeURIComponent(signed.bucket)+"/"+safePath+"?token="+encodeURIComponent(signed.token);const response=await fetch(uploadUrl,{method:"PUT",headers:{"Content-Type":file.type,"x-upsert":"false"},body:file});if(!response.ok)throw new Error("Falha no envio do arquivo (HTTP "+response.status+").");return assetPublicBase+safePath;}
   async function uploadStingerImage(file){if(!file||!["image/png","image/jpeg","image/webp","image/gif"].includes(file.type))throw new Error("Escolha PNG, JPG, WEBP ou GIF.");if(file.size>50*1024*1024)throw new Error("A imagem/GIF deve ter até 50 MB.");return uploadStingerAsset(file);}
-  function stingerConfig(){const saved=state?.settings?.stinger||{};const holdMs=Math.max(1000,Math.min(10000,Number(document.getElementById("stingerHold")?.value)*1000||Number(saved.holdMs)||2500));const entryMs=850,exitMs=850;return{type:document.getElementById("stingerType")?.value||saved.type||"slide",entryMs,holdMs,exitMs,duration:entryMs+holdMs+exitMs,cut:Math.max(10,Math.min(90,Number(document.getElementById("stingerCut")?.value)||Number(saved.cut)||50)),volume:Math.max(0,Math.min(1,Number(document.getElementById("stingerVolume")?.value??saved.volume??.7))),imageUrl:stingerImageUrl||saved.imageUrl||"",audioUrl:stingerAudioUrl||saved.audioUrl||""};}
-  function applySharedSettings(){if(!state)return;const cfg=state.settings?.stinger||{};const type=document.getElementById("stingerType"),hold=document.getElementById("stingerHold"),cut=document.getElementById("stingerCut"),volume=document.getElementById("stingerVolume");if(type)type.value=cfg.type||"slide";if(hold)hold.value=String((Number(cfg.holdMs)||2500)/1000);if(cut)cut.value=String(cfg.cut||50);if(volume)volume.value=String(cfg.volume??.7);stingerImageUrl=cfg.imageUrl||"";stingerAudioUrl=cfg.audioUrl||"";const shape=document.querySelector("#sceneTransitionOverlay .stinger-shape");if(shape)shape.style.backgroundImage=stingerImageUrl?"url("+JSON.stringify(stingerImageUrl)+")":"";}
+  function stingerConfig(){const saved=state?.settings?.stinger||{};const holdMs=Math.max(1000,Math.min(10000,document.getElementById("stingerHold")?.value ? Math.round(Number(document.getElementById("stingerHold").value)*1000)-1700 : Number(saved.holdMs)||2500));const entryMs=850,exitMs=850;return{type:document.getElementById("stingerType")?.value||saved.type||"slide",entryMs,holdMs,exitMs,duration:entryMs+holdMs+exitMs,cut:Math.max(10,Math.min(90,Number(document.getElementById("stingerCut")?.value)||Number(saved.cut)||50)),volume:Math.max(0,Math.min(1,Number(document.getElementById("stingerVolume")?.value??saved.volume??.7))),imageUrl:stingerImageUrl||saved.imageUrl||"",audioUrl:stingerAudioUrl||saved.audioUrl||""};}
+  function applySharedSettings(){if(!state)return;const cfg=state.settings?.stinger||{};const type=document.getElementById("stingerType"),hold=document.getElementById("stingerHold"),cut=document.getElementById("stingerCut"),volume=document.getElementById("stingerVolume");if(type)type.value=cfg.type||"slide";if(hold)hold.value=String(((Number(cfg.holdMs)||2500)+1700)/1000);if(cut)cut.value=String(cfg.cut||50);if(volume)volume.value=String(cfg.volume??.7);stingerImageUrl=cfg.imageUrl||"";stingerAudioUrl=cfg.audioUrl||"";const shape=document.querySelector("#sceneTransitionOverlay .stinger-shape");if(shape)shape.style.backgroundImage=stingerImageUrl?"url("+JSON.stringify(stingerImageUrl)+")":"";}
   function persistSharedSettings(){if(!state)return;state.settings=state.settings||{};const cfg=stingerConfig();state.settings.stinger={type:cfg.type,duration:cfg.duration,entryMs:cfg.entryMs,holdMs:cfg.holdMs,exitMs:cfg.exitMs,cut:cfg.cut,volume:cfg.volume,imageUrl:stingerImageUrl||"",audioUrl:stingerAudioUrl||""};send();}
   ["stingerType","stingerHold","stingerCut","stingerVolume"].forEach(id=>{const el=document.getElementById(id);el?.addEventListener("change",persistSharedSettings);el?.addEventListener("input",()=>{if(id==="stingerVolume")persistSharedSettings();});});
   function playStingerSound(){const cfg=stingerConfig();if(stingerAudioUrl){const a=new Audio(stingerAudioUrl);a.volume=cfg.volume;a.play().catch(()=>{});return;}try{const C=window.AudioContext||window.webkitAudioContext;if(!C)return;const ctx=new C(),osc=ctx.createOscillator(),gain=ctx.createGain();osc.type="sawtooth";osc.frequency.setValueAtTime(620,ctx.currentTime);osc.frequency.exponentialRampToValueAtTime(95,ctx.currentTime+.42);gain.gain.setValueAtTime(.0001,ctx.currentTime);gain.gain.linearRampToValueAtTime(.22*cfg.volume,ctx.currentTime+.025);gain.gain.exponentialRampToValueAtTime(.0001,ctx.currentTime+.48);osc.connect(gain);gain.connect(ctx.destination);osc.start();osc.stop(ctx.currentTime+.5);osc.onended=()=>ctx.close();}catch(e){console.warn("Stinger audio unavailable");}}
@@ -655,6 +701,18 @@
   document.getElementById("refreshNativeCameras")?.addEventListener("click",()=>refreshNativeCameraDevices(true));
   document.getElementById("addNativeCamera")?.addEventListener("click",addNativeCameraLayer);
   refreshNativeCameraDevices();
+  function deleteSceneLayer(id){
+    if(!id||!state?.currentScene)return false;
+    const target=state.layers.find(x=>x.sceneId===state.currentScene&&x.id===id);
+    if(!target)return false;
+    if(target.locked){alert("Desbloqueie a camada na lista de camadas antes de excluir.");return false;}
+    if(!confirm("Excluir este item da cena?"))return false;
+    state.layers=state.layers.filter(x=>x!==target);
+    if(selectedLayerId===id)selectedLayerId=null;
+    send();
+    renderStudio();
+    return true;
+  }
   function renderEditorStage(){
     const stage=document.getElementById("editorStage");if(!stage||!state)return;stage.innerHTML="";const timerPanel=document.getElementById("editorTimerColorPanel");if(timerPanel){timerPanel.innerHTML="";timerPanel.style.display="none";}const deleteButton=document.getElementById("deleteSelectedLayer");if(deleteButton){const selected=state.layers.find(x=>x.id===selectedLayerId);deleteButton.disabled=!selected||!!selected.locked;}
     const scene=state.scenes.find(x=>x.id===state.currentScene),portrait=scene?.orientation==="portrait";stage.classList.toggle("vertical",portrait);
@@ -718,7 +776,7 @@
           colorTools.append(colorLabel,colorPicker,hexInput);
           if(timerPanel){timerPanel.style.display="block";timerPanel.append(colorTools);}
         }
-        const del=document.createElement("button");del.type="button";del.className="layer-delete";del.textContent="✕ Excluir";del.title="Excluir este item";del.addEventListener("pointerdown",e=>e.stopPropagation());del.onclick=e=>{e.stopPropagation();if(!confirm("Excluir este item da cena?"))return;state.layers=state.layers.filter(x=>x.id!==layer.id);selectedLayerId=null;send();renderStudio();};item.append(del);
+        const del=document.createElement("button");del.type="button";del.className="layer-delete";del.textContent="✕ Excluir";del.title="Excluir este item";del.addEventListener("pointerdown",e=>e.stopPropagation());del.onclick=e=>{e.stopPropagation();deleteSceneLayer(layer.id);};item.append(del);
         const more=document.createElement("button");more.type="button";more.className="layer-more";more.textContent="⋮";more.title="Opções";more.addEventListener("pointerdown",e=>e.stopPropagation());more.onclick=e=>{e.stopPropagation();const a=prompt("Opções:\n1 editar conteúdo\n2 duplicar\n3 excluir","1");if(a==="1"){const v=prompt(layer.type==="text"?"Editar texto:":"Editar URL HTTPS:",layer.type==="text"?layer.text:layer.src);if(v===null||!v.trim())return;if(layer.type!=="text"&&!validHttps(v.trim()))return alert("Use URL HTTPS válida.");if(layer.type==="text")layer.text=v.trim();else layer.src=v.trim();send();renderStudio();}else if(a==="2"){if(state.layers.length>=80)return alert("Limite de 80 camadas.");const c={...layer,id:crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random(),x:Math.min(95,+layer.x+4),y:Math.min(95,+layer.y+4)};state.layers.push(c);selectedLayerId=c.id;send();renderStudio();}else if(a==="3"&&confirm("Excluir camada?")){state.layers=state.layers.filter(x=>x.id!==layer.id);selectedLayerId=null;send();renderStudio();}};item.append(more);
         [["nw",-1,-1],["n",0,-1],["ne",1,-1],["e",1,0],["se",1,1],["s",0,1],["sw",-1,1],["w",-1,0]].forEach(([corner,dx,dy])=>{const h=document.createElement("div");h.className="resize-handle resize-"+corner;h.title="Arraste para redimensionar";h.addEventListener("pointerdown",e=>{e.preventDefault();e.stopPropagation();const r=stage.getBoundingClientRect(),sx=e.clientX,sy=e.clientY,sw=+layer.width,sh=+layer.height,ratio=sw/sh;h.setPointerCapture(e.pointerId);const calc=p=>{let w=Math.max(3,Math.min(100,sw+dx*(p.clientX-sx)/r.width*100)),hh=Math.max(3,Math.min(200,sh+dy*(p.clientY-sy)/r.height*100));if(editorAspectLocked){if(Math.abs(w-sw)>=Math.abs(hh-sh))hh=w/ratio;else w=hh*ratio;}return{w:Math.max(3,Math.min(100,w)),hh:Math.max(3,Math.min(200,hh))};};const move=p=>{const v=calc(p);item.style.width=v.w+"%";item.style.height=v.hh+"%";};const finish=p=>{h.removeEventListener("pointermove",move);h.removeEventListener("pointerup",finish);h.removeEventListener("pointercancel",finish);const v=calc(p);layer.width=Math.round(v.w);layer.height=Math.round(v.hh);if(corner.includes("w"))layer.x=Math.max(0,Math.min(100,Math.round(+layer.x+(sw-layer.width)/2)));if(corner.includes("n"))layer.y=Math.max(0,Math.min(100,Math.round(+layer.y+(sh-layer.height)/2)));renderEditorStage();send();};h.addEventListener("pointermove",move);h.addEventListener("pointerup",finish);h.addEventListener("pointercancel",finish);});item.append(h);});
       }stage.append(item);
@@ -1110,7 +1168,7 @@
         if(message.type==="audio-transport"&&mode==="audio"){const status=document.getElementById("audioOutputStatus");if(status)status.textContent="Servidor seguro conectado • aguardando áudio do Studio…";return;}
         if(message.type==="transition"&&mode==="audio"){const cfg=message.config||{};playTransitionOnAudioOutput(message.audioUrl,cfg.volume);return;}
         if(message.type==="transition"&&mode==="output"){const cfg=message.config||{type:"slide",duration:5000,cut:50};animateStingerOverlay(cfg,message.imageUrl||"");const overlay=document.getElementById("sceneTransitionOverlay");const duration=Math.max(250,Math.min(15000,Number(cfg.duration)||5000));if(overlay){clearTimeout(outputTransitionCleanup);outputTransitionCleanup=setTimeout(()=>{overlay.className="";overlay.style.removeProperty("--stinger-duration");},duration+80);overlay.addEventListener("animationend",()=>{overlay.className="";clearTimeout(outputTransitionCleanup);},{once:true});}return;}
-        if (message.type === "state") { if(initialStateTimer){clearTimeout(initialStateTimer);initialStateTimer=null;} if (pendingSave && mode === "studio"&&!studioStateIsPlaceholder) { if (awaitingInitialState) { awaitingInitialState = false; send(); } return; } awaitingInitialState = false; state = message.state; studioStateFromCache=false; studioStateIsPlaceholder=false; if(mode==="output"||mode==="audio")preloadOutputAssets(state); if (mode === "output" || mode === "audio") renderOutput(); else renderStudio(); }
+        if (message.type === "state") { if(mode==="output")outputRevision++; if(initialStateTimer){clearTimeout(initialStateTimer);initialStateTimer=null;} if (pendingSave && mode === "studio"&&!studioStateIsPlaceholder) { if (awaitingInitialState) { awaitingInitialState = false; send(); } return; } awaitingInitialState = false; state = message.state; studioStateFromCache=false; studioStateIsPlaceholder=false; if(mode==="output"||mode==="audio")preloadOutputAssets(state); if (mode === "output" || mode === "audio") renderOutput(); else renderStudio(); }
         else if (message.type === "chat" && mode === "studio") {
           if(message.event==="message"){
             const box=document.getElementById("chatDeckMessages"),row=document.createElement("div");row.className="chat-message";
@@ -1137,14 +1195,18 @@
   }
   // Resgate HTTP independente do WebSocket: evita saída preta quando o Browser Source perde um broadcast.
   let outputStatePollBusy=false;
+  // A socket update is newer than any in-flight HTTP snapshot.
+  let outputRevision=0;
   async function refreshOutputState(){
     if(mode!=="output"||outputStatePollBusy)return;
+    const requestedRevision=outputRevision;
     outputStatePollBusy=true;
     try{
       const response=await fetch("/api/state/"+encodeURIComponent(key),{cache:"no-store",headers:{Accept:"application/json"}});
       if(!response.ok)throw new Error("HTTP "+response.status);
       const payload=await response.json();
       const next=payload?.state;
+      if(requestedRevision!==outputRevision)return;
       if(!next||!Array.isArray(next.scenes)||!Array.isArray(next.layers))return;
       const currentSignature=state?JSON.stringify(state):"";
       const nextSignature=JSON.stringify(next);
@@ -1473,6 +1535,12 @@
     settingsButton.style.cssText="width:auto;min-height:24px;height:24px;font-size:10px;padding:0 5px";
     settingsButton.onclick=()=>settings.showModal();
     gain.appendChild(settingsButton);
+    micCutButton=document.createElement("button");
+    micCutButton.type="button";
+    micCutButton.id="micLowCut";
+    micCutButton.onclick=()=>setMicCut(!micCutEnabled);
+    renderMicCut();
+    audioControl.appendChild(micCutButton);
     }
     const deckPane=document.querySelector("#chatDeckView .chatdeck-pane");
     const transitionSettings=document.getElementById("transitionSettings");
@@ -1480,7 +1548,20 @@
     const audioWorkspace=document.createElement("section");
     audioWorkspace.className="panel audio-workspace";
     pages.audio.appendChild(audioWorkspace);
+    // Keep the live controls outside the scene grid, which is rebuilt on every render.
+    const deckMicKeys=document.createElement("div");
+    deckMicKeys.id="deckMicKeys";
+
+    document.getElementById("chatDeckButtons").after(deckMicKeys);
     function placeMixer(id){
+      if(id==="deck"){
+        deckMicKeys.append(micMuteButton);
+        workspaceTopbar.append(document.getElementById("micSettingsButton"));
+      }
+      else if(deckMicKeys.childElementCount){
+        micStartButton.after(micMuteButton);
+        document.getElementById("micGain").parentElement.append(document.getElementById("micSettingsButton"));
+      }
       const inputs=document.getElementById("micInputs");
       const dialog=document.getElementById("micSettings");
       if(id==="audio"){
@@ -1573,7 +1654,7 @@
         del.className="danger";
         del.textContent="Excluir";
         del.disabled=!!layer.locked;
-        del.onclick=()=>{if(layer.locked)return;if(!confirm("Excluir este item da cena?"))return;state.layers=state.layers.filter(x=>x.id!==layer.id);if(selectedLayerId===layer.id)selectedLayerId=null;send();renderStudio();renderEditorLayerList();};
+        del.onclick=()=>{if(deleteSceneLayer(layer.id))renderEditorLayerList();};
         row.append(pick,vis,up,down,lock,del);
         host.append(row);
       });
@@ -1582,7 +1663,7 @@
     document.getElementById("closeEditor").onclick=()=>{if(previewPanel.classList.contains("editor-workspace-active")){cancelSceneEditor();}else{const roomKey=encodeURIComponent(key||"boblost-demo");location.href="/scene-editor.html?room="+roomKey;}};
     document.getElementById("editorScenePicker").onchange=event=>{if(state.scenes.some(scene=>scene.id===event.target.value)){state.currentScene=event.target.value;selectedLayerId=null;send();renderStudio();}};
     document.getElementById("saveEditorNow").onclick=()=>{send();document.getElementById("saveEditorNow").textContent="Salvando…";editorEntrySnapshot=cloneEditorState();};
-    document.getElementById("deleteSelectedLayer").onclick=()=>{if(!selectedLayerId)return;const target=state.layers.find(x=>x.id===selectedLayerId);if(!target)return;if(!confirm("Excluir este item da cena?"))return;state.layers=state.layers.filter(x=>x.id!==selectedLayerId);selectedLayerId=null;send();renderStudio();};
+    document.getElementById("deleteSelectedLayer").onclick=()=>deleteSceneLayer(selectedLayerId);
     document.getElementById("openAddTools").onclick=()=>document.getElementById("layerDrawer").classList.remove("hidden");
     const closeLayerDrawer=()=>document.getElementById("layerDrawer").classList.add("hidden");
     document.getElementById("closeLayerDrawer").onclick=closeLayerDrawer;
