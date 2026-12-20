@@ -6,7 +6,7 @@
   // Shared helpers are provided by studio-core.js, loaded synchronously before this app.
   const studioCore = window.BobLostStudioCore;
   if (!studioCore) throw new Error("Módulo central do Studio não foi carregado.");
-  const { safeStorageSet, esc, validHttps, validImageSource, isAnimatedGifSource, formatNativeCountdown, calculateOutputCanvasGeometry } = studioCore;
+  const { safeStorageSet, esc, validHttps, validImageSource, isAnimatedGifSource, formatNativeCountdown, calculateOutputCanvasGeometry, startLayerResize } = studioCore;
   let adminToken="";
   const studio = document.getElementById("studio");
   const output = document.getElementById("output");
@@ -716,8 +716,8 @@
   function renderEditorStage(){
     const stage=document.getElementById("editorStage");if(!stage||!state)return;stage.innerHTML="";const timerPanel=document.getElementById("editorTimerColorPanel");if(timerPanel){timerPanel.innerHTML="";timerPanel.style.display="none";}const deleteButton=document.getElementById("deleteSelectedLayer");if(deleteButton){const selected=state.layers.find(x=>x.id===selectedLayerId);deleteButton.disabled=!selected||!!selected.locked;}
     const scene=state.scenes.find(x=>x.id===state.currentScene),portrait=scene?.orientation==="portrait";stage.classList.toggle("vertical",portrait);
-    const label=document.getElementById("editorAspectLabel");if(label)label.textContent=portrait?"Cena vertical • 11:20":"Cena horizontal • 20:11";
-    const toggle=document.getElementById("toggleOrientation");if(toggle)toggle.textContent=portrait?"↕ 11:20 vertical":"↔ 20:11 horizontal";
+    const label=document.getElementById("editorAspectLabel");if(label)label.textContent=portrait?"Cena vertical • 9:16":"Cena horizontal • 16:9";
+    const toggle=document.getElementById("toggleOrientation");if(toggle)toggle.textContent=portrait?"↕ 9:16 vertical":"↔ 16:9 horizontal";
     if(!scene){const e=document.createElement("div");e.className="preview-label";e.textContent="Crie uma cena para começar";stage.append(e);return;}
     const layers=state.layers.filter(x=>x.sceneId===state.currentScene&&x.visible!==false);
     if(!layers.length){const e=document.createElement("div");e.className="preview-label";e.textContent="Adicione camadas para montar esta cena";stage.append(e);}
@@ -778,7 +778,18 @@
         }
         const del=document.createElement("button");del.type="button";del.className="layer-delete";del.textContent="✕ Excluir";del.title="Excluir este item";del.addEventListener("pointerdown",e=>e.stopPropagation());del.onclick=e=>{e.stopPropagation();deleteSceneLayer(layer.id);};item.append(del);
         const more=document.createElement("button");more.type="button";more.className="layer-more";more.textContent="⋮";more.title="Opções";more.addEventListener("pointerdown",e=>e.stopPropagation());more.onclick=e=>{e.stopPropagation();const a=prompt("Opções:\n1 editar conteúdo\n2 duplicar\n3 excluir","1");if(a==="1"){const v=prompt(layer.type==="text"?"Editar texto:":"Editar URL HTTPS:",layer.type==="text"?layer.text:layer.src);if(v===null||!v.trim())return;if(layer.type!=="text"&&!validHttps(v.trim()))return alert("Use URL HTTPS válida.");if(layer.type==="text")layer.text=v.trim();else layer.src=v.trim();send();renderStudio();}else if(a==="2"){if(state.layers.length>=80)return alert("Limite de 80 camadas.");const c={...layer,id:crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random(),x:Math.min(95,+layer.x+4),y:Math.min(95,+layer.y+4)};state.layers.push(c);selectedLayerId=c.id;send();renderStudio();}else if(a==="3"&&confirm("Excluir camada?")){state.layers=state.layers.filter(x=>x.id!==layer.id);selectedLayerId=null;send();renderStudio();}};item.append(more);
-        [["nw",-1,-1],["n",0,-1],["ne",1,-1],["e",1,0],["se",1,1],["s",0,1],["sw",-1,1],["w",-1,0]].forEach(([corner,dx,dy])=>{const h=document.createElement("div");h.className="resize-handle resize-"+corner;h.title="Arraste para redimensionar";h.addEventListener("pointerdown",e=>{e.preventDefault();e.stopPropagation();const r=stage.getBoundingClientRect(),sx=e.clientX,sy=e.clientY,sw=+layer.width,sh=+layer.height,ratio=sw/sh;h.setPointerCapture(e.pointerId);const calc=p=>{let w=Math.max(3,Math.min(100,sw+dx*(p.clientX-sx)/r.width*100)),hh=Math.max(3,Math.min(200,sh+dy*(p.clientY-sy)/r.height*100));if(editorAspectLocked){if(Math.abs(w-sw)>=Math.abs(hh-sh))hh=w/ratio;else w=hh*ratio;}return{w:Math.max(3,Math.min(100,w)),hh:Math.max(3,Math.min(200,hh))};};const move=p=>{const v=calc(p);item.style.width=v.w+"%";item.style.height=v.hh+"%";};const finish=p=>{h.removeEventListener("pointermove",move);h.removeEventListener("pointerup",finish);h.removeEventListener("pointercancel",finish);const v=calc(p);layer.width=Math.round(v.w);layer.height=Math.round(v.hh);if(corner.includes("w"))layer.x=Math.max(0,Math.min(100,Math.round(+layer.x+(sw-layer.width)/2)));if(corner.includes("n"))layer.y=Math.max(0,Math.min(100,Math.round(+layer.y+(sh-layer.height)/2)));renderEditorStage();send();};h.addEventListener("pointermove",move);h.addEventListener("pointerup",finish);h.addEventListener("pointercancel",finish);});item.append(h);});
+        ["nw","n","ne","e","se","s","sw","w"].forEach(corner=>{
+          const handle=document.createElement("div");
+          handle.className="resize-handle resize-"+corner;
+          handle.title="Arraste para redimensionar";
+          handle.addEventListener("pointerdown", event =>
+            startLayerResize(event, stage, item, corner, editorAspectLocked, next => {
+              Object.assign(layer, next);
+              renderEditorStage();
+              send();
+            }));
+          item.append(handle);
+        });
       }stage.append(item);
     });stage.classList.toggle("clean",editorPreviewClean);
   }

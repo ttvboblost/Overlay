@@ -627,3 +627,14 @@ body.deck-chat-fullscreen #chatDeckView #studioMixerControlPanel .mixer-connecti
  body.deck-chat-fullscreen #chatDeckView{grid-template-columns:minmax(0,1fr)!important;grid-template-rows:25px minmax(0,.8fr) minmax(0,.8fr) minmax(0,1.4fr)!important;overflow:hidden!important}
  body.deck-chat-fullscreen #chatDeckView>#studioMixerPane{grid-column:1!important;grid-row:4!important}
 }
+
+
+/* Keep the inline scene preview centered and usable on short screens. */
+#previewPanel:not(.editor-workspace-active) .editor-stage{
+  --inline-scene-ratio:16 / 9;
+  width:min(100%,calc(max(100px,100dvh - 160px) * var(--inline-scene-ratio)));
+  height:auto;
+  aspect-ratio:var(--inline-scene-ratio);
+  margin-inline:auto;
+}
+#previewPanel:not(.editor-workspace-active) .editor-stage.vertical{--inline-scene-ratio:9 / 16}
