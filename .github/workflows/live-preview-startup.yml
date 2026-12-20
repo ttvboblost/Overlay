@@ -1,0 +1,26 @@
+name: Conferir publicação da prévia e PWA
+on:
+  push:
+    branches: [qa/live-studio-93]
+permissions: {}
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Verify health and static assets deployed to Render
+        run: |
+          python3 - <<'PY'
+          from urllib.request import urlopen
+          import hashlib
+          base='https://bob-lost-studio.onrender.com/'
+          def get(path):
+              with urlopen(base+path,timeout=65) as r:
+                  assert r.status==200 and r.geturl()==base+path
+                  return r.read()
+          assert get('health').strip()==get('healthz').strip()==b'ok'
+          print('PASS health and healthz')
+          for path,expected in {"studio-mod-center.js?v=34":"98cd4d30f077318ea3c14a8b782d1f412241cf308cf7dc7948a7044ffa764741","boot.html":"adbcaebaf43effc070dc2d9374c1233853fe2e5c4d34f7181f632cc8bf436a6e","startup.html":"64c009aad2b3cd49c3b3e85eb13bf57ffd1f327bc8e79851fb25d9dff6dc7786","sw.js":"1a54eafd8ef9935cb8235fab13dd8be76950777115d6e6dc62d4d5d6a2ac97e2"}.items():
+              assert hashlib.sha256(get(path)).hexdigest()==expected,path
+              print('PASS',path)
+          PY
