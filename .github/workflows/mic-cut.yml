@@ -1,0 +1,21 @@
+name: Studio microphone QA
+on:
+  push:
+    branches: [qa/mic-low-cut-89]
+permissions:
+  contents: read
+jobs:
+  output:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - run: npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts playwright-core@1.56.1
+      - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROME_PATH="$(which google-chrome)" node scripts/qa/mic-cut.cjs

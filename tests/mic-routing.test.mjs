@@ -103,7 +103,11 @@ test("external gain defaults to unity and is scoped by room and mode",()=>{
   m.prefs.set("studio.mic.room.externalGain","1.25");
   assert.equal(m.gain(),1.25);
   m.el("micExternal").checked=false;
-  assert.equal(m.gain(),3);
+  assert.equal(m.gain(),1);
+  m.prefs.set("studio.mic.room.gain","4");
+  assert.equal(m.gain(),4);
+  m.el("micExternal").checked=true;
+  assert.equal(m.gain(),1.25);
 });
 
 function dynamics(compressor,limiter){

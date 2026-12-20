@@ -68,7 +68,7 @@
   let cameraFrame = null;
 
   let cameraFrameUrl = "";
-  let micStream=null,micAnalyser=null,micAudioContext=null,micSourceNode=null,micPcmProcessor=null,micSilentGain=null,micDevices=[],audioListenerCount=0,audioBytesSent=0,audioStatsTimer=null,micMeterRaf=null,micInputGain=3;
+  let micStream=null,micAnalyser=null,micAudioContext=null,micSourceNode=null,micPcmProcessor=null,micSilentGain=null,micDevices=[],audioListenerCount=0,audioBytesSent=0,audioStatsTimer=null,micMeterRaf=null,micInputGain=1;
   let micMutedByUser=false, micOpening=false, micNeedsSelection=false, micRevision=0, micRefreshId=0;
   const micPref=name=>"studio.mic."+key+"."+name;
   function readMicPref(name){
@@ -78,7 +78,46 @@
   const gainPref=()=>externalMic()?"externalGain":"gain";
   function restoreMicGain(){
     const saved=Number(readMicPref(gainPref()));
-    micInputGain=saved>=0.5&&saved<=4?saved:(externalMic()?1:3);
+    micInputGain=saved>=0.5&&saved<=4?saved:1;
+  }
+  let micSkipped=0,rxUnderruns=0;
+  let micCutEnabled=false,micCutGraph=null,micCutButton=null;
+  function renderMicCut(){
+    if(!micCutButton)return;
+    const unavailable=!!micAudioContext&&!micCutGraph;
+    micCutButton.disabled=unavailable;
+    micCutButton.setAttribute("aria-pressed",String(!unavailable&&micCutEnabled));
+    micCutButton.textContent="Corte de graves · "+(unavailable?"Indisponível":micCutEnabled?"80 Hz":"Desligado");
+  }
+  function setMicCut(enabled){
+    micCutEnabled=enabled;
+    if(micCutGraph){
+      const {dry,wet,ctx}=micCutGraph,now=ctx.currentTime;
+      // Complementary envelopes share a clock and continue from their current values.
+      dry.gain.setTargetAtTime(enabled?0:1,now,0.008);
+      wet.gain.setTargetAtTime(enabled?1:0,now,0.008);
+    }
+    renderMicCut();
+  }
+  function micVoicePath(ctx,source){
+    micCutGraph=null;
+    let filter,dry,wet,sum;
+    try{
+      filter=ctx.createBiquadFilter();
+      filter.type="highpass";
+      filter.frequency.value=80;
+      filter.Q.value=0;
+      dry=ctx.createGain();wet=ctx.createGain();sum=ctx.createGain();
+      dry.gain.value=micCutEnabled?0:1;
+      wet.gain.value=micCutEnabled?1:0;
+      dry.connect(sum);filter.connect(wet);wet.connect(sum);
+      source.connect(filter);source.connect(dry);
+      micCutGraph={ctx,dry,wet};
+    }catch{
+      for(const node of [filter,dry,wet,sum])try{node?.disconnect();}catch{}
+    }
+    renderMicCut();
+    return micCutGraph?sum:source;
   }
   let audioRxContext=null,audioRxGain=null,audioRxNextTime=0,audioRxBytes=0,audioRxPackets=0;
   const AUDIO_PCM_RATE=24000;
@@ -116,6 +155,7 @@
     if(micAnalyser){try{micAnalyser.disconnect();}catch{}micAnalyser=null;}
     if(micSilentGain){try{micSilentGain.disconnect();}catch{}micSilentGain=null;}
     if(micAudioContext){const old=micAudioContext;micAudioContext=null;try{old.close().catch(()=>{});}catch{}}
+    micCutGraph=null;renderMicCut();
   }
   function pcm16FromFloat(input,inputRate){
     const ratio=inputRate/AUDIO_PCM_RATE;
@@ -147,7 +187,7 @@
     const filters=[["Eco",settings.echoCancellation],["Ruído",settings.noiseSuppression]]
       .filter(([,value])=>typeof value==="boolean")
       .map(([name,value])=>name+": "+(value?"filtro ligado":"filtro desligado"));
-    status.textContent= "MIC: "+name+" • GANHO "+Math.round(micInputGain*100)+"% • "+transport+" • "+(audioBytesSent/1024).toFixed(1)+" KB enviados • "+listenerText+" • "+socketText+(filters.length?" • "+filters.join(" • "):"");
+    status.textContent= "MIC: "+name+" • GANHO "+Math.round(micInputGain*100)+"% • "+transport+" • "+(audioBytesSent/1024).toFixed(1)+" KB enviados • "+micSkipped+" blocos não enviados • "+listenerText+" • "+socketText+(filters.length?" • "+filters.join(" • "):"");
   }
   function startMicPcmTransport(){
     if(!micStream)throw new Error("A entrada de áudio não está ativa.");
@@ -157,20 +197,21 @@
     const resume=micAudioContext.resume();
     micSourceNode=micAudioContext.createMediaStreamSource(micStream);
     micAnalyser=micAudioContext.createAnalyser();micAnalyser.fftSize=256;
-    micSourceNode.connect(micAnalyser);
+    const voice=micVoicePath(micAudioContext,micSourceNode);
+    voice.connect(micAnalyser);
     if(typeof micAudioContext.createScriptProcessor!=="function")throw new Error("O navegador não oferece o processador de áudio necessário.");
     micPcmProcessor=micAudioContext.createScriptProcessor(2048,1,1);
     micSilentGain=micAudioContext.createGain();micSilentGain.gain.value=0;
-    micSourceNode.connect(micPcmProcessor);
+    voice.connect(micPcmProcessor);
     micPcmProcessor.connect(micSilentGain);micSilentGain.connect(micAudioContext.destination);
     const sourceStream=micStream;
     micPcmProcessor.onaudioprocess=event=>{
       if(micStream!==sourceStream||!sourceStream.getAudioTracks()[0]?.enabled)return;
-      if(!micStream||!ws||ws.readyState!==WebSocket.OPEN||ws.bufferedAmount>48*1024)return;
+      if(!micStream||!ws||ws.readyState!==WebSocket.OPEN||ws.bufferedAmount>48*1024){micSkipped++;return;}
       const input=event.inputBuffer.getChannelData(0);
       const pcm=pcm16FromFloat(input,micAudioContext.sampleRate);
       if(!pcm.length)return;
-      try{ws.send(pcm.buffer);audioBytesSent+=pcm.byteLength;}catch{}
+      try{ws.send(pcm.buffer);audioBytesSent+=pcm.byteLength;}catch{micSkipped++;}
     };
     return resume;
   }
@@ -248,7 +289,7 @@
       },{once:true});
       await refreshMicrophoneDevices();
       if(revision!==micRevision)return;
-      audioBytesSent=0;
+      audioBytesSent=0;micSkipped=0;
       await startMicPcmTransport();
       if(revision!==micRevision)return;
       const data=new Uint8Array(micAnalyser.frequencyBinCount);
@@ -325,6 +366,7 @@
     }
     audioRxLastArrival=arrival;audioRxLastFrameMs=frameMs;
     const now=audioRxContext.currentTime,targetSeconds=audioRxTargetMs/1000;
+    if(audioRxNextTime>0&&audioRxNextTime<now)rxUnderruns++;
     if(!audioRxNextTime||audioRxNextTime<now+0.015||audioRxNextTime>now+targetSeconds+0.30){
       resetAudioRxBuffer(true);
       audioRxNextTime=now+targetSeconds;
@@ -334,7 +376,7 @@
     source.start(audioRxNextTime);audioRxNextTime+=audioBuffer.duration;
     if(audioRxPackets===1||audioRxPackets%12===0){
       const status=document.getElementById("audioOutputStatus");
-      if(status)status.textContent="ÁUDIO AO VIVO • "+(audioRxBytes/1024).toFixed(1)+" KB recebidos pelo servidor • reprodução ativa.";
+      if(status)status.textContent="ÁUDIO AO VIVO • "+(audioRxBytes/1024).toFixed(1)+" KB recebidos pelo servidor • reprodução ativa • "+rxUnderruns+" lacunas de reprodução.";
     }
   }
 
@@ -1489,6 +1531,12 @@
     settingsButton.style.cssText="width:auto;min-height:24px;height:24px;font-size:10px;padding:0 5px";
     settingsButton.onclick=()=>settings.showModal();
     gain.appendChild(settingsButton);
+    micCutButton=document.createElement("button");
+    micCutButton.type="button";
+    micCutButton.id="micLowCut";
+    micCutButton.onclick=()=>setMicCut(!micCutEnabled);
+    renderMicCut();
+    audioControl.appendChild(micCutButton);
     }
     const deckPane=document.querySelector("#chatDeckView .chatdeck-pane");
     const transitionSettings=document.getElementById("transitionSettings");
