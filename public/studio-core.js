@@ -58,6 +58,10 @@
     return {
       baseWidth,
       baseHeight,
+      // The host defines the source rectangle. Map the whole logical canvas to it;
+      // a single cover scale crops the scene when the host changes aspect ratio.
+      scaleX: safeWidth / baseWidth,
+      scaleY: safeHeight / baseHeight,
       scale: Math.max(safeWidth / baseWidth, safeHeight / baseHeight)
     };
   }

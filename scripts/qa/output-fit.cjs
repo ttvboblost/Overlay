@@ -8,6 +8,14 @@ const assert=require('node:assert/strict');
  try {
   const page=await browser.newPage();
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  const assertFits=async(width,height)=>{
+   await page.waitForFunction(({width,height})=>{
+    const b=document.querySelector('#output img')?.getBoundingClientRect();
+    return b && Math.abs(b.x)<.1 && Math.abs(b.y)<.1 && Math.abs(b.width-width)<.1 && Math.abs(b.height-height)<.1;
+   },{width,height});
+   const b=await page.locator('#output img').boundingBox();
+   assert.ok(Math.abs(b.x)<.1&&Math.abs(b.y)<.1&&Math.abs(b.width-width)<.1&&Math.abs(b.height-height)<.1,'All four scene edges must remain visible, without crop or gaps');
+  };
   let state={currentScene:'start',scenes:[{id:'start',name:'Start',orientation:'landscape'}],layers:[{id:'background',sceneId:'start',type:'image',src:'https://fixture.test/background.gif',x:49,y:50,width:100,height:100,visible:true}],settings:{},updatedAt:1};
   await page.route('**/*',async route=>{
    const url=new URL(route.request().url());
@@ -28,8 +36,25 @@ const assert=require('node:assert/strict');
    await page.waitForSelector('#output img');
    const b=await page.locator('#output img').boundingBox();
    console.log('OUTPUT_FIT',width,height,JSON.stringify(b));
-   assert.ok(b.x<=0.5&&b.y<=0.5&&b.x+b.width>=width-0.5&&b.y+b.height>=height-0.5,'Full-frame image must cover every viewport edge');
+   await assertFits(width,height);
   }
+  // Resize the same source, including a hidden/restored host and fractional bounds.
+  // Retain the media node: fitting must not restart an animation or recreate a widget.
+  await page.evaluate(()=>window.originalOutputImage=document.querySelector('#output img'));
+  for(const [width,height] of [[1280,720],[1900,910],[360,800],[800,360],[1280,720]]){
+   await page.setViewportSize({width,height});await assertFits(width,height);
+   await page.evaluate(()=>{
+    document.body.style.display='none';window.dispatchEvent(new Event('resize'));
+    document.body.style.display='';window.dispatchEvent(new Event('pageshow'));
+    document.dispatchEvent(new Event('visibilitychange'));
+   });
+   await assertFits(width,height);
+   assert.ok(await page.evaluate(()=>window.originalOutputImage===document.querySelector('#output img')));
+  }
+  await page.locator('#output').evaluate(el=>Object.assign(el.style,{width:'713.25px',height:'412.75px'}));
+  await assertFits(713.25,412.75);
+  await page.locator('#output').evaluate(el=>{el.style.removeProperty('width');el.style.removeProperty('height')});
+  await assertFits(1280,720);
   // A legacy image at (0,0) is centered on the top-left in both editor and output.
   // Do not auto-fill without the explicit repair action.
   state.scenes[0].orientation='landscape';Object.assign(state.layers[0],{x:0,y:0,width:100,height:100});state.updatedAt++;
