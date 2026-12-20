@@ -1,7 +1,7 @@
 const assert=require("node:assert/strict");
 const host="#studioModCenterPreviewHost";
 exports.fixture=async page=>{
-  await page.route("https://player.twitch.tv/**",r=>r.fulfill({contentType:"text/html",body:`<!doctype html><meta charset="utf-8">
+  await page.route("https://player.twitch.tv/**",r=>r.request().resourceType()!=="document"?r.fallback():r.fulfill({contentType:"text/html",body:`<!doctype html><meta charset="utf-8">
     <style>*{box-sizing:border-box}body{margin:0;background:#152237;color:white;font:600 21px/1.32 system-ui;text-align:center}
     main{height:100vh;min-height:405px;display:flex;flex-direction:column;justify-content:space-between;padding:18px}
     button{height:66px;background:#8459da;color:white;font:inherit;border:0;border-radius:9px}

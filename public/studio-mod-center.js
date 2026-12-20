@@ -301,6 +301,123 @@ function packageLabel(group){
       };
     }
 
+    // Load the official API only for a verified live Deck channel.
+    const playerScripts=new Map();
+    let playerSerial=0;
+    function deckPlayerAPI(platform){
+      if(!document.head)return null;
+      const get=()=>platform==="twitch"?window.Twitch?.Player:window.YT?.Player;
+      if(get())return get();
+      if(playerScripts.has(platform))return playerScripts.get(platform);
+      const pending=new Promise(resolve=>{
+        const script=document.createElement("script");
+        script.src=platform==="twitch"?"https://player.twitch.tv/js/embed/v1.js":"https://www.youtube.com/iframe_api";
+        const finish=()=>{
+          clearInterval(check);clearTimeout(deadline);script.onerror=null;
+          const api=get();
+          if(!api)script.remove();
+          resolve(api||null);
+        };
+        const check=setInterval(()=>{if(get())finish();},50);
+        const deadline=setTimeout(finish,2500);
+        script.onerror=finish;
+        document.head.appendChild(script);
+      });
+      playerScripts.set(platform,pending);
+      pending.then(()=>playerScripts.delete(platform));
+      return pending;
+    }
+    function previewLock(player,twitch,button){
+      let locked=true,active=true;
+      const write=()=>twitch?player.setMuted(locked):locked?player.mute():player.unMute();
+      const sync=()=>{
+        if(!active)return;
+        try{
+          const muted=twitch?player.getMuted():player.isMuted();
+          if(locked&&muted!==true)write();
+          const icon=locked?(muted===true?"🔇":"…"):(muted?"🔈":"🔊");
+          if(button.textContent!==icon)button.textContent=icon;
+          button.title=locked?"Liberar áudio da prévia":"Bloquear áudio da prévia";
+          button.setAttribute("aria-label",button.title);
+          button.setAttribute("aria-pressed",String(locked));
+        }catch{button.textContent="⚠";button.title="Não foi possível verificar o áudio da prévia";button.setAttribute("aria-label",button.title);}
+      };
+      button.disabled=false;
+      button.onclick=()=>{
+        locked=!locked;
+        try{write();}catch{locked=true;}
+        sync();
+      };
+      sync();
+      const timer=setInterval(sync,350);
+      const dispose=()=>{active=false;clearInterval(timer);button.onclick=null;};
+      dispose.sync=sync;
+      return dispose;
+    }
+    function mountDeckPlayer(Player,channel,data,item,frame){
+      const {card,label,stage}=item;
+      const twitch=channel.platform==="twitch";
+      const button=document.createElement("button");
+      button.type="button";
+      button.className="deck-twitch-size deck-preview-audio";
+      button.disabled=true;
+      button.textContent="…";
+      button.title="Aguardando o player da prévia";
+      button.setAttribute("aria-label",button.title);
+      let player,unlock,unfit,disposed=false,deadline;
+      const fallback=()=>{
+        if(disposed||unlock)return;
+        // Keep the official dialog mounted when video works but control is unavailable.
+        item.nativeAudio=true;
+        button.textContent="⚠";
+        button.title="Áudio controlado pelo player. Confira se está mudo.";
+        button.setAttribute("aria-label",button.title);
+        if(!stage.querySelector("iframe")){
+          release();
+          frame.src=previewSource(channel,data);
+          stage.replaceChildren(frame);
+          item.release=twitch?fitDeckTwitch(card,label,stage,frame):null;
+          label.textContent+=" • Áudio pelo player";
+        }
+      };
+      const ready=()=>{
+        if(disposed)return;
+        clearTimeout(deadline);
+        item.nativeAudio=false;
+        unlock?.();
+        unlock=previewLock(player,twitch,button);
+      };
+      const release=()=>{
+        disposed=true;
+        clearTimeout(deadline);
+        unlock?.();
+        button.remove();
+        unfit?.();
+        try{player?.destroy?.();}catch{}
+      };
+      try{
+        if(twitch){
+          const slot=document.createElement("div");
+          slot.id="deck-player-"+(++playerSerial);
+          slot.style.cssText=frame.style.cssText;
+          stage.replaceChildren(slot);
+          player=new Player(slot.id,{channel:data.login||channel.login,parent:[location.hostname],width:"100%",height:"100%",autoplay:false,muted:true});
+          player.addEventListener(Player.READY,ready);
+          player.addEventListener(Player.PLAY,()=>unlock?.sync());
+          player.addEventListener(Player.PLAYING,()=>unlock?.sync());
+          unfit=fitDeckTwitch(card,label,stage,slot);
+          label.after(button);
+        }else{
+          frame.src+="&enablejsapi=1&origin="+encodeURIComponent(location.origin);
+          stage.replaceChildren(frame);
+          player=new Player(frame,{events:{onReady:ready,onStateChange:()=>unlock?.sync()}});
+          card.parentNode.querySelector(".live-switch").appendChild(button);
+        }
+        if(!unlock)deadline=setTimeout(fallback,10000);
+        return release;
+      }catch{release();return null;}
+    }
+
     async function updatePreview(host, channels, deck, choices=channels) {
       if (!host) return;
       const key = JSON.stringify([channels.map(c => [c.id, c.platform, c.provider_id]),deck?choices.map(c=>c.id):null]);
@@ -362,13 +479,15 @@ function packageLabel(group){
           const data = await verifyLive(channel);
           if (!current()) return;
           if (data.status === "offline") {
-            item.release?.();item.release=null;
+            item.release?.();item.release=null;item.source=null;
             label.textContent = name + " • OFFLINE";
             stage.textContent = "OFFLINE • ausência confirmada pela API.";
             return "offline";
           }
           const src = previewSource(channel, data);
-          if (stage.querySelector("iframe")?.src !== src) {
+          if (item.source !== src || !stage.firstChild) {
+            const Player=deck?await deckPlayerAPI(channel.platform):null;
+            if(!current())return;
             const frame = document.createElement("iframe");
             frame.src = src;
             frame.title = "Prévia da transmissão " + name;
@@ -377,10 +496,16 @@ function packageLabel(group){
             frame.referrerPolicy = "strict-origin-when-cross-origin";
             frame.style.cssText = "position:absolute;inset:0;display:block;width:100%;height:100%;min-width:100%;min-height:100%;max-width:none;max-height:none;border:0;margin:0;padding:0";
             item.release?.();
-            stage.replaceChildren(frame);
-            if(deck&&channel.platform==="twitch")item.release=fitDeckTwitch(card,label,stage,frame);
+            item.release=Player?mountDeckPlayer(Player,channel,data,item,frame):null;
+            item.nativeAudio=deck&&!item.release;
+            if(!item.release){
+              if(frame.src!==src)frame.src=src;
+              stage.replaceChildren(frame);
+              if(deck&&channel.platform==="twitch")item.release=fitDeckTwitch(card,label,stage,frame);
+            }
+            item.source=src;
           }
-          label.textContent = name + " • AO VIVO";
+          label.textContent = name + " • AO VIVO" + (item.nativeAudio?" • Áudio pelo player":"");
           return "live";
         } catch (error) {
           if (!current()) return;
