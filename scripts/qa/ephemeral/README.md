@@ -12,6 +12,18 @@ também confere a projeção normal da Web Source. Uma segunda gravação de A
 não altera a leitura de B. Revogar A não derruba B. Verificações iniciais de
 banco cobrem RLS, privilégios diretos e buckets esperados.
 
+As verificações negativas tentam ler e alterar a sala, mídia e conexões de B
+usando A, e vice-versa; conferem bloqueios administrativos e ausência de sessão.
+Uma edição com ID de conexão de outro usuário só pode criar uma conexão própria,
+conforme o contrato atual de recuperação, sem alterar a conexão original.
+Também são verificadas sessões expiradas, conta inativa, gravação após revogação
+e a remoção de campos privados da projeção pública.
+
+O ensaio de restauração faz `pg_dump` somente das quatro tabelas de fixtures,
+mantém o SQL em memória, esvazia essas tabelas no banco local descartável e restaura
+com `psql`. Depois relê sessões, cenas e conexões pela Edge Function. Não exporta
+artefatos e não representa um backup recuperável do banco de produção ou das mídias.
+
 A execução automática é apenas em pull requests pertinentes para `main`,
 em runner hospedado do GitHub, com token de leitura, checkout sem credenciais
 persistidas, sem segredos e sem deploy. Use **[skip preview]** no título ao
@@ -34,3 +46,4 @@ node --check scripts/qa/ephemeral/accounts.mjs
 Um resultado verde não representa login Google real, OAuth Twitch/YouTube,
 pareamento com dois aparelhos, Streamlabs/V8, bots autenticados, backup do
 banco existente nem deploy de homologação persistente.
+
