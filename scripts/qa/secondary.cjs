@@ -50,7 +50,16 @@ module.exports=async function secondary(browser,origin){
       await page.waitForFunction(()=>document.querySelector("#stage video")?.srcObject?.getVideoTracks()[0]?.readyState==="live");
       const track=await page.evaluateHandle(()=>document.querySelector("#stage video").srcObject.getVideoTracks()[0]);
       await page.locator('[data-tab="layers"]').click();
-      await page.locator('[data-del]').click();
+      for(const accept of [false,true]){
+        const prompt=page.waitForEvent("dialog").then(async dialog=>{
+          const message=dialog.message();
+          if(accept && message==="Excluir este item da cena?")await dialog.accept();
+          else await dialog.dismiss();
+          assert.equal(message,"Excluir este item da cena?");
+        });
+        await Promise.all([prompt,page.locator('[data-del]').click()]);
+        if(!accept)assert.equal(await track.evaluate(t=>t.readyState),"live");
+      }
       assert.equal(await track.evaluate(t=>t.readyState),"ended");
       await track.dispose();
       await page.locator("#preview").tap();

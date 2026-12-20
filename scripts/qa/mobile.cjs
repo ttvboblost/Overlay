@@ -123,6 +123,11 @@ const server=app.listen(0,"127.0.0.1",async()=>{
     assert.equal(await deckMessages.count(),1);
     assert.match(await deckMessages.first().textContent(),/Mensagem tw/);
     assert.equal(await deckMessages.locator('img[alt="Kappa"]').count(),1);
+    assert.equal(await deckMessages.locator("button").count(),0);
+    assert.equal(await page.locator('[data-scope="deck"] [data-mod-chat-form]').count(),0);
+    const modMessages=page.locator('[data-scope="modcenter"] article');
+    await modMessages.first().waitFor({state:"attached",timeout:5000});
+    assert.ok(await modMessages.locator('button[title="Excluir mensagem na plataforma"]').count());
     // Only one browser is open here. Require a new JOIN and a PONG on a new socket.
     const waitForPong=async previous=>{
       for(let i=0;i<100;i++){
@@ -225,13 +230,13 @@ const server=app.listen(0,"127.0.0.1",async()=>{
     await page.locator("#micStart").click();
     await page.locator("#micStart").click();
     await page.waitForFunction(()=>!document.getElementById("micMute").disabled);
-    assert.equal(await page.locator("#micMute").innerText(),"ATIVAR MIC");
+    assert.equal(await page.locator("#micMute").innerText(),"DESMUTAR");
     assert.match(await page.locator("#micStatus").textContent(),/MUTADO/);
     await hamburger.click();
     await page.locator('#studioMenuDrawer [data-page="overview"]').click();
     await page.locator("#productionOpenDeck").click();
     await page.locator("#chatDeckView").waitFor();
-    assert.equal(await page.locator("#chatDeckView #micMute").innerText(),"ATIVAR MIC");
+    assert.equal(await page.locator("#chatDeckView #micMute").innerText(),"DESMUTAR");
     await page.locator("#micMute").click();
     await switchLive("#studioModCenterPreviewHost","#studioModCenterPreviewHost","twitch");
     await require("./deck-twitch.cjs").check(page);
@@ -241,7 +246,7 @@ const server=app.listen(0,"127.0.0.1",async()=>{
     for(const [width,height] of [[360,800],[800,360],[412,915],[915,412]]){
       await page.setViewportSize({width,height});
       await page.locator("#micMute").click();
-      assert.equal(await page.locator("#micMute").innerText(),"ATIVAR MIC");
+      assert.equal(await page.locator("#micMute").innerText(),"DESMUTAR");
       await page.locator("#micMute").click();
       assert.equal(await page.locator("#micMute").innerText(),"MUTAR");
       assert.equal(await page.locator("#micGainValue").textContent(),await page.locator("#micGain").inputValue()+"%");
@@ -250,6 +255,28 @@ const server=app.listen(0,"127.0.0.1",async()=>{
       const result=await page.evaluate(()=>{
         const rect=id=>document.getElementById(id).getBoundingClientRect();
         const a=rect("micMute"),b=rect("micGain");
+        for(const id of ["micStart","micMute","micGain","micMeter"]){
+          const box=id==='micMeter'?document.getElementById(id).parentElement.getBoundingClientRect():rect(id);
+          if(!box.width||!box.height||box.left<0||box.right>innerWidth+1||box.bottom>innerHeight+1)throw Error("Offscreen: "+id);
+        }
+        if(!document.querySelector("#studioMixerPane #micStart")||!document.querySelector("#deckMicKeys #micMute")||
+          ["micStop","micStatus","micLowCut"].some(id=>rect(id).height>0)||
+          document.querySelector("#studioMixerPane #micSettingsButton")||
+          document.getElementById("micStart").closest(".audio-control").scrollHeight>document.getElementById("micStart").closest(".audio-control").clientHeight+1)throw Error("Deck microphone placement");
+        for(const id of ["micStart","micMute","micGain","micSettingsButton"]){
+          const box=rect(id);
+          if(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2)?.id!==id)throw Error("Blocked control: "+id);
+        }
+        for(const id of ["micStart","micMute"]){
+          const key=document.getElementById(id),text=key.firstChild;
+          for(const match of text.textContent.matchAll(/\S+/g)){
+            const range=document.createRange();
+            range.setStart(text,match.index);
+            range.setEnd(text,match.index+match[0].length);
+            if(range.getClientRects().length>1)throw Error("Split microphone label: "+id);
+          }
+          if(key.scrollWidth>key.clientWidth+1)throw Error("Overflowing microphone label: "+id);
+        }
         const overlap=a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
         const x=a.left+a.width/2,y=a.top+a.height/2;
         return {gainVisible:b.width>0&&b.height>0&&b.bottom<=innerHeight,overlap,visible:a.width>0&&a.height>0&&x>=0&&y>=0&&x<innerWidth&&y<innerHeight,
