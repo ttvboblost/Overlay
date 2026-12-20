@@ -1,0 +1,99 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+
+// Session fixture tokens are generated in memory, never taken from the environment,
+// never printed, and never entered into a hosted login flow.
+const container = process.argv[2];
+assert.match(container || "", /^supabase_db_studio-qa-[a-z0-9]{8}$/);
+assert.equal(process.env.DOCKER_HOST, "unix:///var/run/docker.sock");
+assert.equal(process.env.DOCKER_CONTEXT, undefined);
+const fixtures = ["a", "b"].map(id => ({
+  id,
+  email: "studio-qa-" + id + "@example.invalid",
+  token: randomBytes(32).toString("base64url")
+}));
+const sha256 = data => createHash("sha256").update(data).digest("hex");
+const seed = [
+  "begin;",
+  ...fixtures.flatMap(fixture => [
+    "insert into public.studio_users(email,google_sub,role) values " +
+      "('" + fixture.email + "','ephemeral-" + fixture.id + "','user');",
+    "insert into public.studio_sessions(token_hash,email,expires_at) values " +
+      "('" + sha256(fixture.token) + "','" + fixture.email + "',now()+interval '30 minutes');"
+  ]),
+  "commit;"
+].join("\n");
+const database = spawnSync("docker", ["exec", "-i", container, "psql", "-Xq", "-U", "postgres",
+  "-d", "postgres", "-v", "ON_ERROR_STOP=1"], { input: seed, encoding: "utf8", timeout: 30000 });
+assert.equal(database.status, 0, "Could not seed the two synthetic sessions in the local database");
+
+const endpoint = "http://127.0.0.1:54321/functions/v1/studio-sync-v2";
+async function request(fixture, action, args = {}, expectedStatus = 200) {
+  const payload = { ...args, action, ...(fixture ? { sessionToken: fixture.token } : {}) };
+  const response = await fetch(endpoint, {
+    method: "POST", body: JSON.stringify(payload), headers: { "Content-Type": "application/json" },
+    redirect: "error", signal: AbortSignal.timeout(30000)
+  });
+  assert.equal(response.status, expectedStatus, "Unexpected QA status for " + action);
+  return response.json();
+}
+const stateFor = (fixture, revision) => {
+  const id = "qa-" + fixture.id;
+  const marker = "QA " + fixture.id.toUpperCase() + " #" + revision;
+  return {
+    currentScene: id,
+    scenes: [{ id, name: marker, orientation: "landscape" }],
+    layers: [{ id: id + "-text", sceneId: id, type: "text", name: "Fixture", text: marker,
+      x: fixture.id === "a" ? 28 : 72, y: 55, width: 26, height: 18, visible: true, locked: false }],
+    deck: [id],
+    settings: { stinger: { cut: fixture.id === "a" ? 35 : 60 } }
+  };
+};
+async function checkState(fixture, roomKey, revision, publicOutput = false) {
+  const expected = stateFor(fixture, revision);
+  const { state } = await request(publicOutput ? null : fixture, "load", { roomKey });
+  assert.deepEqual(state.scenes.map(({ id, name, orientation }) => ({ id, name, orientation })), expected.scenes);
+  assert.equal(state.currentScene, expected.currentScene);
+  assert.deepEqual(state.deck, expected.deck);
+  assert.equal(state.settings.stinger.cut, expected.settings.stinger.cut);
+  assert.deepEqual(state.layers.map(({ id, sceneId, type, name, text, x, y, width, height, visible, locked }) =>
+    ({ id, sceneId, type, name, text, x, y, width, height, visible, locked })), expected.layers);
+}
+const rooms = await Promise.all(fixtures.map(async fixture => {
+  assert.deepEqual(await request(fixture, "validate-session"), {
+    valid: true, email: fixture.email, role: "user"
+  });
+  const { roomKey, ok } = await request(fixture, "create-room");
+  assert.equal(ok, true);
+  assert.match(roomKey, /^[a-zA-Z0-9_-]{32}$/);
+  assert.deepEqual(await request(fixture, "authorize-room", { roomKey }), {
+    authorized: true, email: fixture.email
+  });
+  const connected = await request(fixture, "save-connection", {
+    kind: "other", label: "QA conexão " + fixture.id.toUpperCase(), publicValue: fixture.id
+  });
+  assert.equal(connected.ok, true);
+  assert.equal((await request(fixture, "save", { roomKey, state: stateFor(fixture, 1) })).ok, true);
+  return { ...fixture, roomKey, connectionId: connected.id };
+}));
+assert.ok(rooms[0].roomKey !== rooms[1].roomKey);
+assert.ok(rooms[0].connectionId !== rooms[1].connectionId);
+
+for (const room of rooms) {
+  await checkState(room, room.roomKey, 1);
+  await checkState(room, room.roomKey, 1, true);
+  const { connections } = await request(room, "list-connections");
+  assert.deepEqual(connections.map(({ id, public_value }) => ({ id, public_value })),
+    [{ id: room.connectionId, public_value: room.id }]);
+}
+const [first, second] = rooms;
+assert.equal((await request(first, "save", { roomKey: first.roomKey, state: stateFor(first, 2) })).ok, true);
+await checkState(first, first.roomKey, 2);
+await checkState(second, second.roomKey, 1);
+await checkState(second, second.roomKey, 1, true);
+
+// Ordinary logout contract; second account stays usable.
+assert.equal((await request(first, "revoke-session")).ok, true);
+assert.equal((await request(first, "validate-session", {}, 401)).error, "session_invalid");
+assert.equal((await request(second, "validate-session")).valid, true);
