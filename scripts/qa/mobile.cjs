@@ -230,13 +230,13 @@ const server=app.listen(0,"127.0.0.1",async()=>{
     await page.locator("#micStart").click();
     await page.locator("#micStart").click();
     await page.waitForFunction(()=>!document.getElementById("micMute").disabled);
-    assert.equal(await page.locator("#micMute").innerText(),"ATIVAR MIC");
+    assert.equal(await page.locator("#micMute").innerText(),"DESMUTAR");
     assert.match(await page.locator("#micStatus").textContent(),/MUTADO/);
     await hamburger.click();
     await page.locator('#studioMenuDrawer [data-page="overview"]').click();
     await page.locator("#productionOpenDeck").click();
     await page.locator("#chatDeckView").waitFor();
-    assert.equal(await page.locator("#chatDeckView #micMute").innerText(),"ATIVAR MIC");
+    assert.equal(await page.locator("#chatDeckView #micMute").innerText(),"DESMUTAR");
     await page.locator("#micMute").click();
     await switchLive("#studioModCenterPreviewHost","#studioModCenterPreviewHost","twitch");
     await require("./deck-twitch.cjs").check(page);
@@ -246,7 +246,7 @@ const server=app.listen(0,"127.0.0.1",async()=>{
     for(const [width,height] of [[360,800],[800,360],[412,915],[915,412]]){
       await page.setViewportSize({width,height});
       await page.locator("#micMute").click();
-      assert.equal(await page.locator("#micMute").innerText(),"ATIVAR MIC");
+      assert.equal(await page.locator("#micMute").innerText(),"DESMUTAR");
       await page.locator("#micMute").click();
       assert.equal(await page.locator("#micMute").innerText(),"MUTAR");
       assert.equal(await page.locator("#micGainValue").textContent(),await page.locator("#micGain").inputValue()+"%");
@@ -255,12 +255,18 @@ const server=app.listen(0,"127.0.0.1",async()=>{
       const result=await page.evaluate(()=>{
         const rect=id=>document.getElementById(id).getBoundingClientRect();
         const a=rect("micMute"),b=rect("micGain");
-        for(const id of ["micStart","micMute","micStop","micGain","micMeter"]){
+        for(const id of ["micStart","micMute","micGain","micMeter"]){
           const box=id==='micMeter'?document.getElementById(id).parentElement.getBoundingClientRect():rect(id);
           if(!box.width||!box.height||box.left<0||box.right>innerWidth+1||box.bottom>innerHeight+1)throw Error("Offscreen: "+id);
         }
-        if(!document.querySelector("#deckMicKeys #micStart")||!document.querySelector("#deckMicKeys #micMute")||
-          !document.querySelector("#studioMixerPane #micStop"))throw Error("Deck microphone placement");
+        if(!document.querySelector("#studioMixerPane #micStart")||!document.querySelector("#deckMicKeys #micMute")||
+          ["micStop","micStatus","micLowCut"].some(id=>rect(id).height>0)||
+          document.querySelector("#studioMixerPane #micSettingsButton")||
+          document.getElementById("micStart").closest(".audio-control").scrollHeight>document.getElementById("micStart").closest(".audio-control").clientHeight+1)throw Error("Deck microphone placement");
+        for(const id of ["micStart","micMute","micGain","micSettingsButton"]){
+          const box=rect(id);
+          if(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2)?.id!==id)throw Error("Blocked control: "+id);
+        }
         for(const id of ["micStart","micMute"]){
           const key=document.getElementById(id),text=key.firstChild;
           for(const match of text.textContent.matchAll(/\S+/g)){

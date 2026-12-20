@@ -161,7 +161,7 @@ test("reconnecting a muted desk keeps the new track silent until explicit unmute
   m.devices.getUserMedia=async()=>({active:true,getTracks:()=>[next],getAudioTracks:()=>[next]});
   await m.start();
   assert.equal(next.enabled,false);
-  assert.equal(m.el("micMute").textContent,"ATIVAR MIC");
+  assert.equal(m.el("micMute").textContent,"DESMUTAR");
   m.frame();
   assert.equal(m.packets.length,0);
   m.mute();m.frame();
