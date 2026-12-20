@@ -47,7 +47,7 @@ async function run() {
         page.on("pageerror", error => errors.push(error.message));
         await page.route("**/*", route => {
           if (route.request().isNavigationRequest()) return route.fulfill({ contentType: "text/html", body: markup });
-          if (route.request().url() === base + "/studio-core.js") return route.fulfill({ contentType: "text/javascript", body: core });
+          if (new URL(route.request().url()).pathname === "/studio-core.js") return route.fulfill({ contentType: "text/javascript", body: core });
           if (route.request().url().startsWith("data:image/")) return route.continue();
           return route.abort();
         });
