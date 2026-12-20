@@ -87,7 +87,11 @@ async function verify(page, selector, label, strictColorControl = false) {
     }
   }, selector);
   const sample = await pixels(page, chatFrame);
-  assert.deepEqual(sample, [255, 102, 0, 255], label + ": underlying artwork should show through Chat Box");
+  // Fractional mobile scaling can round an RGB channel by one in the screenshot.
+  // Keep alpha exact and reject opaque white/black backgrounds by a wide margin.
+  assert.equal(sample[3], 255, label + ": underlying artwork alpha");
+  assert.ok([255, 102, 0].every((value, i) => Math.abs(sample[i] - value) <= 1),
+    label + ": underlying artwork should show through Chat Box: " + sample);
   // In desktop's deterministic dark fixture the untouched non-chat frame stays white.
   // Also check the untouched style and viewport in mobile emulation.
   if (strictColorControl) assert.deepEqual(await pixels(page, otherFrame), [255, 255, 255, 255], label + ": other widget left unchanged");
