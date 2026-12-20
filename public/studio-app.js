@@ -106,7 +106,7 @@
       filter=ctx.createBiquadFilter();
       filter.type="highpass";
       filter.frequency.value=80;
-      filter.Q.value=0;
+      filter.Q.value=20*Math.log10(Math.SQRT1_2); // Web Audio highpass Q in dB, Butterworth response.
       dry=ctx.createGain();wet=ctx.createGain();sum=ctx.createGain();
       dry.gain.value=micCutEnabled?0:1;
       wet.gain.value=micCutEnabled?1:0;
