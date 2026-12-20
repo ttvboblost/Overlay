@@ -1,6 +1,6 @@
 "use strict";
 const crypto=require("node:crypto");
-const endpoint="https://wxhmdvbsktdtdtzeweru.supabase.co/functions/v1/studio-native-handoff";
+const endpoint=require("./studio-environment")(process.env).handoff;
 
 function remoteStore(privateKey, transport=fetch) {
   const key=crypto.createPrivateKey({key:Buffer.from(privateKey,"base64"),format:"der",type:"pkcs8"});

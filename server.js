@@ -10,11 +10,7 @@ const server=http.createServer(app);
 const wss=new WebSocketServer({noServer:true,maxPayload:5*1024*1024});
 const PORT=process.env.PORT||10000;
 const PUBLIC_DIR=path.join(__dirname,"public");
-const STAGING_SYNC_URL="https://wxhmdvbsktdtdtzeweru.supabase.co/functions/v1/studio-sync-staging";
-const PRODUCTION_SYNC_URL="https://wxhmdvbsktdtdtzeweru.supabase.co/functions/v1/studio-sync-v2";
-// Staging may override its isolated function URL; production is pinned to the versioned
-// session-auth endpoint so the legacy studio-sync function remains untouched during rollout.
-const SUPABASE_SYNC_URL=process.env.STUDIO_STAGING==="true"?(process.env.SUPABASE_SYNC_URL||STAGING_SYNC_URL):(process.env.SUPABASE_SYNC_URL_V2||PRODUCTION_SYNC_URL);
+const SUPABASE_SYNC_URL=require("./studio-environment")(process.env).sync;
 app.disable("x-powered-by");
 app.set("trust proxy",1);
 app.use(express.json({limit:"1mb"}));
@@ -712,7 +708,7 @@ const audioPublishers=new Map(),audioReceivers=new Map();
 const countdownStates=new Map();
 async function callSyncFunction(payload,sessionToken){
  const body=sessionToken?{...payload,sessionToken}:payload;
- const response=await fetch(SUPABASE_SYNC_URL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});
+ const response=await fetch(SUPABASE_SYNC_URL,{redirect:"error",method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});
  const raw=await response.text();let data={};try{data=raw?JSON.parse(raw):{};}catch{}
  if(payload.action==="validate-session"){
   if((response.status===401&&data?.error==="session_invalid")||
