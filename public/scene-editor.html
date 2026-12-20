@@ -32,13 +32,24 @@ input,select,textarea{background:#101116!important;border:1px solid #3b3e47!impo
 .handle{border-color:#f4bd00!important;background:#fff!important}
 .tabs button.active,.bottom-tools button.active{color:#ffd438!important;border-color:#f4bd00!important;background:#30290f!important}
 
+/* Layer selection chrome must not stack above the editor controls. */
+.stage{isolation:isolate}
+
 /* Keep labels and actions inside the operator controls, including short landscape screens. */
 .top .brand{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .top button{flex:none}
 .bottom-tools{overflow-x:auto;justify-content:safe center}
 .bottom-tools button{flex:none;white-space:nowrap}
 @media(max-width:760px){
+ .main{--editor-sheet-height:min(66dvh,560px)}
  .bottom-tools{justify-content:flex-start}
+ .side{height:var(--editor-sheet-height)}
+ .side-content{overscroll-behavior:contain}
+ .main:has(.side.open) .work{height:calc(100% - var(--editor-sheet-height));padding-bottom:0}
+ .main:has(.side.open) :is(.bottom-tools,.mobile-tabs){visibility:hidden}
+ .canvas-wrap{container-type:size}
+ .stage{width:min(100cqw,calc(100cqh * 20 / 11));height:auto;max-height:100%}
+ .stage.portrait{width:min(100cqw,calc(100cqh * 11 / 20));height:auto}
  .top button{min-width:36px;min-height:40px}
  .side .footer-actions{flex:none}
 }
