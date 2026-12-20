@@ -30,11 +30,20 @@ const assert=require('node:assert/strict');
    console.log('OUTPUT_FIT',width,height,JSON.stringify(b));
    assert.ok(b.x<=0.5&&b.y<=0.5&&b.x+b.width>=width-0.5&&b.y+b.height>=height-0.5,'Full-frame image must cover every viewport edge');
   }
+  // A legacy image at (0,0) is centered on the top-left in both editor and output.
+  // Do not auto-fill without the explicit repair action.
+  state.scenes[0].orientation='landscape';Object.assign(state.layers[0],{x:0,y:0,width:100,height:100});state.updatedAt++;
+  await page.setViewportSize({width:1920,height:1080});
+  await page.goto('http://output.test/output/isolated-test');await page.waitForSelector('#output img');
+  assert.deepEqual(await page.locator('#output img').boundingBox(),{x:-960,y:-540,width:1920,height:1080});
   state.scenes[0].orientation='landscape';Object.assign(state.layers[0],{x:25,y:30,width:20,height:15});state.updatedAt++;
+  state.layers.push({id:'camera',sceneId:'start',type:'camera',x:75,y:25,width:25,height:20,visible:true});
   await page.setViewportSize({width:1920,height:1080});
   await page.goto('http://output.test/output/isolated-test');await page.waitForSelector('#output img');
   const partial=await page.locator('#output img').boundingBox();
   assert.equal(partial.x,288);assert.equal(partial.y,243);assert.equal(partial.width,384);assert.equal(partial.height,162);
+  const camera=await page.locator('#output video').boundingBox();
+  assert.deepEqual(camera,{x:1200,y:162,width:480,height:216});
   assert.equal(await page.locator('#output').evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
   assert.deepEqual(errors,[]);
  } finally {await browser.close();}

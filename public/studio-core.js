@@ -62,8 +62,83 @@
     };
   }
 
+  // x/y remain the layer center, as in the saved state and browser-source renderer.
+  // An active horizontal/vertical handle shifts the center by half its size change.
+  function calculateLayerResize(initial, dx, dy, deltaX, deltaY, lockAspect) {
+    const { x, y, width, height } = initial;
+    const bound = (n, min, max) => Math.max(min, Math.min(max, n));
+    const range = (center, size, direction, maxSize) => {
+      if (!direction) return [Math.min(3, size), maxSize];
+      // Match the persisted center bounds without jumping at an existing clipped edge.
+      const shift = direction > 0 ? center : 100 - center;
+      return [Math.max(Math.min(3, size), size - 2 * shift),
+        Math.min(maxSize, size + 2 * (100 - shift))];
+    };
+    const [minW, maxW] = range(x, width, dx, 100);
+    const [minH, maxH] = range(y, height, dy, 200);
+    const dw = dx * deltaX, dh = dy * deltaY;
+    if (!dw && !dh) return initial;
+    let newWidth, newHeight;
+    if (lockAspect) {
+      const scaleW = dw / width, scaleH = dh / height;
+      const relativeDelta = !dy || Math.abs(scaleW) >= Math.abs(scaleH) ? scaleW : scaleH;
+      const scale = bound(1 + relativeDelta, Math.max(minW / width, minH / height),
+        Math.min(maxW / width, maxH / height));
+      newWidth = width * scale;
+      newHeight = height * scale;
+    } else {
+      newWidth = dx ? bound(width + dw, minW, maxW) : width;
+      newHeight = dy ? bound(height + dh, minH, maxH) : height;
+    }
+    return {
+      x: x + dx * (newWidth - width) / 2,
+      y: y + dy * (newHeight - height) / 2,
+      width: newWidth,
+      height: newHeight
+    };
+  }
+
+  function startLayerResize(event, stage, element, direction, lockAspect, commit) {
+    if (event.button !== 0 || !event.isPrimary) return;
+    const frame = stage.getBoundingClientRect();
+    if (!frame.width || !frame.height) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const handle = event.currentTarget;
+    const id = event.pointerId, startX = event.clientX, startY = event.clientY;
+    const dx = direction.includes("w") ? -1 : direction.includes("e") ? 1 : 0;
+    const dy = direction.includes("n") ? -1 : direction.includes("s") ? 1 : 0;
+    const style = element.style;
+    const initial = { x: parseFloat(style.left), y: parseFloat(style.top),
+      width: parseFloat(style.width), height: parseFloat(style.height) };
+    if (!Object.values(initial).every(Number.isFinite) || initial.width <= 0 || initial.height <= 0) return;
+    const geometryAt = pointer => calculateLayerResize(initial, dx, dy,
+      (pointer.clientX - startX) * 100 / frame.width,
+      (pointer.clientY - startY) * 100 / frame.height, lockAspect);
+    const paint = ({ x, y, width, height }) => Object.assign(style, {
+      left: x + "%", top: y + "%", width: width + "%", height: height + "%"
+    });
+    const move = pointer => { if (pointer.pointerId === id) paint(geometryAt(pointer)); };
+    const finish = pointer => {
+      if (pointer.pointerId !== id) return;
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", finish);
+      handle.removeEventListener("pointercancel", finish);
+      handle.removeEventListener("lostpointercapture", finish);
+      if (!element.isConnected) return;
+      const next = pointer.type === "pointerup" ? geometryAt(pointer) : initial;
+      paint(next);
+      if (Object.keys(next).some(key => next[key] !== initial[key])) commit(next);
+    };
+    handle.setPointerCapture(id);
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", finish);
+    handle.addEventListener("pointercancel", finish);
+    handle.addEventListener("lostpointercapture", finish);
+  }
+
   global.BobLostStudioCore = Object.freeze({
     safeStorageGet, safeStorageSet, esc, validHttps, validImageSource,
-    isAnimatedGifSource, formatNativeCountdown, calculateOutputCanvasGeometry
+    isAnimatedGifSource, formatNativeCountdown, calculateOutputCanvasGeometry, calculateLayerResize, startLayerResize
   });
 })(window);
