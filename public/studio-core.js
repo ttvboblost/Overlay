@@ -137,21 +137,61 @@
     handle.addEventListener("lostpointercapture", finish);
   }
 
-  function preserveStreamlabsChatTransparency(frame, source) {
+  function isStreamlabsChatBox(source) {
     try {
       const url = new global.URL(source);
-      if (url.protocol === "https:" &&
+      return url.protocol === "https:" &&
           (url.hostname === "streamlabs.com" || url.hostname === "www.streamlabs.com") &&
-          url.pathname.startsWith("/widgets/chat-box/")) {
-        // A light/default child under a dark iframe inherits an opaque browser canvas.
-        // This matches the chat document's scheme without changing its theme or sandbox.
-        frame.style.colorScheme = "light";
-      }
-    } catch { /* Widget validation is handled by the renderer. */ }
+          url.pathname.startsWith("/widgets/chat-box/");
+    } catch { return false; }
+  }
+
+  function preserveStreamlabsChatTransparency(frame, source) {
+    if (isStreamlabsChatBox(source)) {
+      // A light/default child under a dark iframe inherits an opaque browser canvas.
+      // This matches the chat document's scheme without changing its theme or sandbox.
+      frame.style.colorScheme = "light";
+    }
+  }
+
+  // The Web Source lays out widgets against the logical canvas before it scales.
+  // Do the same for Chat Box when showing the much smaller editor canvas.
+  const chatPreviewStages = new WeakMap();
+  function resetChatPreviewFrames(stage) {
+    chatPreviewStages.get(stage)?.observer.disconnect();
+    chatPreviewStages.delete(stage);
+  }
+
+  function fitChatPreviewFrame(stage, layer, frame, portrait) {
+    if (!isStreamlabsChatBox(frame.src) || typeof global.ResizeObserver !== "function") return;
+    let layout = chatPreviewStages.get(stage);
+    if (!layout) {
+      const frames = new Map();
+      const observer = new global.ResizeObserver(entries => {
+        for (const entry of entries) {
+          const item = entry.target, data = frames.get(item);
+          const { width, height } = entry.contentRect;
+          if (!data || !width || !height || !item.isConnected) continue;
+          const w = parseFloat(item.style.width), h = parseFloat(item.style.height);
+          if (!(w > 0 && h > 0)) continue;
+          const logicalW = Math.max(1, Math.round((data.portrait ? 1080 : 1920) * w / 100));
+          const logicalH = Math.max(1, Math.round((data.portrait ? 1920 : 1080) * h / 100));
+          Object.assign(data.frame.style, {
+            display: "block", position: "absolute", left: "0", top: "0",
+            width: logicalW + "px", height: logicalH + "px",
+            transformOrigin: "0 0", transform: "scale(" + width / logicalW + "," + height / logicalH + ")"
+          });
+        }
+      });
+      layout = { frames, observer };
+      chatPreviewStages.set(stage, layout);
+    }
+    layout.frames.set(layer, { frame, portrait });
+    layout.observer.observe(layer);
   }
 
   global.BobLostStudioCore = Object.freeze({
     safeStorageGet, safeStorageSet, esc, validHttps, validImageSource,
-    isAnimatedGifSource, formatNativeCountdown, calculateOutputCanvasGeometry, calculateLayerResize, startLayerResize, preserveStreamlabsChatTransparency
+    isAnimatedGifSource, formatNativeCountdown, calculateOutputCanvasGeometry, calculateLayerResize, startLayerResize, preserveStreamlabsChatTransparency, resetChatPreviewFrames, fitChatPreviewFrame
   });
 })(window);

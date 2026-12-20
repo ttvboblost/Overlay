@@ -1,4 +1,5 @@
 "use strict";
+// Also exercises the editor-only logical viewport match against Web Source.
 const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const path = require("node:path");
@@ -21,9 +22,9 @@ const state = {
 const mime = { ".js": "text/javascript", ".svg": "image/svg+xml", ".css": "text/css", ".html": "text/html" };
 const root = path.resolve(process.env.STUDIO_PUBLIC || "public");
 
-async function fixture(browser, output) {
+async function fixture(browser, output, viewport, mobile) {
   const page = await browser.newPage({ colorScheme: "dark",
-    viewport: output ? { width: 1280, height: 720 } : { width: 520, height: 760 }, serviceWorkers: "block" });
+    viewport: viewport || { width: 1280, height: 720 }, isMobile: !!mobile, hasTouch: !!mobile, serviceWorkers: "block" });
   page.setDefaultTimeout(8000);
   await page.routeWebSocket(url => url.pathname === "/ws/fixture", ws => {
     ws.onMessage(() => {});
@@ -64,13 +65,16 @@ async function pixels(page, iframe) {
   }, data);
 }
 
-async function verify(page, selector, label) {
+async function verify(page, selector, label, strictColorControl = false) {
   const chatFrame = page.locator(selector + ' iframe[src*="/widgets/chat-box/"]');
   const otherFrame = page.locator(selector + ' iframe[src*="/widgets/alert-box/"]');
   await chatFrame.waitFor({state:"visible"});
   await otherFrame.waitFor({state:"visible"});
   await chatFrame.contentFrame().locator("p").waitFor();
   await otherFrame.contentFrame().locator("p").waitFor();
+  if (selector !== "#output") {
+    await page.waitForFunction(selector => document.querySelector(selector + ' iframe[src*="/widgets/chat-box/"]')?.style.transform.startsWith("scale("), selector);
+  }
   await page.evaluate(selector => {
     const stage = document.querySelector(selector);
     document.documentElement.style.colorScheme = "dark";
@@ -84,14 +88,32 @@ async function verify(page, selector, label) {
   }, selector);
   const sample = await pixels(page, chatFrame);
   assert.deepEqual(sample, [255, 102, 0, 255], label + ": underlying artwork should show through Chat Box");
-  assert.deepEqual(await pixels(page, otherFrame), [255, 255, 255, 255], label + ": other widget left unchanged");
+  // In desktop's deterministic dark fixture the untouched non-chat frame stays white.
+  // Also check the untouched style and viewport in mobile emulation.
+  if (strictColorControl) assert.deepEqual(await pixels(page, otherFrame), [255, 255, 255, 255], label + ": other widget left unchanged");
   assert.equal(await chatFrame.evaluate(el => el.style.colorScheme), "light");
   assert.equal(await otherFrame.evaluate(el => el.style.colorScheme), "");
   const dims = await chatFrame.contentFrame().locator("p").evaluate(p => ({
     viewportWidth: innerWidth, font: getComputedStyle(p).fontSize, lineWidth: Math.round(p.getBoundingClientRect().width)
   }));
   const bounds = await chatFrame.boundingBox();
+  const portrait = state.scenes[0].orientation === "portrait";
+  const expected = portrait ? 432 : 768;
+  assert.equal(dims.viewportWidth, expected, label + ": iframe uses the same viewport width as the Web Source");
+  assert.ok(dims.lineWidth < dims.viewportWidth, label + ": entire artificial line fits");
   assert.equal(dims.font, "12px", label + ": widget font setting untouched");
+  if (selector !== "#output") {
+    const visible = await chatFrame.evaluate(frame => {
+      const r = frame.getBoundingClientRect(), wrap = frame.parentElement, wr = wrap.getBoundingClientRect();
+      const touched = document.elementFromPoint(r.left + r.width/2, r.top + r.height/2);
+      return { target: touched === wrap || (touched !== frame && wrap.contains(touched)),
+        w: r.width, h: r.height, clientWidth: wrap.clientWidth, clientHeight: wrap.clientHeight };
+    });
+    assert.ok(visible.target, label+": frame does not intercept editor touches");
+    assert.ok(Math.abs(visible.w-visible.clientWidth)<=1 && Math.abs(visible.h-visible.clientHeight)<=1, label+": displayed frame remains inside its layer");
+    const otherW = await otherFrame.contentFrame().locator("p").evaluate(() => innerWidth);
+    assert.ok(otherW < dims.viewportWidth, label+": other widget retains its original layout");
+  }
   console.log(label + ": transparency and negative control passed", { ...dims, displayedWidth: Math.round(bounds.width) });
 }
 
@@ -99,18 +121,35 @@ async function verify(page, selector, label) {
   const browser = await chromium.launch(process.env.CHROME_PATH
     ? { executablePath: process.env.CHROME_PATH } : { channel: "chrome" });
   try {
-    const studio = await fixture(browser, false);
-    await studio.goto(origin + "/studio/fixture", {waitUntil:"domcontentloaded"});
-    await studio.locator("#studioHamburgerButton").click();
-    await studio.locator('#studioMenuDrawer [data-page="scenes"]').click();
-    await verify(studio, "#editorStage", "Editor Cenas");
-    await studio.goto(origin + "/scene-editor.html?room=fixture", {waitUntil:"domcontentloaded"});
-    await verify(studio, "#stage", "Editor tela cheia");
-    await studio.close();
-    const output = await fixture(browser, true);
-    await output.goto(origin + "/output/fixture", {waitUntil:"domcontentloaded"});
-    await verify(output, "#output", "Saída web");
-    await output.close();
+    for (const [orientation,width,height,mobile] of [["landscape",520,760,false],["landscape",412,915,true],["landscape",915,420,true],["portrait",412,915,true]]) {
+      state.scenes[0].orientation = orientation;
+      const studio = await fixture(browser, false, {width,height}, mobile);
+      await studio.goto(origin + "/studio/fixture", {waitUntil:"domcontentloaded"});
+      const menu = studio.locator("#studioHamburgerButton");
+      const scenes = studio.locator('#studioMenuDrawer [data-page="scenes"]');
+      await menu[mobile ? "tap" : "click"]();
+      await scenes[mobile ? "tap" : "click"]();
+      await verify(studio, "#editorStage", "Editor Cenas " + orientation + " " + width + "×" + height, !mobile);
+      await studio.goto(origin + "/scene-editor.html?room=fixture", {waitUntil:"domcontentloaded"});
+      await verify(studio, "#stage", "Editor tela cheia " + orientation + " " + width + "×" + height, !mobile);
+      if (orientation === "portrait") {
+        const widget = studio.locator('#stage iframe[src*="/widgets/chat-box/"]');
+        const initial = await widget.boundingBox();
+        await widget.evaluate(el => el.previewAlive = true);
+        await studio.locator("#mobileProps").tap();
+        await studio.waitForFunction(initialWidth => {
+          const el=document.querySelector('#stage iframe[src*="/widgets/chat-box/"]');
+          return el && el.getBoundingClientRect().width < initialWidth-5;
+        }, initial.width);
+        assert.equal(await widget.evaluate(el => el.previewAlive), true);
+        await verify(studio, "#stage", "Propriedades com viewport menor");
+      }
+      await studio.close();
+      const output = await fixture(browser, true);
+      await output.goto(origin + "/output/fixture", {waitUntil:"domcontentloaded"});
+      await verify(output, "#output", "Saída Web Source "+orientation, true);
+      await output.close();
+    }
   } finally {
     await browser.close();
   }
