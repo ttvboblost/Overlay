@@ -79,4 +79,5 @@ if ! supabase start > "$work/start.log" 2>&1; then
 fi
 docker exec -i "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < "$qa/check.sql"
 node "$qa/accounts.mjs" "$container"
-echo "PASS: disposable schema, two account-bound scenes and connections, persistence, and session revocation."
+echo "PASS: disposable schema, account isolation and denials, fixture restore, expiry and revocation."
+
