@@ -615,7 +615,7 @@
       const response=await fetch("/api/clip",{method:"POST",headers:{"Accept":"application/json"}});
       const data=await response.json().catch(()=>({}));
       if(!response.ok||!data.ok)throw new Error(data.message||"Não foi possível criar o clipe.");
-      if(status){status.textContent=(data.status==="processing"?"✓ Clip solicitado: ":"✓ Clip criado: ")+data.clipUrl;const link=document.createElement("a");link.href=data.clipUrl;link.target="_blank";link.rel="noopener noreferrer";link.textContent=" Abrir clip";link.style.marginLeft="8px";status.appendChild(link);}
+      if(status){status.textContent=(data.status==="processing"?"✓ Clip solicitado. ":"✓ Clip criado. ");const link=document.createElement("a");link.href=data.clipUrl;link.target="_blank";link.rel="noopener noreferrer";link.textContent=" Abrir clip";link.style.marginLeft="8px";status.appendChild(link);}
     }catch(error){if(status)status.textContent="Falha ao criar clip: "+(error.message||"erro desconhecido");}
     finally{
       deckClipPending=false;
@@ -1422,6 +1422,12 @@
     const workspaceTopbar=document.createElement("header");workspaceTopbar.className="studio-workspace-topbar";
     workspaceTopbar.innerHTML='<div class="workspace-brand"><span class="workspace-crown">♛</span><span>BOB LOST <b>STUDIO</b></span></div>';
     const studioPreviewPane=document.createElement("section");studioPreviewPane.className="chatdeck-pane studio-preview-pane";studioPreviewPane.appendChild(studioPreviewCard);
+    const deckOperations=carbonDeck?document.createElement("section"):null;
+    if(deckOperations){
+      deckOperations.className="carbon-deck-operations";
+      deckOperations.setAttribute("aria-label","Controles de transmissão e microfone");
+      studioPreviewPane.appendChild(deckOperations);
+    }
     const studioModCenterPreviewHost=studioPreviewCard.querySelector("#studioModCenterPreviewHost");
     const modCenterPreviewHost=pages.modcenter.querySelector('[data-mod-panel="live"]');
     modCenterWorkspace.mountDeckPreview(studioModCenterPreviewHost);
@@ -1524,7 +1530,7 @@
     preview.append(previewLabel,previewHint,previewStage);pages.live.appendChild(preview);
     const liveRemoteControls=document.createElement("section");liveRemoteControls.id="liveRemoteControls";pages.live.appendChild(liveRemoteControls);
     const nativeLiveSetup=document.createElement("section");nativeLiveSetup.id="nativeLiveSetup";pages.live.appendChild(nativeLiveSetup);
-    const deckLiveControls=document.createElement("section");deckLiveControls.id="deckLiveControls";document.getElementById("chatDeckButtons").after(deckLiveControls);
+    const deckLiveControls=document.createElement("section");deckLiveControls.id="deckLiveControls";if(deckOperations)deckOperations.appendChild(deckLiveControls);else document.getElementById("chatDeckButtons").after(deckLiveControls);
     }
     const navGroups=[
       ["Ao vivo",[["overview","⌂ Início"],...(nativeLiveEnabled?[["live","● Live Stream"]]:[]),["deck","▦ Deck + Chat"],["modcenter","◉ MOD CENTER"]]],
@@ -1780,7 +1786,7 @@
     const deckMicKeys=document.createElement("div");
     deckMicKeys.id="deckMicKeys";
 
-    document.getElementById("chatDeckButtons").after(deckMicKeys);
+    if(deckOperations)deckOperations.appendChild(deckMicKeys);else document.getElementById("chatDeckButtons").after(deckMicKeys);
     function placeMixer(id){
       if(id==="deck"){
         deckMicKeys.append(micMuteButton);
