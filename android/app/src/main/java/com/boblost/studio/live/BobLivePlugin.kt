@@ -139,6 +139,7 @@ class BobLivePlugin : Plugin() {
             put("competitiveMode", true)
             put("manualRtmp", true)
             put("multistream", true)
+            put("savedRtmpProfiles", true)
             put("recommended", DeviceProfile.choose(ctx, "auto").label)
             put("recommendedKey", DeviceProfile.choose(ctx, "auto").key)
             put("tier", DeviceProfile.tier(ctx).js)

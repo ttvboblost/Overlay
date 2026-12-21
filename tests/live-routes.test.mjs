@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import { randomUUID } from "node:crypto";
 const require = createRequire(import.meta.url);
 const express = require("express");
 const live = require("../server/live-routes.js");
@@ -29,7 +30,7 @@ function harness({ youtube = false, youtubeFails = null, syncFails = false, slow
       if (p.action === "save-connection") {
         if (slowSave) await new Promise((r) => setTimeout(r, slowSave));
         const i = rows.findIndex((r) => r.id === p.id && (!isolateOwner || r.owner === sid));
-        const row = { id: p.id || "r" + rows.length, kind: p.kind, label: p.label, endpoint: p.endpoint, secret_ciphertext: p.secretCiphertext, owner: sid };
+        const row = { id: p.id || randomUUID(), kind: p.kind, label: p.label, endpoint: p.endpoint, public_value:p.publicValue, secret_ciphertext:p.secretCiphertext || rows[i]?.secret_ciphertext, owner: sid };
         if (i >= 0) rows[i] = row; else rows.push(row);
         return { id: row.id };
       }
@@ -207,6 +208,42 @@ test("URL e chave RTMP são reutilizadas depois de reabrir o Studio", async () =
     });
     assert.equal(newLive.json.rtmpUrl, "rtmp://second.example:1935/app/fixture_key_secret_1234");
   } finally { reopened.close(); }
+});
+
+test("perfis RTMP salvos: isolados, persistentes e selecionáveis sem reenviar credenciais", async () => {
+  const shared = [];
+  const first = harness({persistentRows:shared, isolateOwner:true,secureIngestOnly:true});
+  const save = (h, body, user="u1") => h.call("/api/live/rtmp-profiles",{method:"POST",user,body});
+  let a,b;
+  try {
+    a=(await save(first,{name:"Restream",ingestUrl:"rtmp://one.example/live",streamKey:"first_fixture_1234"})).json.id;
+    b=(await save(first,{name:"Outro",ingestUrl:"rtmps://two.example/app",streamKey:"second_fixture_5678"})).json.id;
+    assert.notEqual(a,b);
+    assert.equal(shared.length,2);
+  } finally { first.close(); }
+  const h=harness({persistentRows:shared,isolateOwner:true,secureIngestOnly:true});
+  try {
+    const get=(user)=>h.call("/api/live/destinations",{user});
+    assert.deepEqual((await get("u1")).json.presets.map(({id,name,keyMasked})=>({id,name,keyMasked})),[
+      {id:a,name:"Restream",keyMasked:"••••1234"},{id:b,name:"Outro",keyMasked:"••••5678"},
+    ]);
+    assert.deepEqual((await get("u2")).json.presets,[]);
+    assert.doesNotMatch(JSON.stringify((await get("u1")).json),/first_fixture|second_fixture/);
+    assert.equal((await save(h,{id:a,name:"Nope",ingestUrl:"rtmps://x.example/app"},"u2")).status,404);
+    assert.equal((await h.call("/api/live/rtmp-profiles/"+a,{method:"DELETE",user:"u2"})).status,404);
+    assert.equal((await save(h,{id:b,name:"Renomeado",ingestUrl:"rtmps://new.example/app"})).status,200);
+    const start=(presetId,user="u1",allowPlainRtmp=false)=>h.call("/api/live/start",{
+      method:"POST",native:true,user,body:{destination:"custom",presetId,allowPlainRtmp},
+    });
+    assert.equal((await start(a,"u2",true)).status,400);
+    assert.equal((await start(a)).json.error,"plain_rtmp_confirmation_required");
+    h.tick(15_000);
+    const sent=await start(b);
+    assert.equal(sent.json.rtmpUrl,"rtmps://new.example/app/second_fixture_5678");
+    assert.equal(shared.length,2);
+    assert.equal((await h.call("/api/live/rtmp-profiles/"+b,{method:"DELETE"})).status,200);
+    assert.deepEqual((await get("u1")).json.presets.map(r=>r.id),[a]);
+  } finally { h.close(); }
 });
 
 const startDual = (h, options = {}) => h.call("/api/live/start", {

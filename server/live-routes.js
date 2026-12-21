@@ -53,6 +53,9 @@ const LIMITS = Object.freeze({
   title: 100, reason: 200, ingest: 512,
 });
 
+const PROFILE_LABEL = "BOB LIVE RTMP PROFILE";
+const PROFILE_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+const PROFILE_LIMIT = 16;
 const SESSION_ID = /^[A-Za-z0-9_-]{8,64}$/;
 
 // ---------------------------------------------------------------- utilidades puras (exportadas para teste)
@@ -128,6 +131,7 @@ const SCHEMAS = {
     title: { type: "string", max: LIMITS.title, default: "" },
     privacy: { type: "string", enum: PRIVACY, default: "public" },
     allowPlainRtmp: { type: "boolean" },
+    presetId: { type:"string", pattern: PROFILE_ID },
   },
   heartbeat: {
     sessionId: { type: "string", required: true, pattern: SESSION_ID },
@@ -245,6 +249,7 @@ function createLiveRouter(deps, options = {}) {
   function keyRow(all, platform) {
     return all.find((r) => r.kind === "other" && r.label === KEY_LABEL(platform));
   }
+  function profileRows(all) { return all.filter(row => row.kind === "other" && row.label === PROFILE_LABEL && PROFILE_ID.test(row.id)); }
   function nativeRow(all, platform) {
     const label = options.nativePlatformLabel?.(platform) || (platform === "twitch" ? "Twitch" : "YouTube");
     return all.find((row) => row.kind === platform && row.label === label && row.secret_ciphertext);
@@ -318,7 +323,11 @@ function createLiveRouter(deps, options = {}) {
         hint: youtube && twitch.ready ? "O Studio envia direto para os dois serviços (mais uso de upload)."
           : "Conecte o YouTube e prepare a transmissão da Twitch antes de usar os dois." });
     }
-    res.json({ ok: true, destinations: list });
+    const presets = profileRows(all).map(row => ({
+      id: row.id, name: row.public_value, ingestUrl: row.endpoint,
+      keyMasked: mask(readKey(row)), ready: Boolean(validIngest(row.endpoint) && readKey(row)),
+    }));
+    res.json({ ok: true, destinations: list, savedRtmpProfiles: true, presets });
   }));
 
   router.post("/destinations", wrap("destination-save", async (req, res) => {
@@ -352,6 +361,47 @@ function createLiveRouter(deps, options = {}) {
     const row = keyRow(await rows(user), platform);
     if (row) await callSyncFunction({ action: "delete-connection", id: row.id }, user.sid);
     res.json({ ok: true, removed: Boolean(row) });
+  }));
+
+  router.post("/rtmp-profiles", wrap("rtmp-profile-save", async (req, res) => {
+    const user = auth(req, res); if (!user) return;
+    const body = parse(req, res, {
+      id: { type:"string", pattern:PROFILE_ID },
+      name: {type:"string", required:true, max:48},
+      ingestUrl: {type:"string", required:true, max:LIMITS.ingest},
+      streamKey: {type:"string", max:300},
+    }); if (!body) return;
+    const ingest = validIngest(body.ingestUrl);
+    if (!ingest) return fail(res, 400, "invalid_ingest", ingestError("custom"));
+    const lock = user.sub + ":rtmp-profiles";
+    if (saving.has(lock)) return fail(res, 409, "save_in_progress", "Já estou salvando um destino. Aguarde.");
+    saving.add(lock);
+    try {
+      const all = profileRows(await rows(user));
+      const previous = all.find(row => row.id === body.id);
+      if (body.id && !previous) return fail(res, 404, "preset_not_found", "Destino salvo não encontrado.");
+      if (!previous && all.length >= PROFILE_LIMIT) return fail(res, 409, "preset_limit", "Você pode salvar até 16 destinos personalizados.");
+      if (!body.streamKey && !readKey(previous)) return fail(res, 400, "invalid_key", "Cole a chave de transmissão.");
+      const key = body.streamKey === undefined ? null : validKey(body.streamKey);
+      if (body.streamKey !== undefined && !key) return fail(res, 400, "invalid_key", "Chave de transmissão inválida.");
+      const updated = await callSyncFunction({action:"save-connection",id:previous?.id || "",kind:"other",label:PROFILE_LABEL,
+        endpoint:ingest, publicValue:body.name, ...(key ? {secretCiphertext:encryptConnectionSecret(key)} : {})}, user.sid);
+      if (!PROFILE_ID.test(updated?.id || "")) return fail(res, 502, "save_failed", "Não foi possível confirmar o destino salvo.");
+      res.json({ok:true,id:updated.id});
+    } finally { saving.delete(lock); }
+  }));
+
+  router.delete("/rtmp-profiles/:id", wrap("rtmp-profile-delete", async (req, res) => {
+    const user = auth(req, res); if (!user) return;
+    const lock = user.sub + ":rtmp-profiles";
+    if (saving.has(lock)) return fail(res, 409, "save_in_progress", "Aguarde o destino terminar de salvar.");
+    saving.add(lock);
+    try {
+      const profile = profileRows(await rows(user)).find(row => row.id === req.params.id);
+      if (!profile) return fail(res, 404, "preset_not_found", "Destino salvo não encontrado.");
+      await callSyncFunction({action:"delete-connection",id:profile.id}, user.sid);
+      res.json({ok:true});
+    } finally { saving.delete(lock); }
   }));
 
   // ---------------------------------------------------------------- YouTube automático
@@ -417,6 +467,7 @@ function createLiveRouter(deps, options = {}) {
     if (req.body && typeof req.body === "object" && !Array.isArray(req.body) && req.body.destination !== undefined &&
         !DESTINATIONS.includes(req.body.destination)) return fail(res, 400, "invalid_destination", "Destino inválido.");
     const body = parse(req, res, SCHEMAS.start); if (!body) return;
+    if (body.presetId && body.destination !== "custom") return fail(res, 400, "invalid_destination", "Selecione um destino personalizado.");
     if (body.destination === DUAL && options.multiEnabled !== true)
       return fail(res, 404, "multistream_unavailable", "Multistream ainda não está liberado.");
     const t = now();
@@ -455,7 +506,9 @@ function createLiveRouter(deps, options = {}) {
         try { ({ rtmpUrl, watchUrl } = await twitchIngest(user)); }
         catch (error) { return fail(res, 400, "twitch_failed", error.message); }
       } else {
-        const row = keyRow(await rows(user), body.destination), key = readKey(row);
+        const all = await rows(user);
+        const row = body.presetId ? profileRows(all).find(p => p.id === body.presetId) : keyRow(all, body.destination);
+        const key = readKey(row);
         if (!key || !row.endpoint) return fail(res, 400, "key_missing", "Salve a chave de transmissão desse destino primeiro.");
         const base = manualIngest(body.destination, row.endpoint);
         if (!base) return fail(res, 400, "invalid_ingest", ingestError(body.destination));

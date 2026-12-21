@@ -187,7 +187,7 @@ class LiveEngine(
         val client = LiveApi(c.apiBase).also { api = it }
         submitIo {
             try {
-                val res = client.start(c.destination, c.title, c.privacy, c.allowPlainRtmp)
+                val res = client.start(c.destination, c.title, c.privacy, c.allowPlainRtmp, c.presetId)
                 main.post {
                     if (gen == myGen && state == State.STARTING) begin(res)
                     else submitIo { runCatching { client.stop(res.sessionId, "cancelled") } }
@@ -763,6 +763,7 @@ class LiveEngine(
         .put("tier", tier.js)
         .put("competitive", cfg?.competitive == true)
         .put("overlaySuspended", overlaySuspended)
+        .put("overlayEnabled", cfg?.overlayUrl != null)
         .put("hasProjection", projection != null)
         .put("outputs", if (outputs.isEmpty()) JSONObject.NULL else JSONObject().apply {
             outputs.forEach { (name, output) -> put(name, output.state.js) }

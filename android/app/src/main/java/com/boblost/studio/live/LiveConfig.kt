@@ -61,6 +61,7 @@ data class LiveConfig(
     val autoRestore: Boolean,
     val competitive: Boolean,
     val allowPlainRtmp: Boolean = false,
+    val presetId: String? = null,
 ) {
     val needsProjection: Boolean get() = source == SOURCE_SCREEN || audio != AUDIO_MIC
 
@@ -85,6 +86,11 @@ data class LiveConfig(
             if (overlay != null) OverlayLayer.requireAllowed(overlay)
             val destination = call.getString("destination", "")!!
             require(destination in DESTINATIONS) { "Destino inválido" }
+            val presetId = call.getString("presetId")
+            require(presetId == null || (destination == "custom" &&
+                Regex("^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$").matches(presetId))) {
+                "Destino salvo inválido"
+            }
             val source = call.getString("source", SOURCE_CAMERA)!!
             require(source in SOURCES) { "Fonte de vídeo inválida" }
             val audio = call.getString("audio", AUDIO_MIC)!!
@@ -111,6 +117,7 @@ data class LiveConfig(
                 autoRestore = !competitive && (call.getBoolean("autoRestore", false) ?: false),
                 competitive = competitive,
                 allowPlainRtmp = destination in setOf("custom", "kick") && call.getBoolean("allowPlainRtmp", false) == true,
+                presetId = presetId,
             )
         }
     }
