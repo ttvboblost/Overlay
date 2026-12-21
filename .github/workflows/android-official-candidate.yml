@@ -1,6 +1,14 @@
 name: Android official candidate (no publish)
 
 on:
+  pull_request:
+    branches:
+      - main
+      - feat/studio-native-live-controlled-rollout
+    paths:
+      - '.github/workflows/android-official-candidate.yml'
+      - 'scripts/android/sign-release.sh'
+      - 'scripts/android/release-version.mjs'
   workflow_dispatch:
     inputs:
       version_code:
@@ -21,12 +29,15 @@ concurrency:
 
 jobs:
   build:
-    if: github.repository == 'ttvboblost/Overlay' && github.ref == 'refs/heads/main'
+    if: >-
+      github.repository == 'ttvboblost/Overlay' &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
-      BLS_VERSION_CODE: ${{ inputs.version_code }}
-      BLS_VERSION_NAME: ${{ inputs.version_name }}
+      BLS_VERSION_CODE: ${{ inputs.version_code || '999999' }}
+      BLS_VERSION_NAME: ${{ inputs.version_name || '0.0.1' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -50,7 +61,37 @@ jobs:
       - name: Assemble unsigned APK
         working-directory: android
         run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease
+      - name: Rehearse on the real release APK with a disposable test certificate
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          umask 077
+          disposable=$(mktemp -d)
+          trap 'rm -rf -- "$disposable"' EXIT
+          export BLS_ANDROID_BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          export BLS_ANDROID_KEYSTORE="$disposable/disposable.p12"
+          export BLS_ANDROID_KEY_ALIAS=disposable
+          export BLS_LAST_RELEASE_CODE=0
+          BLS_ANDROID_KEYSTORE_PASSWORD=$(openssl rand -hex 24)
+          export BLS_ANDROID_KEYSTORE_PASSWORD
+          export BLS_ANDROID_KEY_PASSWORD="$BLS_ANDROID_KEYSTORE_PASSWORD"
+          keytool -genkeypair -keystore "$BLS_ANDROID_KEYSTORE" -storetype PKCS12 \
+            -alias disposable -dname 'CN=Disposable Bob Lost Studio CI Test' \
+            -keyalg RSA -keysize 2048 -validity 1 \
+            -storepass:env BLS_ANDROID_KEYSTORE_PASSWORD -noprompt
+          BLS_ANDROID_CERT_SHA256=$(keytool -exportcert -keystore "$BLS_ANDROID_KEYSTORE" \
+            -alias disposable -storepass:env BLS_ANDROID_KEYSTORE_PASSWORD | sha256sum | cut -d' ' -f1)
+          export BLS_ANDROID_CERT_SHA256
+          apk=android/app/build/outputs/apk/release/app-release-unsigned.apk
+          bash scripts/android/sign-release.sh "$apk" "$disposable/signed"
+          (cd "$disposable/signed" && sha256sum -c SHA256SUMS)
+          if BLS_LAST_RELEASE_CODE="$BLS_VERSION_CODE" bash scripts/android/sign-release.sh "$apk" "$disposable/stale"; then
+            echo 'Unexpectedly signed an already-used versionCode' >&2
+            exit 1
+          fi
+          test ! -e "$disposable/stale"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: github.event_name == 'workflow_dispatch'
         with:
           name: studio-unsigned-${{ github.sha }}-${{ github.run_attempt }}
           path: android/app/build/outputs/apk/release/app-release-unsigned.apk
@@ -59,7 +100,7 @@ jobs:
 
   sign:
     needs: build
-    if: github.repository == 'ttvboblost/Overlay' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'ttvboblost/Overlay' && github.ref == 'refs/heads/main'
     environment: studio-android-signing
     runs-on: ubuntu-latest
     timeout-minutes: 15
