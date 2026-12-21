@@ -15,6 +15,8 @@ const PRODUCTION_SYNC_URL="https://wxhmdvbsktdtdtzeweru.supabase.co/functions/v1
 // Staging may override its isolated function URL; production is pinned to the versioned
 // session-auth endpoint so the legacy studio-sync function remains untouched during rollout.
 const SUPABASE_SYNC_URL=process.env.STUDIO_STAGING==="true"?(process.env.SUPABASE_SYNC_URL||STAGING_SYNC_URL):(process.env.SUPABASE_SYNC_URL_V2||PRODUCTION_SYNC_URL);
+const {productionRollout,createLiveAccess}=require("./server/live-production-rollout");
+const liveRollout=productionRollout(process.env,SUPABASE_SYNC_URL);
 app.disable("x-powered-by");
 app.set("trust proxy",1);
 app.use(express.json({limit:"1mb"}));
@@ -492,6 +494,10 @@ app.post("/api/studio/room/recover",async(req,res)=>{const user=readStudioSessio
 
 const clipRate=new Map(),clipInFlight=new Set();
 app.get("/health",(_req,res)=>res.json({ok:true,service:"bob-lost-studio",audioRelay:"one-way-studio-to-audio-pcm16-24000"}));
+if(liveRollout){
+ const access=createLiveAccess(liveRollout,readStudioSession,sid=>callSyncFunction({action:"validate-session"},sid));
+ require("./server/live-routes").mount(app,{readStudioSession,callSyncFunction,encryptConnectionSecret,decryptConnectionSecret,getNativePlatform,nativeFetch,recordNativeEvent},{secureIngestOnly:true,access});
+}
 const CLIP_API_BASE="https://bob-lost-clip.onrender.com/api/clips/streamelements";
 async function getClipApiCredential(user){
  const data=await callSyncFunction({action:"list-connections"},user.sid);
@@ -683,7 +689,11 @@ app.get("/api/chat/youtube/:handle",async(req,res)=>{
  return sendYoutubeChat(handle,requestedVideoId,String(req.query.continuation||""),res);
 });
 app.get("/countdown/:key",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"countdown.html")));
-app.get("/studio/:key",(req,res)=>{const user=readStudioSession(req);if(!user)return res.redirect(302,"/login?next="+encodeURIComponent(req.originalUrl));const roomKey=String(req.params.key||"");if(!/^[a-zA-Z0-9_-]{4,80}$/.test(roomKey))return res.status(400).type("text").send("Sala inválida.");res.set("Cache-Control","no-store, no-cache, must-revalidate");res.set("Pragma","no-cache");return res.sendFile(path.join(PUBLIC_DIR,"index.html"));});
+app.get("/studio/:key",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.redirect(302,"/login?next="+encodeURIComponent(req.originalUrl));const roomKey=String(req.params.key||"");if(!/^[a-zA-Z0-9_-]{4,80}$/.test(roomKey))return res.status(400).type("text").send("Sala inválida.");res.set("Cache-Control","no-store, no-cache, must-revalidate");res.set("Pragma","no-cache");if(liveRollout?.accepts(req)&&liveRollout.permits(user)){
+ const html=await require("fs/promises").readFile(path.join(PUBLIC_DIR,"index.html"),"utf8").catch(()=>null);
+ if(!html)return res.sendStatus(503);
+ return res.type("html").send(html.replace("</head>",'<meta name="bls-studio-native-live" content="1"></head>'));
+}return res.sendFile(path.join(PUBLIC_DIR,"index.html"));});
 
 app.get("/output/:key",async(req,res)=>{
  const key=String(req.params.key||"");

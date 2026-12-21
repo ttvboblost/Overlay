@@ -7,6 +7,7 @@
   const studioCore = window.BobLostStudioCore;
   if (!studioCore) throw new Error("Módulo central do Studio não foi carregado.");
   const { safeStorageSet, esc, validHttps, validImageSource, isAnimatedGifSource, formatNativeCountdown, calculateOutputCanvasGeometry, startLayerResize, preserveStreamlabsChatTransparency, resetChatPreviewFrames, fitChatPreviewFrame } = studioCore;
+  const nativeLiveEnabled=Boolean(document.querySelector('meta[name="bls-studio-native-live"][content="1"]'));
   let adminToken="";
   const studio = document.getElementById("studio");
   const output = document.getElementById("output");
@@ -425,8 +426,7 @@
   });
   document.getElementById("testStinger")?.addEventListener("click",()=>runStinger(state.currentScene,false));
   function isStreamlabsChatUrl(value){try{const host=new URL(value,location.href).hostname.toLowerCase();return host==="streamlabs.com"||host.endsWith(".streamlabs.com");}catch{return false;}}
-  function renderStudioPreview(){
-    const stage=document.getElementById("studioLivePreview"),label=document.getElementById("studioPreviewLabel");
+  function renderStudioPreview(stage=document.getElementById("studioLivePreview"),label=document.getElementById("studioPreviewLabel"),compositionOnly=false){
     if(!stage||!state)return;
     const scene=state.scenes.find(item=>String(item.id)===String(state.currentScene));
     stage.replaceChildren();
@@ -438,12 +438,20 @@
     layers.forEach(layer=>{
       const item=document.createElement("div");item.className="studio-preview-layer";item.style.left=Number(layer.x||0)+"%";item.style.top=Number(layer.y||0)+"%";item.style.width=Number(layer.width||30)+"%";item.style.height=Number(layer.height||20)+"%";
       if(layer.type==="image"&&validImageSource(layer.src)){const img=document.createElement("img");img.alt="";img.loading="lazy";img.decoding="async";prepareSceneImage(img,layer);item.append(img);}
+      else if(compositionOnly&&(layer.type==="iframe"||layer.type==="camera")){const placeholder=document.createElement("span");placeholder.className="studio-preview-empty";placeholder.textContent=layer.type==="camera"?"Câmera (não capturada)":"Widget (não carregado)";item.append(placeholder);}
       else if(layer.type==="iframe"&&validHttps(layer.src)){const frame=document.createElement("iframe");frame.src=layer.src;frame.title="Prévia do widget";frame.loading="eager";frame.referrerPolicy=isStreamlabsChatUrl(layer.src)?"no-referrer":"strict-origin-when-cross-origin";if(!isStreamlabsChatUrl(layer.src))frame.sandbox="allow-scripts allow-same-origin allow-forms allow-popups";item.append(frame);}
       else if(layer.type==="text"){const text=document.createElement("span");text.textContent=layer.text||"";text.style.color="#fff";text.style.fontSize=Math.max(8,Math.min(72,stage.clientWidth*56/(scene.orientation==="portrait"?1080:1920)))+"px";text.style.textShadow="0 2px 8px #000";item.append(text);}
       else if(layer.type==="countdown"){const timer=document.createElement("div");timer.className="native-countdown";timer.dataset.status=layer.timerStatus||"idle";timer.dataset.endsAt=layer.endsAt||"";timer.dataset.remaining=layer.remainingSeconds??(Number(layer.durationMinutes||5)*60);timer.dataset.finishedAt=layer.finishedAt||"";timer.dataset.fontSize=layer.fontSize||110;timer.textContent=layer.timerStatus==="finished"?"PREPARANDO TRANSMISSÃO...":"05:00";timer.style.cssText="width:100%;height:100%;display:grid;place-items:center;overflow:hidden;box-sizing:border-box;background:transparent;color:"+(layer.color||"#ffffff")+";font-weight:900;font-size:"+Math.max(12,Number(layer.fontSize)||110)*Math.max(.08,stage.clientWidth/1920)+"px;border:0;border-radius:0;text-shadow:0 2px 8px #000";item.append(timer);}
       else if(layer.type==="camera"){const camera=document.createElement("video");camera.className="studio-preview-camera";camera.autoplay=true;camera.muted=true;camera.playsInline=true;camera.style.width="100%";camera.style.height="100%";camera.style.objectFit="cover";camera.srcObject=nativeCameraStream||null;if(layer.mirror)camera.style.transform="scaleX(-1)";item.append(camera);}
       stage.append(item);
     });
+  }
+
+  function updateNativeLivePreview(){
+    const stage=document.getElementById("liveCompositionPreview"),page=document.getElementById("page-live");
+    if(!stage||!page)return;
+    if(page.classList.contains("hidden")){if(stage.hasChildNodes())stage.replaceChildren();return;}
+    renderStudioPreview(stage,document.getElementById("liveCompositionLabel"),true);
   }
 
   function renderStudio() {
@@ -540,6 +548,7 @@
     });
     updateSceneCountdownControls();
     renderStudioPreview();
+    updateNativeLivePreview();
   }
 
   let selectedSceneCountdownId="";
@@ -652,6 +661,9 @@
     const status=document.getElementById("nativeCameraStatus");
     if(status)status.textContent="Câmera desligada.";
   }
+  // BOB LIVE: a live nativa assume câmera e microfone; ao terminar, a câmera da cena volta.
+  if(nativeLiveEnabled){window.addEventListener("bls-live-release-media",event=>{const detail=event.detail||{};detail.hasCameraLayer=Array.isArray(state?.layers)&&state.layers.some(l=>l.type==="camera"&&l.sceneId===state.currentScene);stopStudioMicrophone("Microfone em uso pela live do app.");if(!detail.keepCamera&&nativeCameraStream){nativeCameraStream.getTracks().forEach(t=>t.stop());nativeCameraStream=null;const s=document.getElementById("nativeCameraStatus");if(s)s.textContent="Câmera em uso pela live do app.";}});
+  window.addEventListener("bls-live-restore-media",()=>{const saved=state?.layers?.find(l=>l.type==="camera"&&l.sceneId===state.currentScene);if(saved&&!nativeCameraStream)requestCamera(saved,false).catch(()=>{});const s=document.getElementById("micStatus");if(s)s.textContent="Live encerrada. Ative o microfone de novo quando quiser.";});}
   async function addNativeCameraLayer(){return requestCamera(null,true);}
   async function requestCamera(saved,add){
     if(cameraOpening)return false;
@@ -1104,7 +1116,7 @@
       el.style.height=(fullFrameImage?Math.max(100,layerH):layerH)+"%";
       if(layer.type==="countdown"){el.className="layer-out native-countdown";el.dataset.status=layer.timerStatus||"idle";el.dataset.endsAt=layer.endsAt||"";el.dataset.remaining=layer.remainingSeconds??(Number(layer.durationMinutes||5)*60);el.dataset.finishedAt=layer.finishedAt||"";el.dataset.fontSize=layer.fontSize||110;el.style.display="grid";el.style.placeItems="center";el.style.overflow="hidden";el.style.boxSizing="border-box";el.style.background="transparent";el.style.color=layer.color||"#ffffff";el.style.fontWeight="900";el.style.fontSize=Math.max(12,Number(layer.fontSize)||110)+"px";el.style.border="0";el.style.borderRadius="0";el.style.textShadow="0 3px 12px #000";el.textContent=layer.timerStatus==="finished"?"PREPARANDO TRANSMISSÃO...":"05:00";}
       else if(layer.type==="text")el.textContent=layer.text||"";
-      else if(layer.type==="camera"){el.autoplay=true;el.muted=true;el.playsInline=true;el.srcObject=outputCameraStreams.get(layer.cameraStreamId||"camera")||null;el.style.objectFit="cover";if(layer.mirror)el.style.transform="translate(-50%,-50%) scaleX(-1)";}
+      else if(layer.type==="camera"){el.autoplay=true;el.muted=true;el.playsInline=true;el.srcObject=outputCameraStreams.get(layer.cameraStreamId||"camera")||null;if(new URLSearchParams(location.search).get("native")==="1"&&new URLSearchParams(location.search).get("hideCamera")==="1")el.style.visibility="hidden";el.style.objectFit="cover";if(layer.mirror)el.style.transform="translate(-50%,-50%) scaleX(-1)";}
       else if(layer.type==="image"&&validImageSource(layer.src)){
         el.alt=layer.name||"Imagem/GIF";
         el.loading="eager";
@@ -1301,6 +1313,7 @@
       scenes:makePage("scenes","Cenas e editor","Crie cenas e monte a composição visual da live."),
       overlays:makePage("overlays","Overlays e camadas","Imagens, GIFs, widgets, textos, câmera e biblioteca."),
       audio:makePage("audio","Áudio","Entrada de áudio, captura da V8 e envio para o Streamlabs."),
+      ...(nativeLiveEnabled?{live:makePage("live","Live Stream","Transmita no Android e controle pelo Deck em outro aparelho.")}:{}),
       links:makePage("links","Conexões","Endereços de saída e integrações particulares desta conta."),
       clips:clipsWorkspace.page,
       modcenter:modCenterWorkspace.page,
@@ -1350,7 +1363,23 @@
       const target=document.getElementById("studioAudioSummaryStatus"),source=document.getElementById("micStatus");
       if(target)target.textContent=source?.textContent||"Entrada de áudio ainda não conectada.";
     };
-    const navItems=[["overview","⌂ Início"],["scenes","🎬 Cenas"],["overlays","▧ Overlays"],["audio","🎙 Áudio"],["clips","✂ CLIPS"],["modcenter","◉ MOD CENTER"],["links","🔗 Conexões"],["deck","▦ Deck + Chat"],["settings","⚙ Ajustes"],["tutorials","? Tutoriais"],["about","ⓘ Sobre"]];
+    if(nativeLiveEnabled){
+    const homeLive=document.createElement("section");homeLive.className="panel studio-audio-summary";
+    const hint=document.createElement("p");hint.textContent=window.Capacitor?.isNativePlatform?.()&&window.Capacitor.getPlatform?.()==="android"?"Prepare uma transmissão nativa ou controle o outro aparelho.":"Acompanhe e controle a transmissão que roda no Android.";
+    const open=document.createElement("button");open.type="button";open.id="openNativeLive";open.textContent="● Live Stream";
+    open.addEventListener("click",()=>{navigateDashboard("live");document.getElementById("liveCompositionLabel")?.focus();});
+    homeLive.append(open,hint);pages.overview.insertBefore(homeLive,audioSummary);
+    const preview=document.createElement("section");preview.className="panel";
+    const previewLabel=document.createElement("h3");previewLabel.id="liveCompositionLabel";previewLabel.tabIndex=-1;previewLabel.textContent="Prévia da cena";
+    const previewHint=document.createElement("p");previewHint.textContent="Prévia silenciosa da composição. Não é o vídeo da transmissão: não captura a tela, câmera ou microfone e não abre widgets.";
+    const previewStage=document.createElement("div");previewStage.className="studio-live-preview";previewStage.id="liveCompositionPreview";
+    previewStage.style.maxHeight="none";
+    preview.append(previewLabel,previewHint,previewStage);pages.live.appendChild(preview);
+    const liveRemoteControls=document.createElement("section");liveRemoteControls.id="liveRemoteControls";pages.live.appendChild(liveRemoteControls);
+    const nativeLiveSetup=document.createElement("section");nativeLiveSetup.id="nativeLiveSetup";pages.live.appendChild(nativeLiveSetup);
+    const deckLiveControls=document.createElement("section");deckLiveControls.id="deckLiveControls";document.getElementById("chatDeckButtons").after(deckLiveControls);
+    }
+    const navItems=[...(nativeLiveEnabled?[["live","● Live Stream"]]:[]),["overview","⌂ Início"],["scenes","🎬 Cenas"],["overlays","▧ Overlays"],["audio","🎙 Áudio"],["clips","✂ CLIPS"],["modcenter","◉ MOD CENTER"],["links","🔗 Conexões"],["deck","▦ Deck + Chat"],["settings","⚙ Ajustes"],["tutorials","? Tutoriais"],["about","ⓘ Sobre"]];
     navItems.forEach(([id,label])=>{const b=document.createElement("button");b.type="button";b.textContent=label;b.dataset.page=id;b.className=id==="overview"?"active":"";b.addEventListener("click",event=>{
       if(id==="modcenter"&&modCenterNav&&document.body.classList.contains("studio-menu-open")){
         event.stopPropagation();
@@ -1600,7 +1629,7 @@
     fetch("/api/clip/status",{cache:"no-store",credentials:"same-origin"}).then(response=>response.json()).then(data=>{const target=document.getElementById("clipApiStatus");if(target)target.textContent=data.configured?(data.source==="custom"?"Configurada • URL personalizada":"Configurada • Bob Lost Clips padrão"):"Pendente • verifique a configuração do serviço padrão";}).catch(()=>{const target=document.getElementById("clipApiStatus");if(target)target.textContent="Não foi possível verificar a integração.";});
     document.getElementById("dashboardRoomKey").textContent=key;
     const connectionObserver=new MutationObserver(()=>{const value=document.getElementById("connection")?.textContent||"Aguardando conexão…";const target=document.getElementById("dashboardConnection");if(target)target.textContent=value;const workspace=document.getElementById("workspaceConnection");if(workspace)workspace.textContent=value;});connectionObserver.observe(document.getElementById("connection"),{childList:true,subtree:true,characterData:true});
-    function navigateDashboard(id){if(!pages[id])return;placeMixer(id);menuDrawer.classList.toggle("studio-menu-modcenter-active",id==="modcenter");if(id!=="modcenter"&&modCenterNav)modCenterNav.querySelectorAll("[data-mod-view]").forEach(button=>{button.classList.remove("active");button.setAttribute("aria-current","false");});else if(id==="modcenter"&&modCenterWorkspace.activateView)modCenterWorkspace.activateView(modCenterWorkspace.getActiveView?.()||"live",false);const wasDeck=chatDeckView.classList.contains("active");if(id==="deck"&&!wasDeck)history.pushState({bobLostDeckGuard:true},"",location.href);if(id!=="deck"&&wasDeck){deckBackPressedAt=0;history.replaceState({bobLostStudioGuard:true},"",location.href);}Object.entries(pages).forEach(([key,page])=>page.classList.toggle("hidden",key!==id));dashboardNav.querySelectorAll("button[data-page]").forEach(button=>button.classList.toggle("active",button.dataset.page===id));chatDeckView.classList.toggle("active",id==="deck");document.body.classList.toggle("deck-chat-fullscreen",id==="deck");document.getElementById("openChatDeck").textContent=id==="deck"?"VOLTAR AO STUDIO":"CHAT / DECK";if(id==="deck"){renderChatDeck();}else if(id==="modcenter"){modCenterWorkspace.mountPreview(modCenterPreviewHost);}if(id==="audio")refreshMicrophoneDevices();if(id==="clips")clipsWorkspace.loadHistory();}
+    function navigateDashboard(id){if(!pages[id])return;placeMixer(id);menuDrawer.classList.toggle("studio-menu-modcenter-active",id==="modcenter");if(id!=="modcenter"&&modCenterNav)modCenterNav.querySelectorAll("[data-mod-view]").forEach(button=>{button.classList.remove("active");button.setAttribute("aria-current","false");});else if(id==="modcenter"&&modCenterWorkspace.activateView)modCenterWorkspace.activateView(modCenterWorkspace.getActiveView?.()||"live",false);const wasDeck=chatDeckView.classList.contains("active");if(id==="deck"&&!wasDeck)history.pushState({bobLostDeckGuard:true},"",location.href);if(id!=="deck"&&wasDeck){deckBackPressedAt=0;history.replaceState({bobLostStudioGuard:true},"",location.href);}Object.entries(pages).forEach(([key,page])=>page.classList.toggle("hidden",key!==id));dashboardNav.querySelectorAll("button[data-page]").forEach(button=>button.classList.toggle("active",button.dataset.page===id));chatDeckView.classList.toggle("active",id==="deck");document.body.classList.toggle("deck-chat-fullscreen",id==="deck");document.getElementById("openChatDeck").textContent=id==="deck"?"VOLTAR AO STUDIO":"CHAT / DECK";if(id==="deck"){renderChatDeck();}else if(id==="modcenter"){modCenterWorkspace.mountPreview(modCenterPreviewHost);}if(id==="audio")refreshMicrophoneDevices();if(id==="clips")clipsWorkspace.loadHistory();if(nativeLiveEnabled){updateNativeLivePreview();window.dispatchEvent(new Event("bls-live-panel-changed"));}}
     // Android/PWA: um único toque em Voltar sai do Deck + Chat e retorna ao Studio.
     let deckBackPressedAt=0;
     window.addEventListener("popstate",()=>{

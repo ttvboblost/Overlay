@@ -1,0 +1,426 @@
+/* BOB LIVE — painel "Ir ao vivo" do Studio. Só aparece dentro do app Android.
+ *
+ * Ciclo de vida (isolado; nada global além de window.BobLiveUI):
+ *   BobLiveUI.mount()   cria estilo, botão, painel, listeners do plugin e timers.
+ *   BobLiveUI.unmount() remove tudo isso. Seguro chamar várias vezes.
+ *   Monta sozinho ao carregar; desmonta em "pagehide" (navegação/fechamento) e remonta em "pageshow".
+ *
+ * Contrato com o studio-app.js (eventos de window, já usados na v2):
+ *   "bls-live-release-media" {detail:{keepCamera, hasCameraLayer}}  → o Studio solta câmera/microfone
+ *   "bls-live-restore-media"                                       → o Studio pode reabrir a câmera
+ *
+ * Desconexão: toda chamada tem prazo (rede 12 s, plugin 8 s); ao voltar ao app, ao voltar a internet
+ * ou se os eventos pararem por 15 s durante a live, o painel pergunta o estado ao Android e se acerta.
+ * Nenhuma espera trava a WebView.
+ */
+(() => {
+  "use strict";
+  if (!document.querySelector('meta[name="bls-studio-native-live"][content="1"]')) return;
+  const cap = window.Capacitor;
+  if (!cap?.isNativePlatform?.() || cap.getPlatform?.() !== "android") return;
+  if (window.BobLiveUI) return; // script incluído duas vezes
+
+  const NET_TIMEOUT_MS = 12_000;
+  const PLUGIN_TIMEOUT_MS = 8_000;
+  const STALE_EVENTS_MS = 15_000;
+  const PREFS_KEY = "bls-live-prefs";
+  const STYLE_ID = "blsLiveStyle";
+
+  let instance = null;
+
+  function roomKeyFromPath() {
+    const parts = location.pathname.split("/").filter(Boolean);
+    return parts[0] === "studio" && parts[1] ? decodeURIComponent(parts[1]) : null;
+  }
+
+  function withTimeout(promise, ms, code = "TIMEOUT") {
+    let t;
+    return Promise.race([
+      promise,
+      new Promise((_, reject) => { t = setTimeout(() => reject(Object.assign(new Error("O app demorou para responder."), { code })), ms); }),
+    ]).finally(() => clearTimeout(t));
+  }
+
+  function readPrefs() {
+    const base = { destination: "custom", source: "screen", audio: "mic", quality: "720p", privacy: "public", cameraFacing: "back", title: "" };
+    try {
+      const saved = JSON.parse(localStorage.getItem(PREFS_KEY) || "{}");
+      for (const k of Object.keys(base)) if (typeof saved[k] === "string") base[k] = saved[k].slice(0, 100);
+    } catch { /* prefs corrompidas: usa o padrão */ }
+    return base;
+  }
+
+  function createInstance(roomKey, BobLive) {
+    const disposers = [];
+    const timers = new Set();
+    const requests = new Set(); // AbortControllers de fetch em andamento
+    disposers.push(() => { requests.forEach((c) => c.abort()); requests.clear(); });
+    let alive = true;
+    let caps = null, destinations = [], state = "idle", startedAt = 0, clock = null, hasCameraLayer = false;
+    let lastEventAt = Date.now(), resyncing = null, restorable = null;
+    const prefs = readPrefs();
+    const savePrefs = () => { try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch {} };
+
+    const later = (fn, ms) => { const id = setTimeout(() => { timers.delete(id); if (alive) fn(); }, ms); timers.add(id); return id; };
+    const every = (fn, ms) => { const id = setInterval(() => { if (alive) fn(); }, ms); disposers.push(() => clearInterval(id)); return id; };
+    const on = (target, type, fn, opts) => { target.addEventListener(type, fn, opts); disposers.push(() => target.removeEventListener(type, fn, opts)); };
+    const plugin = (name, args, ms = PLUGIN_TIMEOUT_MS) => withTimeout(Promise.resolve().then(() => BobLive[name](args)), ms);
+
+    // Modo Câmera: a câmera nativa é o fundo, então a camada de câmera do /output fica oculta.
+    const overlayUrl = (source) => location.origin + "/output/" + encodeURIComponent(roomKey) + "?native=1" + (source === "camera" ? "&hideCamera=1" : "");
+
+    async function api(path, options = {}) {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), NET_TIMEOUT_MS);
+      requests.add(ctrl);
+      try {
+        const r = await fetch(path, { credentials: "same-origin", headers: { "Content-Type": "application/json" }, signal: ctrl.signal, ...options });
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) throw Object.assign(new Error(data.message || data.error || "Erro " + r.status), { code: data.error || "http_" + r.status, status: r.status });
+        return data;
+      } catch (e) {
+        if (e.name === "AbortError") throw Object.assign(new Error(navigator.onLine ? "O servidor demorou para responder." : "Sem internet."), { code: "network" });
+        if (e instanceof TypeError) throw Object.assign(new Error("Sem conexão com o servidor."), { code: "network" });
+        throw e;
+      } finally { clearTimeout(t); requests.delete(ctrl); }
+    }
+
+    const el = (tag, attrs = {}, ...kids) => {
+      const n = document.createElement(tag);
+      for (const [k, v] of Object.entries(attrs)) {
+        if (k === "class") n.className = v; else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+        else if (v !== false && v != null) n.setAttribute(k, v === true ? "" : v);
+      }
+      kids.flat().forEach((k) => n.append(k instanceof Node ? k : document.createTextNode(String(k))));
+      return n;
+    };
+
+    // ------------------------------------------------------------ estilo (uma vez)
+    if (!document.getElementById(STYLE_ID)) document.head.append(el("style", { id: STYLE_ID }, `
+#blsLiveFab{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:9000;border:0;border-radius:999px;
+ padding:12px 18px;font:700 14px system-ui;color:#fff;background:#d6283b;box-shadow:0 6px 18px #0006}
+#blsLiveFab.live{background:#111;outline:2px solid #d6283b}
+#blsLiveFab .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#fff;margin-right:8px;vertical-align:middle}
+#blsLiveFab.live .dot{background:#ff3048;animation:blsPulse 1.2s infinite}
+@keyframes blsPulse{50%{opacity:.25}}
+@media (prefers-reduced-motion:reduce){#blsLiveFab.live .dot{animation:none}}
+#blsLive{border:0;border-radius:16px;padding:0;width:min(440px,94vw);max-height:90vh;background:#141d20;color:#eef;font:14px system-ui}
+#blsLive::backdrop{background:#000a}
+#blsLive .wrap{padding:18px;display:grid;gap:12px}
+#blsLive h2{margin:0;font-size:18px} #blsLive label{display:grid;gap:4px;font-size:12px;color:#9ab}
+#blsLive select,#blsLive input{font:15px system-ui;padding:10px;border-radius:10px;border:1px solid #2c3b40;background:#0d1416;color:#fff}
+#blsLive .row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#blsLive button{font:700 14px system-ui;padding:12px;border-radius:10px;border:0;background:#24353a;color:#fff}
+#blsLive button.primary{background:#d6283b} #blsLive button:disabled{opacity:.5}
+#blsLive .note{font-size:12px;color:#9ab;margin:0} #blsLive .warn{color:#ffcf6e} #blsLive .err{color:#ff8a8a}
+#blsLive .stats{display:flex;flex-wrap:wrap;gap:14px;font:600 13px ui-monospace,monospace;color:#cfe}
+#blsLive .hidden,#blsLiveFab.hidden{display:none!important}
+`));
+
+    // ------------------------------------------------------------ elementos
+    const fabText = el("span", {}, "CONFIGURAR TRANSMISSÃO NESTE APARELHO");
+    const fab = el("button", { id: "blsLiveFab", type: "button", onclick: () => openPanel() }, el("span", { class: "dot" }), fabText);
+    const msg = el("p", { class: "note", role: "status", "aria-live": "polite" });
+    const netNote = el("p", { class: "note warn hidden" }, "Sem internet no celular. A live tenta reconectar sozinha.");
+    const destSel = el("select", { "aria-label": "Destino", onchange: () => { prefs.destination = destSel.value; savePrefs(); renderKeyForm(); } });
+    const keyBox = el("div", { class: "hidden", style: "display:grid;gap:8px" });
+    const ingestIn = el("input", { type: "url", placeholder: "rtmps://…", autocomplete: "off", maxlength: "512" });
+    const keyIn = el("input", { type: "password", placeholder: "Chave de transmissão", autocomplete: "off", maxlength: "300" });
+    const keyInfo = el("p", { class: "note" });
+    const titleIn = el("input", { type: "text", maxlength: "100", placeholder: "Título da live (YouTube)", value: prefs.title });
+    const privSel = el("select", {}, el("option", { value: "public" }, "Pública"), el("option", { value: "unlisted" }, "Não listada"), el("option", { value: "private" }, "Privada"));
+    const ytBox = el("div", { style: "display:grid;gap:8px" }, el("label", {}, "Título", titleIn), el("label", {}, "Privacidade", privSel));
+    const srcSel = el("select", {}, el("option", { value: "camera" }, "Câmera"), el("option", { value: "screen" }, "Tela (jogos, apps)"));
+    const audSel = el("select", {}, el("option", { value: "mic" }, "Só microfone"), el("option", { value: "mic+internal" }, "Microfone + som do celular"), el("option", { value: "internal" }, "Só som do celular"));
+    const qualSel = el("select", {}, el("option", { value: "auto" }, "Automática"), el("option", { value: "1080p" }, "1080p30"), el("option", { value: "720p" }, "720p30"), el("option", { value: "480p" }, "480p30 (leve)"));
+    const camSel = el("select", {}, el("option", { value: "back" }, "Traseira"), el("option", { value: "front" }, "Frontal"));
+    const camLabel = el("label", {}, "Câmera", camSel);
+    const capsInfo = el("p", { class: "note" });
+    const overlayBtn = el("button", { type: "button", class: "hidden", onclick: () => guarded(overlayBtn, async () => {
+      await plugin("requestOverlayPermission", undefined, 120_000); await loadCaps(); }) }, "Permitir overlay com o app minimizado");
+    const goBtn = el("button", { type: "button", class: "primary", onclick: () => goLive() }, "INICIAR LIVE");
+    const setup = el("div", { style: "display:grid;gap:12px" },
+      el("label", {}, "Destino", destSel), keyBox, ytBox,
+      el("div", { class: "row" }, el("label", {}, "Vídeo", srcSel), camLabel),
+      el("div", { class: "row" }, el("label", {}, "Áudio", audSel), el("label", {}, "Qualidade", qualSel)),
+      capsInfo, overlayBtn, goBtn);
+
+    const timeTxt = el("span", {}, "00:00"), rateTxt = el("span", {}, "— kbps"), qTxt = el("span", {}, "");
+    const stats = el("div", { class: "stats" }, timeTxt, rateTxt, qTxt);
+    const muteBtn = el("button", { type: "button", onclick: () => guarded(muteBtn, () => plugin("setMuted", { muted: muteBtn.dataset.muted !== "1" }).then(render)) }, "MUTAR MIC DESTE APARELHO");
+    const swapBtn = el("button", { type: "button", onclick: () => switchSource() }, "TROCAR PARA TELA");
+    const flipBtn = el("button", { type: "button", onclick: () => guarded(flipBtn, () => plugin("switchCamera")) }, "VIRAR CÂMERA");
+    const stopBtn = el("button", { type: "button", class: "primary", onclick: () => stopLive() }, "ENCERRAR LIVE");
+    // Aparece quando o aparelho ficou sem memória e o overlay saiu da live para ela não cair.
+    const overlayBackBtn = el("button", { type: "button", class: "hidden", onclick: () => guarded(overlayBackBtn, () => plugin("setOverlayVisible", { visible: true })) }, "REATIVAR OVERLAY");
+    // Aparece quando a live desceu de qualidade e a memória folgou.
+    const restoreBtn = el("button", { type: "button", class: "hidden", onclick: () => guarded(restoreBtn, async () => {
+      if (!restorable) return;
+      await plugin("setQuality", { quality: restorable.quality === "720p-lite" ? "720p" : restorable.quality }, 20_000);
+      restorable = null; restoreBtn.classList.add("hidden");
+    }) }, "VOLTAR A QUALIDADE");
+    const watch = el("a", { class: "note hidden", target: "_blank", rel: "noopener" }, "Abrir a live no YouTube");
+    const liveBox = el("div", { class: "hidden", style: "display:grid;gap:10px" }, stats,
+      el("div", { class: "row" }, muteBtn, swapBtn), el("div", { class: "row" }, flipBtn, stopBtn), overlayBackBtn, restoreBtn, watch,
+      el("p", { class: "note" }, "Assistir à própria live dentro do app pesa no celular. Use outro aparelho para conferir."));
+
+    const dialog = el("dialog", { id: "blsLive", "aria-label": "Transmissão ao vivo" }, el("div", { class: "wrap" },
+      el("div", { style: "display:flex;justify-content:space-between;align-items:center" }, el("h2", {}, "Transmissão ao vivo"),
+        el("button", { type: "button", "aria-label": "Fechar", onclick: () => dialog.close() }, "✕")),
+      netNote, msg, setup, liveBox));
+    (document.getElementById("nativeLiveSetup") || document.body).append(fab);
+    fab.style.cssText = "position:static;margin:12px 0";
+    document.body.append(dialog);
+    disposers.push(() => { if (dialog.open) dialog.close(); dialog.remove(); fab.remove(); });
+
+    srcSel.value = prefs.source; audSel.value = prefs.audio; qualSel.value = prefs.quality; camSel.value = prefs.cameraFacing; privSel.value = prefs.privacy;
+    [[srcSel, "source"], [audSel, "audio"], [qualSel, "quality"], [camSel, "cameraFacing"], [privSel, "privacy"]].forEach(([s, k]) =>
+      s.addEventListener("change", () => { prefs[k] = s.value; savePrefs(); renderCaps(); }));
+    titleIn.addEventListener("change", () => { prefs.title = titleIn.value; savePrefs(); });
+
+    const say = (text, kind = "") => { if (!alive) return; msg.textContent = text || ""; msg.className = "note " + kind; };
+
+    /** Desliga o botão enquanto a ação roda; qualquer erro vira mensagem, nunca exceção solta. */
+    async function guarded(btn, fn) {
+      if (btn.disabled) return;
+      btn.disabled = true;
+      try { await fn(); } catch (e) { say(e?.message || "Algo deu errado.", "err"); }
+      finally { if (alive) btn.disabled = false; }
+    }
+
+    // ------------------------------------------------------------ dados
+    async function loadCaps() { caps = await plugin("getCapabilities").catch(() => null); renderCaps(); }
+    function renderCaps() {
+      if (!alive) return;
+      camLabel.classList.toggle("hidden", srcSel.value !== "camera");
+      if (!caps) return;
+      const ram = (caps.ramMb / 1024).toFixed(1).replace(".", ",");
+      const weak = caps.tier === "low" || caps.tier === "min";
+      capsInfo.textContent = "Aparelho: " + ram + " GB de RAM · recomendado " + caps.recommended +
+        (caps.hardware1080p30 ? "" : " (sem encoder 1080p por hardware)") +
+        (weak ? " · modo leve: feche outros apps antes de começar." : "") +
+        (caps.freeRamMb < 350 ? " Memória livre agora: " + caps.freeRamMb + " MB." : "");
+      [...audSel.options].filter((o) => o.value !== "mic").forEach((o) => { o.disabled = !caps.internalAudio; });
+      if (!caps.internalAudio && audSel.value !== "mic") { audSel.value = "mic"; prefs.audio = "mic"; savePrefs(); }
+      overlayBtn.classList.toggle("hidden", caps.canDrawOverlays || srcSel.value !== "screen");
+    }
+    async function loadDestinations() {
+      try {
+        destinations = (await api("/api/live/destinations")).destinations || [];
+        if (!alive) return;
+        destSel.replaceChildren(...destinations.map((d) => el("option", { value: d.id }, d.name + (d.ready ? " ✓" : ""))));
+        destSel.value = destinations.some((d) => d.id === prefs.destination) ? prefs.destination : "youtube";
+        renderKeyForm();
+      } catch (e) { say("Não foi possível carregar os destinos: " + e.message, "err"); }
+    }
+    function renderKeyForm() {
+      const d = destinations.find((x) => x.id === destSel.value);
+      ytBox.classList.toggle("hidden", destSel.value !== "youtube");
+      keyBox.classList.toggle("hidden", !d || d.auto);
+      if (!d) return;
+      if (d.auto) { say(d.hint, d.ready ? "" : "warn"); return; }
+      say("");
+      ingestIn.value = d.ingestUrl || "";
+      keyIn.value = "";
+      keyInfo.textContent = d.ready ? "Chave salva: " + d.keyMasked + ". Cole outra só se quiser trocar."
+        : destSel.value === "kick" ? "No Kick: Configurações → Stream URL & Key. Cole a URL e a chave."
+        : destSel.value === "twitch" ? "Na Twitch: Painel do criador → Configurações → Transmissão → Chave primária."
+        : "Cole a URL RTMPS e a chave do serviço. Restream é só um exemplo.";
+      const saveBtn = el("button", { type: "button" }, "SALVAR CHAVE");
+      const delBtn = el("button", { type: "button", disabled: !d.ready }, "APAGAR");
+      saveBtn.addEventListener("click", () => guarded(saveBtn, saveKey));
+      delBtn.addEventListener("click", () => guarded(delBtn, removeKey));
+      keyBox.replaceChildren(
+        el("label", { class: destSel.value === "twitch" ? "hidden" : "" }, "URL do servidor", ingestIn),
+        el("label", {}, "Chave", keyIn), keyInfo, el("div", { class: "row" }, saveBtn, delBtn));
+    }
+    async function saveKey() {
+      const body = { platform: destSel.value };
+      const ingestUrl = ingestIn.value.trim();
+      if (ingestUrl && !ingestUrl.startsWith("rtmps://")) {
+        throw new Error("Use uma URL segura que comece com rtmps://.");
+      }
+      if (ingestUrl) body.ingestUrl = ingestUrl;
+      if (keyIn.value.trim()) body.streamKey = keyIn.value.trim();
+      await api("/api/live/destinations", { method: "POST", body: JSON.stringify(body) });
+      keyIn.value = ""; await loadDestinations(); say("Chave salva com segurança.");
+    }
+    async function removeKey() {
+      await api("/api/live/destinations/" + encodeURIComponent(destSel.value), { method: "DELETE" });
+      await loadDestinations(); say("Chave apagada.");
+    }
+
+    // ------------------------------------------------------------ live
+    function releaseWebMedia(source) {
+      const detail = { keepCamera: source === "screen", hasCameraLayer: false };
+      window.dispatchEvent(new CustomEvent("bls-live-release-media", { detail }));
+      hasCameraLayer = detail.hasCameraLayer;
+      document.documentElement.classList.add("bls-native-live"); // o Studio pausa prévias pesadas
+      return new Promise((r) => later(r, 400)); // dá tempo do Android liberar câmera/mic
+    }
+    function restoreWebMedia() {
+      document.documentElement.classList.remove("bls-native-live");
+      window.dispatchEvent(new CustomEvent("bls-live-restore-media"));
+    }
+
+    async function goLive() {
+      const d = destinations.find((x) => x.id === destSel.value);
+      if (!d?.ready) { say(d?.auto ? d.hint : "Salve a chave desse destino primeiro.", "warn"); return; }
+      if (!navigator.onLine) { say("Sem internet no celular.", "err"); return; }
+      await guarded(goBtn, async () => {
+        say("Preparando…");
+        await releaseWebMedia(srcSel.value);
+        try {
+          // Sem prazo curto: o Android pode mostrar pedidos de permissão e de captura de tela.
+          const res = await plugin("start", {
+            apiBase: location.origin, overlayUrl: overlayUrl(srcSel.value), destination: d.id,
+            title: titleIn.value.trim(), privacy: privSel.value, quality: qualSel.value,
+            source: srcSel.value, audio: audSel.value, cameraFacing: camSel.value,
+            // Modo Tela com facecam: 24 fps deixa o rosto fluido; sem ela, 15 fps. O Android limita pelo aparelho.
+            overlayFps: srcSel.value === "screen" && hasCameraLayer ? 24 : 15,
+            autoRestore: false,
+          }, 180_000);
+          if (res?.audio === "mic" && audSel.value !== "mic") say("Sem permissão de captura: seguindo só com o microfone.", "warn");
+        } catch (e) {
+          restoreWebMedia();
+          throw e;
+        }
+      });
+    }
+    function stopLive() { return guarded(stopBtn, () => plugin("stop", { reason: "user" }, 15_000)); }
+    function switchSource() {
+      return guarded(swapBtn, async () => {
+        const next = swapBtn.dataset.source === "screen" ? "camera" : "screen";
+        if (next === "camera") await releaseWebMedia("camera");
+        render(await plugin("setSource", { source: next, overlayUrl: overlayUrl(next) }, 120_000));
+      });
+    }
+
+    const LIVE_STATES = ["starting", "live", "reconnecting", "adjusting", "stopping"];
+    const FAB_TEXT = { live: "AO VIVO", starting: "CONECTANDO…", reconnecting: "RECONECTANDO…", adjusting: "AJUSTANDO…", stopping: "ENCERRANDO…" };
+
+    function render(s) {
+      if (!alive) return;
+      const live = LIVE_STATES.includes(state);
+      fab.classList.toggle("live", live);
+      fabText.textContent = FAB_TEXT[state] || "IR AO VIVO";
+      setup.classList.toggle("hidden", live);
+      liveBox.classList.toggle("hidden", !live);
+      if (!s) return;
+      muteBtn.dataset.muted = s.muted ? "1" : "0";
+      muteBtn.textContent = s.muted ? "DESMUTAR" : "MUTAR";
+      swapBtn.dataset.source = s.source;
+      swapBtn.textContent = s.source === "screen" ? "TROCAR PARA CÂMERA" : "TROCAR PARA TELA";
+      flipBtn.classList.toggle("hidden", s.source !== "camera");
+      if (s.quality) qTxt.textContent = s.quality;
+      overlayBackBtn.classList.toggle("hidden", !s.overlaySuspended);
+      if (!s.downgradedFrom) { restorable = null; restoreBtn.classList.add("hidden"); }
+      if (s.watchUrl) { watch.href = s.watchUrl; watch.classList.remove("hidden"); } else watch.classList.add("hidden");
+    }
+    function tick() {
+      const sec = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
+      const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, ss = sec % 60;
+      timeTxt.textContent = (h ? h + ":" : "") + String(m).padStart(2, "0") + ":" + String(ss).padStart(2, "0");
+    }
+    function startClock(at) {
+      startedAt = at || startedAt || Date.now();
+      if (clock) return;
+      clock = every(tick, 1000);
+      tick();
+    }
+    function stopClock() { if (clock) clearInterval(clock); clock = null; startedAt = 0; }
+
+    function applyState(s) {
+      lastEventAt = Date.now();
+      if (!s || typeof s.state !== "string") return;
+      if (s.state === "error") { say(s.message, "err"); return; }
+      const was = state; state = s.state;
+      if (s.message) say(s.message);
+      if (state === "live") { startClock(s.startedAt); if (was !== "live" && was !== "adjusting") say(""); }
+      if (state === "idle" && was !== "idle") {
+        stopClock(); restoreWebMedia(); restorable = null;
+        if (LIVE_STATES.includes(was) && was !== "starting") say("Live encerrada.");
+      }
+      render(s);
+    }
+
+    /** Pergunta o estado ao Android (volta do segundo plano, internet de volta, eventos sumiram). */
+    function resync() {
+      if (resyncing) return resyncing;
+      resyncing = plugin("getStatus").then(applyState).catch(() => {
+        if (LIVE_STATES.includes(state)) say("Sem resposta do app. Se a live travou, toque em ENCERRAR LIVE.", "warn");
+      }).finally(() => { resyncing = null; });
+      return resyncing;
+    }
+
+    // ------------------------------------------------------------ listeners do plugin (removidos no unmount)
+    const handles = [];
+    const listen = (name, fn) => {
+      const guardedFn = (data) => { if (alive) { lastEventAt = Date.now(); try { fn(data || {}); } catch { console.warn("[bls-live] falha ao tratar evento do app"); } } };
+      const h = Promise.resolve(BobLive.addListener(name, guardedFn)).catch(() => null);
+      handles.push(h);
+    };
+    disposers.push(() => handles.forEach((h) => h.then((x) => x?.remove?.()).catch(() => {})));
+
+    listen("liveState", applyState);
+    listen("liveStats", (s) => {
+      if (typeof s.bitrate === "number") rateTxt.textContent = Math.round(s.bitrate / 1000) + " kbps";
+      if (s.quality) qTxt.textContent = s.quality;
+    });
+    listen("liveWarning", (w) => say(w.message, "warn"));
+    listen("liveQualityRestorable", (r) => {
+      restorable = r;
+      restoreBtn.textContent = "VOLTAR PARA " + String(r.label || "").toUpperCase();
+      restoreBtn.classList.remove("hidden");
+    });
+
+    // ------------------------------------------------------------ desconexão / volta
+    const onOnline = () => { netNote.classList.add("hidden"); resync(); if (state === "idle" && dialog.open) loadDestinations(); };
+    const onOffline = () => netNote.classList.remove("hidden");
+    on(window, "online", onOnline);
+    on(window, "offline", onOffline);
+    on(document, "visibilitychange", () => { if (document.visibilityState === "visible") resync(); });
+    if (!navigator.onLine) onOffline();
+    every(() => { if (LIVE_STATES.includes(state) && Date.now() - lastEventAt > STALE_EVENTS_MS) resync(); }, 5_000);
+
+    async function openPanel() {
+      if (!dialog.open) dialog.showModal();
+      if (!caps) loadCaps();
+      if (state === "idle") loadDestinations();
+    }
+
+    resync();
+
+    return {
+      destroy() {
+        if (!alive) return;
+        alive = false;
+        stopClock();
+        timers.forEach(clearTimeout); timers.clear();
+        while (disposers.length) { try { disposers.pop()(); } catch {} }
+      },
+    };
+  }
+
+  function mount() {
+    if (instance) return true;
+    const roomKey = roomKeyFromPath();
+    const BobLive = window.Capacitor?.Plugins?.BobLive;
+    if (!roomKey || !BobLive || !document.body) return false;
+    instance = createInstance(roomKey, BobLive);
+    return true;
+  }
+  function unmount() {
+    if (!instance) return;
+    instance.destroy();
+    instance = null;
+    document.getElementById(STYLE_ID)?.remove();
+  }
+
+  window.BobLiveUI = Object.freeze({ mount, unmount, get mounted() { return Boolean(instance); } });
+  // A live nativa continua no serviço Android; desmontar o painel não encerra a transmissão.
+  window.addEventListener("pagehide", unmount);
+  window.addEventListener("pageshow", () => mount());
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => mount(), { once: true });
+  else mount();
+})();

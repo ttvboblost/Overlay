@@ -6,7 +6,7 @@ const js=readFileSync(new URL("../public/studio-app.js",import.meta.url),"utf8")
 function setup(){
  const state={layers:[],currentScene:"one"},requests=[],elements={};
  const el=id=>elements[id]??={value:"",replaceChildren(){},add(){}};
- const ctx={document:{getElementById:el},Option:class{},state,nativeCameraStream:null,cameraPeer:null,crypto,
+ const ctx={nativeLiveEnabled:false,document:{getElementById:el},Option:class{},state,nativeCameraStream:null,cameraPeer:null,crypto,
    navigator:{mediaDevices:{enumerateDevices:async()=>[],getUserMedia:opts=>new Promise((resolve,reject)=>requests.push({opts,resolve,reject}))}},
    renderStudio(){},send(){},selectedLayerId:null,nativeCameraDeviceList:[],
    createCameraPeer:()=>({getSenders:()=>[],addTrack(){}})};

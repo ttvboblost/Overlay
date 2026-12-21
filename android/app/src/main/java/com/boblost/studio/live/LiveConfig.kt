@@ -1,0 +1,110 @@
+package com.boblost.studio.live
+
+import com.getcapacitor.PluginCall
+
+/**
+ * Limites fixos da live. Conservadores de propósito: valem para um Galaxy A01 (2 GB) e
+ * para um A01 Core (1 GB). Mudar aqui muda o comportamento de todos os aparelhos.
+ */
+object LiveLimits {
+    const val TITLE_MAX = 100
+    const val REASON_MAX = 200
+    const val OVERLAY_FPS_MIN = 5
+    const val OVERLAY_FPS_MAX = 30
+    const val OVERLAY_FPS_DEFAULT = 15
+
+    /** Ciclo do monitor (fila, encoder parado, estatísticas para a UI). */
+    const val TICK_MS = 2_000L
+    const val HEARTBEAT_S = 2L
+
+    /** Encoder sem mandar quadro por 3 ciclos (~6 s) com a conexão aberta = encoder travado. */
+    const val STALL_TICKS = 3
+    /** Fila de envio acima de 80% por 5 ciclos (~10 s) = rede não dá conta. */
+    const val QUEUE_HIGH = 0.8f
+    const val QUEUE_HIGH_TICKS = 5
+
+    /** Erros de encoder: até 2 resets em 60 s; depois disso, desce de qualidade. */
+    const val ENCODER_RESETS_MAX = 2
+    const val ENCODER_WINDOW_MS = 60_000L
+
+    /** Pressão de memória: eventos dentro desta janela contam juntos. */
+    const val PRESSURE_WINDOW_MS = 60_000L
+    /** Sem pressão por 5 min, com memória e calor ok: dá para voltar a qualidade. */
+    const val RESTORE_STABLE_MS = 5 * 60_000L
+
+    /** Trocas de resolução por live (cada uma corta 2–4 s). Evita ficar em laço. */
+    const val SOFT_RESTARTS_MAX = 4
+
+    const val RECONNECT_TRIES = 30
+    const val RECONNECT_DELAY_MS = 5_000L
+
+    /** Aviso antes de começar. */
+    const val MIN_FREE_MB_START = 350L
+
+    /** O mesmo aviso não sai de novo antes disso (protege a ponte JS de excesso de eventos). */
+    const val WARN_DEDUP_MS = 10_000L
+}
+
+/** Parâmetros de uma live, validados antes de qualquer coisa tocar câmera, microfone ou rede. */
+data class LiveConfig(
+    val apiBase: String,
+    val overlayUrl: String?,
+    val destination: String,
+    val title: String,
+    val privacy: String,
+    val quality: String,
+    val source: String,
+    val audio: String,
+    val cameraFacing: String,
+    val overlayFps: Int,
+    /** true: volta sozinho de 480p para 720p quando a pressão some. false: só oferece o botão. */
+    val autoRestore: Boolean,
+) {
+    val needsProjection: Boolean get() = source == SOURCE_SCREEN || audio != AUDIO_MIC
+
+    companion object {
+        const val SOURCE_CAMERA = "camera"
+        const val SOURCE_SCREEN = "screen"
+        const val AUDIO_MIC = "mic"
+        const val AUDIO_MIX = "mic+internal"
+        const val AUDIO_INTERNAL = "internal"
+
+        val DESTINATIONS = setOf("twitch", "youtube", "kick", "custom")
+        val SOURCES = setOf(SOURCE_CAMERA, SOURCE_SCREEN)
+        val AUDIOS = setOf(AUDIO_MIC, AUDIO_MIX, AUDIO_INTERNAL)
+        val QUALITIES = setOf("auto", "1080p", "720p", "480p")
+        val PRIVACY = setOf("public", "unlisted", "private")
+
+        fun from(call: PluginCall): LiveConfig {
+            val apiBase = call.getString("apiBase") ?: throw IllegalArgumentException("apiBase obrigatório")
+            LiveApi.requireAllowed(apiBase)
+            val overlay = call.getString("overlayUrl")?.takeIf { it.isNotBlank() }
+            if (overlay != null) OverlayLayer.requireAllowed(overlay)
+            val destination = call.getString("destination", "")!!
+            require(destination in DESTINATIONS) { "Destino inválido" }
+            val source = call.getString("source", SOURCE_CAMERA)!!
+            require(source in SOURCES) { "Fonte de vídeo inválida" }
+            val audio = call.getString("audio", AUDIO_MIC)!!
+            require(audio in AUDIOS) { "Modo de áudio inválido" }
+            val quality = call.getString("quality", "auto")!!
+            require(quality in QUALITIES) { "Qualidade inválida" }
+            val privacy = call.getString("privacy", "public")!!
+            require(privacy in PRIVACY) { "Privacidade inválida" }
+            val facing = if (call.getString("cameraFacing", "back") == "front") "front" else "back"
+            return LiveConfig(
+                apiBase = apiBase.trimEnd('/'),
+                overlayUrl = overlay,
+                destination = destination,
+                title = (call.getString("title", "") ?: "").trim().take(LiveLimits.TITLE_MAX),
+                privacy = privacy,
+                quality = quality,
+                source = source,
+                audio = audio,
+                cameraFacing = facing,
+                overlayFps = (call.getInt("overlayFps") ?: LiveLimits.OVERLAY_FPS_DEFAULT)
+                    .coerceIn(LiveLimits.OVERLAY_FPS_MIN, LiveLimits.OVERLAY_FPS_MAX),
+                autoRestore = call.getBoolean("autoRestore", false) ?: false,
+            )
+        }
+    }
+}
