@@ -86,8 +86,7 @@ wss.on("connection", ws=>{
         };
       });
       const {preview,deck:keys,chat,mixer}=measures;
-      await page.waitForFunction(()=>getComputedStyle(document.body).backgroundColor==="rgba(0, 0, 0, 0)");
-    assert.deepEqual(measures.scroll,[width,width],JSON.stringify(measures));
+      assert.deepEqual(measures.scroll,[width,width],JSON.stringify(measures));
       if(width>=760){
         assert.ok(preview.x<keys.x&&keys.x<chat.x&&preview.y===keys.y&&keys.y===chat.y,JSON.stringify(measures));
         assert.ok(mixer.y>=preview.y+preview.height&&mixer.width>=preview.width+keys.width+chat.width-2,JSON.stringify(measures));
@@ -142,6 +141,7 @@ wss.on("connection", ws=>{
     const page=await browser.newPage({serviceWorkers:"block"});
     await page.goto(origin+"/output/fixture");
     await page.waitForFunction(()=>document.documentElement.classList.contains("output-mode"));
+    await page.waitForFunction(()=>getComputedStyle(document.body).backgroundColor==="rgba(0, 0, 0, 0)");
     const output=await page.evaluate(()=>[document.documentElement.dataset.studioSkin,getComputedStyle(document.body).backgroundColor,Array.from(document.styleSheets).some(sheet=>sheet.href?.endsWith("studio-console-deck.css"))]);
     assert.deepEqual(output,[undefined,"rgba(0, 0, 0, 0)",false]);
     console.log("PASS real Studio menu: Carbon Deck landscape 1280/800, stacked 650/360, owned chat, channel switch, scene command, Clips, mic input/gain, pilot remote mute, Mod Center, legacy fallback and transparent output.");
