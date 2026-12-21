@@ -63,17 +63,59 @@ jobs:
           adb install "$apk"
           adb logcat -c
           adb shell am start -W -n com.boblost.studio.homolog/com.boblost.studio.MainActivity
-          # Only open sign-in without credentials. No retry/forced reload: this
-          # measures the first actual app launch, not a browser/curl substitute.
+          # No private invite: one deliberately malformed synthetic input
+          # distinguishes a legacy Android offline page from inline feedback.
+          available=0
           for attempt in {1..20}; do
             if timeout 12 adb shell uiautomator dump /sdcard/qa-start.xml >/dev/null 2>&1; then
               if adb shell cat /sdcard/qa-start.xml | grep -Fq 'Use o mesmo código nos dois aparelhos'; then
                 echo "PASS: hosted QA sign-in rendered inside the distributed APK"
-                exit 0
+                available=1
+                break
               fi
             fi
             sleep 3
           done
+          if [[ "$available" == 1 ]]; then
+            coords() {
+              python3 - "$RUNNER_TEMP/qa-screen.xml" "$1" <<'PY'
+          import re, sys, xml.etree.ElementTree as ET
+          path, target = sys.argv[1:]
+          for node in ET.parse(path).iter("node"):
+              attrs = node.attrib
+              if (target == "input" and attrs.get("class") == "android.widget.EditText") or (target == "button" and "Entrar" in (attrs.get("text","")+attrs.get("content-desc","")) and attrs.get("clickable") == "true"):
+                  x1,y1,x2,y2 = map(int, re.findall(r"\d+",attrs["bounds"]))
+                  print((x1+x2)//2,(y1+y2)//2)
+                  break
+          else:
+              raise SystemExit("Expected QA form control missing")
+          PY
+            }
+            adb shell cat /sdcard/qa-start.xml > "$RUNNER_TEMP/qa-screen.xml"
+            read -r x y <<< "$(coords input)"
+            adb shell input tap "$x" "$y"
+            adb shell input text not-an-invite
+            adb shell input keyevent KEYCODE_BACK
+            adb shell uiautomator dump /sdcard/qa-start.xml >/dev/null
+            adb shell cat /sdcard/qa-start.xml > "$RUNNER_TEMP/qa-screen.xml"
+            read -r x y <<< "$(coords button)"
+            adb shell input tap "$x" "$y"
+            for attempt in {1..8}; do
+              adb shell uiautomator dump /sdcard/qa-result.xml >/dev/null
+              adb shell cat /sdcard/qa-result.xml > "$RUNNER_TEMP/qa-screen.xml"
+              if grep -Fq 'Não foi possível abrir o Studio' "$RUNNER_TEMP/qa-screen.xml"; then
+                echo 'OBSERVED: malformed input navigated to the native offline screen (legacy hosted form)'
+                exit 0
+              fi
+              if grep -Fq 'Cole o código completo de 64 caracteres' "$RUNNER_TEMP/qa-screen.xml"; then
+                echo 'OBSERVED: malformed input kept the hosted form visible (updated form)'
+                exit 0
+              fi
+              sleep 2
+            done
+            echo 'The result of the malformed input was not visible'
+            exit 1
+          fi
           adb shell cat /sdcard/qa-start.xml > "$RUNNER_TEMP/qa-screen.xml" || true
           if grep -Fq 'Não foi possível abrir o Studio' "$RUNNER_TEMP/qa-screen.xml"; then
             echo 'Observed packaged offline fallback'
