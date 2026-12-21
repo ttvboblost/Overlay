@@ -1437,9 +1437,13 @@
       const openDeck=document.createElement("button");
       openDeck.type="button";openDeck.className="secondary";openDeck.textContent="Abrir Deck";
       openDeck.addEventListener("click",()=>document.getElementById("openChatDeck")?.click());
-      consoleActions.append(openDeck);
+      const openMod=document.createElement("button");
+      openMod.type="button";openMod.className="secondary";openMod.textContent="Mod Center";
+      openMod.addEventListener("click",()=>navigateDashboard("modcenter"));
+      consoleActions.append(openDeck,openMod);
+
       monitor.querySelector("[data-console-scenes]").addEventListener("click",()=>navigateDashboard("scenes"));
-      pages.overview.prepend(monitor);
+      pages.overview.prepend(consoleActions,monitor);
     }
     if(nativeLiveEnabled){
     const homeLive=document.createElement("section");homeLive.className="panel studio-audio-summary";
@@ -1463,7 +1467,13 @@
     const nativeLiveSetup=document.createElement("section");nativeLiveSetup.id="nativeLiveSetup";pages.live.appendChild(nativeLiveSetup);
     const deckLiveControls=document.createElement("section");deckLiveControls.id="deckLiveControls";document.getElementById("chatDeckButtons").after(deckLiveControls);
     }
-    const navItems=[...(nativeLiveEnabled?[["live","● Live Stream"]]:[]),["overview","⌂ Início"],["scenes","🎬 Cenas"],["overlays","▧ Overlays"],["audio","🎙 Áudio"],["clips","✂ CLIPS"],["modcenter","◉ MOD CENTER"],["links","🔗 Conexões"],["deck","▦ Deck + Chat"],["settings","⚙ Ajustes"],["tutorials","? Tutoriais"],["about","ⓘ Sobre"]];
+    const navGroups=[
+      ["Ao vivo",[["overview","⌂ Início"],...(nativeLiveEnabled?[["live","● Live Stream"]]:[]),["deck","▦ Deck + Chat"],["modcenter","◉ MOD CENTER"]]],
+      ["Produção",[["scenes","🎬 Cenas"],["overlays","▧ Overlays"],["audio","🎙 Áudio"],["clips","✂ CLIPS"]]],
+      ["Preferências",[["links","🔗 Conexões"],["settings","⚙ Ajustes"],["tutorials","? Tutoriais"],["about","ⓘ Sobre"]]],
+    ];
+    const navItems=navGroups.flatMap(([,items])=>items);
+
     navItems.forEach(([id,label])=>{const b=document.createElement("button");b.type="button";b.textContent=label;b.dataset.page=id;b.className=id==="overview"?"active":"";b.addEventListener("click",event=>{
       if(id==="modcenter"&&modCenterNav&&document.body.classList.contains("studio-menu-open")){
         event.stopPropagation();
@@ -1472,6 +1482,33 @@
       }
       navigateDashboard(id);
     });dashboardNav.appendChild(b);});
+    if(carbonLayout){
+      for(const [group,items] of navGroups){
+        const heading=document.createElement("span");
+        heading.className="carbon-nav-group";
+        heading.textContent=group;
+        dashboardNav.querySelector('[data-page="'+items[0][0]+'"]')?.before(heading);
+      }
+      const collections=document.createElement("div");
+      collections.className="carbon-home-collections";
+      for(const [group,items] of navGroups.slice(1)){
+        const section=document.createElement("section");
+        const title=document.createElement("h2");
+        title.textContent=group;
+        const itemsGrid=document.createElement("div");
+        itemsGrid.className="carbon-home-link-grid";
+        for(const [id] of items){
+          const button=document.createElement("button");
+          button.type="button";
+          button.className="secondary";
+          button.textContent=pages[id].querySelector("h2")?.textContent || dashboardNav.querySelector('[data-page="'+id+'"]')?.textContent;
+          button.addEventListener("click",()=>navigateDashboard(id));
+          itemsGrid.appendChild(button);
+        }
+        section.append(title,itemsGrid);collections.appendChild(section);
+      }
+      pages.overview.appendChild(collections);
+    }
     const aboutContent=document.createElement("div");
     aboutContent.className="studio-about-content";
     aboutContent.innerHTML=`
