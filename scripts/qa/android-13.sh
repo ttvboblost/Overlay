@@ -67,3 +67,10 @@ for state,version,value in [('denied','1','false'),('granted','2','true')]:
         print(row)
         assert row['versao']==version and row['microfone']==row['camera']==value
 PY
+
+# Actual Android insets, not just a browser CSS viewport.
+(cd android && ./gradlew assembleDebugAndroidTest --console=plain)
+adb shell am force-stop "$app"
+adb install -r android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb shell am instrument -w -r -e class com.boblost.studio.StudioImmersiveTest "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/immersive-test.log"
+grep -q 'OK (1 test)' "$RUNNER_TEMP/immersive-test.log"
