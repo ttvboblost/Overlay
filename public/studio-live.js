@@ -236,12 +236,12 @@
       ingestIn.value = d.ingestUrl || "";
       plainRtmpConsent.checked = false;
       keyIn.value = "";
-      keyInfo.textContent = d.ready ? "Chave salva: " + d.keyMasked + ". Cole outra só se quiser trocar."
+      keyInfo.textContent = d.keyMasked ? "Chave salva: " + d.keyMasked + ". Cole outra só se quiser trocar."
         : destSel.value === "kick" ? "No Kick: Configurações → Stream URL & Key. Cole a URL e a chave."
         : destSel.value === "twitch" ? "Na Twitch: Painel do criador → Configurações → Transmissão → Chave primária."
         : "Cole a URL RTMPS ou RTMP e a chave do serviço. Prefira RTMPS.";
       const saveBtn = el("button", { type: "button" }, "SALVAR CHAVE");
-      const delBtn = el("button", { type: "button", disabled: !d.ready }, "APAGAR");
+      const delBtn = el("button", { type: "button", disabled: !d.keyMasked }, "APAGAR");
       saveBtn.addEventListener("click", () => guarded(saveBtn, saveKey));
       delBtn.addEventListener("click", () => guarded(delBtn, removeKey));
       keyBox.replaceChildren(
