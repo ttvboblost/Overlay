@@ -335,6 +335,7 @@
       if (!s || typeof s.state !== "string") return;
       if (s.state === "error") { say(s.message, "err"); return; }
       const was = state; state = s.state;
+      window.dispatchEvent(new CustomEvent("bls-native-live-active",{detail:LIVE_STATES.includes(state)}));
       if (s.message) say(s.message);
       if (state === "live") { startClock(s.startedAt); if (was !== "live" && was !== "adjusting") say(""); }
       if (state === "idle" && was !== "idle") {
