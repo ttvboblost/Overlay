@@ -17,11 +17,11 @@ test("Android update metadata is off by default and excludes staging, other apps
    assert.equal(getVerifiedAndroidUpdate(missing),null);
 });
 const source=readFileSync(new URL("../public/native-update.js",import.meta.url),"utf8");
-async function run({build="20",id=pkg,native=true,data=payload,response=200,loc=origin}={}){
+async function run({build="20",id=pkg,native=true,data=payload,response=200,loc=origin,pathname="/studio/qa_room"}={}){
  const handlers={}, nodes=[], requests=[];
  const el=tag=>({tag,events:{},classList:{toggle(){}},append(...items){this.children=items;},setAttribute(){},addEventListener(name,fn){this.events[name]=fn;}});
  const window={Capacitor:{isNativePlatform:()=>native,getPlatform:()=>"android",Plugins:{App:{getInfo:async()=>({build,id})}}},addEventListener:(n,fn)=>{handlers[n]=fn;}};
- vm.runInNewContext(source,{window,location:{origin:loc,pathname:"/studio/qa_room"},
+ vm.runInNewContext(source,{window,location:{origin:loc,pathname},
   document:{visibilityState:"visible",getElementById:()=>({append:n=>nodes.push(n)}),addEventListener(){},createElement:el},
   setTimeout,clearTimeout,AbortController,fetch:async(path,opts)=>{
     requests.push([path,opts]);return {status:response,ok:response===200,json:async()=>data};
@@ -41,4 +41,14 @@ test("Native notice appears only for a newer signed release, with no automatic n
  ok.handlers["bls-live-restore-media"]();assert.equal(ok.nodes[0].hidden,false);
  for(const options of [{build:"21"},{build:"35"},{response:204},{data:{...payload,url:"https://wrong.example"}},{native:false},{id:pkg+".homolog"},{loc:"https://bob-lost-live-qa.onrender.com"}])
    assert.equal((await run(options)).nodes.length,0);
+});
+
+test("Older Android apps can see a verified login repair without reaching the authenticated home screen",async()=>{
+ const prelogin=await run({pathname:"/login"});
+ assert.equal(prelogin.requests[0][0],"/api/android-update/login");
+ assert.match(prelogin.nodes[0].children[0].textContent,/correção de login/);
+ assert.equal(prelogin.nodes[0].children[1].href,releaseUrl);
+ assert.equal((await run({pathname:"/login",response:204})).nodes.length,0);
+ assert.equal((await run({pathname:"/login",native:false})).requests.length,0);
+ assert.equal((await run({pathname:"/login",build:"21"})).nodes.length,0);
 });

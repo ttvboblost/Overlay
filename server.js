@@ -31,6 +31,13 @@ app.get("/api/android-update",(req,res)=>{
  if(!androidUpdate||!readStudioSession(req))return res.status(204).end();
  return res.json(androidUpdate);
 });
+// Only enabled for a verified repair package when login itself needs updating.
+app.get("/api/android-update/login",(req,res)=>{
+ res.set("Cache-Control","no-store");
+ if(!req.secure||req.get("host")!=="bob-lost-studio.onrender.com")return res.sendStatus(404);
+ if(!androidUpdate||process.env.BLS_STUDIO_ANDROID_RELEASE_LOGIN_NOTICE!=="1")return res.status(204).end();
+ return res.json(androidUpdate);
+});
 app.use(async(req,res,next)=>{const ownerPages=["/admin.html","/admin-support.html"];const protectedPath=req.path==="/"||req.path==="/index.html"||req.path==="/admin/support"||req.path==="/support"||req.path==="/support.html"||req.path==="/welcome"||req.path==="/welcome.html"||ownerPages.includes(req.path)||/^\/studio\/[a-zA-Z0-9_-]{4,80}$/.test(req.path);if(!protectedPath)return next();const user=readStudioSession(req);if(!user)return res.redirect(302,"/login?next="+encodeURIComponent(req.originalUrl||"/"));if(req.path==="/"||req.path==="/index.html"||req.path.startsWith("/studio/")){if(req.path==="/index.html")return res.redirect(302,"/");return next();}try{const check=await callSyncFunction({action:"validate-session"},user.sid);if(check.valid!==true){res.clearCookie(GOOGLE_SESSION_COOKIE,{httpOnly:true,secure:true,sameSite:"lax",path:"/"});return res.redirect(302,"/login?next="+encodeURIComponent(req.originalUrl||"/"));}if(ownerPages.includes(req.path)&&check.role!=="owner")return res.status(404).type("text").send("Página não encontrada.");}catch(error){console.error("[AUTH] request validation failed");return res.status(503).type("text").send("Não foi possível validar sua sessão. Tente novamente.");}if(req.path==="/index.html")return res.redirect(302,"/");if(req.path==="/support.html")return res.redirect(302,"/support");if(req.path==="/welcome.html")return res.redirect(302,"/welcome");if(req.path==="/admin-support.html")return res.redirect(302,"/admin/support");next();});
 require("./server/privacy-page")(app,process.env.BLS_PRIVACY_CONTACT);
 app.use(express.static(PUBLIC_DIR,{etag:true,maxAge:"1h",index:false,setHeaders:(res,filePath)=>{if(/\.(?:html|js|css)$/.test(filePath)||filePath.endsWith("/sw.js")||filePath.endsWith("/pwa-update.js"))res.setHeader("Cache-Control","no-cache, must-revalidate");}}));
