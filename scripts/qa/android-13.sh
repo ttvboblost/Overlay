@@ -8,7 +8,7 @@ image='system-images;android-33;google_apis;x86_64'
 sudo chown "$(id -u)" /dev/kvm
 sdkmanager "platforms;android-36" "build-tools;36.0.0" "emulator" "$image" > "$RUNNER_TEMP/install.log"
 echo no | avdmanager create avd -f -n studio33 -k "$image" -d pixel_5
-emulator -avd studio33 -port 5554 -no-window -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back emulated -camera-front emulated -noaudio > "$RUNNER_TEMP/avd.log" 2>&1 &
+emulator -avd studio33 -port 5554 -no-window -no-boot-anim -no-snapshot -gpu swiftshader_indirect -cores 4 -memory 4096 -camera-back emulated -camera-front emulated -noaudio > "$RUNNER_TEMP/avd.log" 2>&1 &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 npm ci --ignore-scripts
