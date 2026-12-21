@@ -11,7 +11,7 @@ const live = require("../server/live-routes.js");
  */
 function harness({ youtube = false, youtubeFails = null, syncFails = false, slowSave = 0 } = {}) {
   const rows = [];
-  const logs = [];
+  const logs = [], events = [];
   if (youtube) rows.push({ id: "yt", kind: "youtube", label: "YouTube", secret_ciphertext: "v1.x" });
   const enc = (v) => "v1.enc." + Buffer.from(v).toString("base64url");
   const dec = (v) => Buffer.from(String(v).split(".")[2], "base64url").toString();
@@ -46,7 +46,7 @@ function harness({ youtube = false, youtubeFails = null, syncFails = false, slow
       if (path.startsWith("liveBroadcasts?")) return { id: "bc1" };
       return {};
     },
-    recordNativeEvent: async () => {},
+    recordNativeEvent: async (...event) => { events.push(event); },
     log: (level, msg) => logs.push(level + " " + msg),
   }, { now: () => clock });
   const server = app.listen(0);
@@ -56,7 +56,7 @@ function harness({ youtube = false, youtubeFails = null, syncFails = false, slow
     headers: { "content-type": "application/json", ...(user ? { "x-test-user": user } : {}), ...(native ? { "x-bls-native": "1" } : {}),
       ...(origin ? { origin } : {}), ...headers },
   }).then(async (r) => ({ status: r.status, json: await r.json().catch(() => null), headers: r.headers }));
-  return { call, rows, logs, router, tick: (ms) => { clock += ms; }, close: () => { router.close(); server.close(); } };
+  return { call, rows, logs, events, router, tick: (ms) => { clock += ms; }, close: () => { router.close(); server.close(); } };
 }
 
 const saveKick = (h) => h.call("/api/live/destinations", { method: "POST",
@@ -175,6 +175,27 @@ test("start só pelo app nativo, devolve URL completa e isola sessões por usuá
     assert.equal((await h.call("/api/live/status")).json.state, "adjusting");
     assert.equal((await h.call("/api/live/stop", { method: "POST", native: true, body: { sessionId: ok.json.sessionId } })).status, 200);
     assert.equal((await h.call("/api/live/status")).json.live, false);
+  } finally { h.close(); }
+});
+
+test("stop repetido confirma só o transmissor e não grava evento duplicado", async () => {
+  const h = harness();
+  try {
+    await saveKick(h);
+    const live = await startKick(h);
+    const sessionId = live.json.sessionId;
+    const sendStop = (opts = {}) => h.call("/api/live/stop",
+      { method: "POST", native: true, body: { sessionId }, ...opts });
+    assert.equal((await sendStop()).status, 200);
+    assert.equal((await sendStop({ body: { sessionId, nativeToken: "invalid_token" } })).status, 403);
+    assert.equal((await sendStop({ user: "u2" })).status, 404);
+    assert.deepEqual((await sendStop()).json, { ok: true });
+    assert.equal(h.events.filter((event) => event[3].startsWith("Live encerrada")).length, 1);
+    assert.equal((await h.call("/api/live/status")).json.state, "stopped");
+    h.tick(11_000);
+    assert.equal((await startKick(h)).status, 200);
+    assert.equal((await sendStop()).status, 404);
+    assert.equal((await h.call("/api/live/status")).json.state, "starting");
   } finally { h.close(); }
 });
 

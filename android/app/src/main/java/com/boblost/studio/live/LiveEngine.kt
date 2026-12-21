@@ -500,12 +500,19 @@ class LiveEngine(
     @MainThread
     fun stop(reason: String = "user") {
         if (state == State.IDLE || state == State.STOPPING) return
-        gen++
+        val stoppingGeneration = ++gen
         setState(State.STOPPING, null)
         val id = sessionId
         val client = api
         teardown()
-        if (id != null && client != null) submitIo { runCatching { client.stop(id, reason.take(LiveLimits.REASON_MAX)) } }
+        if (id != null && client != null) submitIo {
+            val acknowledged = runCatching { client.stop(id, reason) }.getOrDefault(false)
+            if (!acknowledged) main.post {
+                if (!released && gen == stoppingGeneration && state == State.IDLE) {
+                    warn("stop_not_confirmed", "A live foi encerrada neste aparelho, mas o servidor não confirmou. Confira no destino antes de iniciar outra.")
+                }
+            }
+        }
         setState(State.IDLE, null)
     }
 

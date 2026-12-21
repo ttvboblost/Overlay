@@ -3,8 +3,10 @@ package com.boblost.studio.live
 import android.webkit.CookieManager
 import org.json.JSONObject
 import java.io.InputStream
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import javax.net.ssl.SSLException
 
 /**
  * Conversa com o Render usando o mesmo cookie de sessão (HttpOnly) da WebView do Studio.
@@ -58,17 +60,33 @@ class LiveApi(baseUrl: String) {
         return post("/api/live/heartbeat", body)
     }
 
-    fun stop(sessionId: String, reason: String) {
-        post("/api/live/stop", JSONObject().put("sessionId", sessionId)
-            .put("nativeToken", nativeTokens[sessionId]).put("reason", reason.take(LiveLimits.REASON_MAX)))
-        nativeTokens.remove(sessionId)
+    fun stop(sessionId: String, reason: String): Boolean {
+        val token = nativeTokens[sessionId] ?: return false
+        val body = JSONObject().put("sessionId", sessionId).put("nativeToken", token)
+            .put("reason", reason.take(LiveLimits.REASON_MAX))
+        return try {
+            StopSignalRetry.send {
+                try {
+                    val result = post("/api/live/stop", body, connectMs = 5_000, readMs = 10_000)
+                    if (result.optBoolean("ok")) StopSignalRetry.Result.ACKNOWLEDGED else StopSignalRetry.Result.RETRY
+                } catch (error: ApiException) {
+                    if (StopSignalRetry.isTransientHttp(error.status)) StopSignalRetry.Result.RETRY else StopSignalRetry.Result.REJECTED
+                } catch (_: SSLException) {
+                    StopSignalRetry.Result.REJECTED // Don't retry TLS failures or switch to another transport.
+                } catch (_: IOException) {
+                    StopSignalRetry.Result.RETRY
+                }
+            }
+        } finally {
+            nativeTokens.remove(sessionId)
+        }
     }
 
-    private fun post(path: String, body: JSONObject): JSONObject {
+    private fun post(path: String, body: JSONObject, connectMs: Int = 20_000, readMs: Int = 45_000): JSONObject {
         val conn = (URL(base + path).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
-            connectTimeout = 20_000
-            readTimeout = 45_000 // cobre o Render acordando no plano grátis
+            connectTimeout = connectMs
+            readTimeout = readMs // defaults cover Render waking up on the free plan
             doOutput = true
             useCaches = false
             instanceFollowRedirects = false // cookie de sessão nunca vai para outro host
