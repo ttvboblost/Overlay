@@ -23,6 +23,7 @@ app.use(express.json({limit:"1mb"}));
 app.use((req,res,next)=>{res.setHeader("X-Content-Type-Options","nosniff");res.setHeader("Referrer-Policy","strict-origin-when-cross-origin");res.setHeader("Permissions-Policy","camera=(self), microphone=(self), geolocation=()");next();});
 app.get(["/health","/healthz"],(_req,res)=>res.status(200).type("text").send("ok"));
 const {getVerifiedAndroidUpdate}=require("./server/android-update");
+const {renderStudioDocument}=require("./server/studio-console");
 const androidUpdate=getVerifiedAndroidUpdate(process.env);
 app.get("/api/android-update",(req,res)=>{
  res.set("Cache-Control","no-store");
@@ -697,11 +698,13 @@ app.get("/api/chat/youtube/:handle",async(req,res)=>{
  return sendYoutubeChat(handle,requestedVideoId,String(req.query.continuation||""),res);
 });
 app.get("/countdown/:key",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"countdown.html")));
-app.get("/studio/:key",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.redirect(302,"/login?next="+encodeURIComponent(req.originalUrl));const roomKey=String(req.params.key||"");if(!/^[a-zA-Z0-9_-]{4,80}$/.test(roomKey))return res.status(400).type("text").send("Sala inválida.");res.set("Cache-Control","no-store, no-cache, must-revalidate");res.set("Pragma","no-cache");if(liveRollout?.accepts(req)&&liveRollout.permits(user)){
+app.get("/studio/:key",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.redirect(302,"/login?next="+encodeURIComponent(req.originalUrl));const roomKey=String(req.params.key||"");if(!/^[a-zA-Z0-9_-]{4,80}$/.test(roomKey))return res.status(400).type("text").send("Sala inválida.");res.set("Cache-Control","no-store, no-cache, must-revalidate");res.set("Pragma","no-cache");const activeLive=Boolean(liveRollout?.accepts(req)&&liveRollout.permits(user));
+ const consoleEnabled=process.env.BLS_STUDIO_CONSOLE_LAYOUT!=="0";
+ if(!activeLive&&!consoleEnabled)return res.sendFile(path.join(PUBLIC_DIR,"index.html"));
  const html=await require("fs/promises").readFile(path.join(PUBLIC_DIR,"index.html"),"utf8").catch(()=>null);
  if(!html)return res.sendStatus(503);
- return res.type("html").send(html.replace("</head>",'<meta name="bls-studio-native-live" content="1"></head>'));
-}return res.sendFile(path.join(PUBLIC_DIR,"index.html"));});
+ return res.type("html").send(renderStudioDocument(html,{activeLive,consoleEnabled}));
+});
 
 app.get("/output/:key",async(req,res)=>{
  const key=String(req.params.key||"");
