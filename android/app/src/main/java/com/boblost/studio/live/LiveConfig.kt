@@ -59,6 +59,7 @@ data class LiveConfig(
     val overlayFps: Int,
     /** true: volta sozinho de 480p para 720p quando a pressão some. false: só oferece o botão. */
     val autoRestore: Boolean,
+    val competitive: Boolean,
 ) {
     val needsProjection: Boolean get() = source == SOURCE_SCREEN || audio != AUDIO_MIC
 
@@ -91,19 +92,22 @@ data class LiveConfig(
             val privacy = call.getString("privacy", "public")!!
             require(privacy in PRIVACY) { "Privacidade inválida" }
             val facing = if (call.getString("cameraFacing", "back") == "front") "front" else "back"
+            val competitive = call.getBoolean("competitive", false) ?: false
+            require(!competitive || source == SOURCE_SCREEN) { "Modo competitivo transmite apenas a tela." }
             return LiveConfig(
                 apiBase = apiBase.trimEnd('/'),
-                overlayUrl = overlay,
+                overlayUrl = overlay.takeUnless { competitive },
                 destination = destination,
                 title = (call.getString("title", "") ?: "").trim().take(LiveLimits.TITLE_MAX),
                 privacy = privacy,
-                quality = quality,
+                quality = if (competitive) "480p" else quality,
                 source = source,
                 audio = audio,
                 cameraFacing = facing,
                 overlayFps = (call.getInt("overlayFps") ?: LiveLimits.OVERLAY_FPS_DEFAULT)
                     .coerceIn(LiveLimits.OVERLAY_FPS_MIN, LiveLimits.OVERLAY_FPS_MAX),
-                autoRestore = call.getBoolean("autoRestore", false) ?: false,
+                autoRestore = !competitive && (call.getBoolean("autoRestore", false) ?: false),
+                competitive = competitive,
             )
         }
     }

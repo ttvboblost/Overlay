@@ -18,6 +18,7 @@ const app=express();app.use(express.json());
 app.get("/studio/:room",(req,res)=>res.type("html").send(req.params.room==="pilot_room"?
   html.replace("</head>",'<meta name="bls-studio-native-live" content="1"></head>'):html));
 app.get("/output/:room",(_,res)=>res.type("html").send(html.replace("</head>",'<script>window.__BOB_LOST_OUTPUT_BOOT__='+JSON.stringify(state)+'</script></head>')));
+app.get("/api/live/destinations",(_,res)=>res.json({destinations:[{id:"custom",name:"RTMPS de teste",ready:true,auto:false}]}));
 app.get("/api/live/status",(_,res)=>{polls++;res.json({...session,command});});
 app.post("/api/live/command",(req,res)=>{assert.equal(req.body.sessionId,session.sessionId);command={...req.body,status:"pending"};res.status(202).json({ok:true,command});});
 app.use("/api",(_req,res)=>res.json({authenticated:true,user:{role:"user"},state,connections:[],channels:[],messages:[]}));
@@ -69,8 +70,65 @@ wss.on("connection", ws=>ws.send(JSON.stringify({type:"state",state})));
     const output=await page.goto(origin+"/output/pilot_room");
     assert.equal(output.status(),200);
     assert.equal(await page.locator("#openNativeLive,#deckLiveControls").count(),0);
+    const native=await browser.newPage({viewport:{width:360,height:780},hasTouch:true,isMobile:true,serviceWorkers:"block"});
+    native.setDefaultTimeout(10000);
+    await native.route("**/*",route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+    await native.addInitScript(()=>{
+      window.nativeStarts=[];
+      window.keepWebCamera=[];
+      let listeners=new Map();
+      const idle={state:"idle",source:"screen"};
+      window.Capacitor={
+        isNativePlatform:()=>true, getPlatform:()=>"android",
+        Plugins:{BobLive:{
+          getCapabilities:async()=>({competitiveMode:location.hash!=="#old-native",tier:"mid",ramMb:3800,freeRamMb:600,hardware1080p30:true,recommended:"720p30",internalAudio:true,canDrawOverlays:false}),
+          getStatus:async()=>idle,
+          addListener:async(type,cb)=>{listeners.set(type,cb);return {remove:async()=>listeners.delete(type)};},
+          start:async opts=>{
+            window.nativeStarts.push(opts);
+            listeners.get("liveState")?.({state:"live",source:opts.source,competitive:opts.competitive,quality:opts.quality});
+          },
+          stop:async()=>listeners.get("liveState")?.(idle),
+        }},
+      };
+      window.addEventListener("bls-live-release-media",e=>window.keepWebCamera.push(e.detail.keepCamera));
+    });
+    for(const suffix of ["?build=old#old-native","?build=new"]){
+      await native.goto(origin+"/studio/pilot_room"+suffix);
+      await native.locator("#openNativeLive").click();
+      await native.locator("#blsLiveFab").click();
+      const panel=native.getByRole("dialog",{name:"Transmissão ao vivo"});
+      await panel.getByText("Aparelho:",{exact:false}).waitFor();
+      await panel.getByText("RTMPS de teste",{exact:false}).waitFor({state:"attached"});
+      const toggle=panel.getByRole("checkbox",{name:/Modo competitivo/});
+      assert.equal(await toggle.isVisible(),!suffix.includes("old-native"));
+      if(suffix.includes("old-native")) continue;
+      await panel.getByLabel("Áudio").selectOption("mic+internal");
+      await toggle.check();
+      assert.equal(await panel.getByLabel("Qualidade").isVisible(),false);
+      assert.equal(await panel.getByRole("button",{name:/Permitir overlay/}).isVisible(),false);
+      await panel.getByRole("button",{name:"INICIAR LIVE"}).click();
+      await panel.getByRole("button",{name:"ENCERRAR LIVE"}).waitFor();
+      assert.equal(await panel.getByRole("button",{name:"TROCAR PARA CÂMERA"}).isVisible(),false);
+      const lite=await native.evaluate(()=>({options:window.nativeStarts[0],keep:window.keepWebCamera[0]}));
+      assert.equal(lite.options.quality,"480p");
+      assert.equal(lite.options.audio,"mic+internal");
+      assert.equal(lite.options.competitive,true);
+      assert.equal(Object.hasOwn(lite.options,"overlayUrl"),false);
+      assert.equal(lite.keep,false);
+      await panel.getByRole("button",{name:"ENCERRAR LIVE"}).click();
+      await toggle.uncheck();
+      assert.equal(await panel.getByLabel("Qualidade").inputValue(),"720p");
+      await panel.getByRole("button",{name:"INICIAR LIVE"}).click();
+      await panel.getByRole("button",{name:"ENCERRAR LIVE"}).waitFor();
+      const normal=await native.evaluate(()=>({options:window.nativeStarts[1],keep:window.keepWebCamera[1]}));
+      assert.equal(normal.options.competitive,false);
+      assert.match(normal.options.overlayUrl,/\/output\/pilot_room\?native=1$/);
+      assert.equal(normal.keep,true);
+    }
+    await native.close();
     assert.deepEqual(errors,[]);
-    console.log("PASS mobile Studio: off parity; pilot home, silent preview, mute acknowledgement; unchanged Web Source");
+    console.log("PASS mobile Studio: off parity; pilot home, silent preview, mute acknowledgement; competitive 480p without overlay; unchanged normal live and Web Source");
   }finally{
     await browser.close();
     for(const ws of wss.clients)ws.terminate();

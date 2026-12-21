@@ -3,7 +3,7 @@ on:
   push:
     branches: [fix/mobile-studio-tests]
   pull_request:
-    branches: [main]
+    branches: [main, feat/studio-native-live-controlled-rollout]
 permissions:
   contents: read
 jobs:

@@ -133,6 +133,9 @@
     const srcSel = el("select", {}, el("option", { value: "camera" }, "Câmera"), el("option", { value: "screen" }, "Tela (jogos, apps)"));
     const audSel = el("select", {}, el("option", { value: "mic" }, "Só microfone"), el("option", { value: "mic+internal" }, "Microfone + som do celular"), el("option", { value: "internal" }, "Só som do celular"));
     const qualSel = el("select", {}, el("option", { value: "auto" }, "Automática"), el("option", { value: "1080p" }, "1080p30"), el("option", { value: "720p" }, "720p30"), el("option", { value: "480p" }, "480p30 (leve)"));
+    const qualLabel = el("label", {}, "Qualidade", qualSel);
+    const competitiveInput = el("input", { type: "checkbox" });
+    const competitiveLabel = el("label", { class: "hidden" }, competitiveInput, "Modo competitivo: tela em 480p30, sem overlay");
     const camSel = el("select", {}, el("option", { value: "back" }, "Traseira"), el("option", { value: "front" }, "Frontal"));
     const camLabel = el("label", {}, "Câmera", camSel);
     const capsInfo = el("p", { class: "note" });
@@ -142,8 +145,8 @@
     const setup = el("div", { style: "display:grid;gap:12px" },
       el("label", {}, "Destino", destSel), keyBox, ytBox,
       el("div", { class: "row" }, el("label", {}, "Vídeo", srcSel), camLabel),
-      el("div", { class: "row" }, el("label", {}, "Áudio", audSel), el("label", {}, "Qualidade", qualSel)),
-      capsInfo, overlayBtn, goBtn);
+      el("div", { class: "row" }, el("label", {}, "Áudio", audSel), qualLabel),
+      competitiveLabel, capsInfo, overlayBtn, goBtn);
 
     const timeTxt = el("span", {}, "00:00"), rateTxt = el("span", {}, "— kbps"), qTxt = el("span", {}, "");
     const stats = el("div", { class: "stats" }, timeTxt, rateTxt, qTxt);
@@ -176,6 +179,7 @@
     srcSel.value = prefs.source; audSel.value = prefs.audio; qualSel.value = prefs.quality; camSel.value = prefs.cameraFacing; privSel.value = prefs.privacy;
     [[srcSel, "source"], [audSel, "audio"], [qualSel, "quality"], [camSel, "cameraFacing"], [privSel, "privacy"]].forEach(([s, k]) =>
       s.addEventListener("change", () => { prefs[k] = s.value; savePrefs(); renderCaps(); }));
+    competitiveInput.addEventListener("change", renderCaps);
     titleIn.addEventListener("change", () => { prefs.title = titleIn.value; savePrefs(); });
 
     const say = (text, kind = "") => { if (!alive) return; msg.textContent = text || ""; msg.className = "note " + kind; };
@@ -194,6 +198,11 @@
       if (!alive) return;
       camLabel.classList.toggle("hidden", srcSel.value !== "camera");
       if (!caps) return;
+      const available = caps.competitiveMode === true && srcSel.value === "screen";
+      if (!available) competitiveInput.checked = false;
+      competitiveLabel.classList.toggle("hidden", !available);
+      qualSel.disabled = competitiveInput.checked;
+      qualLabel.classList.toggle("hidden", competitiveInput.checked);
       const ram = (caps.ramMb / 1024).toFixed(1).replace(".", ",");
       const weak = caps.tier === "low" || caps.tier === "min";
       capsInfo.textContent = "Aparelho: " + ram + " GB de RAM · recomendado " + caps.recommended +
@@ -202,7 +211,7 @@
         (caps.freeRamMb < 350 ? " Memória livre agora: " + caps.freeRamMb + " MB." : "");
       [...audSel.options].filter((o) => o.value !== "mic").forEach((o) => { o.disabled = !caps.internalAudio; });
       if (!caps.internalAudio && audSel.value !== "mic") { audSel.value = "mic"; prefs.audio = "mic"; savePrefs(); }
-      overlayBtn.classList.toggle("hidden", caps.canDrawOverlays || srcSel.value !== "screen");
+      overlayBtn.classList.toggle("hidden", caps.canDrawOverlays || srcSel.value !== "screen" || competitiveInput.checked);
     }
     async function loadDestinations() {
       try {
@@ -251,8 +260,8 @@
     }
 
     // ------------------------------------------------------------ live
-    function releaseWebMedia(source) {
-      const detail = { keepCamera: source === "screen", hasCameraLayer: false };
+    function releaseWebMedia(source, keepOverlayCamera = true) {
+      const detail = { keepCamera: keepOverlayCamera && source === "screen", hasCameraLayer: false };
       window.dispatchEvent(new CustomEvent("bls-live-release-media", { detail }));
       hasCameraLayer = detail.hasCameraLayer;
       document.documentElement.classList.add("bls-native-live"); // o Studio pausa prévias pesadas
@@ -268,16 +277,18 @@
       if (!d?.ready) { say(d?.auto ? d.hint : "Salve a chave desse destino primeiro.", "warn"); return; }
       if (!navigator.onLine) { say("Sem internet no celular.", "err"); return; }
       await guarded(goBtn, async () => {
+        const source = srcSel.value;
+        const competitive = caps?.competitiveMode === true && source === "screen" && competitiveInput.checked;
         say("Preparando…");
-        await releaseWebMedia(srcSel.value);
+        await releaseWebMedia(source, !competitive);
         try {
           // Sem prazo curto: o Android pode mostrar pedidos de permissão e de captura de tela.
           const res = await plugin("start", {
-            apiBase: location.origin, overlayUrl: overlayUrl(srcSel.value), destination: d.id,
-            title: titleIn.value.trim(), privacy: privSel.value, quality: qualSel.value,
-            source: srcSel.value, audio: audSel.value, cameraFacing: camSel.value,
+            apiBase: location.origin, ...(competitive ? {} : { overlayUrl: overlayUrl(source) }), destination: d.id,
+            title: titleIn.value.trim(), privacy: privSel.value, quality: competitive ? "480p" : qualSel.value,
+            source, audio: audSel.value, cameraFacing: camSel.value, competitive,
             // Modo Tela com facecam: 24 fps deixa o rosto fluido; sem ela, 15 fps. O Android limita pelo aparelho.
-            overlayFps: srcSel.value === "screen" && hasCameraLayer ? 24 : 15,
+            overlayFps: source === "screen" && hasCameraLayer ? 24 : 15,
             autoRestore: false,
           }, 180_000);
           if (res?.audio === "mic" && audSel.value !== "mic") say("Sem permissão de captura: seguindo só com o microfone.", "warn");
@@ -309,11 +320,12 @@
       if (!s) return;
       muteBtn.dataset.muted = s.muted ? "1" : "0";
       muteBtn.textContent = s.muted ? "DESMUTAR" : "MUTAR";
+      swapBtn.classList.toggle("hidden", s.competitive === true);
       swapBtn.dataset.source = s.source;
       swapBtn.textContent = s.source === "screen" ? "TROCAR PARA CÂMERA" : "TROCAR PARA TELA";
       flipBtn.classList.toggle("hidden", s.source !== "camera");
       if (s.quality) qTxt.textContent = s.quality;
-      overlayBackBtn.classList.toggle("hidden", !s.overlaySuspended);
+      overlayBackBtn.classList.toggle("hidden", s.competitive === true || !s.overlaySuspended);
       if (!s.downgradedFrom) { restorable = null; restoreBtn.classList.add("hidden"); }
       if (s.watchUrl) { watch.href = s.watchUrl; watch.classList.remove("hidden"); } else watch.classList.add("hidden");
     }

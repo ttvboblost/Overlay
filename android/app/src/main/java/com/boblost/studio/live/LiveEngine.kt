@@ -187,7 +187,11 @@ class LiveEngine(
         watchUrl = res.watchUrl
         rtmpUrl = res.rtmpUrl
 
-        val s = prepareStream(c, profile) ?: run { fail("O aparelho não conseguiu preparar o encoder de vídeo."); return }
+        val s = prepareStream(c, profile) ?: run {
+            fail(if (c.competitive) "Modo competitivo: não foi possível iniciar o encoder H.264 por hardware."
+                 else "O aparelho não conseguiu preparar o encoder de vídeo.")
+            return
+        }
         stream = s
         configureStream(s)
 
@@ -249,7 +253,7 @@ class LiveEngine(
         val from = DeviceProfile.LADDER.indexOf(start).coerceAtLeast(0)
         val attempts = buildList {
             DeviceProfile.LADDER.drop(from).forEach { add(it to CodecUtil.CodecType.HARDWARE) }
-            add(DeviceProfile.P480 to CodecUtil.CodecType.FIRST_COMPATIBLE_FOUND)
+            if (!c.competitive) add(DeviceProfile.P480 to CodecUtil.CodecType.FIRST_COMPATIBLE_FOUND)
         }
         for ((p, codec) in attempts) {
             val s = runCatching {
@@ -290,6 +294,7 @@ class LiveEngine(
 
     @MainThread
     private fun mountOverlay(s: RtmpStream, url: String) {
+        if (cfg?.competitive == true) return
         val layer = OverlayLayer(serviceCtx, profile.width, profile.height, activityProvider, overlayFpsFor()) { code, msg ->
             if (code == "overlay_fatal") main.post { if (stream === s) fail(msg) } else warn(code, msg)
         }
@@ -315,6 +320,7 @@ class LiveEngine(
     /** Troca câmera ⇄ tela sem reconectar. Retorna false se faltar a permissão de captura. */
     @MainThread
     fun setSource(src: String, newOverlayUrl: String?): Boolean {
+        if (cfg?.competitive == true) return false
         val s = stream ?: return false
         if (src == LiveConfig.SOURCE_SCREEN && !canUseScreen) return false
         return try {
@@ -385,6 +391,7 @@ class LiveEngine(
      */
     @MainThread
     fun setQuality(requested: String): Boolean {
+        if (cfg?.competitive == true) return false
         if (state != State.LIVE) return false
         val target = DeviceProfile.choose(app, requested)
         if (target == effective) return true
@@ -694,6 +701,7 @@ class LiveEngine(
         .put("qualityKey", effective.key)
         .put("downgradedFrom", downgradedFrom?.key ?: JSONObject.NULL)
         .put("tier", tier.js)
+        .put("competitive", cfg?.competitive == true)
         .put("overlaySuspended", overlaySuspended)
         .put("hasProjection", projection != null)
         .put("watchUrl", watchUrl ?: JSONObject.NULL)
