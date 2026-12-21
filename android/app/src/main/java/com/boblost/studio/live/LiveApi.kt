@@ -1,0 +1,120 @@
+package com.boblost.studio.live
+
+import android.webkit.CookieManager
+import org.json.JSONObject
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
+
+/**
+ * Conversa com o Render usando o mesmo cookie de sessão (HttpOnly) da WebView do Studio.
+ * A chave de transmissão vai do servidor direto para cá, sem passar pelo JavaScript.
+ *
+ * Contrato (ver server/live-routes.js):
+ *  - Sucesso: HTTP 2xx, JSON.
+ *  - Erro: HTTP 4xx/5xx, JSON { ok:false, error:"<codigo>", message:"<texto para o usuário>" }.
+ *
+ * Nunca registra URL RTMP, chave, cookie ou corpo de resposta em log.
+ * Chamar sempre fora da thread principal.
+ */
+class LiveApi(baseUrl: String) {
+    private val nativeTokens = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val base = baseUrl.trimEnd('/')
+
+    init { requireAllowed(base) }
+
+    class ApiException(val status: Int, val code: String, message: String) : Exception(message) {
+        /** Sem a mensagem: seguro para log. */
+        override fun toString() = "ApiException($status, $code)"
+    }
+
+    data class StartResult(val sessionId: String, val rtmpUrl: String, val watchUrl: String?) {
+        override fun toString() = "StartResult(sessionId=$sessionId, rtmpUrl=<oculta>)"
+    }
+
+    fun start(destination: String, title: String, privacy: String): StartResult {
+        val o = post("/api/live/start", JSONObject()
+            .put("destination", destination).put("title", title).put("privacy", privacy))
+        val id = o.optString("sessionId")
+        val rtmp = o.optString("rtmpUrl")
+        if (!SESSION_ID.matches(id)) throw ApiException(502, "bad_response", "Resposta inválida do servidor")
+        if (!isSecureLiveIngest(rtmp)) {
+            throw ApiException(502, "invalid_secure_ingest", "A transmissão nativa exige uma URL RTMPS válida.")
+        }
+        val watch = o.optString("watchUrl").takeIf { it.startsWith("https://") }
+        val token = o.optString("nativeToken")
+        if (!SESSION_ID.matches(token)) throw ApiException(502, "bad_response", "Credencial de controle ausente")
+        nativeTokens[id] = token
+        return StartResult(id, rtmp, watch)
+    }
+
+    fun heartbeat(sessionId: String, state: String, bitrate: Long, thermal: Int, source: String,
+                  muted: Boolean, ackId: String?): JSONObject {
+        val body = JSONObject().put("sessionId", sessionId).put("state", state)
+            .put("nativeToken", nativeTokens[sessionId])
+            .put("bitrate", bitrate.coerceIn(0, 100_000_000)).put("thermal", thermal.coerceIn(0, 6))
+            .put("source", source).put("muted", muted)
+        if (ackId != null) body.put("ackId", ackId)
+        return post("/api/live/heartbeat", body)
+    }
+
+    fun stop(sessionId: String, reason: String) {
+        post("/api/live/stop", JSONObject().put("sessionId", sessionId)
+            .put("nativeToken", nativeTokens[sessionId]).put("reason", reason.take(LiveLimits.REASON_MAX)))
+        nativeTokens.remove(sessionId)
+    }
+
+    private fun post(path: String, body: JSONObject): JSONObject {
+        val conn = (URL(base + path).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 20_000
+            readTimeout = 45_000 // cobre o Render acordando no plano grátis
+            doOutput = true
+            useCaches = false
+            instanceFollowRedirects = false // cookie de sessão nunca vai para outro host
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("X-BLS-Native", "1")
+            CookieManager.getInstance().getCookie(base)?.let { setRequestProperty("Cookie", it) }
+        }
+        try {
+            conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            val status = conn.responseCode
+            val text = (if (status in 200..299) conn.inputStream else conn.errorStream)?.use { readCapped(it) }.orEmpty()
+            val json = runCatching { JSONObject(text) }.getOrDefault(JSONObject())
+            if (status !in 200..299) {
+                val code = json.optString("error").ifEmpty { "http_$status" }.take(64)
+                val msg = json.optString("message").ifEmpty { "HTTP $status" }.take(300)
+                throw ApiException(status, code, msg)
+            }
+            return json
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /** Resposta maior que 64 KB não é deste contrato: corta (protege a RAM em aparelho de 1 GB). */
+    private fun readCapped(input: InputStream): String {
+        val buf = ByteArray(8 * 1024)
+        val out = java.io.ByteArrayOutputStream()
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            if (out.size() + n > MAX_RESPONSE_BYTES) throw ApiException(502, "bad_response", "Resposta grande demais do servidor")
+            out.write(buf, 0, n)
+        }
+        return out.toString("UTF-8")
+    }
+
+    companion object {
+        /** Adicione aqui o host de staging se usar um. */
+        val ALLOWED_HOSTS = setOf("bob-lost-live-qa.onrender.com")
+        private const val MAX_RESPONSE_BYTES = 64 * 1024
+        private val SESSION_ID = Regex("^[A-Za-z0-9_-]{8,64}$")
+
+        fun requireAllowed(url: String) {
+            val u = runCatching { URL(url) }.getOrNull() ?: throw IllegalArgumentException("URL inválida")
+            require(u.protocol == "https" && u.host in ALLOWED_HOSTS) { "Servidor não permitido: ${u.host}" }
+        }
+    }
+}

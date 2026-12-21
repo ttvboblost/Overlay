@@ -9,7 +9,7 @@ const sync=source.slice(source.indexOf("async function callSyncFunction("),sourc
 async function handler({status=200,body={ok:true},networkError=false,user={sid:"test"}}={}) {
  let fn; const calls=[];
  vm.runInNewContext(sync+source.slice(start,end),{app:{post:(_,f)=>fn=f},readStudioSession:()=>user,
-   SUPABASE_SYNC_URL:"test",AbortSignal,fetch:async(_url,opts)=>{
+   liveQA:null,SUPABASE_SYNC_URL:"test",AbortSignal,fetch:async(_url,opts)=>{
     assert.equal(JSON.parse(opts.body).action,"revoke-session");calls.push("revoke");
     if(networkError)throw Error("offline");
     return {status,ok:status>=200&&status<300,text:async()=>JSON.stringify(body)};

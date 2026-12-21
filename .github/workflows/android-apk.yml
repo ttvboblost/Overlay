@@ -62,6 +62,11 @@ jobs:
       - name: Apply Bob Lost Studio Android identity and permissions
         run: node scripts/android/prepare-android.mjs
 
+      - name: Isolate native live test APK
+        id: live-homologation
+        if: github.head_ref == 'feat/live-restream-remote-homologation' || github.ref_name == 'feat/live-restream-remote-homologation'
+        run: node scripts/android/configure-live-homologation.mjs
+
       - name: Sync Capacitor Android project
         run: npx cap sync android
 
@@ -79,7 +84,7 @@ jobs:
 
       - name: Build debug APK
         working-directory: android
-        run: ./gradlew --no-daemon assembleDebug
+        run: ./gradlew --no-daemon :app:testDebugUnitTest assembleDebug
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
@@ -122,17 +127,28 @@ jobs:
           PY
 
       - name: Verify APK signature and compare packaged Studio assets
+        env:
+          LIVE_HOMOLOGATION: ${{ steps.live-homologation.outcome == 'success' }}
         run: |
           apk=android/app/build/outputs/apk/debug/app-debug.apk
           tools="$ANDROID_HOME/build-tools/36.0.0"
           "$tools/apksigner" verify --print-certs "$apk"
           "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/studio-badging.txt"
-          grep -F "package: name='com.boblost.studio'" "$RUNNER_TEMP/studio-badging.txt"
+          package=com.boblost.studio
+          profile=studio
+          if [ "$LIVE_HOMOLOGATION" = true ]; then
+            package=com.boblost.studio.homolog
+            profile=live-homologation
+          fi
+          grep -F "package: name='$package' " "$RUNNER_TEMP/studio-badging.txt"
+          if [ "$profile" = live-homologation ]; then
+            grep -Fx "application-label:'BOB LIVE TESTE'" "$RUNNER_TEMP/studio-badging.txt"
+          fi
           grep -F "name='android.permission.RECORD_AUDIO'" "$RUNNER_TEMP/studio-badging.txt"
           grep -F "name='android.permission.CAMERA'" "$RUNNER_TEMP/studio-badging.txt"
           grep -F "name='android.permission.MODIFY_AUDIO_SETTINGS'" "$RUNNER_TEMP/studio-badging.txt"
           if grep -E "name='android.permission.READ_(MEDIA_|EXTERNAL_STORAGE)" "$RUNNER_TEMP/studio-badging.txt"; then exit 1; fi
-          python3 scripts/android/check-packages.py BobLostStudio-AndroidStudio.zip "$apk" android/app/build/outputs/bundle/release/*.aab
+          python3 scripts/android/check-packages.py BobLostStudio-AndroidStudio.zip "$apk" android/app/build/outputs/bundle/release/*.aab --profile "$profile"
 
   android-13:
     name: Android 13 WebView and update

@@ -1,0 +1,128 @@
+name: QA APK hosted login
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - .github/workflows/native-qa-hosted-login.yml
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  hosted-login:
+    if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/live-restream-remote-homologation') || (github.event_name == 'workflow_dispatch' && github.ref_name == 'feat/live-restream-remote-homologation') }}
+    name: Existing QA APK opens hosted sign-in on Android 13
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Download the exact distributed QA APK
+        uses: actions/download-artifact@v4
+        with:
+          run-id: 50739261467
+          artifact-ids: 17411816581
+          github-token: ${{ github.token }}
+          path: distributed-qa
+      - name: Check the packaged endpoint (no rebuild)
+        run: |
+          set -eu
+          python3 - <<'PY'
+          import json, pathlib, zipfile
+          paths = list(pathlib.Path("distributed-qa").rglob("app-debug.apk"))
+          assert len(paths) == 1, paths
+          with zipfile.ZipFile(paths[0]) as apk:
+              config = json.loads(apk.read("assets/capacitor.config.json"))
+          assert config["appId"] == "com.boblost.studio.homolog"
+          assert config["server"]["url"] == "https://bob-lost-live-qa.onrender.com/?bls_native=1"
+          assert config["server"]["cleartext"] is False
+          assert config["android"]["allowMixedContent"] is False
+          print("Verified distributed QA APK and HTTPS endpoint")
+          PY
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@v4
+      - name: Observe sign-in in the installed APK
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          export ANDROID_SERIAL=emulator-5554
+          image='system-images;android-33;google_apis;x86_64'
+          sudo chown "$(id -u)" /dev/kvm
+          sdkmanager emulator "$image" > "$RUNNER_TEMP/install.log"
+          echo no | avdmanager create avd -f -n qa-hosted33 -k "$image" -d pixel_5
+          emulator -avd qa-hosted33 -port 5554 -no-window -no-boot-anim -no-snapshot -gpu swiftshader_indirect -noaudio > "$RUNNER_TEMP/avd.log" 2>&1 &
+          trap 'kill "$!" 2>/dev/null || true' EXIT
+          timeout 180 adb wait-for-device
+          timeout 180 bash -c 'until [[ $(adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 2; done'
+          adb shell input keyevent 82
+          apk="$(find distributed-qa -name app-debug.apk -type f)"
+          adb install "$apk"
+          adb logcat -c
+          adb shell am start -W -n com.boblost.studio.homolog/com.boblost.studio.MainActivity
+          # No private invite: one deliberately malformed synthetic input
+          # distinguishes a legacy Android offline page from inline feedback.
+          available=0
+          for attempt in {1..20}; do
+            if timeout 12 adb shell uiautomator dump /sdcard/qa-start.xml >/dev/null 2>&1; then
+              if adb shell cat /sdcard/qa-start.xml | grep -Fq 'Use o mesmo código nos dois aparelhos'; then
+                echo "PASS: hosted QA sign-in rendered inside the distributed APK"
+                available=1
+                break
+              fi
+            fi
+            sleep 3
+          done
+          if [[ "$available" == 1 ]]; then
+            coords() {
+              python3 - "$RUNNER_TEMP/qa-screen.xml" "$1" <<'PY'
+          import re, sys, xml.etree.ElementTree as ET
+          path, target = sys.argv[1:]
+          for node in ET.parse(path).iter("node"):
+              attrs = node.attrib
+              if (target == "input" and attrs.get("class") == "android.widget.EditText") or (target == "button" and "Entrar" in (attrs.get("text","")+attrs.get("content-desc","")) and attrs.get("clickable") == "true"):
+                  x1,y1,x2,y2 = map(int, re.findall(r"\d+",attrs["bounds"]))
+                  print((x1+x2)//2,(y1+y2)//2)
+                  break
+          else:
+              raise SystemExit("Expected QA form control missing")
+          PY
+            }
+            adb shell cat /sdcard/qa-start.xml > "$RUNNER_TEMP/qa-screen.xml"
+            read -r x y <<< "$(coords input)"
+            adb shell input tap "$x" "$y"
+            adb shell input text not-an-invite
+            adb shell input keyevent KEYCODE_BACK
+            adb shell uiautomator dump /sdcard/qa-start.xml >/dev/null
+            adb shell cat /sdcard/qa-start.xml > "$RUNNER_TEMP/qa-screen.xml"
+            read -r x y <<< "$(coords button)"
+            adb shell input tap "$x" "$y"
+            for attempt in {1..8}; do
+              adb shell uiautomator dump /sdcard/qa-result.xml >/dev/null
+              adb shell cat /sdcard/qa-result.xml > "$RUNNER_TEMP/qa-screen.xml"
+              if grep -Fq 'Não foi possível abrir o Studio' "$RUNNER_TEMP/qa-screen.xml"; then
+                echo 'OBSERVED: malformed input navigated to the native offline screen (legacy hosted form)'
+                exit 0
+              fi
+              if grep -Fq 'Cole o código completo de 64 caracteres' "$RUNNER_TEMP/qa-screen.xml"; then
+                echo 'OBSERVED: malformed input kept the hosted form visible (updated form)'
+                exit 0
+              fi
+              sleep 2
+            done
+            echo 'The result of the malformed input was not visible'
+            exit 1
+          fi
+          adb shell cat /sdcard/qa-start.xml > "$RUNNER_TEMP/qa-screen.xml" || true
+          if grep -Fq 'Não foi possível abrir o Studio' "$RUNNER_TEMP/qa-screen.xml"; then
+            echo 'Observed packaged offline fallback'
+          elif grep -Fq 'O acesso temporário expirou' "$RUNNER_TEMP/qa-screen.xml"; then
+            echo 'Observed hosted invite expired page'
+          else
+            echo 'Hosted sign-in was not visible within the window'
+          fi
+          adb logcat -d | grep -oE 'net::ERR_[A-Z_]+|System WebView is not supported' | sort -u || true
+          exit 1

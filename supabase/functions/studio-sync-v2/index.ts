@@ -2,6 +2,8 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { toPublicState } from "./public-state.mjs";
 import { provisionGoogleAccount } from "./account-provisioning.mjs";
+import { edgeDeploymentProfile, PRODUCTION_GOOGLE_AUDIENCE } from "./deployment-profile.mjs";
+import {temporaryQaProfile,validatedQaSession,QA_IDENTITY} from "./temporary-qa.mjs";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -35,18 +37,37 @@ Deno.serve(async (req: Request) => {
     const supabaseUrl = Deno.env.get("SUPABASE_URL");
     const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
     if (!supabaseUrl || !serviceRoleKey) throw new Error("Supabase function environment is incomplete");
+    const temporary=temporaryQaProfile(supabaseUrl);
+    const qa = temporary ? null : edgeDeploymentProfile((name: string) => Deno.env.get(name), supabaseUrl);
+    if (action === "deployment-profile") {
+      if (temporary) return json(temporary);
+      if (!qa) return json({ error: "invalid_action" }, 400);
+      return json({ profile: "bob-live-qa-v1", projectRef: qa.projectRef, googleClientId: qa.googleClientId });
+    }
     const db = createClient(supabaseUrl, serviceRoleKey, { db: { schema: "public" }, auth: { persistSession: false, autoRefreshToken: false } });
 
+    if(action==="create-qa-session"){
+      if(!temporary)return json({error:"invalid_action"},400);
+      const session=await validatedQaSession(temporary,body);
+      if(!session)return json({error:"invalid_qa_request"},403);
+      const identity=await provisionGoogleAccount(db,QA_IDENTITY.email,QA_IDENTITY.sub);
+      if(identity.error || identity.account?.role!=="user")return json({error:"account_not_authorized"},403);
+      const {error}=await db.from("studio_sessions").insert(session);
+      return error?json({error:"session_unavailable"},409):json({ok:true});
+    }
+
     if (action === "create-session") {
+      if(temporary)return json({error:"invalid_action"},400);
       const idToken = typeof body.idToken === "string" ? body.idToken : "";
       if (!idToken || idToken.length > 10000) return json({ error: "invalid_google_token" }, 401);
       const tokenInfoResponse = await fetch("https://oauth2.googleapis.com/tokeninfo?id_token=" + encodeURIComponent(idToken));
       if (!tokenInfoResponse.ok) return json({ error: "invalid_google_token" }, 401);
       const identity = await tokenInfoResponse.json();
-      const expectedAudience = "882640420064-2fv3pckeivviq3abs1rh28ts6pu4ios2.apps.googleusercontent.com";
+      const expectedAudience = qa?.googleClientId || PRODUCTION_GOOGLE_AUDIENCE;
       const email = String(identity.email || "").trim().toLowerCase();
       const googleSub = String(identity.sub || "");
       if (identity.aud !== expectedAudience || !["accounts.google.com", "https://accounts.google.com"].includes(String(identity.iss || "")) || identity.email_verified !== "true" || !email || !googleSub) return json({ error: "invalid_google_identity" }, 401);
+      if (qa && !qa.permits(email)) return json({ error: "account_not_authorized" }, 403);
       const provisioned = await provisionGoogleAccount(db, email, googleSub);
       if (provisioned.error) return json({ error: provisioned.error }, 403);
       const account = provisioned.account;

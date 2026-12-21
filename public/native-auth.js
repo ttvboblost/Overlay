@@ -26,7 +26,9 @@
   });
   const seen = new Set();
   async function receive(event) {
-    const code = /^com\.boblost\.studio:\/\/oauth\/callback#([\w-]{43})$/.exec(event?.url || "")?.[1];
+    const expectedScheme = location.origin === "https://bob-lost-studio-staging.onrender.com" ? "com.boblost.studio.homolog" : "com.boblost.studio";
+    const callback = /^([a-z.]+):\/\/oauth\/callback#([\w-]{43})$/.exec(event?.url || "");
+    const code = callback?.[1] === expectedScheme ? callback[2] : null;
     if (!code || seen.has(code)) return;
     seen.add(code);
     try {

@@ -1,5 +1,13 @@
 package com.boblost.studio;
 
+import android.os.Bundle;
+import com.boblost.studio.live.BobLivePlugin;
 import com.getcapacitor.BridgeActivity;
 
-public class MainActivity extends BridgeActivity {}
+public class MainActivity extends BridgeActivity {
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(BobLivePlugin.class); // BOB LIVE
+        super.onCreate(savedInstanceState);
+    }
+}

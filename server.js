@@ -10,19 +10,35 @@ const server=http.createServer(app);
 const wss=new WebSocketServer({noServer:true,maxPayload:5*1024*1024});
 const PORT=process.env.PORT||10000;
 const PUBLIC_DIR=path.join(__dirname,"public");
+const {liveHomologation,verifyLiveHomologation}=require("./server/live-homologation");
+const liveQA=liveHomologation(process.env);
 const STAGING_SYNC_URL="https://wxhmdvbsktdtdtzeweru.supabase.co/functions/v1/studio-sync-staging";
 const PRODUCTION_SYNC_URL="https://wxhmdvbsktdtdtzeweru.supabase.co/functions/v1/studio-sync-v2";
 // Staging may override its isolated function URL; production is pinned to the versioned
 // session-auth endpoint so the legacy studio-sync function remains untouched during rollout.
-const SUPABASE_SYNC_URL=process.env.STUDIO_STAGING==="true"?(process.env.SUPABASE_SYNC_URL||STAGING_SYNC_URL):(process.env.SUPABASE_SYNC_URL_V2||PRODUCTION_SYNC_URL);
+const SUPABASE_SYNC_URL=liveQA?.syncUrl||(process.env.STUDIO_STAGING==="true"?(process.env.SUPABASE_SYNC_URL||STAGING_SYNC_URL):(process.env.SUPABASE_SYNC_URL_V2||PRODUCTION_SYNC_URL));
 app.disable("x-powered-by");
 app.set("trust proxy",1);
 app.use(express.json({limit:"1mb"}));
+// These existing integrations target the production Clips service or legacy channel.
+if(liveQA)app.use(["/auth/clips","/api/clip","/api/clips","/api/chat/youtube"],(_req,res)=>res.sendStatus(404));
 app.use((req,res,next)=>{res.setHeader("X-Content-Type-Options","nosniff");res.setHeader("Referrer-Policy","strict-origin-when-cross-origin");res.setHeader("Permissions-Policy","camera=(self), microphone=(self), geolocation=()");next();});
 app.get(["/health","/healthz"],(_req,res)=>res.status(200).type("text").send("ok"));
 app.use(async(req,res,next)=>{const ownerPages=["/admin.html","/admin-support.html"];const protectedPath=req.path==="/"||req.path==="/index.html"||req.path==="/admin/support"||req.path==="/support"||req.path==="/support.html"||req.path==="/welcome"||req.path==="/welcome.html"||ownerPages.includes(req.path)||/^\/studio\/[a-zA-Z0-9_-]{4,80}$/.test(req.path);if(!protectedPath)return next();const user=readStudioSession(req);if(!user)return res.redirect(302,"/login?next="+encodeURIComponent(req.originalUrl||"/"));if(req.path==="/"||req.path==="/index.html"||req.path.startsWith("/studio/")){if(req.path==="/index.html")return res.redirect(302,"/");return next();}try{const check=await callSyncFunction({action:"validate-session"},user.sid);if(check.valid!==true){res.clearCookie(GOOGLE_SESSION_COOKIE,{httpOnly:true,secure:true,sameSite:"lax",path:"/"});return res.redirect(302,"/login?next="+encodeURIComponent(req.originalUrl||"/"));}if(ownerPages.includes(req.path)&&check.role!=="owner")return res.status(404).type("text").send("Página não encontrada.");}catch(error){console.error("[AUTH] request validation failed");return res.status(503).type("text").send("Não foi possível validar sua sessão. Tente novamente.");}if(req.path==="/index.html")return res.redirect(302,"/");if(req.path==="/support.html")return res.redirect(302,"/support");if(req.path==="/welcome.html")return res.redirect(302,"/welcome");if(req.path==="/admin-support.html")return res.redirect(302,"/admin/support");next();});
 app.use(express.static(PUBLIC_DIR,{etag:true,maxAge:"1h",index:false,setHeaders:(res,filePath)=>{if(/\.(?:html|js|css)$/.test(filePath)||filePath.endsWith("/sw.js")||filePath.endsWith("/pwa-update.js"))res.setHeader("Cache-Control","no-cache, must-revalidate");}}));
-app.get("/login",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"login.html")));
+if(liveQA?.temporary){
+ app.use(["/auth/google","/auth/platform","/auth/native"],(_req,res)=>res.sendStatus(404));
+ require("./server/live-qa-login").installTemporaryLogin(app,liveQA,{
+  exchange:async(payload,sid)=>{
+   const issued=await callSyncFunction(payload);
+   if(issued.ok!==true)throw new Error("QA session unavailable");
+   const roomKey=crypto.randomBytes(24).toString("base64url");
+   try{const ensured=await callSyncFunction({action:"ensure-room",roomKey,ciphertext:encryptConnectionSecret(roomKey)},sid);
+    return {roomKey:decryptConnectionSecret(ensured.ciphertext)};
+   }catch(error){await callSyncFunction({action:"revoke-session"},sid).catch(()=>{});throw error;}
+  },studioCookie:"bob_studio_session",signSession:createStudioSession,readSession:readStudioSession
+ });
+}else app.get("/login",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"login.html")));
 app.get("/welcome",(req,res)=>{if(!readStudioSession(req))return res.redirect(302,"/login?next=/welcome");return res.sendFile(path.join(PUBLIC_DIR,"welcome.html"));});
 
 const GOOGLE_REDIRECT_URI=process.env.GOOGLE_REDIRECT_URI||"https://bob-lost-studio.onrender.com/auth/google/callback";
@@ -43,9 +59,9 @@ function safeEqual(a,b){
  const left=Buffer.from(String(a||"")),right=Buffer.from(String(b||""));
  return left.length===right.length&&crypto.timingSafeEqual(left,right);
 }
-function createStudioSession(user){
+function createStudioSession(user,expiresAt){
  const now=Math.floor(Date.now()/1000);
- const payload={sub:user.sub,email:user.email,name:user.name||"",picture:user.picture||"",sid:user.sid,role:user.role||"user",roomKey:user.roomKey||"",iat:now,exp:now+7*24*60*60};
+ const payload={sub:user.sub,email:user.email,name:user.name||"",picture:user.picture||"",sid:user.sid,role:user.role||"user",roomKey:user.roomKey||"",iat:now,exp:expiresAt?Math.floor(expiresAt/1000):now+7*24*60*60};
  const encoded=Buffer.from(JSON.stringify(payload)).toString("base64url");
  const signature=crypto.createHmac("sha256",process.env.SESSION_SECRET).update(encoded).digest("base64url");
  return encoded+"."+signature;
@@ -86,7 +102,7 @@ if(handoffStore)require("./native-handoff").check(handoffStore).then(
  ()=>console.log("[NATIVE AUTH] Shared store verified"),
  ()=>console.error("[NATIVE AUTH] Shared store verification failed")
 );
-const nativeAuth=require("./native-auth")(app,{store:handoffStore,cookieValue,readStudioSession,sessionCookie:GOOGLE_SESSION_COOKIE});
+const nativeAuth=require("./native-auth")(app,{store:handoffStore,cookieValue,readStudioSession,sessionCookie:GOOGLE_SESSION_COOKIE,origin:liveQA?.origin,callbackScheme:liveQA?.callbackScheme,platforms:liveQA?["google","youtube","twitch"]:undefined});
 app.get("/auth/google",(req,res)=>{
  res.set("Cache-Control","no-store");
  if(!process.env.GOOGLE_CLIENT_ID||!process.env.GOOGLE_CLIENT_SECRET||!process.env.SESSION_SECRET||process.env.SESSION_SECRET.length<32)return res.status(503).type("text").send("Login Google ainda não configurado no servidor.");
@@ -141,7 +157,7 @@ app.get("/auth/google/callback",async(req,res)=>{
   let destination=nextPath.startsWith("/")&&!nextPath.startsWith("//")?nextPath:"/";
   let roomKey=destination.match(/^\/studio\/([a-zA-Z0-9_-]{4,80})(?:[/?#]|$)/)?.[1]||"";
   // Never persist or route to a room supplied by a stale/deep link until ownership is verified.
-  if(roomKey&&process.env.STUDIO_STAGING!=="true"){
+  if(roomKey&&(liveQA||process.env.STUDIO_STAGING!=="true")){
    try{const authorized=await callSyncFunction({action:"authorize-room",roomKey},account.sessionToken);if(authorized.authorized!==true)throw new Error("Room authorization was not confirmed.");}
    catch{
     const owned=await callSyncFunction({action:"get-my-room-key"},account.sessionToken);
@@ -154,7 +170,7 @@ app.get("/auth/google/callback",async(req,res)=>{
    }
   }
   if(destination==="/"&&!roomKey){
-   if(account.role!=="owner"&&process.env.STUDIO_STAGING!=="true"){
+   if(account.role!=="owner"&&(liveQA||process.env.STUDIO_STAGING!=="true")){
     // Provision the room and its encrypted recovery key together. This is safe
     // when Google redirects/callbacks race for the same newly-created account.
     const proposedRoomKey=crypto.randomBytes(24).toString("base64url");
@@ -169,7 +185,7 @@ app.get("/auth/google/callback",async(req,res)=>{
     }else{
      const stored=await callSyncFunction({action:"get-my-room-key"},account.sessionToken);
      if(stored.ciphertext)roomKey=decryptConnectionSecret(stored.ciphertext);
-     else{
+     else if(!liveQA){
       // Legacy Studio used the fixed public slug; verify ownership before restoring it.
       const legacy=await callSyncFunction({action:"authorize-room",roomKey:"boblost-demo"},account.sessionToken);
       if(legacy.authorized===true)roomKey="boblost-demo";
@@ -482,6 +498,7 @@ app.get("/api/connections",async(req,res)=>{const user=readStudioSession(req);re
 app.post("/api/connections",async(req,res)=>{const user=readStudioSession(req);res.set("Cache-Control","no-store");if(!user)return res.status(401).json({error:"authentication_required"});const body=req.body&&typeof req.body==="object"?req.body:{};try{let endpoint=String(body.endpoint||""),legacyKey="";if(String(body.kind||"")==="clips"&&endpoint){let parsed;try{parsed=new URL(endpoint);}catch{return res.status(400).json({error:"invalid_clip_endpoint",message:"Use uma URL HTTPS válida."});}if(parsed.protocol!=="https:")return res.status(400).json({error:"invalid_clip_endpoint",message:"Use uma URL HTTPS válida."});try{safeClipEndpoint(parsed.toString());}catch{return res.status(400).json({error:"invalid_clip_endpoint",message:"O endereço da API de clips não é permitido."});}legacyKey=parsed.searchParams.get("key")||"";parsed.searchParams.delete("key");endpoint=parsed.toString();}const payload={action:"save-connection",id:String(body.id||""),kind:String(body.kind||""),label:String(body.label||""),endpoint,publicValue:String(body.publicValue||""),notes:String(body.notes||""),clearSecret:body.clearSecret===true};if(typeof body.secret==="string"&&body.secret.length)payload.secretCiphertext=encryptConnectionSecret(body.secret);else if(body.clearSecret!==true&&String(body.kind||"")==="clips"){if(legacyKey)payload.secretCiphertext=encryptConnectionSecret(legacyKey);else if(body.id){const current=await callSyncFunction({action:"list-connections"},user.sid);const existing=(current.connections||[]).find(item=>item.id===String(body.id)&&item.kind==="clips");if(existing?.endpoint&&!existing.secret_ciphertext){try{const oldUrl=new URL(existing.endpoint),oldKey=oldUrl.searchParams.get("key")||"";if(oldKey)payload.secretCiphertext=encryptConnectionSecret(oldKey);}catch{}}}}const saved=await callSyncFunction(payload,user.sid);if(user.roomKey)publicChatConfigCache.delete(user.roomKey);return res.json(saved);}catch(error){console.error("[CONNECTIONS] save failed");return res.status(400).json({error:"connection_save_failed",message:"Não foi possível salvar essa conexão."});}});
 app.post("/api/connections/:id/reveal",async(req,res)=>{const user=readStudioSession(req);res.set("Cache-Control","no-store");if(!user)return res.status(401).json({error:"authentication_required"});try{const data=await callSyncFunction({action:"get-connection",id:req.params.id},user.sid);if(data.connection?.kind!=="clips")return res.status(403).json({error:"secret_reveal_not_allowed"});return res.json({secret:decryptConnectionSecret(data.connection?.secret_ciphertext)});}catch(error){return res.status(404).json({error:"connection_not_found"});}});
 app.delete("/api/connections/:id",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});try{const deleted=await callSyncFunction({action:"delete-connection",id:req.params.id},user.sid);if(user.roomKey)publicChatConfigCache.delete(user.roomKey);return res.json(deleted);}catch(error){return res.status(404).json({error:"connection_not_found"});}});
+if(liveQA) require("./server/live-routes").mount(app,{readStudioSession,callSyncFunction,encryptConnectionSecret,decryptConnectionSecret,getNativePlatform,nativeFetch,recordNativeEvent},{secureIngestOnly:true}); // BOB LIVE: só /api/live
 app.get("/support",(req,res)=>{if(!readStudioSession(req))return res.redirect(302,"/login?next=/support");return res.sendFile(path.join(PUBLIC_DIR,"support.html"));});
 app.get("/admin/support",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.redirect(302,"/login?next=/admin/support");try{const access=await callSyncFunction({action:"validate-session"},user.sid);if(access.role!=="owner")return res.status(403).type("text").send("A Central de Suporte é exclusiva do proprietário.");return res.sendFile(path.join(PUBLIC_DIR,"admin-support.html"));}catch{return res.status(503).type("text").send("Não foi possível validar sua conta.");}});
 app.post("/api/support/upload",express.raw({type:"application/octet-stream",limit:"3mb"}),async(req,res)=>{const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});const mime=String(req.headers["x-file-type"]||"").toLowerCase();if(!Buffer.isBuffer(req.body)||!req.body.length||req.body.length>3*1024*1024)return res.status(400).json({error:"invalid_support_image"});try{return res.json(await callSyncFunction({action:"upload-support-image",mime,data:req.body.toString("base64")},user.sid));}catch(error){console.error("[SUPPORT] image upload failed");return res.status(502).json({error:"support_upload_failed",message:"Não foi possível anexar a captura de tela."});}});
@@ -683,7 +700,7 @@ app.get("/api/chat/youtube/:handle",async(req,res)=>{
  return sendYoutubeChat(handle,requestedVideoId,String(req.query.continuation||""),res);
 });
 app.get("/countdown/:key",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"countdown.html")));
-app.get("/studio/:key",(req,res)=>{const user=readStudioSession(req);if(!user)return res.redirect(302,"/login?next="+encodeURIComponent(req.originalUrl));const roomKey=String(req.params.key||"");if(!/^[a-zA-Z0-9_-]{4,80}$/.test(roomKey))return res.status(400).type("text").send("Sala inválida.");res.set("Cache-Control","no-store, no-cache, must-revalidate");res.set("Pragma","no-cache");return res.sendFile(path.join(PUBLIC_DIR,"index.html"));});
+app.get("/studio/:key",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.redirect(302,"/login?next="+encodeURIComponent(req.originalUrl));const roomKey=String(req.params.key||"");if(!/^[a-zA-Z0-9_-]{4,80}$/.test(roomKey))return res.status(400).type("text").send("Sala inválida.");res.set("Cache-Control","no-store, no-cache, must-revalidate");res.set("Pragma","no-cache");if(liveQA){const html=await require("fs/promises").readFile(path.join(PUBLIC_DIR,"index.html"),"utf8").catch(()=>null);if(!html)return res.sendStatus(503);return res.type("html").send(html.replace("</head>",'<meta name="bls-live-homologation" content="1"></head>'));}return res.sendFile(path.join(PUBLIC_DIR,"index.html"));});
 
 app.get("/output/:key",async(req,res)=>{
  const key=String(req.params.key||"");
@@ -712,7 +729,7 @@ const audioPublishers=new Map(),audioReceivers=new Map();
 const countdownStates=new Map();
 async function callSyncFunction(payload,sessionToken){
  const body=sessionToken?{...payload,sessionToken}:payload;
- const response=await fetch(SUPABASE_SYNC_URL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});
+ const response=await fetch(SUPABASE_SYNC_URL,{method:"POST",...(liveQA?{redirect:"error"}:{}),headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});
  const raw=await response.text();let data={};try{data=raw?JSON.parse(raw):{};}catch{}
  if(payload.action==="validate-session"){
   if((response.status===401&&data?.error==="session_invalid")||
@@ -811,6 +828,7 @@ const heartbeat=setInterval(()=>{
   ws.ping();
  }
 },30000);
+heartbeat.unref();
 wss.on("close",()=>clearInterval(heartbeat));
 wss.on("connection",ws=>{
  ws.isAlive=true;
@@ -945,4 +963,8 @@ wss.on("connection",ws=>{
  });
  ws.on("close",()=>{console.log("[WS] disconnected",ws.clientType);clients.get(key)?.delete(ws);if(clients.get(key)?.size===0)clients.delete(key);if(audioPublishers.get(key)===ws)audioPublishers.delete(key);if(audioReceivers.get(key)===ws)audioReceivers.delete(key);if(ws.clientType==="audio")broadcastAudioListeners(key);});
 });
-server.listen(PORT,"0.0.0.0",()=>console.log("Bob Lost Studio listening on "+PORT));
+const listen=()=>server.listen(PORT,"0.0.0.0",()=>console.log("Bob Lost Studio listening on "+PORT));
+if(liveQA)verifyLiveHomologation(liveQA,callSyncFunction).then(listen,()=>{
+ console.error("[LIVE QA] O Edge de homologação não confirmou o projeto e o login de QA.");process.exitCode=1;
+});
+else listen();

@@ -22,7 +22,7 @@ test("Clips telemetry omits user and clip identifiers, provider bodies and datab
 });
 test("sync failure does not propagate the database response into errors",async()=>{
  const source=server.slice(server.indexOf("async function callSyncFunction("),server.indexOf("async function loadPersistentState("));
- const call=vm.runInNewContext(source+";callSyncFunction",{SUPABASE_SYNC_URL:"mock",AbortSignal,
+ const call=vm.runInNewContext(source+";callSyncFunction",{liveQA:null,SUPABASE_SYNC_URL:"mock",AbortSignal,
   fetch:async()=>({ok:false,status:503,text:async()=>"PRIVATE_MARKER"})});
  await assert.rejects(call({action:"list-connections"},"fake"),e=>e.message.includes("503")&&!e.message.includes("PRIVATE_MARKER"));
 });

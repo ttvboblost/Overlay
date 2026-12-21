@@ -2,8 +2,9 @@
 const crypto = require("node:crypto");
 
 const {localStore}=require("./native-handoff");
-module.exports = function installNativeAuth(app, {cookieValue, readStudioSession, sessionCookie, store=localStore(), secret=process.env.SESSION_SECRET}) {
-  const origin = "https://bob-lost-studio.onrender.com";
+module.exports = function installNativeAuth(app, {cookieValue, readStudioSession, sessionCookie, store=localStore(), secret=process.env.SESSION_SECRET,
+  origin="https://bob-lost-studio.onrender.com", callbackScheme="com.boblost.studio",
+  platforms=["google","youtube","twitch","clips"]}) {
   const ttl = 15 * 60 * 1000;
   const random = () => crypto.randomBytes(32).toString("base64url");
   const digest = value => crypto.createHash("sha256").update(value).digest("hex");
@@ -54,7 +55,7 @@ module.exports = function installNativeAuth(app, {cookieValue, readStudioSession
   }
   app.post("/auth/native/start",guard,protect(async(req,res)=>{
     const platform = req.body?.platform;
-    if (!["google","youtube","twitch","clips"].includes(platform)) return res.sendStatus(400);
+    if (!platforms.includes(platform)) return res.sendStatus(400);
     const user = readStudioSession(req);
     if (platform !== "google" && !user) return res.sendStatus(401);
     const key=random(),ref=digest(key),verifier=platform+"."+random();
@@ -125,7 +126,7 @@ module.exports = function installNativeAuth(app, {cookieValue, readStudioSession
     }catch{unavailable(res);return true;}
     consumed.set(binding,{expires:flow.expires});
     res.clearCookie(browser,options);
-    const link = "com.boblost.studio://oauth/callback#"+code;
+    const link = callbackScheme+"://oauth/callback#"+code;
     res.set("Cache-Control","no-store").set("Referrer-Policy","no-referrer").type("html").send(
       '<meta name="viewport" content="width=device-width,initial-scale=1"><title>Bob Lost Studio</title>'+
       '<body style="background:#091422;color:white;font:18px system-ui;padding:32px"><h2>Bob Lost Studio</h2>'+

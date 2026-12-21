@@ -37,3 +37,35 @@ with tempfile.TemporaryDirectory() as d:
   except ValueError: continue
   raise AssertionError("accepted wrong package")
 `));
+
+test("Homologation archives require the exact isolated package, host and navigation profile",()=>python(`
+import json,runpy,tempfile,sys
+from pathlib import Path
+from zipfile import ZipFile
+main=runpy.run_path("scripts/android/check-packages.py")["main"]
+prefixes=("android/app/src/main/assets/","assets/","base/assets/")
+with tempfile.TemporaryDirectory() as d:
+ def make(i,host="bob-lost-live-qa.onrender.com",app="com.boblost.studio.homolog",navigation=None,mixed=False,content="fixture",retry_host="bob-lost-live-qa.onrender.com"):
+  target=Path(d)/str(i)
+  with ZipFile(target,"w") as z:
+   z.writestr(prefixes[i]+"capacitor.config.json",json.dumps({
+    "appId":app,"server":{"url":"https://"+host+"/?bls_native=1","cleartext":False,
+    "allowNavigation":[host] if navigation is None else navigation},"android":{"allowMixedContent":mixed}}))
+   for name in ("index.html","studio-app.js"):
+    z.writestr(prefixes[i]+"public/"+name,content)
+   z.writestr(prefixes[i]+"public/android-offline.html",'<a id="retry" href="https://'+retry_host+'/?bls_native=1">Retry</a>')
+ def rejected():
+  try: main()
+  except ValueError: return
+  raise AssertionError("accepted a non-isolated or inconsistent archive")
+ for i in range(3): make(i)
+ files=[str(Path(d)/str(i)) for i in range(3)]
+ sys.argv=["check",*files]
+ rejected()
+ sys.argv=["check",*files,"--profile","live-homologation"]
+ main()
+ for override in [{"host":"bob-lost-studio.onrender.com"},{"app":"com.boblost.studio"},
+                  {"navigation":["bob-lost-live-qa.onrender.com","bob-lost-studio.onrender.com"]},
+                  {"mixed":True},{"content":"different"},{"retry_host":"bob-lost-studio.onrender.com"}]:
+  make(2,**override);rejected()
+`));
