@@ -54,25 +54,34 @@ public class StudioLocalMp4Test {
                 MediaExtractor extractor = new MediaExtractor();
                 try {
                     extractor.setDataSource(fd.getFileDescriptor());
-                    long audioDurationUs = 0L, videoDurationUs = 0L;
+                    int videoTrack = -1, audioTrack = -1;
                     for (int i=0;i<extractor.getTrackCount();i++) {
                         String mime = extractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME);
-                        if ("audio/mp4a-latm".equals(mime) || "video/avc".equals(mime)) {
-                            extractor.selectTrack(i);
-                            extractor.seekTo(0, MediaExtractor.SEEK_TO_CLOSEST_SYNC);
-                            assertTrue("track without packets: "+mime, extractor.getSampleSize() > 0);
-                            long first = extractor.getSampleTime(), last = first;
-                            while (extractor.advance()) {
-                                long pts = extractor.getSampleTime();
-                                assertTrue("track time moved backwards: "+mime, pts > last);
-                                last = pts;
-                            }
-                            extractor.unselectTrack(i);
-                            if ("audio/mp4a-latm".equals(mime)) audioDurationUs = last - first;
-                            else videoDurationUs = last - first;
-                        }
+                        if ("video/avc".equals(mime)) videoTrack = i;
+                        if ("audio/mp4a-latm".equals(mime)) audioTrack = i;
                     }
-                    assertTrue("expected H.264 and AAC tracks", audioDurationUs > 0L && videoDurationUs > 0L);
+                    assertTrue("expected H.264 and AAC tracks", videoTrack >= 0 && audioTrack >= 0);
+                    // Select both before reading. Re-selecting after end-of-stream can
+                    // leave an extractor cursor at EOS, even when both tracks are present.
+                    extractor.selectTrack(videoTrack);
+                    extractor.selectTrack(audioTrack);
+                    long[] first = {-1L, -1L}, last = {-1L, -1L};
+                    int[] samples = {0, 0};
+                    for (int track=extractor.getSampleTrackIndex(); track >= 0; track=extractor.getSampleTrackIndex()) {
+                        int slot = track == videoTrack ? 0 : 1;
+                        long pts = extractor.getSampleTime();
+                        assertTrue("empty packet on track "+track, extractor.getSampleSize() > 0);
+                        assertTrue("track time moved backwards: "+track+" "+last[slot]+" => "+pts,
+                            samples[slot] == 0 || pts > last[slot]);
+                        if (samples[slot]++ == 0) first[slot] = pts;
+                        last[slot] = pts;
+                        if (!extractor.advance()) break;
+                    }
+                    long videoDurationUs=last[0]-first[0], audioDurationUs=last[1]-first[1];
+                    android.util.Log.i("BLSRecorderQA", "PTS us: video="+videoDurationUs+" audio="+audioDurationUs+
+                        " packets: video="+samples[0]+" audio="+samples[1]+" elapsed ms="+actualMs);
+                    assertTrue("insufficient MP4 samples: video="+samples[0]+" audio="+samples[1],
+                        samples[0] > 100 && samples[1] > 100);
                     assertTrue("tracks diverged: video="+videoDurationUs+" audio="+audioDurationUs,
                         Math.abs(audioDurationUs - videoDurationUs) < 800_000L);
                     long expectedUs=actualMs*1000L;
