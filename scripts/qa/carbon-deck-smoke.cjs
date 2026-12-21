@@ -22,7 +22,7 @@ const ownMessages=[
  {provider_message_id:"3",author_name:"Duda",content:"Bora pro jogo!",received_at:"2026-12-21T05:16:00.000Z",platform:"twitch"},
  ...Array.from({length:18},(_,i)=>({provider_message_id:String(10+i),author_name:"Pessoa "+i,content:"Mensagem de teste "+i,received_at:"2026-12-21T05:16:00.000Z",platform:"twitch"})),
 ];
-let clipRequests=0,releaseClip,command=null,switches=[],unexpectedRequests=[];
+let clipRequests=0,releaseClip,transmitterUnavailable=false,command=null,switches=[],unexpectedRequests=[];
 const app=express();app.use(express.json());
 app.get("/studio/:room",(req,res)=>res.type("html").send(renderStudioDocument(untouched,{
  consoleEnabled:!req.query.legacy,activeLive:req.params.room==="pilot_room"
@@ -40,7 +40,7 @@ app.post("/api/clip",(_,res)=>{
  switchEvents.emit("clip-request");
 });
 const session={ok:true,sessionId:"fixture_session",state:"live",live:true,muted:false};
-app.get("/api/live/status",(_,res)=>res.json({...session,command}));
+app.get("/api/live/status",(_,res)=>res.json(transmitterUnavailable?{live:false,state:"unknown"}:{...session,command}));
 app.post("/api/live/command",(req,res)=>{assert.equal(req.body.sessionId,session.sessionId);command={...req.body,status:"pending"};res.status(202).json({ok:true,command});});
 app.use("/api",(_req,res)=>res.json({authenticated:true,user:{role:"user"},state,connections:[],channels:[],messages:[]}));
 app.use(express.static("public"));
@@ -71,7 +71,8 @@ wss.on("connection", ws=>{
   await once(server,"listening");
   const origin="http://127.0.0.1:"+server.address().port;
   const browser=await chromium.launch({...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{channel:"chrome"}),args:["--no-sandbox"]});
-  const test=async({width,height,pilot=false,mobile=false,legacy=false,rotate=false})=>{
+  const test=async({width,height,pilot=false,mobile=false,legacy=false,rotate=false,unavailable=false})=>{
+    transmitterUnavailable=unavailable;
     const page=await browser.newPage({viewport:{width,height},hasTouch:mobile,isMobile:mobile,serviceWorkers:"block"});
     const errors=[];
     page.setDefaultTimeout(8000);
@@ -97,6 +98,7 @@ wss.on("connection", ws=>{
     const deck=page.locator("#chatDeckView");
     await deck.waitFor();
     await deck.getByText("BiaPlay",{exact:true}).waitFor();
+    if(unavailable)await deck.locator("#deckLiveControls").getByText(/Sem confirmação do transmissor/).waitFor();
     assert.equal(await deck.getByText("Canal Alheio",{exact:true}).count(),0);
     assert.equal(await deck.locator("[data-mod-chat-form],[data-mod-chat-send],[data-mod-chat-input]").count(),0);
     if(legacy){
@@ -117,6 +119,20 @@ wss.on("connection", ws=>{
       });
       const {preview,deck:keys,chat,mixer}=measures;
       assert.deepEqual(measures.scroll,[width,width],JSON.stringify(measures));
+      const fit=await deck.evaluate(root=>{
+        const box=e=>e.getBoundingClientRect();
+        const screen=box(root), keys=root.querySelector("#chatDeckButtons"), frame=root.querySelector("#studioModCenterPreviewHost [style*='aspect-ratio']");
+        const bounds=[...keys.querySelectorAll("button"),root.querySelector("#micMute"),...root.querySelectorAll("#deckLiveControls button"),root.querySelector(".carbon-deck-mod-link"),root.querySelector("#micGain")].map(e=>{
+          const b=box(e);return {text:e.textContent,top:b.top,bottom:b.bottom};
+        });
+        return {root:[root.clientHeight,root.scrollHeight], deck:[keys.clientHeight,keys.scrollHeight],
+          frame:box(frame).height, buttons:bounds, screen:[screen.top,screen.bottom],
+          before:box(frame).bottom<=box(root.querySelector(".carbon-deck-operations")).top,
+          samePanel:root.querySelector(".studio-preview-pane").contains(root.querySelector("#micMute"))};
+      });
+      assert.ok(fit.root[1]<=fit.root[0]+1 && fit.deck[1]<=fit.deck[0]+1,JSON.stringify(fit));
+      assert.ok(fit.before&&fit.samePanel&&fit.frame>=35,JSON.stringify(fit));
+      assert.ok(fit.buttons.every(b=>b.top>=fit.screen[0]-1&&b.bottom<=fit.screen[1]+1),JSON.stringify(fit));
       if(width>height){
         assert.ok(preview.x<keys.x&&keys.x<chat.x&&preview.y===keys.y&&keys.y===chat.y,JSON.stringify(measures));
         assert.ok(mixer.y>=preview.y+preview.height&&mixer.width>=preview.width+keys.width+chat.width-2,JSON.stringify(measures));
@@ -219,7 +235,7 @@ wss.on("connection", ws=>{
       assert.match(await deck.locator("#micGainValue").textContent(),/%$/);
       await deck.locator("#micStart").waitFor();
       await deck.locator("#micMute").waitFor();
-      if(pilot){
+      if(pilot&&!unavailable){
         const mute=deck.locator("#deckLiveControls").getByRole("button",{name:"Mutar mic do transmissor",exact:true});
         await mute.click();
         await deck.locator("#deckLiveControls").getByText(/Comando enviado/).waitFor();
@@ -236,10 +252,12 @@ wss.on("connection", ws=>{
     await test({width:1280,height:850});
     await test({width:800,height:360,pilot:true,mobile:true});
     await test({width:650,height:360,mobile:true});
+    await test({width:592,height:320,mobile:true,pilot:true,unavailable:true});
+    await test({width:320,height:592,mobile:true,pilot:true,unavailable:true});
     await test({width:360,height:760,mobile:true,rotate:true});
     await test({width:1280,height:850,legacy:true});
-    assert.deepEqual(switches,["s1","s1","s1","s1"]);
-    assert.equal(clipRequests,5);
+    assert.deepEqual(switches,["s1","s1","s1","s1","s1","s1"]);
+    assert.equal(clipRequests,7);
     const page=await browser.newPage({serviceWorkers:"block"});
     await page.goto(origin+"/output/fixture");
     await page.waitForFunction(()=>document.documentElement.classList.contains("output-mode"));
