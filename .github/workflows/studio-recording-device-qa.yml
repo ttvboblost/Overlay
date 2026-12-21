@@ -41,6 +41,8 @@ jobs:
           mkdir -p qa-apk
           cp "$apk" qa-apk/Studio-Teste-Gravacao.apk
           (cd qa-apk && sha256sum Studio-Teste-Gravacao.apk > SHA256SUMS)
+          printf 'APK de teste (não substitui o Studio):\n\n' >> "$GITHUB_STEP_SUMMARY"
+          cat qa-apk/SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: studio-recording-device-qa
