@@ -40,6 +40,12 @@ replace(engine, 'override fun onError(e: Exception?) {\n                        
   `override fun onError(e: Exception?) {
                             android.util.Log.e("BLSRecorderQA", "Local MP4 write failed", e)
                             main.post { if (generation == gen) fail("Falha ao gravar no armazenamento.") }`);
+const engineText=readFileSync(engine,"utf8");
+const phase=engineText.match(/(\s*private fun setState\([^\n]+\) \{)/);
+if(!phase) throw Error("No state method for synthetic recorder diagnostics");
+replace(engine,phase[1],phase[1]+
+  '\n        android.util.Log.i("BLSRecorderQA", "Recorder state: " + '+(phase[1].match(/setState\((\w+)/)?.[1]||"state")+
+  ' + " — " + '+(phase[1].match(/,\s*(\w+):\s*String/)?.[1]||'""')+')');
 const strings=app+"/res/values/strings.xml";
 const names=readFileSync(strings,"utf8").replace(/(<string name="(?:app_name|title_activity_main)">)[^<]+(<\/string>)/g,
   "$1Studio · Teste de gravação$2");

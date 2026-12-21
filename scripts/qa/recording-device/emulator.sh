@@ -8,7 +8,7 @@ image='system-images;android-33;google_apis;x86_64'
 sudo chown "$(id -u)" /dev/kvm
 sdkmanager "platforms;android-36" "build-tools;36.0.0" "emulator" "$image"
 echo no | avdmanager create avd -f -n studio-rec-33 -k "$image" -d pixel_5
-emulator -avd studio-rec-33 -port 5554 -no-window -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back emulated -camera-front emulated -noaudio > "$RUNNER_TEMP/studio-rec-emulator.log" 2>&1 &
+emulator -avd studio-rec-33 -port 5554 -no-window -no-boot-anim -no-snapshot -gpu swiftshader_indirect -cores 4 -memory 4096 -camera-back emulated -camera-front emulated -noaudio > "$RUNNER_TEMP/studio-rec-emulator.log" 2>&1 &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 npm ci --ignore-scripts
@@ -31,6 +31,6 @@ adb install "$test_apk"
 adb shell pm grant "$app" android.permission.CAMERA
 adb shell pm grant "$app" android.permission.RECORD_AUDIO
 adb shell pm grant "$app" android.permission.POST_NOTIFICATIONS
-trap 'adb logcat -d -v brief -s BLSRecorderQA MPEG4Writer MediaMuxer MicrophoneManager | tail -220 || true; kill "$pid" 2>/dev/null || true' EXIT
+trap 'adb logcat -d -v brief -s BLSRecorderQA MPEG4Writer MediaMuxer MicrophoneManager Camera2Source | tail -400 || true; kill "$pid" 2>/dev/null || true' EXIT
 adb shell am instrument -w -r -e class com.boblost.studio.StudioLocalMp4Test "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/recording-test.log"
 grep -q 'OK (1 test)' "$RUNNER_TEMP/recording-test.log"

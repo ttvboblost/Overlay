@@ -35,7 +35,12 @@ public class StudioLocalMp4Test {
             js(scenario, "document.querySelector('#start').click()");
             await(scenario, "Gravando.", 35_000);
             long startMs=SystemClock.elapsedRealtime();
-            SystemClock.sleep(25_000);
+            while (SystemClock.elapsedRealtime()-startMs < 25_000) {
+                SystemClock.sleep(500);
+                String current=js(scenario,"document.querySelector('#status')?.textContent ?? ''");
+                assertTrue("recording ended before the test asked it to stop: "+current,
+                    current.contains("Gravando.") || !js(scenario, "document.querySelector('#stop').disabled").equals("true"));
+            }
             long actualMs=SystemClock.elapsedRealtime()-startMs;
             js(scenario, "document.querySelector('#stop').click()");
             await(scenario, "Gravação salva", 15_000);
