@@ -24,6 +24,7 @@ app.use((req,res,next)=>{res.setHeader("X-Content-Type-Options","nosniff");res.s
 app.get(["/health","/healthz"],(_req,res)=>res.status(200).type("text").send("ok"));
 const {getVerifiedAndroidUpdate}=require("./server/android-update");
 const {renderStudioDocument}=require("./server/studio-console");
+const {updateDeckFacecam}=require("./server/deck-facecam");
 const androidUpdate=getVerifiedAndroidUpdate(process.env);
 app.get("/api/android-update",(req,res)=>{
  res.set("Cache-Control","no-store");
@@ -932,6 +933,27 @@ wss.on("connection",ws=>{
   }
   if(message.type==="rtc-ready"&&ws.clientType==="output"){
    for(const peer of clients.get(key)||[])if(peer.clientType==="studio"&&peer.readyState===WebSocket.OPEN)send(peer,{type:"rtc-ready",from:"output"});
+   return;
+  }
+  if(ws.clientType==="studio"&&message.type==="deck-facecam"){
+   const requestId=typeof message.requestId==="string"?message.requestId.slice(0,64):"";
+   if(!requestId)return;
+   const reply=(ok)=>send(ws,{type:"deck-facecam-result",requestId,ok});
+   const now=Date.now();
+   if(now-(ws.lastDeckFacecamAt||0)<500){reply(false);return;}
+   ws.lastDeckFacecamAt=now;
+   const previous=updateQueues.get(key)||Promise.resolve();
+   const next=previous.catch(()=>{}).then(async()=>{
+    await ready;
+    const updated=updateDeckFacecam(rooms.get(key),message);
+    if(!updated){reply(false);return;}
+    await savePersistentState(key,updated,ws.sessionToken);
+    rooms.set(key,updated);
+    broadcast(key);
+    reply(true);
+   });
+   updateQueues.set(key,next);
+   next.catch(()=>reply(false)).finally(()=>{if(updateQueues.get(key)===next)updateQueues.delete(key);});
    return;
   }
   if(ws.clientType==="studio"&&message.type==="scene-switch"){

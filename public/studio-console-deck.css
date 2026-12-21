@@ -135,6 +135,10 @@ html[data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #cha
 html[data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView #chatDeckButtons [data-scene-icon="end"] {--deck-scene-icon:var(--deck-icon-end);}
 html[data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView #chatDeckButtons [data-scene-icon="camera"] {--deck-scene-icon:var(--deck-icon-camera);}
 html[data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView #chatDeckButtons .clip {--deck-scene-icon:var(--deck-icon-clip);}
+html[data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView #chatDeckButtons .deck-facecam {--deck-scene-icon:var(--deck-icon-camera);}
+html[data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView #chatDeckButtons .deck-facecam[aria-pressed="true"] {border-color:var(--deck-lime)!important;}
+html[data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView #chatDeckButtons .deck-facecam:disabled {opacity:.55;}
+
 
 html[data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView .studio-main-chat-pane .studio-mod-chat {
   height:auto!important;max-height:460px!important;min-height:168px!important;

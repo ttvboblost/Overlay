@@ -634,6 +634,29 @@
     if(/inicio|inici|intro|start/.test(name))return "start";
     return "scene";
   }
+  let pendingDeckFacecam=null;
+  function finishDeckFacecam(requestId,ok){
+    if(pendingDeckFacecam?.requestId!==requestId)return;
+    clearTimeout(pendingDeckFacecam.timer);
+    pendingDeckFacecam=null;
+    const status=document.getElementById("chatDeckStatus");
+    if(status&&!ok)status.textContent="Não foi possível mudar a facecam. Confira a cena e a conexão.";
+    renderChatDeck();
+  }
+  function toggleDeckFacecam(layer){
+    const status=document.getElementById("chatDeckStatus");
+    if(pendingDeckFacecam)return;
+    if(ws?.readyState!==WebSocket.OPEN||pendingSave){
+      if(status)status.textContent="Aguarde a sincronização antes de mudar a facecam.";
+      return;
+    }
+    const requestId=crypto.randomUUID?.()||String(Date.now());
+    pendingDeckFacecam={requestId,timer:setTimeout(()=>finishDeckFacecam(requestId,false),8000)};
+    try{
+      ws.send(JSON.stringify({type:"deck-facecam",requestId,sceneId:state.currentScene,layerId:layer.id,visible:layer.visible===false}));
+      renderChatDeck();
+    }catch{finishDeckFacecam(requestId,false);}
+  }
   function renderChatDeck() {
     const host=document.getElementById("chatDeckButtons"); if(!host||!state)return;
     host.innerHTML="";
@@ -654,6 +677,21 @@
     clip.addEventListener("click",createLiveClip);
     syncDeckClipButton(clip);
     host.appendChild(clip);
+
+    if(carbonDeck){
+      const layer=state.layers.find(l=>l.sceneId===state.currentScene&&l.type==="camera");
+      const on=Boolean(layer&&layer.visible!==false);
+      const facecam=document.createElement("button");
+      facecam.type="button";
+      facecam.className="chatdeck-key deck-facecam";
+      facecam.dataset.deckAction="facecam";
+      facecam.textContent=layer?(on?"Desligar facecam":"Ligar facecam"):"Facecam indisponível";
+      facecam.title=layer?"Mostra ou oculta a câmera da cena sem trocar de cena.":"Adicione uma câmera no editor desta cena.";
+      facecam.setAttribute("aria-pressed",String(on));
+      facecam.disabled=!layer||Boolean(pendingDeckFacecam);
+      if(layer)facecam.addEventListener("click",()=>toggleDeckFacecam(layer));
+      host.appendChild(facecam);
+    }
   }
 
 
@@ -1249,6 +1287,7 @@
         if(message.type==="audio-transport"&&mode==="audio"){const status=document.getElementById("audioOutputStatus");if(status)status.textContent="Servidor seguro conectado • aguardando áudio do Studio…";return;}
         if(message.type==="transition"&&mode==="audio"){const cfg=message.config||{};playTransitionOnAudioOutput(message.audioUrl,cfg.volume);return;}
         if(message.type==="transition"&&mode==="output"){const cfg=message.config||{type:"slide",duration:5000,cut:50};animateStingerOverlay(cfg,message.imageUrl||"");const overlay=document.getElementById("sceneTransitionOverlay");const duration=Math.max(250,Math.min(15000,Number(cfg.duration)||5000));if(overlay){clearTimeout(outputTransitionCleanup);outputTransitionCleanup=setTimeout(()=>{overlay.className="";overlay.style.removeProperty("--stinger-duration");},duration+80);overlay.addEventListener("animationend",()=>{overlay.className="";clearTimeout(outputTransitionCleanup);},{once:true});}return;}
+        if(mode==="studio"&&message.type==="deck-facecam-result"){finishDeckFacecam(message.requestId,message.ok===true);return;}
         if (message.type === "state") { if(mode==="output")outputRevision++; if(initialStateTimer){clearTimeout(initialStateTimer);initialStateTimer=null;} if (pendingSave && mode === "studio"&&!studioStateIsPlaceholder) { if (awaitingInitialState) { awaitingInitialState = false; send(); } return; } awaitingInitialState = false; state = message.state; studioStateFromCache=false; studioStateIsPlaceholder=false; if(mode==="output"||mode==="audio")preloadOutputAssets(state); if (mode === "output" || mode === "audio") renderOutput(); else renderStudio(); }
         else if (message.type === "chat" && mode === "studio") {
           if(message.event==="message"){

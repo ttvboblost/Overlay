@@ -8,10 +8,11 @@ const express = require("express");
 const { WebSocketServer } = require("ws");
 const { createServer } = require("node:http");
 const {renderStudioDocument}=require("../../server/studio-console");
+const {updateDeckFacecam}=require("../../server/deck-facecam");
 
 const sceneNames=["Início","Gameplay","Volto já","Chat","Fim de live","Câmera"];
 const scenes=sceneNames.map((name,i)=>({id:"s"+i,name,orientation:"landscape"}));
-const state={currentScene:"s2",scenes,deck:scenes.map(s=>s.id),settings:{},layers:[]};
+const state={currentScene:"s2",scenes,deck:scenes.map(s=>s.id),settings:{},layers:[{id:"facecam",sceneId:"s1",type:"camera",visible:true}]};
 const untouched=fs.readFileSync("public/index.html","utf8");
 const person=(id,platform)=>({id,platform,provider_id:id,login:id,display_name:id});
 const a=person("own","twitch"),b=person("youtubeown","youtube"),others=person("moderated","twitch");
@@ -46,10 +47,23 @@ app.use(express.static("public"));
 const server=createServer(app);
 const wss=new WebSocketServer({server});
 wss.on("connection", ws=>{
+ let selectedState=state;
  ws.send(JSON.stringify({type:"state",state}));
  ws.on("message",raw=>{
   const msg=JSON.parse(raw);
-  if(msg.type==="scene-switch"){switches.push(msg.nextSceneId);switchEvents.emit("scene-switch",msg.nextSceneId);}
+  if(msg.type==="scene-switch"){
+    selectedState={...selectedState,currentScene:msg.nextSceneId};
+    ws.send(JSON.stringify({type:"saved",updatedAt:Date.now()}));
+    switches.push(msg.nextSceneId);switchEvents.emit("scene-switch",msg.nextSceneId);
+  }
+  if(msg.type==="deck-facecam"){
+    const updated=updateDeckFacecam(selectedState,msg);
+    if(updated){
+      selectedState=updated;
+      ws.send(JSON.stringify({type:"state",state:selectedState}));
+    }
+    ws.send(JSON.stringify({type:"deck-facecam-result",requestId:msg.requestId,ok:Boolean(updated)}));
+  }
  });
 });
 (async()=>{
@@ -126,6 +140,17 @@ wss.on("connection", ws=>{
       ]);
       assert.deepEqual(receipt,["s1"]);
       assert.equal(await deck.getByRole("button",{name:"Gameplay",exact:true}).getAttribute("aria-pressed"),"true");
+      await page.waitForFunction(()=>document.getElementById("connection")?.textContent==="Conectado • alterações salvas");
+      const facecam=deck.locator("[data-deck-action=facecam]");
+      assert.equal(await facecam.getAttribute("aria-pressed"),"true");
+      await (mobile?facecam.tap():facecam.click());
+      await deck.getByRole("button",{name:"Ligar facecam",exact:true}).waitFor();
+      assert.equal(await facecam.getAttribute("aria-pressed"),"false");
+      assert.equal(await deck.getByRole("button",{name:"Gameplay",exact:true}).getAttribute("aria-pressed"),"true");
+      // Throttle applies on the production server, not in this disposable fixture.
+      await (mobile?facecam.tap():facecam.click());
+      await deck.getByRole("button",{name:"Desligar facecam",exact:true}).waitFor();
+      assert.equal(await facecam.getAttribute("aria-pressed"),"true");
       if(rotate){
         const before=await deck.evaluate(root=>{
           const gain=root.querySelector("#micGain"), list=root.querySelector("[data-mod-chat-list]"), preview=root.querySelector("#studioModCenterPreviewHost");
