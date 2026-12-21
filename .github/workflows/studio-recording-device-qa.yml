@@ -1,4 +1,4 @@
-name: Recording device QA APK
+name: Recording Android playback QA
 on:
   push:
     branches: [qa/studio-recording-device]
@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 jobs:
-  apk:
+  record-and-decode:
     if: >-
       github.repository == 'ttvboblost/Overlay' &&
       ((github.event_name == 'push' && github.ref == 'refs/heads/qa/studio-recording-device') ||
@@ -28,31 +28,13 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
-      - name: Build the offline test package
-        run: |
-          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
-          npm ci --ignore-scripts
-          node scripts/android/prepare-android.mjs
-          node scripts/qa/recording-device/prepare.mjs
-          npx --no-install cap sync android
-          (cd android && ./gradlew --no-daemon :app:assembleDebug)
-      - name: Verify the package is distinct and has no Internet permission
-        run: |
-          set -euo pipefail
-          tool="$ANDROID_HOME/build-tools/36.0.0"
-          apk=android/app/build/outputs/apk/debug/app-debug.apk
-          "$tool/aapt" dump badging "$apk" > qa-badging.txt
-          grep -Fq "package: name='com.boblost.studio.recordingqa'" qa-badging.txt
-          if grep -Fq "android.permission.INTERNET" qa-badging.txt; then exit 1; fi
-          "$tool/apksigner" verify --verbose "$apk"
-          mkdir -p qa-apk
-          cp "$apk" qa-apk/Studio-Teste-Gravacao.apk
-          (cd qa-apk && sha256sum Studio-Teste-Gravacao.apk > SHA256SUMS)
-          printf 'APK de teste (não substitui o Studio):\n\n' >> "$GITHUB_STEP_SUMMARY"
-          cat qa-apk/SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - name: Record and decode a local MP4 on Android 13
+        run: bash scripts/qa/recording-device/emulator.sh
+      - name: Keep only the Android test log
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: studio-recording-device-qa
-          path: qa-apk/
-          if-no-files-found: error
+          name: recording-device-test-log
+          path: ${{ runner.temp }}/recording-test.log
+          if-no-files-found: ignore
           retention-days: 2

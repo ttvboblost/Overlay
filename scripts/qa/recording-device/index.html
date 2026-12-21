@@ -44,6 +44,6 @@ async function init() {
  $("stop").onclick=async()=>{try{await live.stop({reason:"user"});}catch(e){say(e.message);}};
  say("Pronto para gravar.");
 }
-init().catch(e=>{say(e.message||"Não foi possível abrir o gravador.");$("start").disabled=true;});
+window.addEventListener("load",()=>init().catch(e=>{say(e.message||"Não foi possível abrir o gravador.");$("start").disabled=true;}),{once:true});
 </script>
 </html>
