@@ -88,12 +88,99 @@ for (const room of rooms) {
     [{ id: room.connectionId, public_value: room.id }]);
 }
 const [first, second] = rooms;
+
+// Negative ownership checks use only the synthetic accounts in this local stack.
+for (const [actor, target] of [[first, second], [second, first]]) {
+  for (const action of ["authorize-room", "load", "save", "create-upload", "list-assets", "delete-asset"]) {
+    const denied = await request(actor, action, {
+      roomKey: target.roomKey, state: stateFor(actor, 99),
+      name: "fixture", mime: "image/png", size: 1, path: "fixture.png"
+    }, 403);
+    assert.equal(denied.error, "room_access_denied", "Foreign room must deny " + action);
+  }
+  assert.equal((await request(actor, "get-connection", { id: target.connectionId }, 404)).error,
+    "connection_not_found");
+  assert.deepEqual(await request(actor, "delete-connection", { id: target.connectionId }),
+    { ok: true, deleted: false });
+  // The existing recovery contract creates an actor-owned record, never edits the target.
+  const recovered = await request(actor, "save-connection", {
+    id: target.connectionId, kind: "other", label: "Synthetic foreign-id attempt", publicValue: "fixture"
+  });
+  assert.equal(recovered.recovered, true);
+  assert.notEqual(recovered.id, target.connectionId);
+  assert.equal((await request(actor, "delete-connection", { id: recovered.id })).deleted, true);
+  for (const action of ["list-users", "invite-user", "set-user-active", "update-ticket-status"]) {
+    assert.equal((await request(actor, action, {}, 403)).error, "owner_required");
+  }
+  await checkState(target, target.roomKey, 1);
+  assert.equal((await request(target, "list-connections")).connections[0].public_value, target.id);
+}
+for (const action of ["save", "list-connections", "list-users", "revoke-session"]) {
+  assert.equal((await request(null, action, { roomKey: first.roomKey, state: stateFor(first, 99) }, 401)).error,
+    "authentication_required");
+}
+assert.equal((await request({ token: randomBytes(32).toString("base64url") }, "validate-session", {}, 401)).error,
+  "session_invalid");
+console.log("PASS: cross-account rooms, connections, media authorization, admin and anonymous denials.");
+
 assert.equal((await request(first, "save", { roomKey: first.roomKey, state: stateFor(first, 2) })).ok, true);
 await checkState(first, first.roomKey, 2);
 await checkState(second, second.roomKey, 1);
 await checkState(second, second.roomKey, 1, true);
 
+function sql(text) {
+  const result = spawnSync("docker", ["exec", "-i", container, "psql", "-Xq", "-U", "postgres",
+    "-d", "postgres", "-v", "ON_ERROR_STOP=1"], { input: text, encoding: "utf8", timeout: 30000 });
+  assert.equal(result.status, 0, "Disposable QA database operation failed");
+}
+
+// The projection must also hide arbitrary fields already present in persisted state.
+sql("update public.studio_rooms set state = state || '{\"privateFixture\":\"qa-hidden-marker\"}'::jsonb;");
+for (const room of rooms) {
+  const projection = await request(null, "load", { roomKey: room.roomKey });
+  assert.ok(!JSON.stringify(projection).includes("qa-hidden-marker"));
+}
+
+// Real pg_dump/psql round trip, restricted to this fresh local fixture database.
+// Data stays in memory, is never logged or uploaded, and is not a production backup.
+const tables = ["studio_users", "studio_sessions", "studio_rooms", "studio_connections"];
+let snapshot = "";
+for (const table of tables) {
+  const dump = spawnSync("docker", ["exec", container, "pg_dump", "-U", "postgres", "-d", "postgres",
+    "--data-only", "--no-owner", "--no-privileges", "--column-inserts", "--table=public." + table],
+    { encoding: "utf8", timeout: 30000, maxBuffer: 4 * 1024 * 1024 });
+  assert.equal(dump.status, 0, "Could not snapshot disposable QA table");
+  assert.ok(dump.stdout.includes("INSERT INTO public." + table), "Snapshot must contain fixture rows");
+  snapshot += dump.stdout + "\n";
+}
+sql("truncate public.studio_connections, public.studio_rooms, public.studio_sessions, public.studio_users cascade;");
+assert.equal((await request(second, "validate-session", {}, 401)).error, "session_invalid");
+sql(snapshot);
+snapshot = "";
+await checkState(first, first.roomKey, 2);
+await checkState(second, second.roomKey, 1);
+for (const room of rooms) {
+  assert.equal((await request(room, "validate-session")).email, room.email);
+  const restored = (await request(room, "list-connections")).connections;
+  assert.deepEqual(restored.map(({ id, public_value }) => ({ id, public_value })),
+    [{ id: room.connectionId, public_value: room.id }]);
+}
+console.log("PASS: local fixture dump, empty-database denial, restore and account-bound rereads.");
+
+const expired = { token: randomBytes(32).toString("base64url") };
+sql("insert into public.studio_sessions(token_hash,email,expires_at) values ('" + sha256(expired.token) +
+  "','" + first.email + "',now()-interval '1 minute');");
+assert.equal((await request(expired, "validate-session", {}, 401)).error, "session_invalid");
+sql("update public.studio_users set is_active=false where email='" + first.email + "';");
+assert.equal((await request(first, "validate-session", {}, 403)).error, "account_not_authorized");
+assert.equal((await request(second, "validate-session")).valid, true);
+sql("update public.studio_users set is_active=true where email='" + first.email + "';");
+
 // Ordinary logout contract; second account stays usable.
 assert.equal((await request(first, "revoke-session")).ok, true);
 assert.equal((await request(first, "validate-session", {}, 401)).error, "session_invalid");
+assert.equal((await request(first, "save", {roomKey:first.roomKey,state:stateFor(first,99)}, 401)).error, "session_invalid");
 assert.equal((await request(second, "validate-session")).valid, true);
+await checkState(second, second.roomKey, 1);
+console.log("PASS: expired, inactive and revoked sessions cannot mutate scenes; other account survives.");
+
