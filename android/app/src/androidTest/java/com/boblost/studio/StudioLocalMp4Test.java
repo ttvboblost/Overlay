@@ -44,6 +44,12 @@ public class StudioLocalMp4Test {
             long actualMs=SystemClock.elapsedRealtime()-startMs;
             js(scenario, "document.querySelector('#stop').click()");
             await(scenario, "Gravação salva", 15_000);
+            android.content.SharedPreferences times=app.getSharedPreferences("isolated-recording-qa", 0);
+            long captureStartMs=times.getLong("RECORDING", -1L);
+            long captureStopMs=times.getLong("STOPPING", -1L);
+            assertTrue("missing native capture marks", captureStartMs>0L && captureStopMs>captureStartMs);
+            long nativeElapsedMs=captureStopMs-captureStartMs;
+            assertTrue("capture stopped early", nativeElapsedMs>=24_000L);
             Uri table = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
             try (Cursor found = resolver.query(table, new String[]{"_id", "is_pending", "_size", "mime_type"},
                 "relative_path=? AND _display_name LIKE ?", new String[]{"Movies/Bob Lost Studio/", "Bob-Lost-%.mp4"}, "_id DESC")) {
@@ -88,7 +94,7 @@ public class StudioLocalMp4Test {
                     android.util.Log.i("BLSRecorderQA", "PTS us: video="+videoDurationUs+" audio="+audioDurationUs+
                         " first="+first[0]+"/"+first[1]+" last="+last[0]+"/"+last[1]+
                         " packets="+samples[0]+"/"+samples[1]+" duplicates="+duplicates[0]+"/"+duplicates[1]+
-                        " reversed="+reversed[0]+"/"+reversed[1]+" elapsed ms="+actualMs);
+                        " reversed="+reversed[0]+"/"+reversed[1]+" UI hold ms="+actualMs+" native ms="+nativeElapsedMs);
                     assertEquals("duplicate video PTS", 0, duplicates[0]);
                     assertEquals("duplicate audio PTS", 0, duplicates[1]);
                     assertEquals("reversed video PTS", 0, reversed[0]);
@@ -97,7 +103,7 @@ public class StudioLocalMp4Test {
                         samples[0] > 100 && samples[1] > 100);
                     assertTrue("tracks diverged: video="+videoDurationUs+" audio="+audioDurationUs,
                         Math.abs(audioDurationUs - videoDurationUs) < 800_000L);
-                    long expectedUs=actualMs*1000L;
+                    long expectedUs=nativeElapsedMs*1000L;
                     assertTrue("video not real time: "+videoDurationUs+" expected "+expectedUs,
                         Math.abs(videoDurationUs - expectedUs) < 1_500_000L);
                     assertTrue("audio not real time: "+audioDurationUs+" expected "+expectedUs,
@@ -108,7 +114,7 @@ public class StudioLocalMp4Test {
             try {
                 retriever.setDataSource(app, file);
                 long duration = Long.parseLong(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
-                assertTrue("unexpected MP4 duration: " + duration, duration >= 23_000 && Math.abs(duration - actualMs) < 3_000);
+                assertTrue("unexpected MP4 duration: " + duration, duration >= 23_000 && Math.abs(duration - nativeElapsedMs) < 3_000);
                 Bitmap frame = retriever.getFrameAtTime(2_000_000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
                 assertNotNull("video frame could not decode", frame);
                 try {
