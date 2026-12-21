@@ -7,6 +7,7 @@ on:
   pull_request:
     branches:
       - main
+      - feat/studio-native-live-controlled-rollout
   workflow_dispatch:
 
 permissions:
@@ -79,7 +80,7 @@ jobs:
 
       - name: Build debug APK
         working-directory: android
-        run: ./gradlew --no-daemon assembleDebug
+        run: ./gradlew --no-daemon :app:testDebugUnitTest assembleDebug
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4

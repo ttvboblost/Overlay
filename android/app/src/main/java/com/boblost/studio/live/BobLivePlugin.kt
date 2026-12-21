@@ -1,0 +1,338 @@
+package com.boblost.studio.live
+
+import android.Manifest
+import android.app.Activity
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.provider.Settings
+import androidx.activity.result.ActivityResult
+import androidx.core.content.ContextCompat
+import com.getcapacitor.JSObject
+import com.getcapacitor.PermissionState
+import com.getcapacitor.Plugin
+import com.getcapacitor.PluginCall
+import com.getcapacitor.PluginMethod
+import com.getcapacitor.annotation.ActivityCallback
+import com.getcapacitor.annotation.CapacitorPlugin
+import com.getcapacitor.annotation.Permission
+import com.getcapacitor.annotation.PermissionCallback
+
+/**
+ * Ponte entre o Studio (JavaScript na WebView) e a live nativa.
+ *
+ * JS: window.Capacitor.Plugins.BobLive
+ *   getCapabilities() · start({...}) · stop() · setSource({source, overlayUrl})
+ *   setAudio({audio}) · setMuted({muted}) · switchCamera() · setOverlayVisible({visible})
+ *   setQuality({quality}) · getStatus() · requestOverlayPermission()
+ * Eventos: liveState, liveStats, liveWarning, liveThermal, liveMemory, liveQualityRestorable
+ *
+ * Threads: o Capacitor chama os @PluginMethod numa thread própria. Tudo que toca o motor
+ * passa por [withService], que sempre executa na thread principal.
+ *
+ * Ciclo de vida: o plugin liga no serviço (bind) no load e desliga no handleOnDestroy.
+ * A Activity vai para o serviço como WeakReference e é retirada no onDestroy dela.
+ * Chamadas JS na fila quando o serviço não liga são rejeitadas com SERVICE_UNAVAILABLE.
+ */
+@CapacitorPlugin(
+    name = "BobLive",
+    permissions = [
+        Permission(alias = "camera", strings = [Manifest.permission.CAMERA]),
+        Permission(alias = "microphone", strings = [Manifest.permission.RECORD_AUDIO]),
+        Permission(alias = "notifications", strings = [Manifest.permission.POST_NOTIFICATIONS]),
+    ],
+)
+class BobLivePlugin : Plugin() {
+
+    private val main = Handler(Looper.getMainLooper())
+    private var service: LiveService? = null
+    private var binding = false
+    private var bound = false
+    private val waiting = mutableListOf<Pair<PluginCall?, (LiveService) -> Unit>>()
+    private var pendingConfig: LiveConfig? = null
+    private var pendingSourceUrl: String? = null
+
+    private val connection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+            val s = (binder as LiveService.LocalBinder).service
+            service = s
+            binding = false
+            s.setActivity(activity)
+            s.eventSink = { type, data -> notifyListeners(type, JSObject.fromJSONObject(data), true) }
+            val queued = waiting.toList(); waiting.clear()
+            queued.forEach { (_, block) -> block(s) }
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            service = null
+            notifyListeners("liveState", JSObject().put("state", "idle"), true)
+        }
+
+        override fun onBindingDied(name: ComponentName?) { onServiceDisconnected(name); rebind() }
+        override fun onNullBinding(name: ComponentName?) { failWaiting() }
+    }
+
+    /** Executa [block] na thread principal com o serviço ligado. */
+    private fun withService(call: PluginCall?, block: (LiveService) -> Unit) {
+        main.post {
+            service?.let { block(it); return@post }
+            waiting += call to block
+            if (!binding) {
+                binding = true
+                bound = runCatching {
+                    context.bindService(Intent(context, LiveService::class.java), connection, Context.BIND_AUTO_CREATE)
+                }.getOrDefault(false)
+                if (!bound) failWaiting()
+            }
+        }
+    }
+
+    private fun failWaiting() {
+        binding = false
+        val queued = waiting.toList(); waiting.clear()
+        queued.forEach { (call, _) -> call?.reject("O serviço da live não iniciou.", "SERVICE_UNAVAILABLE") }
+    }
+
+    private fun rebind() {
+        if (bound) runCatching { context.unbindService(connection) }
+        bound = false
+        binding = false
+        withService(null) { }
+    }
+
+    override fun handleOnResume() {
+        super.handleOnResume()
+        main.post { service?.setActivity(activity) }
+    }
+
+    override fun handleOnDestroy() {
+        main.post {
+            service?.eventSink = null
+            service?.setActivity(null) // overlay solta a Activity; a live continua no serviço
+            if (bound) runCatching { context.unbindService(connection) }
+            service = null
+            bound = false
+            binding = false
+            pendingConfig = null
+            pendingSourceUrl = null
+            val queued = waiting.toList(); waiting.clear()
+            queued.forEach { (call, _) -> call?.reject("O Studio foi fechado.", "ACTIVITY_DESTROYED") }
+        }
+        super.handleOnDestroy()
+    }
+
+    // ------------------------------------------------------------------ informações
+
+    @PluginMethod
+    fun getCapabilities(call: PluginCall) {
+        val ctx = context
+        call.resolve(JSObject().apply {
+            put("ramMb", DeviceProfile.totalRamMb(ctx))
+            put("lowRam", DeviceProfile.isLowRam(ctx))
+            put("hardware1080p30", DeviceProfile.hardwareAvcSupports(1920, 1080, 30))
+            put("competitiveMode", true)
+            put("recommended", DeviceProfile.choose(ctx, "auto").label)
+            put("recommendedKey", DeviceProfile.choose(ctx, "auto").key)
+            put("tier", DeviceProfile.tier(ctx).js)
+            put("freeRamMb", DeviceProfile.availRamMb(ctx))
+            put("cores", Runtime.getRuntime().availableProcessors())
+            put("android", Build.VERSION.SDK_INT)
+            put("internalAudio", Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+            put("canDrawOverlays", OverlayLayer.canDrawOverlays(ctx))
+        })
+    }
+
+    @PluginMethod
+    fun getStatus(call: PluginCall) {
+        withService(call) { call.resolve(JSObject.fromJSONObject(it.engine.status())) }
+    }
+
+    @PluginMethod
+    fun requestOverlayPermission(call: PluginCall) {
+        if (OverlayLayer.canDrawOverlays(context)) { call.resolve(JSObject().put("granted", true)); return }
+        val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, OverlayLayer.overlaySettingsUri(context))
+        startActivityForResult(call, intent, "onOverlayPermissionResult")
+    }
+
+    @ActivityCallback
+    private fun onOverlayPermissionResult(call: PluginCall?, result: ActivityResult) {
+        call?.resolve(JSObject().put("granted", OverlayLayer.canDrawOverlays(context)))
+    }
+
+    // ------------------------------------------------------------------ iniciar
+
+    @PluginMethod
+    fun start(call: PluginCall) {
+        val source = call.getString("source", LiveConfig.SOURCE_CAMERA)
+        val needed = buildList {
+            if (getPermissionState("microphone") != PermissionState.GRANTED) add("microphone")
+            if (source == LiveConfig.SOURCE_CAMERA && getPermissionState("camera") != PermissionState.GRANTED) add("camera")
+            if (Build.VERSION.SDK_INT >= 33 && getPermissionState("notifications") == PermissionState.PROMPT) add("notifications")
+        }
+        if (needed.isNotEmpty()) {
+            requestPermissionForAliases(needed.toTypedArray(), call, "onStartPermissions")
+            return
+        }
+        val cfg = try { LiveConfig.from(call) } catch (e: IllegalArgumentException) { call.reject(e.message, "INVALID"); return }
+
+        // Entra em primeiro plano já (Android exige que isso aconteça com o app visível).
+        try {
+            ContextCompat.startForegroundService(context,
+                Intent(context, LiveService::class.java).putExtra(LiveService.EXTRA_CAMERA, cfg.source == LiveConfig.SOURCE_CAMERA))
+        } catch (e: Exception) {
+            call.reject("O Android não deixou iniciar a live agora. Abra o Studio e tente de novo.", "FOREGROUND_NOT_ALLOWED"); return
+        }
+
+        withService(call) { s ->
+            if (s.engine.state != LiveEngine.State.IDLE) {
+                call.reject("Já existe uma live em andamento.", "ALREADY_LIVE")
+            } else if (cfg.needsProjection) {
+                pendingConfig = cfg
+                startActivityForResult(call, projectionIntent(), "onStartProjection")
+            } else {
+                s.startLive(cfg)
+                call.resolve(JSObject().put("ok", true))
+            }
+        }
+    }
+
+    @PermissionCallback
+    private fun onStartPermissions(call: PluginCall) {
+        val micOk = getPermissionState("microphone") == PermissionState.GRANTED
+        val camOk = call.getString("source", LiveConfig.SOURCE_CAMERA) != LiveConfig.SOURCE_CAMERA ||
+            getPermissionState("camera") == PermissionState.GRANTED
+        if (!micOk || !camOk) { call.reject("Permita câmera e microfone para transmitir.", "PERMISSION_DENIED"); return }
+        start(call)
+    }
+
+    @ActivityCallback
+    private fun onStartProjection(call: PluginCall?, result: ActivityResult) {
+        if (call == null) return
+        val cfg = pendingConfig ?: run {
+            withService(null) { it.cancelIfIdle() }
+            call.reject("Configuração da live perdida. Tente de novo.", "STATE_LOST"); return
+        }
+        pendingConfig = null
+        withService(call) { s ->
+            val data = result.data
+            if (result.resultCode == Activity.RESULT_OK && data != null) {
+                if (s.attachProjection(result.resultCode, data) == null) {
+                    s.cancelIfIdle()
+                    call.reject("O Android não liberou a captura de tela.", "PROJECTION_FAILED"); return@withService
+                }
+                s.startLive(cfg)
+                call.resolve(JSObject().put("ok", true))
+            } else if (cfg.source == LiveConfig.SOURCE_SCREEN) {
+                s.cancelIfIdle()
+                call.reject("Captura de tela cancelada.", "PROJECTION_DENIED")
+            } else {
+                // Câmera + só microfone: segue sem o som do celular.
+                s.startLive(cfg.copy(audio = LiveConfig.AUDIO_MIC))
+                call.resolve(JSObject().put("ok", true).put("audio", LiveConfig.AUDIO_MIC))
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ durante a live
+
+    @PluginMethod
+    fun stop(call: PluginCall) {
+        withService(call) { it.engine.stop(call.getString("reason", "user") ?: "user"); call.resolve() }
+    }
+
+    @PluginMethod
+    fun setSource(call: PluginCall) {
+        val source = call.getString("source") ?: return call.reject("source obrigatório", "INVALID")
+        if (source !in LiveConfig.SOURCES) return call.reject("Fonte inválida", "INVALID")
+        val url = call.getString("overlayUrl")?.takeIf { it.isNotBlank() }
+        if (url != null) try { OverlayLayer.requireAllowed(url) } catch (e: IllegalArgumentException) { return call.reject(e.message, "INVALID") }
+        if (source == LiveConfig.SOURCE_CAMERA && getPermissionState("camera") != PermissionState.GRANTED) {
+            return call.reject("Permita a câmera primeiro.", "PERMISSION_DENIED")
+        }
+        withService(call) { s ->
+            if (source == LiveConfig.SOURCE_SCREEN && !s.engine.hasProjection) {
+                pendingSourceUrl = url
+                startActivityForResult(call, projectionIntent(), "onSourceProjection")
+            } else if (s.engine.setSource(source, url)) call.resolve(JSObject.fromJSONObject(s.engine.status()))
+            else call.reject("Não foi possível trocar a fonte.", "UNAVAILABLE")
+        }
+    }
+
+    @ActivityCallback
+    private fun onSourceProjection(call: PluginCall?, result: ActivityResult) {
+        if (call == null) return
+        val url = pendingSourceUrl; pendingSourceUrl = null
+        withService(call) { s ->
+            val data = result.data
+            if (result.resultCode != Activity.RESULT_OK || data == null) { call.reject("Captura de tela cancelada.", "PROJECTION_DENIED"); return@withService }
+            if (s.attachProjection(result.resultCode, data) == null) { call.reject("O Android não liberou a captura de tela.", "PROJECTION_FAILED"); return@withService }
+            if (s.engine.setSource(LiveConfig.SOURCE_SCREEN, url)) call.resolve(JSObject.fromJSONObject(s.engine.status()))
+            else call.reject("Não foi possível trocar para a tela.", "UNAVAILABLE")
+        }
+    }
+
+    @PluginMethod
+    fun setAudio(call: PluginCall) {
+        val audio = call.getString("audio") ?: return call.reject("audio obrigatório", "INVALID")
+        if (audio !in LiveConfig.AUDIOS) return call.reject("Modo de áudio inválido", "INVALID")
+        if (audio != LiveConfig.AUDIO_MIC && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return call.reject("Som do celular exige Android 10 ou mais novo.", "UNSUPPORTED")
+        }
+        withService(call) { s ->
+            if (audio != LiveConfig.AUDIO_MIC && !s.engine.hasProjection) {
+                call.data.put("_audio", audio)
+                startActivityForResult(call, projectionIntent(), "onAudioProjection")
+            } else if (s.engine.setAudio(audio)) call.resolve(JSObject.fromJSONObject(s.engine.status()))
+            else call.reject("Não foi possível trocar o áudio.", "UNAVAILABLE")
+        }
+    }
+
+    @ActivityCallback
+    private fun onAudioProjection(call: PluginCall?, result: ActivityResult) {
+        if (call == null) return
+        val audio = call.getString("_audio") ?: LiveConfig.AUDIO_MIX
+        withService(call) { s ->
+            val data = result.data
+            if (result.resultCode != Activity.RESULT_OK || data == null) { call.reject("Permissão de captura cancelada.", "PROJECTION_DENIED"); return@withService }
+            if (s.attachProjection(result.resultCode, data) == null) { call.reject("O Android não liberou a captura.", "PROJECTION_FAILED"); return@withService }
+            if (s.engine.setAudio(audio)) call.resolve(JSObject.fromJSONObject(s.engine.status()))
+            else call.reject("Não foi possível trocar o áudio.", "UNAVAILABLE")
+        }
+    }
+
+    @PluginMethod
+    fun setMuted(call: PluginCall) {
+        val muted = call.getBoolean("muted", false) ?: false
+        withService(call) { it.engine.setMuted(muted); call.resolve(JSObject.fromJSONObject(it.engine.status())) }
+    }
+
+    @PluginMethod
+    fun setQuality(call: PluginCall) {
+        val q = call.getString("quality") ?: return call.reject("quality obrigatório", "INVALID")
+        if (q !in LiveConfig.QUALITIES) return call.reject("Qualidade inválida", "INVALID")
+        withService(call) { s ->
+            if (s.engine.setQuality(q)) call.resolve(JSObject.fromJSONObject(s.engine.status()))
+            else call.reject("Não foi possível trocar a qualidade agora.", "UNAVAILABLE")
+        }
+    }
+
+    @PluginMethod
+    fun switchCamera(call: PluginCall) {
+        withService(call) { it.engine.switchCamera(); call.resolve() }
+    }
+
+    @PluginMethod
+    fun setOverlayVisible(call: PluginCall) {
+        val visible = call.getBoolean("visible", true) ?: true
+        withService(call) { it.engine.setOverlayVisible(visible); call.resolve() }
+    }
+
+    private fun projectionIntent(): Intent =
+        context.getSystemService(MediaProjectionManager::class.java).createScreenCaptureIntent()
+}
