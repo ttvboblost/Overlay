@@ -24,6 +24,7 @@ import com.pedro.encoder.input.sources.video.Camera2Source
 import com.pedro.encoder.input.sources.video.ScreenSource
 import com.pedro.encoder.input.sources.video.VideoSource
 import com.pedro.encoder.utils.CodecUtil
+import com.pedro.library.base.recording.RecordController
 import com.pedro.library.rtmp.RtmpStream
 import com.pedro.library.util.BitrateAdapter
 import org.json.JSONObject
@@ -65,7 +66,7 @@ class LiveEngine(
 
     enum class State(val js: String) {
         IDLE("idle"), STARTING("starting"), LIVE("live"), RECONNECTING("reconnecting"),
-        ADJUSTING("adjusting"), STOPPING("stopping")
+        ADJUSTING("adjusting"), RECORDING("recording"), STOPPING("stopping")
     }
 
     /** Service (dono do motor). Usado só para o overlay; o resto usa o contexto da aplicação. */
@@ -75,6 +76,8 @@ class LiveEngine(
     private val io = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "BobLive-io").apply { isDaemon = true } }
 
     private var stream: RtmpStream? = null
+    private var localFile: GalleryRecording? = null
+    val isLocalRecording get() = cfg?.localRecording == true && state != State.IDLE
     private var overlay: OverlayLayer? = null
     private var overlayUrl: String? = null
     private var overlaySuspended = false
@@ -144,15 +147,15 @@ class LiveEngine(
         audioMode = c.audio
         muted = false
         tier = DeviceProfile.tier(app)
-        profile = DeviceProfile.choose(app, c.quality)
+        profile = if (c.localRecording && c.quality == "1080p") DeviceProfile.P1080 else DeviceProfile.choose(app, c.quality)
         resetMonitor()
         softRestarts = 0
         downgradedFrom = null
         inPlaceProfile = null
-        if (c.quality == "1080p" && profile.height < 1080) {
+        if (!c.localRecording && c.quality == "1080p" && profile.height < 1080) {
             warn("quality_downgraded", "Este aparelho não aguenta 1080p30 com segurança. Usando ${profile.label}.")
         }
-        if (c.quality == "720p" && tier == DeviceTier.MIN) {
+        if (!c.localRecording && c.quality == "720p" && tier == DeviceTier.MIN) {
             warn("quality_heavy", "720p pode travar neste aparelho. Se a live engasgar, use 480p30.")
         }
         val free = DeviceProfile.availRamMb(app)
@@ -162,6 +165,10 @@ class LiveEngine(
         if (c.audio != LiveConfig.AUDIO_MIC && (mp == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)) {
             audioMode = LiveConfig.AUDIO_MIC
             warn("internal_audio_unavailable", "Som do celular exige Android 10+ e permissão de captura. Usando só o microfone.")
+        }
+        if (c.localRecording) {
+            beginRecording(c)
+            return
         }
         setState(State.STARTING, "Pedindo a URL de transmissão…")
         val client = LiveApi(c.apiBase).also { api = it }
@@ -178,6 +185,80 @@ class LiveEngine(
             }
         }
     }
+
+    @MainThread
+    private fun beginRecording(c: LiveConfig) {
+        setState(State.STARTING, "Preparando a gravação local…")
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+            (source == LiveConfig.SOURCE_SCREEN && projection == null)) {
+            fail("A gravação precisa da permissão de captura de tela e do Android 10 ou mais novo.")
+            return
+        }
+        if (freeRecordingBytes() < 128L * 1024 * 1024) {
+            fail("Libere pelo menos 128 MB de armazenamento antes de gravar.")
+            return
+        }
+        val url = c.overlayUrl ?: run { fail("Abra a cena do Studio antes de gravar."); return }
+        val s = prepareStream(c, profile) ?: run {
+            val message = if (c.quality == "auto") "O encoder não conseguiu preparar a gravação."
+                else "Não foi possível gravar em ${profile.label} neste aparelho. Selecione outra resolução."
+            fail(message)
+            return
+        }
+        stream = s
+        try {
+            val file = GalleryRecording.open(app).also { localFile = it }
+            s.setRecordController(file.muxer())
+            val generation = gen
+            s.getGlInterface().setForceRender(true, profile.fps)
+            s.setEncoderErrorCallback(object : CodecErrorCallback {
+                override fun onCodecError(type: CodecUtil.CodecTypeError, e: MediaCodec.CodecException) {
+                    main.post { if (generation == gen) fail("O encoder parou. Finalizando a gravação.") }
+                }
+            })
+            overlayUrl = url
+            mountOverlay(s, url)
+            overlay?.awaitScene { ready ->
+                if (generation != gen || state != State.STARTING) return@awaitScene
+                if (!ready) {
+                    fail("Não foi possível carregar as overlays antes de gravar.")
+                    return@awaitScene
+                }
+                try {
+                    s.startRecord(file.name, listener = object : RecordController.Listener {
+                        override fun onStatusChange(status: RecordController.Status) {
+                            if (status != RecordController.Status.RECORDING) return
+                            main.post {
+                                if (generation == gen && state == State.STARTING) {
+                                    startedAtWall = System.currentTimeMillis()
+                                    setState(State.RECORDING, null)
+                                }
+                            }
+                        }
+                        override fun onError(e: Exception?) {
+                            main.post { if (generation == gen) fail("Falha ao gravar no armazenamento.") }
+                        }
+                    })
+                    if (source == LiveConfig.SOURCE_SCREEN) projectionScreenUsed = true
+                    applyMute()
+                    registerThermal()
+                    startTicker()
+                    main.postDelayed({
+                        if (generation == gen && state == State.STARTING) fail("Nenhum quadro ficou pronto para gravar.")
+                    }, 8_000)
+                } catch (_: Exception) {
+                    fail("Não foi possível iniciar a gravação local.")
+                }
+            } ?: fail("Não foi possível montar as overlays.")
+        } catch (_: Exception) {
+            fail("Não foi possível iniciar a gravação local.")
+        }
+    }
+
+    private fun freeRecordingBytes(): Long = runCatching {
+        val directory = app.getExternalFilesDir(null) ?: app.filesDir
+        android.os.StatFs(directory.absolutePath).availableBytes
+    }.getOrDefault(0L)
 
     @MainThread
     private fun begin(res: LiveApi.StartResult) {
@@ -251,9 +332,21 @@ class LiveEngine(
     @MainThread
     private fun prepareStream(c: LiveConfig, start: LiveProfile): RtmpStream? {
         val from = DeviceProfile.LADDER.indexOf(start).coerceAtLeast(0)
+        val fixedRecordingResolution = c.localRecording && c.quality != "auto"
         val attempts = buildList {
-            DeviceProfile.LADDER.drop(from).forEach { add(it to CodecUtil.CodecType.HARDWARE) }
-            if (!c.competitive) add(DeviceProfile.P480 to CodecUtil.CodecType.FIRST_COMPATIBLE_FOUND)
+            DeviceProfile.LADDER.drop(from)
+                .filter { !fixedRecordingResolution || (it.width == start.width && it.height == start.height) }
+                .forEach { add(it to CodecUtil.CodecType.HARDWARE) }
+            // Explicit recording keeps its dimensions. Software fallback is 720p/480p only;
+            // 1080p still needs a compatible hardware encoder. Live behavior is unchanged.
+            if (!c.competitive) {
+                val fallback = if (!fixedRecordingResolution) DeviceProfile.P480 else when (start.height) {
+                    720 -> DeviceProfile.P720_LITE
+                    480 -> DeviceProfile.P480
+                    else -> null
+                }
+                fallback?.let { add(it to CodecUtil.CodecType.FIRST_COMPATIBLE_FOUND) }
+            }
         }
         for ((p, codec) in attempts) {
             val s = runCatching {
@@ -320,7 +413,7 @@ class LiveEngine(
     /** Troca câmera ⇄ tela sem reconectar. Retorna false se faltar a permissão de captura. */
     @MainThread
     fun setSource(src: String, newOverlayUrl: String?): Boolean {
-        if (cfg?.competitive == true) return false
+        if (cfg?.competitive == true || isLocalRecording) return false
         val s = stream ?: return false
         if (src == LiveConfig.SOURCE_SCREEN && !canUseScreen) return false
         return try {
@@ -500,6 +593,10 @@ class LiveEngine(
     @MainThread
     fun stop(reason: String = "user") {
         if (state == State.IDLE || state == State.STOPPING) return
+        if (isLocalRecording) {
+            stopRecording(null)
+            return
+        }
         val stoppingGeneration = ++gen
         setState(State.STOPPING, null)
         val id = sessionId
@@ -514,6 +611,28 @@ class LiveEngine(
             }
         }
         setState(State.IDLE, null)
+    }
+
+    @MainThread
+    private fun stopRecording(problem: String?) {
+        if (state == State.STOPPING || state == State.IDLE) return
+        ++gen
+        setState(State.STOPPING, "Salvando a gravação…")
+        val file = localFile
+        localFile = null
+        // stopRecord waits for the MP4 muxer to finalize; never publish before this returns.
+        stream?.let { runCatching { it.stopRecord() } }
+        teardown()
+        submitIo {
+            val saved = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) file?.finish() == true else false
+            main.post {
+                if (!released) {
+                    val message = if (saved) "Gravação salva em Vídeos › Bob Lost Studio."
+                        else "Não foi possível salvar um vídeo válido."
+                    setState(State.IDLE, listOfNotNull(problem, message).joinToString(" "))
+                }
+            }
+        }
     }
 
     /**
@@ -551,6 +670,7 @@ class LiveEngine(
     }
 
     private fun fail(message: String) {
+        if (isLocalRecording) { stopRecording(message); return }
         gen++
         val id = sessionId
         val client = api
@@ -591,6 +711,14 @@ class LiveEngine(
     @MainThread
     private fun tick() {
         val s = stream ?: return
+        if (isLocalRecording) {
+            if (freeRecordingBytes() < 64L * 1024 * 1024) {
+                stopRecording("Pouco armazenamento. Gravação encerrada para salvar o vídeo.")
+            } else {
+                pollMemory()
+            }
+            return
+        }
         val client = s.getStreamClient()
 
         if (state == State.LIVE) {
@@ -701,6 +829,7 @@ class LiveEngine(
 
     fun status(): JSONObject = JSONObject()
         .put("state", state.js)
+        .put("recording", isLocalRecording)
         .put("source", source)
         .put("audio", audioMode)
         .put("muted", muted)
@@ -763,7 +892,7 @@ class LiveEngine(
         overlay?.throttle(step.overlayFps)
         val maxVideo = maxOf((p.videoBitrate * step.cap).toInt(), p.minBitrate)
         bitrateAdapter?.setMaxBitrate(maxVideo)
-        if (lastBitrate > maxVideo) s.setVideoBitrateOnFly(maxVideo)
+        if (isLocalRecording || lastBitrate > maxVideo) s.setVideoBitrateOnFly(maxVideo)
         listener.onEvent("liveThermal", JSONObject().put("status", status).put("fps", step.fps).put("maxBitrate", maxVideo))
         if (status >= PowerManager.THERMAL_STATUS_SEVERE) {
             warn("thermal", "Celular muito quente: qualidade reduzida. Tire a capinha, evite carregar durante a live e baixe o brilho.")
@@ -807,6 +936,11 @@ class LiveEngine(
      */
     @MainThread
     private fun onMemoryPressure(critical: Boolean) {
+        if (state == State.RECORDING) {
+            if (critical) stopRecording("Memória crítica. Gravação encerrada para salvar o vídeo.")
+            else overlay?.throttle(5)
+            return
+        }
         if (state != State.LIVE && state != State.RECONNECTING) return
         val now = SystemClock.elapsedRealtime()
         lastPressureAt = now

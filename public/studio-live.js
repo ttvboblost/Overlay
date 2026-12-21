@@ -141,9 +141,17 @@
     const capsInfo = el("p", { class: "note" });
     const overlayBtn = el("button", { type: "button", class: "hidden", onclick: () => guarded(overlayBtn, async () => {
       await plugin("requestOverlayPermission", undefined, 120_000); await loadCaps(); }) }, "Permitir overlay com o app minimizado");
-    const goBtn = el("button", { type: "button", class: "primary", onclick: () => goLive() }, "INICIAR LIVE");
+    const recordMode = el("select", { "aria-label": "Modo", onchange: () => {
+      renderCaps(); renderKeyForm();
+      if (recordMode.value === "record") say("O vídeo fica no celular. A internet serve só para carregar as overlays do Studio.");
+      else { say(""); loadDestinations(); }
+    } }, el("option", { value: "live" }, "Transmitir ao vivo"), el("option", { value: "record" }, "Gravar no celular"));
+    const recordingModeLabel = el("label", { class: "hidden" }, "Modo", recordMode);
+    const destinationLabel = el("label", {}, "Destino", destSel);
+    const isRecordMode = () => recordMode.value === "record" && caps?.localRecording === true;
+    const goBtn = el("button", { type: "button", class: "primary", onclick: () => isRecordMode() ? recordLocally() : goLive() }, "INICIAR LIVE");
     const setup = el("div", { style: "display:grid;gap:12px" },
-      el("label", {}, "Destino", destSel), keyBox, ytBox,
+      recordingModeLabel, destinationLabel, keyBox, ytBox,
       el("div", { class: "row" }, el("label", {}, "Vídeo", srcSel), camLabel),
       el("div", { class: "row" }, el("label", {}, "Áudio", audSel), qualLabel),
       competitiveLabel, capsInfo, overlayBtn, goBtn);
@@ -198,7 +206,13 @@
       if (!alive) return;
       camLabel.classList.toggle("hidden", srcSel.value !== "camera");
       if (!caps) return;
-      const available = caps.competitiveMode === true && srcSel.value === "screen";
+      const recording = isRecordMode();
+      recordingModeLabel.classList.toggle("hidden", caps.localRecording !== true);
+      destinationLabel.classList.toggle("hidden", recording);
+      ytBox.classList.toggle("hidden", recording || destSel.value !== "youtube");
+      if (recording) keyBox.classList.add("hidden");
+      goBtn.textContent = recording ? "INICIAR GRAVAÇÃO" : "INICIAR LIVE";
+      const available = !recording && caps.competitiveMode === true && srcSel.value === "screen";
       if (!available) competitiveInput.checked = false;
       competitiveLabel.classList.toggle("hidden", !available);
       qualSel.disabled = competitiveInput.checked;
@@ -214,15 +228,17 @@
       overlayBtn.classList.toggle("hidden", caps.canDrawOverlays || srcSel.value !== "screen" || competitiveInput.checked);
     }
     async function loadDestinations() {
+      if (isRecordMode()) return;
       try {
         destinations = (await api("/api/live/destinations")).destinations || [];
         if (!alive) return;
         destSel.replaceChildren(...destinations.map((d) => el("option", { value: d.id }, d.name + (d.ready ? " ✓" : ""))));
         destSel.value = destinations.some((d) => d.id === prefs.destination) ? prefs.destination : "youtube";
         renderKeyForm();
-      } catch (e) { say("Não foi possível carregar os destinos: " + e.message, "err"); }
+      } catch (e) { if (!isRecordMode()) say("Não foi possível carregar os destinos: " + e.message, "err"); }
     }
     function renderKeyForm() {
+      if (isRecordMode()) { keyBox.classList.add("hidden"); ytBox.classList.add("hidden"); return; }
       const d = destinations.find((x) => x.id === destSel.value);
       ytBox.classList.toggle("hidden", destSel.value !== "youtube");
       keyBox.classList.toggle("hidden", !d || d.auto);
@@ -298,6 +314,26 @@
         }
       });
     }
+    async function recordLocally() {
+      if (!navigator.onLine) { say("Conecte à internet para carregar as overlays. A gravação não abre uma live.", "warn"); return; }
+      if (srcSel.value === "screen" && !caps?.canDrawOverlays) {
+        say("Permita a overlay com o app minimizado para gravar o jogo com as cenas do Studio.", "warn");
+        return;
+      }
+      await guarded(goBtn, async () => {
+        const source = srcSel.value;
+        say("Preparando a gravação…");
+        await releaseWebMedia(source, true);
+        try {
+          await plugin("startRecording", {
+            apiBase: location.origin, overlayUrl: overlayUrl(source), source, audio: audSel.value,
+            cameraFacing: camSel.value, quality: qualSel.value, overlayFps: source === "screen" && hasCameraLayer ? 24 : 15,
+          }, 180_000);
+        } catch (e) {
+          restoreWebMedia(); throw e;
+        }
+      });
+    }
     function stopLive() { return guarded(stopBtn, () => plugin("stop", { reason: "user" }, 15_000)); }
     function switchSource() {
       return guarded(swapBtn, async () => {
@@ -307,8 +343,8 @@
       });
     }
 
-    const LIVE_STATES = ["starting", "live", "reconnecting", "adjusting", "stopping"];
-    const FAB_TEXT = { live: "AO VIVO", starting: "CONECTANDO…", reconnecting: "RECONECTANDO…", adjusting: "AJUSTANDO…", stopping: "ENCERRANDO…" };
+    const LIVE_STATES = ["starting", "live", "reconnecting", "adjusting", "recording", "stopping"];
+    const FAB_TEXT = { live: "AO VIVO", starting: "CONECTANDO…", reconnecting: "RECONECTANDO…", adjusting: "AJUSTANDO…", recording: "GRAVANDO NO CELULAR", stopping: "ENCERRANDO…" };
 
     function render(s) {
       if (!alive) return;
@@ -320,7 +356,10 @@
       if (!s) return;
       muteBtn.dataset.muted = s.muted ? "1" : "0";
       muteBtn.textContent = s.muted ? "DESMUTAR" : "MUTAR";
-      swapBtn.classList.toggle("hidden", s.competitive === true);
+      const recording = s.recording === true || state === "recording";
+      rateTxt.classList.toggle("hidden", recording);
+      stopBtn.textContent = recording ? "PARAR GRAVAÇÃO" : "ENCERRAR LIVE";
+      swapBtn.classList.toggle("hidden", recording || s.competitive === true);
       swapBtn.dataset.source = s.source;
       swapBtn.textContent = s.source === "screen" ? "TROCAR PARA CÂMERA" : "TROCAR PARA TELA";
       flipBtn.classList.toggle("hidden", s.source !== "camera");
@@ -347,12 +386,13 @@
       if (!s || typeof s.state !== "string") return;
       if (s.state === "error") { say(s.message, "err"); return; }
       const was = state; state = s.state;
-      window.dispatchEvent(new CustomEvent("bls-native-live-active",{detail:LIVE_STATES.includes(state)}));
+      window.dispatchEvent(new CustomEvent("bls-native-live-active",{detail:LIVE_STATES.includes(state) && s.recording !== true}));
       if (s.message) say(s.message);
+      if (state === "recording") { startClock(s.startedAt); say(""); }
       if (state === "live") { startClock(s.startedAt); if (was !== "live" && was !== "adjusting") say(""); }
       if (state === "idle" && was !== "idle") {
         stopClock(); restoreWebMedia(); restorable = null;
-        if (LIVE_STATES.includes(was) && was !== "starting") say("Live encerrada.");
+        if (!s.message && !isRecordMode() && LIVE_STATES.includes(was) && was !== "starting" && was !== "recording") say("Live encerrada.");
       }
       render(s);
     }

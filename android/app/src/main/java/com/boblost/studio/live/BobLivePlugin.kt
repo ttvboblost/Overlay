@@ -137,6 +137,7 @@ class BobLivePlugin : Plugin() {
             put("lowRam", DeviceProfile.isLowRam(ctx))
             put("hardware1080p30", DeviceProfile.hardwareAvcSupports(1920, 1080, 30))
             put("competitiveMode", true)
+            put("localRecording", Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
             put("recommended", DeviceProfile.choose(ctx, "auto").label)
             put("recommendedKey", DeviceProfile.choose(ctx, "auto").key)
             put("tier", DeviceProfile.tier(ctx).js)
@@ -168,7 +169,18 @@ class BobLivePlugin : Plugin() {
     // ------------------------------------------------------------------ iniciar
 
     @PluginMethod
-    fun start(call: PluginCall) {
+    fun start(call: PluginCall) = startCapture(call, false)
+
+    @PluginMethod
+    fun startRecording(call: PluginCall) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            call.reject("A gravação local exige Android 10 ou mais novo.", "UNSUPPORTED")
+            return
+        }
+        startCapture(call, true)
+    }
+
+    private fun startCapture(call: PluginCall, recording: Boolean) {
         val source = call.getString("source", LiveConfig.SOURCE_CAMERA)
         val needed = buildList {
             if (getPermissionState("microphone") != PermissionState.GRANTED) add("microphone")
@@ -176,15 +188,16 @@ class BobLivePlugin : Plugin() {
             if (Build.VERSION.SDK_INT >= 33 && getPermissionState("notifications") == PermissionState.PROMPT) add("notifications")
         }
         if (needed.isNotEmpty()) {
-            requestPermissionForAliases(needed.toTypedArray(), call, "onStartPermissions")
+            requestPermissionForAliases(needed.toTypedArray(), call, if (recording) "onRecordPermissions" else "onStartPermissions")
             return
         }
-        val cfg = try { LiveConfig.from(call) } catch (e: IllegalArgumentException) { call.reject(e.message, "INVALID"); return }
+        val cfg = try { LiveConfig.from(call, recording) } catch (e: IllegalArgumentException) { call.reject(e.message, "INVALID"); return }
 
         // Entra em primeiro plano já (Android exige que isso aconteça com o app visível).
         try {
             ContextCompat.startForegroundService(context,
-                Intent(context, LiveService::class.java).putExtra(LiveService.EXTRA_CAMERA, cfg.source == LiveConfig.SOURCE_CAMERA))
+                Intent(context, LiveService::class.java).putExtra(LiveService.EXTRA_CAMERA, cfg.source == LiveConfig.SOURCE_CAMERA)
+                    .putExtra(LiveService.EXTRA_RECORDING, recording))
         } catch (e: Exception) {
             call.reject("O Android não deixou iniciar a live agora. Abra o Studio e tente de novo.", "FOREGROUND_NOT_ALLOWED"); return
         }
@@ -203,12 +216,17 @@ class BobLivePlugin : Plugin() {
     }
 
     @PermissionCallback
-    private fun onStartPermissions(call: PluginCall) {
+    private fun onStartPermissions(call: PluginCall) = afterStartPermissions(call, false)
+
+    @PermissionCallback
+    private fun onRecordPermissions(call: PluginCall) = afterStartPermissions(call, true)
+
+    private fun afterStartPermissions(call: PluginCall, recording: Boolean) {
         val micOk = getPermissionState("microphone") == PermissionState.GRANTED
         val camOk = call.getString("source", LiveConfig.SOURCE_CAMERA) != LiveConfig.SOURCE_CAMERA ||
             getPermissionState("camera") == PermissionState.GRANTED
-        if (!micOk || !camOk) { call.reject("Permita câmera e microfone para transmitir.", "PERMISSION_DENIED"); return }
-        start(call)
+        if (!micOk || !camOk) { call.reject("Permita câmera e microfone para capturar.", "PERMISSION_DENIED"); return }
+        startCapture(call, recording)
     }
 
     @ActivityCallback

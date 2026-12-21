@@ -1,0 +1,83 @@
+package com.boblost.studio.live
+
+import android.content.ContentResolver
+import android.content.ContentValues
+import android.content.Context
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.os.ParcelFileDescriptor
+import android.provider.MediaStore
+import androidx.annotation.RequiresApi
+import com.pedro.library.base.recording.RecordController
+import com.pedro.library.util.AndroidMuxerRecordController
+import java.io.IOException
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** Streams the single encoded MP4 straight to MediaStore. No upload, second encoder or copy. */
+@RequiresApi(Build.VERSION_CODES.Q)
+internal class GalleryRecording private constructor(
+    private val context: Context,
+    private val output: Uri,
+    private val descriptor: ParcelFileDescriptor,
+    val name: String,
+) {
+    private val resolver: ContentResolver get() = context.contentResolver
+
+    fun muxer(): RecordController {
+        val muxer = AndroidMuxerRecordController()
+        // StreamBase only exposes a path entry point; forward it to the library's FD overload.
+        return object : RecordController by muxer {
+            override fun startRecord(path: String, listener: RecordController.Listener?, tracks: RecordController.RecordTracks) {
+                muxer.startRecord(descriptor.fileDescriptor, listener, tracks)
+            }
+        }
+    }
+
+    /** Only expose a finalized, playable video. An incomplete start never leaves an empty gallery item. */
+    fun finish(): Boolean {
+        runCatching { descriptor.close() }
+        val usable = runCatching {
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(context, output)
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) == "yes" &&
+                    (retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) > 0L
+            } finally {
+                retriever.release()
+            }
+        }.getOrDefault(false)
+        if (!usable) {
+            runCatching { resolver.delete(output, null, null) }
+            return false
+        }
+        return runCatching {
+            resolver.update(output, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null) == 1
+        }.getOrDefault(false)
+    }
+
+    companion object {
+        fun open(context: Context): GalleryRecording {
+            val app = context.applicationContext
+            val resolver = app.contentResolver
+            val name = "Bob-Lost-" + SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.ROOT).format(Date()) + ".mp4"
+            val collection = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            val output = resolver.insert(collection, ContentValues().apply {
+                put(MediaStore.Video.Media.DISPLAY_NAME, name)
+                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/Bob Lost Studio")
+                put(MediaStore.Video.Media.IS_PENDING, 1)
+            }) ?: throw IOException("Não foi possível criar o vídeo na galeria.")
+            try {
+                val descriptor = resolver.openFileDescriptor(output, "rw") ?: throw IOException("Arquivo indisponível.")
+                return GalleryRecording(app, output, descriptor, name)
+            } catch (e: Exception) {
+                runCatching { resolver.delete(output, null, null) }
+                throw e
+            }
+        }
+    }
+}
