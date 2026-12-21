@@ -57,7 +57,9 @@
     const selected=viewId===id;
     el.hidden=!selected;
     el.classList.toggle("hidden",!selected);
-    el.style.setProperty("display",selected?"block":"none","important");
+    // Restore the responsive Preview / Chat grid when opening this view.
+    if(selected&&viewId==="live")el.style.removeProperty("display");
+    else el.style.setProperty("display",selected?"block":"none","important");
     el.setAttribute("aria-hidden",String(!selected));
     el.inert=!selected;
    });

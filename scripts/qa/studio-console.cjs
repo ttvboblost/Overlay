@@ -37,6 +37,8 @@ ws.on("connection",c=>{c.send(JSON.stringify({type:"state",state}));c.on("messag
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=360),true);
   const home=page.getByRole("navigation",{name:"Atalhos de produção"});
   await home.getByRole("button",{name:"Cenas",exact:true}).click();
+  // HTTP can finish startup before the socket opens. This check is for the connected command path.
+  await page.waitForFunction(()=>document.getElementById("connection")?.textContent?.startsWith("Conectado"));
   await page.locator("#scenes").getByRole("button",{name:"Cena B",exact:true}).click();
   await page.waitForFunction(()=>document.querySelector("#carbonHomePreview")?.childElementCount===0);
   const changedScene=()=>received.some(x=>x.type==="scene-switch"&&x.nextSceneId==="scene_b");

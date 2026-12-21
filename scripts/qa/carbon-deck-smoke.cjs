@@ -1,7 +1,8 @@
 "use strict";
 const { chromium } = require("playwright-core");
 const assert = require("node:assert/strict");
-const { once } = require("node:events");
+const { EventEmitter, once } = require("node:events");
+const switchEvents=new EventEmitter();
 const fs = require("node:fs");
 const express = require("express");
 const { WebSocketServer } = require("ws");
@@ -43,7 +44,7 @@ wss.on("connection", ws=>{
  ws.send(JSON.stringify({type:"state",state}));
  ws.on("message",raw=>{
   const msg=JSON.parse(raw);
-  if(msg.type==="scene-switch")switches.push(msg.nextSceneId);
+  if(msg.type==="scene-switch"){switches.push(msg.nextSceneId);switchEvents.emit("scene-switch",msg.nextSceneId);}
  });
 });
 (async()=>{
@@ -101,8 +102,16 @@ wss.on("connection", ws=>{
       await deck.locator("#studioModCenterPreviewHost").getByText(/youtubeown.*OFFLINE/i).waitFor();
       if(process.env.CARBON_DECK_SCREENSHOTS==="1")await page.screenshot({path:"/tmp/carbon-deck-"+width+".png"});
     }
-    if(!legacy)await deck.locator("#chatDeckButtons").getByRole("button",{name:"Gameplay",exact:true}).click();
-    if(!legacy)assert.equal(await deck.getByRole("button",{name:"Gameplay",exact:true}).getAttribute("aria-pressed"),"true");
+    if(!legacy){
+      // The HTTP startup can render the Deck before its socket has opened.
+      await page.waitForFunction(()=>document.getElementById("connection")?.textContent?.startsWith("Conectado"));
+      const [receipt]=await Promise.all([
+        once(switchEvents,"scene-switch",{signal:AbortSignal.timeout(7000)}),
+        deck.locator("#chatDeckButtons").getByRole("button",{name:"Gameplay",exact:true}).click(),
+      ]);
+      assert.deepEqual(receipt,["s1"]);
+      assert.equal(await deck.getByRole("button",{name:"Gameplay",exact:true}).getAttribute("aria-pressed"),"true");
+    }
     await deck.locator("#chatDeckButtons .clip").click();
     if(!legacy)await deck.getByRole("link",{name:"Abrir clip"}).waitFor();
     if(!legacy){

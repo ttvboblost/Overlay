@@ -162,7 +162,10 @@ function packageLabel(group){
     function renderMessages() {
       const channelMap = new Map(state.channels.map(channel => [channel.id, channel]));
       for(const mount of state.mounts){
-        const list=mount.querySelector("[data-mod-chat-list]");if(!list)continue;const previousScroll=list.scrollTop;list.replaceChildren();
+        const list=mount.querySelector("[data-mod-chat-list]");if(!list)continue;
+        const previousScroll=list.scrollTop;
+        const readingHistory=mount.dataset.scope==="modcenter"&&list.scrollHeight-list.clientHeight-previousScroll>32;
+        list.replaceChildren();
         if(!state.messages.length){const empty=document.createElement("p");empty.className="small";empty.textContent="Aguardando mensagens dos canais selecionados…";list.appendChild(empty);continue;}
         const channelFilter=mount.querySelector("[data-mod-chat-channel]")?.value||"all";
         const scope=mount.dataset.scope||"modcenter";
@@ -195,7 +198,7 @@ function packageLabel(group){
           else item.append(body);
           list.appendChild(item);
         }
-        list.scrollTop=prefs?.scroll===false?previousScroll:list.scrollHeight;
+        list.scrollTop=prefs?.scroll===false||readingHistory?previousScroll:list.scrollHeight;
       }
     }
     let channelRevision=0;
@@ -828,6 +831,26 @@ function packageLabel(group){
         mount.querySelector("[data-mod-chat-form]").addEventListener("submit",sendMessage);
         mount.querySelector("[data-mod-chat-pause]").addEventListener("click",()=>setPaused(!state.paused));
         const targetSelect=mount.querySelector("[data-mod-chat-target]"),messageInput=mount.querySelector("[data-mod-chat-input]");
+        const form=messageInput.closest("form"),history=mount.querySelector("[data-mod-chat-list]");
+        messageInput.setAttribute("aria-label","Mensagem do chat");
+        history.setAttribute("aria-label","Histórico do chat");
+        history.setAttribute("role","region");
+        history.tabIndex=0;
+        const viewport=window.visualViewport;
+        if(viewport){
+          const syncViewport=()=>{
+            if(!mount.isConnected||!viewport.height)return;
+            mount.style.setProperty("--mod-chat-visible-height",Math.round(viewport.height)+"px");
+            if(document.activeElement!==messageInput)return;
+            requestAnimationFrame(()=>{
+              if(document.activeElement!==messageInput)return;
+              const visibleBottom=viewport.offsetTop+viewport.height;
+              if(form.getBoundingClientRect().bottom>visibleBottom+2)form.scrollIntoView({block:"nearest"});
+            });
+          };
+          viewport.addEventListener("resize",syncViewport);
+          syncViewport();
+        }
         const syncMessageLimit=()=>{const selected=channelsForSend(mount,targetSelect);messageInput.maxLength=selected.some(channel=>channel.platform==="youtube")?200:500;};targetSelect.addEventListener("change",syncMessageLimit);syncMessageLimit();
       }
       const refreshChatButton=mount.querySelector("[data-mod-chat-refresh]");
@@ -835,7 +858,7 @@ function packageLabel(group){
       const configureChannels=mount.querySelector("[data-mod-chat-configure]");if(configureChannels)configureChannels.addEventListener("click",()=>{const nav=document.querySelector('.dashboard-nav [data-page="links"]');if(nav)nav.click();});
       const channelSelect=mount.querySelector("[data-mod-chat-channel]");
       if(channelSelect){
-        channelSelect.addEventListener("change",renderMessages);
+        channelSelect.addEventListener("change",()=>{const list=mount.querySelector("[data-mod-chat-list]");if(list)list.scrollTop=list.scrollHeight;renderMessages();});
         for(const channel of state.channels){const option=document.createElement("option");option.value=channel.id;option.textContent=(channel.platform==="twitch"?"Twitch • ":"YouTube • ")+(channel.custom_name||channel.display_name||channel.login);channelSelect.appendChild(option);}
       }
       renderMessages();
