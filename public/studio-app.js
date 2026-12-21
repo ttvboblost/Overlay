@@ -1523,7 +1523,7 @@
     previewStage.style.maxHeight="none";
     preview.append(previewLabel,previewHint,previewStage);pages.live.appendChild(preview);
     const liveRemoteControls=document.createElement("section");liveRemoteControls.id="liveRemoteControls";pages.live.appendChild(liveRemoteControls);
-    const nativeLiveSetup=document.createElement("section");nativeLiveSetup.id="nativeLiveSetup";pages.live.appendChild(nativeLiveSetup);
+    const nativeLiveSetup=document.createElement("section");nativeLiveSetup.id="nativeLiveSetup";pages.live.insertBefore(nativeLiveSetup,preview);
     const deckLiveControls=document.createElement("section");deckLiveControls.id="deckLiveControls";document.getElementById("chatDeckButtons").after(deckLiveControls);
     }
     const navGroups=[

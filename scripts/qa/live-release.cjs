@@ -12,13 +12,13 @@ const layer=(id,type,extra={})=>({id,sceneId:"scene",type,x:50,y:50,width:40,hei
 const state={currentScene:"scene", scenes:[role("Cena sintética")], deck:["scene"],settings:{},
   layers:[layer("text","text",{text:"Camada visível"}),layer("camera","camera"),layer("widget","iframe",{src:"https://widget.invalid/"})]};
 const html=fs.readFileSync("public/index.html","utf8");
-let polls=0,command=null;
+let polls=0,command=null,destinationReads=0;
 const session={ok:true,sessionId:"fixture_session",state:"live",live:true,muted:false};
 const app=express();app.use(express.json());
 app.get("/studio/:room",(req,res)=>res.type("html").send(req.params.room==="pilot_room"?
   html.replace("</head>",'<meta name="bls-studio-native-live" content="1"></head>'):html));
 app.get("/output/:room",(_,res)=>res.type("html").send(html.replace("</head>",'<script>window.__BOB_LOST_OUTPUT_BOOT__='+JSON.stringify(state)+'</script></head>')));
-app.get("/api/live/destinations",(_,res)=>res.json({destinations:[{id:"custom",name:"RTMPS de teste",ready:true,auto:false}]}));
+app.get("/api/live/destinations",(_,res)=>{destinationReads++;res.json({destinations:[{id:"custom",name:"RTMPS de teste",ready:true,auto:false}]});});
 app.get("/api/live/status",(_,res)=>{polls++;res.json({...session,command});});
 app.post("/api/live/command",(req,res)=>{assert.equal(req.body.sessionId,session.sessionId);command={...req.body,status:"pending"};res.status(202).json({ok:true,command});});
 app.use("/api",(_req,res)=>res.json({authenticated:true,user:{role:"user"},state,connections:[],channels:[],messages:[]}));
@@ -107,7 +107,7 @@ wss.on("connection", ws=>ws.send(JSON.stringify({type:"state",state})));
       await panel.getByText("RTMPS de teste",{exact:false}).waitFor({state:"attached"});
       const toggle=panel.getByRole("checkbox",{name:/Modo competitivo/});
       assert.equal(await toggle.isVisible(),!suffix.includes("old-native"));
-      if(suffix.includes("old-native")) { assert.equal(await panel.getByLabel("Modo",{exact:true}).isVisible(),false); continue; }
+      if(suffix.includes("old-native")) { assert.equal(await panel.getByRole("button",{name:"Gravar",exact:true}).isVisible(),false); continue; }
       await panel.getByLabel("Áudio").selectOption("mic+internal");
       await toggle.check();
       assert.equal(await panel.getByLabel("Qualidade").isVisible(),false);
@@ -133,14 +133,17 @@ wss.on("connection", ws=>ws.send(JSON.stringify({type:"state",state})));
     }
     await native.goto(origin+"/studio/pilot_room?build=recording#recording");
     await native.locator("#openNativeLive").click();
-    await native.locator("#blsLiveFab").click();
-    const recorder=native.getByRole("dialog",{name:"Transmissão ao vivo"});
-    await recorder.getByLabel("Modo",{exact:true}).selectOption("record");
+    await native.locator("#blsLiveFab").waitFor();
+    const readsBeforeRecording=destinationReads;
+    await native.locator("#blsRecordFab").click();
+    const recorder=native.getByRole("dialog",{name:"Gravar no celular"});
+    await recorder.getByRole("button",{name:"Gravar",pressed:true,exact:true}).waitFor();
     assert.equal(await recorder.getByLabel("Destino",{exact:true}).isVisible(),false);
     await recorder.getByLabel("Áudio").selectOption("mic+internal");
     await recorder.getByRole("button",{name:"INICIAR GRAVAÇÃO",exact:true}).tap();
     await recorder.getByRole("button",{name:"PARAR GRAVAÇÃO",exact:true}).waitFor();
     const recorded=await native.evaluate(()=>({record:window.recordStarts,streams:window.nativeStarts}));
+    assert.equal(destinationReads,readsBeforeRecording,"Entering and starting recording must not request live destinations");
     assert.equal(recorded.streams.length,0);
     assert.equal(recorded.record.length,1);
     assert.match(recorded.record[0].overlayUrl,/\/output\/pilot_room\?native=1$/);

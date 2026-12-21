@@ -114,12 +114,33 @@
 #blsLive button.primary{background:#d6283b} #blsLive button:disabled{opacity:.5}
 #blsLive .note{font-size:12px;color:#9ab;margin:0} #blsLive .warn{color:#ffcf6e} #blsLive .err{color:#ff8a8a}
 #blsLive .stats{display:flex;flex-wrap:wrap;gap:14px;font:600 13px ui-monospace,monospace;color:#cfe}
-#blsLive .hidden,#blsLiveFab.hidden{display:none!important}
+#blsLive .hidden,.bls-live-entry .hidden{display:none!important}
+.bls-live-entry{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:10px;margin:0 0 14px}
+.bls-live-entry button{display:grid;grid-template-columns:36px minmax(0,1fr);gap:10px;align-items:center;
+ position:static!important;min-height:68px;padding:12px 14px;text-align:left;border:1px solid #59444b;
+ border-radius:14px;background:#241b25;color:#fff;cursor:pointer;font:600 16px system-ui}
+.bls-live-entry button#blsRecordFab{background:#1b2536;border-color:#3f5377}
+.bls-live-entry button:focus-visible{outline:2px solid #91b7ff;outline-offset:3px}
+.bls-live-entry .entry-icon{font-size:16px;display:grid;place-items:center;border-radius:10px;width:34px;height:34px;background:#d6283b}
+.bls-live-entry #blsRecordFab .entry-icon{background:#375eaf}
+.bls-live-entry .entry-copy{display:grid;gap:3px;line-height:1.2}
+.bls-live-entry .entry-copy small{font:500 12px system-ui;color:#c3cada}
+#blsLive .bls-mode-switch{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+#blsLive .bls-mode-switch button[aria-pressed="true"]{background:#38517f;box-shadow:inset 0 0 0 1px #a7bfff}
+#blsLive .bls-local-explain{line-height:1.45}
+
 `));
 
     // ------------------------------------------------------------ elementos
-    const fabText = el("span", {}, "CONFIGURAR TRANSMISSÃO NESTE APARELHO");
-    const fab = el("button", { id: "blsLiveFab", type: "button", onclick: () => openPanel() }, el("span", { class: "dot" }), fabText);
+    const fabText = el("strong", {}, "Transmitir ao vivo");
+    const recText = el("strong", {}, "Gravar no celular");
+    const fab = el("button", { id: "blsLiveFab", type: "button", onclick: () => openPanel("live") },
+      el("span", {class:"entry-icon","aria-hidden":"true"}, "▶"),
+      el("span", {class:"entry-copy"}, fabText, el("small",{}, "Escolha um destino e entre no ar")));
+    const recordFab = el("button", {id:"blsRecordFab",class:"hidden",type:"button",onclick:()=>openPanel("record")},
+      el("span", {class:"entry-icon","aria-hidden":"true"}, "●"),
+      el("span", {class:"entry-copy"}, recText, el("small",{}, "Salve um MP4 na galeria, sem transmitir")));
+    const entry = el("div",{class:"bls-live-entry"},fab,recordFab);
     const msg = el("p", { class: "note", role: "status", "aria-live": "polite" });
     const netNote = el("p", { class: "note warn hidden" }, "Sem internet no celular. A live tenta reconectar sozinha.");
     const destSel = el("select", { "aria-label": "Destino", onchange: () => { prefs.destination = destSel.value; savePrefs(); renderKeyForm(); } });
@@ -141,17 +162,16 @@
     const capsInfo = el("p", { class: "note" });
     const overlayBtn = el("button", { type: "button", class: "hidden", onclick: () => guarded(overlayBtn, async () => {
       await plugin("requestOverlayPermission", undefined, 120_000); await loadCaps(); }) }, "Permitir overlay com o app minimizado");
-    const recordMode = el("select", { "aria-label": "Modo", onchange: () => {
-      renderCaps(); renderKeyForm();
-      if (recordMode.value === "record") say("O vídeo fica no celular. A internet serve só para carregar as overlays do Studio.");
-      else { say(""); loadDestinations(); }
-    } }, el("option", { value: "live" }, "Transmitir ao vivo"), el("option", { value: "record" }, "Gravar no celular"));
-    const recordingModeLabel = el("label", { class: "hidden" }, "Modo", recordMode);
+    let mode = "live", recordingActive = false;
+    const liveTab=el("button",{type:"button","aria-pressed":"true",onclick:()=>selectMode("live")},"Transmitir");
+    const recordTab=el("button",{type:"button","aria-pressed":"false",onclick:()=>selectMode("record")},"Gravar");
+    const recordingModeLabel=el("div",{class:"bls-mode-switch hidden",role:"group","aria-label":"Modo"},liveTab,recordTab);
+    const localExplain=el("p",{class:"note bls-local-explain hidden"},"O MP4 fica na galeria. Escolha tela ou câmera, áudio e qualidade, sem selecionar um destino.");
     const destinationLabel = el("label", {}, "Destino", destSel);
-    const isRecordMode = () => recordMode.value === "record" && caps?.localRecording === true;
+    const isRecordMode = () => mode === "record" && caps?.localRecording === true;
     const goBtn = el("button", { type: "button", class: "primary", onclick: () => isRecordMode() ? recordLocally() : goLive() }, "INICIAR LIVE");
     const setup = el("div", { style: "display:grid;gap:12px" },
-      recordingModeLabel, destinationLabel, keyBox, ytBox,
+      recordingModeLabel, localExplain, destinationLabel, keyBox, ytBox,
       el("div", { class: "row" }, el("label", {}, "Vídeo", srcSel), camLabel),
       el("div", { class: "row" }, el("label", {}, "Áudio", audSel), qualLabel),
       competitiveLabel, capsInfo, overlayBtn, goBtn);
@@ -175,14 +195,14 @@
       el("div", { class: "row" }, muteBtn, swapBtn), el("div", { class: "row" }, flipBtn, stopBtn), overlayBackBtn, restoreBtn, watch,
       el("p", { class: "note" }, "Assistir à própria live dentro do app pesa no celular. Use outro aparelho para conferir."));
 
+    const panelTitle=el("h2",{},"Transmissão ao vivo");
     const dialog = el("dialog", { id: "blsLive", "aria-label": "Transmissão ao vivo" }, el("div", { class: "wrap" },
-      el("div", { style: "display:flex;justify-content:space-between;align-items:center" }, el("h2", {}, "Transmissão ao vivo"),
+      el("div", { style: "display:flex;justify-content:space-between;align-items:center" }, panelTitle,
         el("button", { type: "button", "aria-label": "Fechar", onclick: () => dialog.close() }, "✕")),
       netNote, msg, setup, liveBox));
-    (document.getElementById("nativeLiveSetup") || document.body).append(fab);
-    fab.style.cssText = "position:static;margin:12px 0";
+    (document.getElementById("nativeLiveSetup") || document.body).append(entry);
     document.body.append(dialog);
-    disposers.push(() => { if (dialog.open) dialog.close(); dialog.remove(); fab.remove(); });
+    disposers.push(() => { if (dialog.open) dialog.close(); dialog.remove(); entry.remove(); });
 
     srcSel.value = prefs.source; audSel.value = prefs.audio; qualSel.value = prefs.quality; camSel.value = prefs.cameraFacing; privSel.value = prefs.privacy;
     [[srcSel, "source"], [audSel, "audio"], [qualSel, "quality"], [camSel, "cameraFacing"], [privSel, "privacy"]].forEach(([s, k]) =>
@@ -201,13 +221,37 @@
     }
 
     // ------------------------------------------------------------ dados
-    async function loadCaps() { caps = await plugin("getCapabilities").catch(() => null); renderCaps(); }
+    let capsPending=null;
+    function loadCaps() {
+      if (!capsPending) capsPending = plugin("getCapabilities").catch(() => null)
+        .then(value=>{if(alive){caps=value;renderCaps();}})
+        .finally(()=>{capsPending=null;});
+      return capsPending;
+    }
+    function selectMode(next) {
+      mode = next === "record" && caps?.localRecording === true ? "record" : "live";
+      say("");
+      renderCaps(); renderKeyForm();
+      if (mode === "live" && state === "idle" && dialog.open) loadDestinations();
+    }
+    function renderTitle(recording) {
+      const title=recording ? "Gravar no celular" : "Transmissão ao vivo";
+      panelTitle.textContent=title; dialog.setAttribute("aria-label",title);
+    }
     function renderCaps() {
       if (!alive) return;
       camLabel.classList.toggle("hidden", srcSel.value !== "camera");
       if (!caps) return;
       const recording = isRecordMode();
+      const active=LIVE_STATES.includes(state);
+      recordFab.classList.toggle("hidden", caps.localRecording !== true || (active && !recordingActive));
+      fab.classList.toggle("hidden", active && recordingActive);
       recordingModeLabel.classList.toggle("hidden", caps.localRecording !== true);
+      liveTab.setAttribute("aria-pressed",String(!recording));
+      recordTab.setAttribute("aria-pressed",String(recording));
+      localExplain.classList.toggle("hidden", !recording);
+      if (!active) renderTitle(recording);
+      netNote.textContent=recording ? "Sem internet para carregar as overlays da cena." : "Sem internet no celular. A live tenta reconectar sozinha.";
       destinationLabel.classList.toggle("hidden", recording);
       ytBox.classList.toggle("hidden", recording || destSel.value !== "youtube");
       if (recording) keyBox.classList.add("hidden");
@@ -350,7 +394,12 @@
       if (!alive) return;
       const live = LIVE_STATES.includes(state);
       fab.classList.toggle("live", live);
-      fabText.textContent = FAB_TEXT[state] || "IR AO VIVO";
+      recordingActive=live && (s?.recording===true || state==="recording" || (s?.recording==null && recordingActive));
+      fabText.textContent = live && !recordingActive ? (FAB_TEXT[state] || "Ao vivo") : "Transmitir ao vivo";
+      recText.textContent = recordingActive ? (state==="stopping" ? "Salvando gravação…" : "Gravação em andamento") : "Gravar no celular";
+      fab.classList.toggle("hidden",recordingActive);
+      recordFab.classList.toggle("hidden",caps?.localRecording!==true || (live && !recordingActive));
+      renderTitle(live ? recordingActive : isRecordMode());
       setup.classList.toggle("hidden", live);
       liveBox.classList.toggle("hidden", !live);
       if (!s) return;
@@ -436,13 +485,15 @@
     if (!navigator.onLine) onOffline();
     every(() => { if (LIVE_STATES.includes(state) && Date.now() - lastEventAt > STALE_EVENTS_MS) resync(); }, 5_000);
 
-    async function openPanel() {
+    async function openPanel(next) {
       if (!dialog.open) dialog.showModal();
-      if (!caps) loadCaps();
-      if (state === "idle") loadDestinations();
+      if (!caps) await loadCaps();
+      if (!alive || !dialog.open) return;
+      if (state === "idle") selectMode(next);
     }
 
     resync();
+    loadCaps();
 
     return {
       destroy() {
