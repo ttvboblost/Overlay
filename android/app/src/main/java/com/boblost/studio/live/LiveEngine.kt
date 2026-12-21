@@ -1,5 +1,6 @@
 package com.boblost.studio.live
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ComponentCallbacks2
 import android.content.Context
@@ -14,7 +15,6 @@ import android.os.PowerManager
 import android.os.SystemClock
 import androidx.annotation.MainThread
 import androidx.core.content.ContextCompat
-import androidx.core.graphics.scale
 import com.pedro.common.ConnectChecker
 import com.pedro.common.socket.base.SocketType
 import com.pedro.encoder.CodecErrorCallback
@@ -907,9 +907,10 @@ class LiveEngine(
         }, 0, LiveLimits.HEARTBEAT_S, TimeUnit.SECONDS)
     }
 
+    @SuppressLint("UseKtx") // Framework API avoids introducing a dependency for a single bitmap resize.
     private fun encodeRecordingPreview(photo: Bitmap): String? {
         val scale = minOf(1.0, 240.0 / maxOf(photo.width, photo.height))
-        val small = photo.scale((photo.width * scale).toInt().coerceAtLeast(1),
+        val small = Bitmap.createScaledBitmap(photo, (photo.width * scale).toInt().coerceAtLeast(1),
             (photo.height * scale).toInt().coerceAtLeast(1), true)
         return try {
             val bytes = java.io.ByteArrayOutputStream(9_000)

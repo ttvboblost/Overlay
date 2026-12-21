@@ -68,9 +68,17 @@ for state,version,value in [('denied','1','false'),('granted','2','true')]:
         assert row['versao']==version and row['microfone']==row['camera']==value
 PY
 
-# Actual Android insets, not just a browser CSS viewport.
-(cd android && ./gradlew assembleDebugAndroidTest --console=plain)
+# Actual Android insets, not just a browser CSS viewport. Camera/mic have
+# already been tested; use a passive fixture here so rotation cannot reopen them.
+printf '%s\n' '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Studio fullscreen QA</title><p>Fullscreen fixture</p>' > "$assets/public/index.html"
+(cd android && ./gradlew assembleDebug assembleDebugAndroidTest --console=plain)
 adb shell am force-stop "$app"
+adb install -r "$apk"
 adb install -r android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-adb shell am instrument -w -r -e class com.boblost.studio.StudioImmersiveTest "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/immersive-test.log"
-grep -q 'OK (1 test)' "$RUNNER_TEMP/immersive-test.log"
+adb logcat -c
+if ! adb shell am instrument -w -r -e class com.boblost.studio.StudioImmersiveTest "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/immersive-test.log" ||
+   ! grep -q 'OK (1 test)' "$RUNNER_TEMP/immersive-test.log"; then
+  adb logcat -d -b crash -t 200 || true
+  adb logcat -d -s AndroidRuntime ActivityManager ActivityTaskManager | tail -90 || true
+  exit 1
+fi
