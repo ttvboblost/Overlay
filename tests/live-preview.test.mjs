@@ -48,7 +48,7 @@ class Element {
 function renderer(api) {
   const code=ui.slice(ui.indexOf("function showVerificationError"),ui.indexOf("function renderDeckPreview()"));
   return vm.runInNewContext(code+"\nupdatePreview",{
-    api, URLSearchParams, location:{hostname:"example.com"}, setLiveStatus(){},
+    api, state:{}, URLSearchParams, location:{hostname:"example.com"}, setLiveStatus(){},
     document:{createElement:tag=>new Element(tag)}
   });
 }

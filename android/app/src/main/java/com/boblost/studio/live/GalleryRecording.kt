@@ -3,16 +3,19 @@ package com.boblost.studio.live
 import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
+import android.media.MediaCodec
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.provider.MediaStore
 import androidx.annotation.RequiresApi
 import com.pedro.library.base.recording.RecordController
 import com.pedro.library.util.AndroidMuxerRecordController
 import java.io.IOException
+import java.nio.ByteBuffer
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -31,6 +34,26 @@ internal class GalleryRecording private constructor(
         val muxer = AndroidMuxerRecordController()
         // StreamBase only exposes a path entry point; forward it to the library's FD overload.
         return object : RecordController by muxer {
+            private val videoClock = RecordingTrackClock()
+            private val audioClock = RecordingTrackClock()
+
+            override fun recordVideo(videoBuffer: ByteBuffer, videoInfo: MediaCodec.BufferInfo) {
+                muxer.recordVideo(videoBuffer, localBufferInfo(videoInfo, videoClock))
+            }
+
+            override fun recordAudio(audioBuffer: ByteBuffer, audioInfo: MediaCodec.BufferInfo) {
+                muxer.recordAudio(audioBuffer, localBufferInfo(audioInfo, audioClock))
+            }
+
+            private fun localBufferInfo(info: MediaCodec.BufferInfo, clock: RecordingTrackClock): MediaCodec.BufferInfo {
+                if (info.size <= 0 || info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) return info
+                // Preserve the tracks' original phase, but don't let a device-specific encoder
+                // timeline outrun or fall behind elapsed capture time. Never change the live path.
+                val timeUs = clock.presentationTimeUs(info.presentationTimeUs, SystemClock.elapsedRealtimeNanos() / 1_000L)
+                if (timeUs == info.presentationTimeUs) return info
+                return MediaCodec.BufferInfo().apply { set(info.offset, info.size, timeUs, info.flags) }
+            }
+
             override fun startRecord(path: String, listener: RecordController.Listener?, tracks: RecordController.RecordTracks) {
                 muxer.startRecord(descriptor.fileDescriptor, listener, tracks)
             }

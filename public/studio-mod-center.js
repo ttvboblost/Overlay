@@ -218,6 +218,58 @@ function packageLabel(group){
     function showVerificationError(stage,channel,message,retryAction=refreshLive){stage.replaceChildren();const text=document.createElement("div");text.textContent="ERRO DE VERIFICAÇÃO • "+String(message||"Não foi possível confirmar o status.");stage.appendChild(text);const retry=document.createElement("button");retry.type="button";retry.className="secondary";retry.textContent="↻ Tentar novamente";retry.addEventListener("click",()=>{void retryAction();});stage.appendChild(retry);}
     const pendingLive = new Map();
     const previews = new Map();
+    if (document.querySelector?.('meta[name="bls-studio-native-live"][content="1"]')) {
+      state.deckRecordingChoice = { id: "@local-recording", platform: "recording" };
+    }
+    let deckRecordingSnapshot = null;
+
+    function selectDeckRecording(selected) {
+      if (state.deckRecordingSelected === selected) return;
+      state.deckRecordingSelected = selected;
+      deckRecordingSnapshot = null;
+      if (!selected) {
+        const view = previews.get(state.deckPreviewHost);
+        if (view?.recording) renderDeckRecordingCard(view.cards[0]);
+      }
+      window.dispatchEvent(new CustomEvent("bls-deck-recording-preview-choice", { detail: selected }));
+    }
+
+    function renderDeckRecordingCard(item) {
+      if (!item) return;
+      const { label, stage } = item;
+      const status = deckRecordingSnapshot?.state;
+      const frame = status === "recording" ? deckRecordingSnapshot.frame : "";
+      const title = "GRAVAÇÃO • PRÉVIA SEM ÁUDIO";
+      if (label.textContent !== title) label.textContent = title;
+      if (typeof frame === "string" && frame.length <= 12_000 && /^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(frame)) {
+        const src = "data:image/jpeg;base64," + frame;
+        if (!item.recordingImage || !stage.contains(item.recordingImage)) {
+          const image = document.createElement("img");
+          image.alt = "Prévia sem áudio da gravação no outro celular";
+          image.style.cssText = "width:100%;height:100%;object-fit:contain;display:block";
+          item.recordingImage = image;
+          stage.replaceChildren(image);
+        }
+        if (item.recordingImage.getAttribute("src") !== src) item.recordingImage.src = src;
+        return;
+      }
+      item.recordingImage?.removeAttribute("src");
+      item.recordingImage = null;
+      const message = status === "stopping" ? "Aguardando o outro celular salvar…"
+        : status === "saved" ? "Gravação salva no outro celular."
+        : status === "failed" ? "O outro celular não conseguiu salvar a gravação."
+        : status === "unconfirmed" ? "Sem confirmação. Confira o outro celular."
+        : status === "recording" ? "Gravando · aguardando imagem…"
+        : "Nenhuma gravação compartilhada. Ative a prévia ao começar a gravar no outro celular.";
+      if (stage.textContent !== message || stage.firstElementChild) stage.textContent = message;
+    }
+
+    if (state.deckRecordingChoice) window.addEventListener("bls-deck-recording-preview-status", event => {
+      if (!state.deckRecordingSelected) return;
+      deckRecordingSnapshot = event.detail || null;
+      const view = previews.get(state.deckPreviewHost);
+      if (view?.recording) renderDeckRecordingCard(view.cards[0]);
+    });
     function verifyLive(channel) {
       const key = channel.id;
       if (!pendingLive.has(key)) {
@@ -428,19 +480,19 @@ function packageLabel(group){
       if (!view || view.key !== key || !host.contains(view.first)) {
         view?.cards.forEach(item=>item.release?.());
         host.replaceChildren();
-        if (!channels.length) {
-          previews.delete(host);
-          host.textContent = deck ? "Conecte sua própria conta Twitch ou YouTube para exibir a prévia do seu canal." : "Nenhum canal selecionado.";
-          if (!deck) setLiveStatus("Selecione um canal ou pacote.");
-          return;
-        }
-        if (deck) {
+        if (deck && choices.length) {
           const heading = document.createElement("div");
           heading.className="small live-switch";
           heading.setAttribute?.("role","group");
           heading.setAttribute?.("aria-label","Prévia do Deck");
-          if(choices.length<2)heading.textContent="PRÉVIA DO SEU CANAL";
-          else fillSwitch(heading,choices,channels[0].id,channel=>{
+          if(choices.length<2 && choices[0].platform!=="recording")heading.textContent="PRÉVIA DO SEU CANAL";
+          else fillSwitch(heading,choices,channels[0]?.id,channel=>{
+            if (channel.platform==="recording") {
+              selectDeckRecording(true);
+              void renderDeckPreview();
+              return;
+            }
+            selectDeckRecording(false);
             const options={...state.deckOptions,preview:String(channel.id)};
             try{saveDeck(options,deckKey());}
             catch{
@@ -451,6 +503,16 @@ function packageLabel(group){
             if(picker)picker.value=options.preview;
           });
           host.appendChild(heading);
+        }
+        if (!channels.length) {
+          const emptyText = deck
+            ? "Conecte sua própria conta Twitch ou YouTube para exibir a prévia do seu canal."
+            : "Nenhum canal selecionado.";
+          if (deck && host.firstChild) host.appendChild(document.createTextNode(emptyText));
+          else host.textContent = emptyText;
+          if (host.firstChild) previews.set(host, { key, cards:[], first:host.firstChild, version:0 });
+          if (!deck) setLiveStatus("Selecione um canal ou pacote.");
+          return;
         }
         const cards = channels.map(() => {
           const card = document.createElement("div");
@@ -467,8 +529,13 @@ function packageLabel(group){
           host.appendChild(card);
           return {card,label,stage};
         });
-        view = {key, cards, first:host.firstChild, version:0};
+        view = {key, cards, first:host.firstChild, version:0, recording:deck && channels[0]?.platform==="recording"};
         previews.set(host, view);
+      }
+      if (!channels.length) return;
+      if (deck && channels[0].platform === "recording") {
+        renderDeckRecordingCard(view.cards[0]);
+        return;
       }
       const version = ++view.version;
       const current = () => previews.get(host) === view && version === view.version;
@@ -528,10 +595,10 @@ function packageLabel(group){
       for(const item of choices){
         const button=document.createElement("button");
         button.type="button";
-        const platform=item.platform==="twitch"?"Twitch":"YouTube";
+        const platform=item.platform==="recording"?"Gravação":item.platform==="twitch"?"Twitch":"YouTube";
         const name=item.display_name||item.login||item.custom_name||"";
         button.textContent=choices.filter(c=>c.platform===item.platform).length>1?platform+" · "+name:platform;
-        button.title=platform+" · "+name;
+        button.title=name?platform+" · "+name:platform;
         button.dataset.platform=item.platform;
         button.setAttribute("aria-pressed",String(item.id===current));
         button.addEventListener("click",()=>{if(item.id!==current)choose(item);});
@@ -558,8 +625,11 @@ function packageLabel(group){
       return updatePreview(player,active?[active]:[],false);
     }
     function renderDeckPreview() {
-      const selected=ownedChannels().filter(c=>String(c.id)===state.deckOptions?.preview);
-      return updatePreview(state.deckPreviewHost,selected.slice(0,1),true,ownedChannels());
+      const channels=ownedChannels();
+      const choices=state.deckRecordingChoice?[...channels,state.deckRecordingChoice]:channels;
+      const selected=state.deckRecordingSelected&&state.deckRecordingChoice?[state.deckRecordingChoice]
+        :channels.filter(c=>String(c.id)===state.deckOptions?.preview);
+      return updatePreview(state.deckPreviewHost,selected.slice(0,1),true,choices);
     }
     function parseTwitch(line) {
       const match = line.match(/^@([^ ]+) :([^! ]+)(?:![^ ]+)? PRIVMSG #([a-z0-9_]+) :(.*)$/i);
@@ -683,7 +753,7 @@ function packageLabel(group){
       // Keep consent on the same player until updatePreview checks the channel and URL.
       const deck=previews.get(state.deckPreviewHost);
       previews.clear(); pendingLive.clear();
-      if(deck?.cards.some(item=>item.release)){
+      if(deck?.recording || deck?.cards.some(item=>item.release)){
         deck.version++;
         previews.set(state.deckPreviewHost,deck);
       }

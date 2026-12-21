@@ -22,69 +22,78 @@
   recording.hidden = true;
   const recordingStatus = document.createElement("p");
   recordingStatus.setAttribute("role","status");
-  const showRecording = document.createElement("button");
   const stopRecording = document.createElement("button");
-  showRecording.type = stopRecording.type = "button";
+  stopRecording.type = "button";
   stopRecording.textContent = "Parar gravação";
-  const recordingImage = document.createElement("img");
-  recordingImage.alt = "Prévia da gravação no outro celular";
-  recordingImage.style.cssText = "display:block;width:100%;max-width:240px;height:auto;object-fit:contain;margin-block:4px";
-  recordingImage.style.display = "none";
-  recording.append(recordingStatus, recordingImage, showRecording, stopRecording);
+  recording.append(recordingStatus, stopRecording);
   deck.append(recording);
-  let rec = null, recBusy = false, viewing = false, recRequest = null, recExpectedUntil = 0;
+  let rec = null, recBusy = false, viewing = false, recRequest = null, recExpectedUntil = 0, previewRevision = 0;
   const deckOpen = () => deck.closest("#chatDeckView")?.classList.contains("active") && document.visibilityState !== "hidden";
   function renderRecording() {
     const active = rec?.state === "recording";
     const stopping = rec?.state === "stopping";
     const frame = viewing && deckOpen() && active && typeof rec.frame === "string" && /^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(rec.frame) ? rec.frame : "";
     recording.hidden = !deckOpen() || !rec || !["recording","stopping","saved","failed","unconfirmed"].includes(rec.state);
-    if (recording.hidden || !frame) { recordingImage.removeAttribute("src"); recordingImage.style.display = "none"; }
-    else { recordingImage.src = "data:image/jpeg;base64," + frame; recordingImage.style.display = "block"; }
+    window.dispatchEvent(new CustomEvent("bls-deck-recording-preview-status", {
+      detail: viewing && deckOpen() && rec ? { state: rec.state, ...(frame ? { frame } : {}) } : null
+    }));
     recordingStatus.textContent = active ? (viewing && !frame ? "● Gravando · aguardando imagem" : "● Gravando no outro celular")
       : stopping ? "Comando enviado · aguardando salvar no outro celular"
       : rec?.state === "saved" ? "Gravação salva no outro celular."
       : rec?.state === "failed" ? "O outro celular não conseguiu salvar a gravação."
       : rec?.state === "unconfirmed" ? "Sem confirmação. Confira a gravação na galeria do celular que gravou." : "";
-    showRecording.hidden = !active;
-    showRecording.textContent = viewing ? "Fechar prévia" : "Ver prévia da gravação";
-    showRecording.setAttribute("aria-pressed", String(viewing));
     stopRecording.hidden = !active && !stopping;
     stopRecording.disabled = !active || recBusy;
   }
   async function refreshRecording() {
     if (disposed || !deckOpen()) {
-      viewing = false; recRequest?.abort(); rec = null; renderRecording(); return;
+      if (recRequest) { previewRevision++; recRequest.abort(); }
+      rec = null; renderRecording(); return;
     }
     if (recBusy) return;
     recBusy = true;
     const ctrl = new AbortController();
     recRequest = ctrl;
+    const revision = previewRevision;
     try {
-      rec = await api("recording/status" + (viewing ? "?preview=1" : ""), {}, ctrl);
+      const next = await api("recording/status" + (viewing ? "?preview=1" : ""), {}, ctrl);
+      if (disposed || !deckOpen() || revision !== previewRevision) return;
+      rec = next;
+      if (!viewing && rec) delete rec.frame;
       if (["recording","stopping"].includes(rec?.state)) recExpectedUntil = Date.now()+30_000;
       if (["saved","failed"].includes(rec?.state)) recExpectedUntil = 0;
-    } catch { rec = null; }
+    } catch { if (revision === previewRevision) rec = null; }
     finally {
-      if ((!rec || rec.state==="unknown") && Date.now()<recExpectedUntil) rec={state:"unconfirmed"};
-      if (rec?.state !== "recording") viewing = false;
-      recBusy = false; recRequest = null; if (!disposed) renderRecording();
+      if ((!rec || rec.state==="unknown") && Date.now()<recExpectedUntil && deckOpen()) rec={state:"unconfirmed"};
+      recBusy = false; recRequest = null;
+      if (!disposed) {
+        renderRecording();
+        if (revision !== previewRevision && deckOpen()) void refreshRecording();
+      }
     }
   }
-  showRecording.onclick = () => {
-    viewing = !viewing;
-    if (!viewing && rec) delete rec.frame;
-    renderRecording(); refreshRecording();
-  };
+  function selectRecordingPreview(event) {
+    const next = event.detail === true;
+    if (next === viewing) return;
+    viewing = next;
+    previewRevision++;
+    recRequest?.abort();
+    if (rec) delete rec.frame;
+    renderRecording();
+    void refreshRecording();
+  }
+  window.addEventListener("bls-deck-recording-preview-choice", selectRecordingPreview);
   stopRecording.onclick = async () => {
     if (!deckOpen() || recBusy || rec?.state !== "recording" ||
         !window.confirm("Parar e salvar a gravação no outro celular?")) return;
     recBusy = true;
+    const id = rec.id;
     renderRecording();
     try {
-      await api("recording/stop", {method:"POST", body:JSON.stringify({id:rec.id})});
-      viewing = false; rec = {state:"stopping"};
-    } catch { rec = {state:"unconfirmed"}; }
+      await api("recording/stop", {method:"POST", body:JSON.stringify({id})});
+      // Acknowledging the stop request is not confirmation that the file was saved.
+      if (!disposed && deckOpen()) rec = {state:"stopping"};
+    } catch { if (!disposed && deckOpen()) rec = {state:"unconfirmed"}; }
     finally { recBusy = false; if (!disposed) renderRecording(); }
   };
   async function api(path, options = {}, ctrl = new AbortController()) {
@@ -134,12 +143,13 @@
   }
   function wake() { if (!disposed) { if (!deckOpen()) renderMeter(null); refresh(); refreshRecording(); } }
   window.addEventListener("bls-live-panel-changed",wake);
-  function suspend() { clearInterval(timer); timer = null; viewing = false; rec = null; requests.forEach(ctrl => ctrl.abort()); renderMeter(null); renderRecording(); }
+  function suspend() { clearInterval(timer); timer = null; previewRevision++; rec = null; requests.forEach(ctrl => ctrl.abort()); renderMeter(null); renderRecording(); }
   function resume() { if (disposed) return; if (!timer) timer = setInterval(wake, 2000); wake(); }
   document.addEventListener("visibilitychange", wake);
   window.addEventListener("pagehide", suspend);
   window.addEventListener("pageshow", resume);
   window.BobLiveRemote = { destroy() { disposed = true; suspend(); document.removeEventListener("visibilitychange", wake);
-    window.removeEventListener("pagehide", suspend); window.removeEventListener("pageshow", resume); window.removeEventListener("bls-live-panel-changed",wake); } };
+    window.removeEventListener("pagehide", suspend); window.removeEventListener("pageshow", resume); window.removeEventListener("bls-live-panel-changed",wake);
+    window.removeEventListener("bls-deck-recording-preview-choice", selectRecordingPreview); } };
   resume();
 })();

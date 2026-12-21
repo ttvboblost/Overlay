@@ -501,6 +501,7 @@
       }catch(error){console.warn("[STUDIO] cache local indisponível");}
     }
     if(state.scenes.length&&!state.scenes.some(scene=>scene.id===state.currentScene)){state.currentScene=state.scenes[0].id;if(!studioStateFromCache)send();}
+    scheduleIntentionalSceneCamera();
     applySharedSettings();
     document.getElementById("outputUrl").textContent = outputUrl;
     const audioUrlNode=document.getElementById("audioOutputUrl");if(audioUrlNode)audioUrlNode.textContent=audioUrl;
@@ -752,24 +753,56 @@
     }catch{status.textContent="Não foi possível listar as câmeras.";}
   }
   let cameraOpening=false,cameraRefresh=0;
+  // The current page is a camera publisher only after an explicit action succeeds.
+  // Persisted room layers alone must not turn either phone into a camera.
+  let intentionalCamera=null,cameraBlockedByNative=false,cameraResumeAttempt="";
+  const visibleSceneCamera=()=>state?.layers?.find(l=>l.type==="camera"&&l.sceneId===state.currentScene&&l.visible!==false);
+  const outputTrackAlive=(stream)=>Boolean(stream?.getVideoTracks().some(track=>track.readyState==="live"));
+  function scheduleIntentionalSceneCamera(){
+    const layer=visibleSceneCamera(),intent=intentionalCamera;
+    if(!layer||!intent||cameraBlockedByNative){
+      cameraResumeAttempt="";
+      return;
+    }
+    const selected=layer.cameraDeviceId;
+    if(selected&&selected!=="default"&&selected!==intent.device)return;
+    const stamp=String(state.currentScene)+"/"+layer.id;
+    if(outputTrackAlive(nativeCameraStream)){
+      cameraResumeAttempt="";
+      return;
+    }
+    if(cameraOpening||stamp===cameraResumeAttempt||!navigator.permissions?.query)return;
+    cameraResumeAttempt=stamp;
+    const eligible=()=>intentionalCamera===intent&&!cameraBlockedByNative&&
+      String(state?.currentScene)+"/"+visibleSceneCamera()?.id===stamp;
+    void Promise.resolve().then(async()=>{
+      // Do not initiate a camera permission prompt on a scene switch.
+      const permission=await navigator.permissions.query({name:"camera"});
+      if(permission?.state==="granted"&&eligible()&&!outputTrackAlive(nativeCameraStream)){
+        await requestCamera(layer,false,{eligible,device:intent.device});
+      }
+    }).catch(()=>{});
+  }
   function releaseOrphanCamera(){
-    if(!nativeCameraStream||!Array.isArray(state?.layers)||state.layers.some(l=>l.type==="camera"))return;
+    if(!Array.isArray(state?.layers)||state.layers.some(l=>l.type==="camera"))return;
+    intentionalCamera=null;
+    if(!nativeCameraStream)return;
     nativeCameraStream.getTracks().forEach(t=>t.stop());
     nativeCameraStream=null;
     const status=document.getElementById("nativeCameraStatus");
     if(status)status.textContent="Câmera desligada.";
   }
   // BOB LIVE: a live nativa assume câmera e microfone; ao terminar, a câmera da cena volta.
-  if(nativeLiveEnabled){window.addEventListener("bls-live-release-media",event=>{const detail=event.detail||{};detail.hasCameraLayer=Array.isArray(state?.layers)&&state.layers.some(l=>l.type==="camera"&&l.sceneId===state.currentScene);stopStudioMicrophone("Microfone em uso pela live do app.");if(!detail.keepCamera&&nativeCameraStream){nativeCameraStream.getTracks().forEach(t=>t.stop());nativeCameraStream=null;const s=document.getElementById("nativeCameraStatus");if(s)s.textContent="Câmera em uso pela live do app.";}});
-  window.addEventListener("bls-live-restore-media",()=>{const saved=state?.layers?.find(l=>l.type==="camera"&&l.sceneId===state.currentScene);if(saved&&!nativeCameraStream)requestCamera(saved,false).catch(()=>{});const s=document.getElementById("micStatus");if(s)s.textContent="Live encerrada. Ative o microfone de novo quando quiser.";});}
+  if(nativeLiveEnabled){window.addEventListener("bls-live-release-media",event=>{const detail=event.detail||{};detail.hasCameraLayer=Array.isArray(state?.layers)&&state.layers.some(l=>l.type==="camera"&&l.sceneId===state.currentScene);stopStudioMicrophone("Microfone em uso pela live do app.");cameraBlockedByNative=!detail.keepCamera;cameraResumeAttempt="";if(cameraBlockedByNative&&nativeCameraStream){nativeCameraStream.getTracks().forEach(t=>t.stop());nativeCameraStream=null;const s=document.getElementById("nativeCameraStatus");if(s)s.textContent="Câmera em uso pela live do app.";}});
+  window.addEventListener("bls-live-restore-media",()=>{cameraBlockedByNative=false;cameraResumeAttempt="";scheduleIntentionalSceneCamera();const s=document.getElementById("micStatus");if(s)s.textContent="Live encerrada. Ative o microfone de novo quando quiser.";});}
   async function addNativeCameraLayer(){return requestCamera(null,true);}
-  async function requestCamera(saved,add){
-    if(cameraOpening)return false;
+  async function requestCamera(saved,add,automatic=null){
+    if(cameraOpening||cameraBlockedByNative||(automatic&&!automatic.eligible()))return false;
     const status=document.getElementById("nativeCameraStatus");
     if(!navigator.mediaDevices?.getUserMedia){status.textContent="Captura de câmera indisponível.";return false;}
     const scene=state?.currentScene;
     const chosen=document.getElementById("nativeCameraDevice")?.value;
-    const device=saved?.cameraDeviceId||chosen||"";
+    const device=automatic?automatic.device:(saved?.cameraDeviceId||chosen||"");
     const exact=device&&device!=="default";
     const previous=nativeCameraStream;
     let stream;
@@ -787,7 +820,8 @@
       const actual=track?.getSettings().deviceId;
       if(!track||track.readyState!=="live"||(exact&&actual&&actual!==device))throw Error("camera_unavailable");
       if(!saved&&!add)return true;
-      const current=()=>state?.currentScene===scene&&(!saved||state.layers.some(l=>l.id===saved.id&&l.type==="camera"&&l.sceneId===scene));
+      const current=()=>!cameraBlockedByNative&&(!automatic||automatic.eligible())&&state?.currentScene===scene&&
+        (!saved||state.layers.some(l=>l.id===saved.id&&l.type==="camera"&&l.sceneId===scene));
       if(!current())throw Error("scene_changed");
       const peer=createCameraPeer();
       const sender=peer.getSenders().find(item=>item.track?.kind==="video");
@@ -802,11 +836,15 @@
       const layer=saved?state.layers.find(l=>l.id===saved.id):{
         id:crypto.randomUUID?crypto.randomUUID():String(Date.now()),type:"camera",sceneId:scene,src:"",
         mirror:document.getElementById("nativeCameraMirror").checked,x:68,y:65,width:28,height:30,visible:true};
-      layer.cameraDeviceId=actual||device;
-      layer.cameraStreamId="camera";
-      if(add){state.layers.push(layer);selectedLayerId=layer.id;}
+      if(!automatic){
+        intentionalCamera={device:actual||device||""};
+        layer.cameraDeviceId=actual||device;
+        layer.cameraStreamId="camera";
+        if(add){state.layers.push(layer);selectedLayerId=layer.id;}
+      }
       status.textContent="Câmera ativa: "+(track.label||"dispositivo conectado");
-      renderStudio();send();
+      renderStudio();
+      if(!automatic)send();
       return true;
     }catch(e){
       status.textContent=e.name==="NotAllowedError"?"Permita o acesso à câmera no aplicativo ou navegador.":
@@ -815,6 +853,7 @@
     }finally{
       if(stream&&stream!==nativeCameraStream)stream.getTracks().forEach(t=>t.stop());
       cameraOpening=false;
+      if(automatic)scheduleIntentionalSceneCamera();
     }
   }
   document.getElementById("refreshNativeCameras")?.addEventListener("click",()=>refreshNativeCameraDevices(true));
@@ -1043,6 +1082,34 @@
   }
 
   const outputCameraStreams=new Map();
+  let outputCameraBindings=[];
+  function prepareOutputCamera(video,stream,suppress=false){
+    // The Android WebView draws its own Play glyph on a video with no frames.
+    // It is an overlay layer, not a player; keep it transparent until it is playing.
+    video.autoplay=true;
+    video.defaultMuted=true;
+    video.muted=true;
+    video.playsInline=true;
+    video.controls=false;
+    video.style.visibility="hidden";
+    const track=stream?.getVideoTracks().find(item=>item.readyState==="live");
+    if(suppress||!track)return ()=>{};
+    const controller=new AbortController(),options={signal:controller.signal};
+    const hide=()=>{video.style.visibility="hidden";};
+    const reveal=()=>{
+      if(!controller.signal.aborted&&video.isConnected&&!video.paused&&video.readyState>=2&&
+        video.videoWidth>0&&track.readyState==="live"&&!track.muted)video.style.visibility="visible";
+    };
+    const play=()=>{if(!controller.signal.aborted)video.play()?.then(reveal).catch(hide);};
+    for(const event of ["loadeddata","playing"])video.addEventListener(event,reveal,options);
+    for(const event of ["pause","emptied","error"])video.addEventListener(event,hide,options);
+    track.addEventListener("mute",hide,options);
+    track.addEventListener("ended",hide,options);
+    track.addEventListener("unmute",play,options);
+    video.srcObject=stream;
+    queueMicrotask(play); // renderOutput appends the element before playback starts
+    return ()=>{controller.abort();video.srcObject=null;};
+  }
   const outputImageCache=new Map();
   let outputStingerAudio=null;
   let outputTransitionCleanup=null;
@@ -1191,7 +1258,11 @@
     const signature=JSON.stringify({currentScene:sceneId,orientation:scene?.orientation,layers:sceneLayers});
     if(signature===lastOutputSignature&&outputCanvas.childElementCount===sceneLayers.length)return;
     lastOutputSignature=signature;
+    for(const dispose of outputCameraBindings)dispose();
+    outputCameraBindings=[];
     outputCanvas.replaceChildren();
+    const query=new URLSearchParams(location.search);
+    const hideOutputCamera=query.get("native")==="1"&&query.get("hideCamera")==="1";
     sceneLayers.forEach((layer,layerIndex)=>{
       let el;
       if(layer.type==="countdown")el=document.createElement("div");
@@ -1214,7 +1285,11 @@
       el.style.height=(fullFrameImage?Math.max(100,layerH):layerH)+"%";
       if(layer.type==="countdown"){el.className="layer-out native-countdown";el.dataset.status=layer.timerStatus||"idle";el.dataset.endsAt=layer.endsAt||"";el.dataset.remaining=layer.remainingSeconds??(Number(layer.durationMinutes||5)*60);el.dataset.finishedAt=layer.finishedAt||"";el.dataset.fontSize=layer.fontSize||110;el.style.display="grid";el.style.placeItems="center";el.style.overflow="hidden";el.style.boxSizing="border-box";el.style.background="transparent";el.style.color=layer.color||"#ffffff";el.style.fontWeight="900";el.style.fontSize=Math.max(12,Number(layer.fontSize)||110)+"px";el.style.border="0";el.style.borderRadius="0";el.style.textShadow="0 3px 12px #000";el.textContent=layer.timerStatus==="finished"?"PREPARANDO TRANSMISSÃO...":"05:00";}
       else if(layer.type==="text")el.textContent=layer.text||"";
-      else if(layer.type==="camera"){el.autoplay=true;el.muted=true;el.playsInline=true;el.srcObject=outputCameraStreams.get(layer.cameraStreamId||"camera")||null;if(new URLSearchParams(location.search).get("native")==="1"&&new URLSearchParams(location.search).get("hideCamera")==="1")el.style.visibility="hidden";el.style.objectFit="cover";if(layer.mirror)el.style.transform="translate(-50%,-50%) scaleX(-1)";}
+      else if(layer.type==="camera"){
+        outputCameraBindings.push(prepareOutputCamera(el,outputCameraStreams.get(layer.cameraStreamId||"camera"),hideOutputCamera));
+        el.style.objectFit="cover";
+        if(layer.mirror)el.style.transform="translate(-50%,-50%) scaleX(-1)";
+      }
       else if(layer.type==="image"&&validImageSource(layer.src)){
         el.alt=layer.name||"Imagem/GIF";
         el.loading="eager";
