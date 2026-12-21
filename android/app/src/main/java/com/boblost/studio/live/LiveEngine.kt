@@ -147,15 +147,15 @@ class LiveEngine(
         audioMode = c.audio
         muted = false
         tier = DeviceProfile.tier(app)
-        profile = DeviceProfile.choose(app, c.quality)
+        profile = if (c.localRecording && c.quality == "1080p") DeviceProfile.P1080 else DeviceProfile.choose(app, c.quality)
         resetMonitor()
         softRestarts = 0
         downgradedFrom = null
         inPlaceProfile = null
-        if (c.quality == "1080p" && profile.height < 1080) {
+        if (!c.localRecording && c.quality == "1080p" && profile.height < 1080) {
             warn("quality_downgraded", "Este aparelho não aguenta 1080p30 com segurança. Usando ${profile.label}.")
         }
-        if (c.quality == "720p" && tier == DeviceTier.MIN) {
+        if (!c.localRecording && c.quality == "720p" && tier == DeviceTier.MIN) {
             warn("quality_heavy", "720p pode travar neste aparelho. Se a live engasgar, use 480p30.")
         }
         val free = DeviceProfile.availRamMb(app)
@@ -199,7 +199,12 @@ class LiveEngine(
             return
         }
         val url = c.overlayUrl ?: run { fail("Abra a cena do Studio antes de gravar."); return }
-        val s = prepareStream(c, profile) ?: run { fail("O encoder não conseguiu preparar a gravação."); return }
+        val s = prepareStream(c, profile) ?: run {
+            val message = if (c.quality == "auto") "O encoder não conseguiu preparar a gravação."
+                else "Não foi possível gravar em ${profile.label} neste aparelho. Selecione outra resolução."
+            fail(message)
+            return
+        }
         stream = s
         try {
             val file = GalleryRecording.open(app).also { localFile = it }
@@ -327,11 +332,21 @@ class LiveEngine(
     @MainThread
     private fun prepareStream(c: LiveConfig, start: LiveProfile): RtmpStream? {
         val from = DeviceProfile.LADDER.indexOf(start).coerceAtLeast(0)
+        val fixedRecordingResolution = c.localRecording && c.quality != "auto"
         val attempts = buildList {
-            DeviceProfile.LADDER.drop(from).forEach { add(it to CodecUtil.CodecType.HARDWARE) }
-            // Offline recording still has a bounded 480p fallback when no hardware AVC encoder accepts the source.
-            // Capture/encoding remains single and hardware retains priority. Competitive live keeps its original rule.
-            if (!c.competitive) add(DeviceProfile.P480 to CodecUtil.CodecType.FIRST_COMPATIBLE_FOUND)
+            DeviceProfile.LADDER.drop(from)
+                .filter { !fixedRecordingResolution || (it.width == start.width && it.height == start.height) }
+                .forEach { add(it to CodecUtil.CodecType.HARDWARE) }
+            // Explicit recording keeps its dimensions. Software fallback is 720p/480p only;
+            // 1080p still needs a compatible hardware encoder. Live behavior is unchanged.
+            if (!c.competitive) {
+                val fallback = if (!fixedRecordingResolution) DeviceProfile.P480 else when (start.height) {
+                    720 -> DeviceProfile.P720_LITE
+                    480 -> DeviceProfile.P480
+                    else -> null
+                }
+                fallback?.let { add(it to CodecUtil.CodecType.FIRST_COMPATIBLE_FOUND) }
+            }
         }
         for ((p, codec) in attempts) {
             val s = runCatching {

@@ -54,7 +54,14 @@ public class StudioLocalMp4Test {
                     extractor.setDataSource(fd.getFileDescriptor());
                     boolean audio = false, video = false;
                     for (int i=0;i<extractor.getTrackCount();i++) {
-                        String mime = extractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME);
+                        MediaFormat format = extractor.getTrackFormat(i);
+                        String mime = format.getString(MediaFormat.KEY_MIME);
+                        if ("video/avc".equals(mime)) {
+                            int w = format.getInteger(MediaFormat.KEY_WIDTH);
+                            int h = format.getInteger(MediaFormat.KEY_HEIGHT);
+                            assertEquals("requested 720p was silently reduced", 720, Math.min(w, h));
+                            assertEquals("requested 720p width", 1280, Math.max(w, h));
+                        }
                         if ("audio/mp4a-latm".equals(mime) || "video/avc".equals(mime)) {
                             extractor.selectTrack(i);
                             extractor.seekTo(0, MediaExtractor.SEEK_TO_CLOSEST_SYNC);
