@@ -26,6 +26,8 @@ jobs:
       - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROME_PATH="$(which google-chrome)" node scripts/qa/output-fit.cjs
       - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/qa/mobile.cjs
       - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROME_PATH="$(which google-chrome)" node scripts/qa/live-release.cjs
+      - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROME_PATH="$(which google-chrome)" node scripts/qa/studio-console.cjs
+      - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROME_PATH="$(which google-chrome)" node scripts/qa/carbon-deck-smoke.cjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:

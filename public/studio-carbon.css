@@ -1,0 +1,292 @@
+/* BOB LOST STUDIO — Carbon / Lime. Optional, static app chrome.
+   Applies only when an app document opts in; never theme stream output. */
+html[data-studio-skin="carbon"]:not(.output-mode) {
+  color-scheme: dark;
+  --carbon-bg: #101113;
+  --carbon-panel: #151618;
+  --carbon-control: #18191b;
+  --carbon-raised: #202123;
+  --carbon-hover: #252628;
+  --carbon-line: #303133;
+  --carbon-line-strong: #414244;
+  --carbon-ink: #f2f2f2;
+  --carbon-secondary: #d0d0d0;
+  --carbon-muted: #acadaf;
+  --carbon-lime: #c6f809;
+  --carbon-on-lime: #13160d;
+  --carbon-lime-soft: #222912;
+  --carbon-warn: #efca80;
+  --carbon-danger: #ffadad;
+  --carbon-danger-fill: #2d1d1f;
+  --carbon-radius: 6px;
+  --carbon-crown: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='32' viewBox='0 0 44 32'%3E%3Cpath d='M2 5l12 8 8-11 8 11 12-8-5 23H7L2 5z' fill='none' stroke='%23c6f809' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+
+  /* Shared aliases for dashboard, modules, editor and legacy controls. */
+  --app-bg: var(--carbon-bg); --app-glow: transparent; --header-bg: var(--carbon-bg);
+  --surface-1: var(--carbon-panel); --surface-2: var(--carbon-control);
+  --surface-3: var(--carbon-raised); --surface-4: var(--carbon-hover);
+  --surface-hover: var(--carbon-hover); --border: var(--carbon-line); --border-strong: var(--carbon-line-strong);
+  --text: var(--carbon-ink); --text-soft: var(--carbon-secondary); --muted: var(--carbon-muted);
+  --blue: var(--carbon-lime); --blue-strong: var(--carbon-lime); --blue-soft: var(--carbon-lime-soft);
+  --gold: var(--carbon-lime); --gold-strong: var(--carbon-lime); --gold-soft: var(--carbon-lime-soft);
+  --cyan: var(--carbon-lime); --success: var(--carbon-lime); --focus: var(--carbon-lime);
+  --warning: var(--carbon-warn); --danger: var(--carbon-danger);
+  --card-shadow: none;
+  --radius-xs: 4px; --radius-sm: 5px; --radius-md: var(--carbon-radius); --radius-lg: 8px;
+  --bg: var(--carbon-bg); --bar: var(--carbon-bg); --panel: var(--carbon-panel);
+  --panel2: var(--carbon-control); --line: var(--carbon-line); --accent: var(--carbon-lime);
+  --studio-bg: var(--carbon-bg); --studio-panel: var(--carbon-panel); --studio-panel-2: var(--carbon-control);
+  --studio-line: var(--carbon-line); --studio-gold: var(--carbon-lime);
+  --studio-text: var(--carbon-ink); --studio-muted: var(--carbon-muted);
+  --prod-bg: var(--carbon-bg); --prod-panel: var(--carbon-panel); --prod-panel-2: var(--carbon-control);
+  --prod-line: var(--carbon-line); --prod-text: var(--carbon-ink); --prod-muted: var(--carbon-muted);
+  --prod-blue: var(--carbon-lime); --prod-gold: var(--carbon-lime);
+  background: var(--carbon-bg) !important;
+  color: var(--carbon-ink) !important;
+}
+
+html[data-studio-skin="carbon"]:not(.output-mode) body {
+  background: var(--carbon-bg) !important;
+  color: var(--carbon-ink) !important;
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif !important;
+  transition: none !important;
+}
+
+
+html[data-studio-skin="carbon"]:not(.output-mode) :is(
+  #studio.production-studio > .top.production-topbar,
+  #studioMenuDrawer, .dashboard-nav, .production-workspace-head,
+  #studioStartupScreen, .studio-startup-card
+) {
+  background-image: none !important;
+  border-color: var(--carbon-line) !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+}
+
+html[data-studio-skin="carbon"]:not(.output-mode) :is(
+  #studioMenuDrawer, .production-home-hero, .production-workspace-head,
+  .production-module-card, .dashboard-page, .studio-startup-card, .studio-startup-spinner
+) {
+  animation: none !important;
+  transition: none !important;
+}
+
+html[data-studio-skin="carbon"]:not(.output-mode) #studioStartupScreen { background: var(--carbon-bg) !important; }
+html[data-studio-skin="carbon"]:not(.output-mode) .studio-startup-card { background: var(--carbon-panel) !important; }
+html[data-studio-skin="carbon"]:not(.output-mode) .studio-startup-spinner { border-color: var(--carbon-line) !important; border-top-color: var(--carbon-lime) !important; }
+html[data-studio-skin="carbon"]:not(.output-mode) :is(.studio-startup-subtitle,.studio-startup-foot,#studioStartupStatus) { color: var(--carbon-muted) !important; }
+
+html[data-studio-skin="carbon"]:not(.output-mode) :is(
+  .production-mobile-brand .production-brand-mark, .production-sidebar-brand .production-brand-mark
+) {
+  width: 32px !important;
+  flex-basis: 32px !important;
+  color: transparent !important;
+  background: var(--carbon-crown) center / 29px auto no-repeat !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+html[data-studio-skin="carbon"]:not(.output-mode) :is(.production-mobile-brand i, .studio-startup-mark span) {
+  color: var(--carbon-lime) !important;
+}
+
+html[data-studio-skin="carbon"]:not(.output-mode) :is(
+  #studioHamburgerButton, #studioMenuDrawer .production-nav-icon, .production-module-icon
+) {
+  color: var(--carbon-ink) !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+html[data-studio-skin="carbon"]:not(.output-mode) #studio :is(button:not(.chatdeck-key),a,select,textarea,input) {
+  transition: none !important;
+}
+html[data-studio-skin="carbon"]:not(.output-mode) #studio :is(
+  input:not([type="range"]):not([type="color"]):not([type="radio"]):not([type="checkbox"]),select,textarea
+) {
+  background: var(--carbon-bg) !important;
+  border-color: var(--carbon-line-strong) !important;
+  color: var(--carbon-ink) !important;
+  border-radius: var(--carbon-radius) !important;
+  box-shadow: none !important;
+}
+html[data-studio-skin="carbon"]:not(.output-mode) :is(#studio,#blsLive) :is(input[type="range"],input[type="checkbox"],input[type="radio"]) {
+  accent-color: var(--carbon-lime);
+}
+
+html[data-studio-skin="carbon"]:not(.output-mode) :is(
+  #studio .production-primary-action, #studio .scenes button.active,
+  #studio .scenes button[aria-pressed="true"], #studioMenuDrawer .dashboard-nav button.active,
+  #studio .module-side-link.active, #studio .modcenter-module .module-side-link.active, #blsLive button.primary
+) {
+  background: var(--carbon-lime) !important;
+  color: var(--carbon-on-lime) !important;
+  border-color: var(--carbon-lime) !important;
+  box-shadow: none !important;
+}
+html[data-studio-skin="carbon"]:not(.output-mode) :is(
+  #studioMenuDrawer .dashboard-nav button.active .production-nav-icon,
+  #studioMenuDrawer .dashboard-nav button.active .production-nav-arrow,
+  #studio .module-side-link.active > span:first-child,
+  #studio .modcenter-module .module-side-link.active > span:first-child
+) {
+  color: var(--carbon-on-lime) !important;
+  background: transparent !important;
+}
+
+html[data-studio-skin="carbon"]:not(.output-mode) :is(
+  #studio .production-home-hero, #studio .production-dock, #studio .production-module-card,
+  #studio .module-feature-card, #studio .module-status-line, #studio .clip-history-item,
+  #studio .module-sidebar, #studio .studio-preview-card, #studio .studio-audio-details,
+  #studio .editor-layer-row, #studio .layer-drawer-sheet
+) {
+  background: var(--carbon-panel) !important;
+  border-color: var(--carbon-line) !important;
+  box-shadow: none !important;
+}
+
+html[data-studio-skin="carbon"]:not(.output-mode) :is(
+  #studio button.danger, #blsLive .danger,
+  [data-carbon-view="editor"] button.danger
+) {
+  color: var(--carbon-danger) !important;
+  background: var(--carbon-danger-fill) !important;
+  border-color: #754548 !important;
+  box-shadow: none !important;
+}
+html[data-studio-skin="carbon"]:not(.output-mode) #blsLiveFab,
+html[data-studio-skin="carbon"]:not(.output-mode) #blsLive {
+  color: var(--carbon-ink) !important;
+  background: var(--carbon-control) !important;
+  border: 1px solid var(--carbon-line-strong) !important;
+  border-radius: var(--carbon-radius) !important;
+  box-shadow: none !important;
+}
+html[data-studio-skin="carbon"]:not(.output-mode) #blsLiveFab .dot { background: var(--carbon-lime) !important; animation: none !important; }
+html[data-studio-skin="carbon"]:not(.output-mode) #blsLive .warn { color: var(--carbon-warn) !important; }
+html[data-studio-skin="carbon"]:not(.output-mode) #blsLive .err { color: var(--carbon-danger) !important; }
+html[data-studio-skin="carbon"]:not(.output-mode) #blsLive :is(.note,label) { color: var(--carbon-muted); }
+html[data-studio-skin="carbon"]:not(.output-mode) #blsLive .stats { color: var(--carbon-ink); }
+
+html[data-studio-skin="carbon"]:not(.output-mode) :is(
+  #studio, #studioMenuDrawer, #blsLive, [data-carbon-view="auth"], [data-carbon-view="editor"]
+) :focus-visible {
+  outline: 2px solid var(--carbon-lime) !important;
+  outline-offset: 2px;
+}
+
+/* Login, saved-room welcome and standalone scene editor opt in independently.
+   Do not opt in chat.html, /output, countdown or other Web Source pages. */
+html[data-studio-skin="carbon"]:not(.output-mode) [data-carbon-view="auth"] .card {
+  background: var(--carbon-panel) !important;
+  border: 1px solid var(--carbon-line) !important;
+  border-radius: 8px !important;
+  box-shadow: none !important;
+}
+html[data-studio-skin="carbon"]:not(.output-mode) [data-carbon-view="auth"] .brand::before {
+  content: "";
+  display: inline-block;
+  width: 28px;
+  height: 23px;
+  margin-right: 8px;
+  vertical-align: -3px;
+  background: var(--carbon-crown) center / contain no-repeat;
+}
+html[data-studio-skin="carbon"]:not(.output-mode) [data-carbon-view="auth"] :is(.brand span,#ownerTools a) { color: var(--carbon-lime) !important; }
+html[data-studio-skin="carbon"]:not(.output-mode) [data-carbon-view="auth"] :is(.sub,.note,.muted) { color: var(--carbon-muted) !important; }
+html[data-studio-skin="carbon"]:not(.output-mode) [data-carbon-view="auth"] .msg { color: var(--carbon-warn) !important; }
+html[data-studio-skin="carbon"]:not(.output-mode) [data-carbon-view="auth"] :is(button,.btn) {
+  background: var(--carbon-control) !important;
+  color: var(--carbon-ink) !important;
+  border: 1px solid var(--carbon-line-strong) !important;
+  border-radius: var(--carbon-radius) !important;
+}
+/* Preserve Google's existing provider mark and contrast, not a global color filter. */
+html[data-studio-skin="carbon"]:not(.output-mode) [data-carbon-view="auth"] #googleLogin {
+  color: var(--carbon-on-lime) !important;
+  background: var(--carbon-ink) !important;
+  border-color: var(--carbon-ink) !important;
+}
+html[data-studio-skin="carbon"]:not(.output-mode) [data-carbon-view="auth"] input {
+  background: var(--carbon-bg) !important;
+  border-color: var(--carbon-line-strong) !important;
+  color: var(--carbon-ink) !important;
+}
+
+html[data-studio-skin="carbon"]:not(.output-mode) [data-carbon-view="editor"] :is(
+  .top,.bottom-tools,.mobile-toolbar,.side,.tabs,.side-content,.layer-row,.tools-sheet,.footer-actions,.editor-sheet,.toast
+) {
+  background: var(--carbon-control) !important;
+  border-color: var(--carbon-line) !important;
+  box-shadow: none !important;
+}
+html[data-studio-skin="carbon"]:not(.output-mode) [data-carbon-view="editor"] .work { background: var(--carbon-bg) !important; }
+html[data-studio-skin="carbon"]:not(.output-mode) [data-carbon-view="editor"] :is(button,.field input,.field select,.field textarea) {
+  background: var(--carbon-control) !important;
+  border-color: var(--carbon-line-strong) !important;
+  border-radius: var(--carbon-radius) !important;
+  color: var(--carbon-ink) !important;
+  box-shadow: none !important;
+  transition: none !important;
+}
+html[data-studio-skin="carbon"]:not(.output-mode) [data-carbon-view="editor"] :is(button.save,.save,.tabs button.active,.bottom-tools button.active) {
+  background: var(--carbon-lime) !important;
+  border-color: var(--carbon-lime) !important;
+  color: var(--carbon-on-lime) !important;
+}
+html[data-studio-skin="carbon"]:not(.output-mode) [data-carbon-view="editor"] :is(button.danger,.delete,button[data-action="delete"]) {
+  background: var(--carbon-danger-fill) !important;
+  color: var(--carbon-danger) !important;
+  border-color: #754548 !important;
+}
+html[data-studio-skin="carbon"]:not(.output-mode) [data-carbon-view="editor"] .stage {
+  border-color: var(--carbon-line-strong) !important;
+  box-shadow: none !important;
+}
+html[data-studio-skin="carbon"]:not(.output-mode) [data-carbon-view="editor"] .layer.selected { outline-color: var(--carbon-lime) !important; }
+html[data-studio-skin="carbon"]:not(.output-mode) [data-carbon-view="editor"] .handle { border-color: var(--carbon-lime) !important; }
+
+/* Outline monochrome accents read the same in Chromium and Android WebView,
+   independent of emoji fonts. The actual controls and their labels remain. */
+html[data-studio-skin="carbon"]:not(.output-mode) #studio.production-studio > .top .production-mobile-brand {
+  flex-direction: row !important;
+  justify-content: flex-start !important;
+}
+html[data-studio-skin="carbon"]:not(.output-mode) {
+  --carbon-icon-grid: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.65' stroke-linejoin='round' stroke-linecap='round'%3E%3Crect x='3.5' y='3.5' width='17' height='17' rx='2'/%3E%3Cpath d='M9 4v16m6-16v16M4 9h16M4 15h16'/%3E%3C/svg%3E");
+  --carbon-icon-scenes: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.65' stroke-linejoin='round' stroke-linecap='round'%3E%3Crect x='3' y='4' width='18' height='16' rx='2'/%3E%3Cpath d='m10 8 6 4-6 4z'/%3E%3C/svg%3E");
+  --carbon-icon-overlays: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.65' stroke-linejoin='round' stroke-linecap='round'%3E%3Crect x='3.5' y='4' width='12' height='13' rx='2'/%3E%3Cpath d='M18 7h1a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2'/%3E%3C/svg%3E");
+  --carbon-icon-mixer: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.65' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M4 5v6m0 4v4M12 5v2m0 4v8m8-14v9m0 4v1M2 11h4m4-4h4m4 7h4'/%3E%3C/svg%3E");
+  --carbon-icon-chat: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.65' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M4 5h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-5 4v-4H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM7 10h10m-10 3h7'/%3E%3C/svg%3E");
+  --carbon-icon-clips: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.65' stroke-linejoin='round' stroke-linecap='round'%3E%3Ccircle cx='5.5' cy='6.5' r='2.7'/%3E%3Ccircle cx='5.5' cy='17.5' r='2.7'/%3E%3Cpath d='M8 8.3 21 18m-13-2.3L21 6'/%3E%3C/svg%3E");
+  --carbon-icon-shield: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.65' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M12 3 4 6v5c0 5 3 7 8 10 5-3 8-5 8-10V6l-8-3zM9 12l2 2 4-4'/%3E%3C/svg%3E");
+  --carbon-icon-link: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.65' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='m10 8 3-3a4 4 0 0 1 6 6l-3 3m-2 2-3 3a4 4 0 1 1-6-6l3-3m1 5 6-6'/%3E%3C/svg%3E");
+  --carbon-icon-settings: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.65' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='m10 3-.6 2.4-2 .9-2.2-.9-2 3.5 1.8 1.5v2.3L3.2 15l2 3.5 2.2-.9 2 .9.6 2.5h4l.6-2.4 2-.9 2.2.9 2-3.5-1.8-2.2v-2.3l1.8-1.5-2-3.5-2.2.9-2-.9L14 3Z'/%3E%3Ccircle cx='12' cy='12' r='2.6'/%3E%3C/svg%3E");
+  --carbon-icon-help: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.65' stroke-linejoin='round' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M9 9a3 3 0 1 1 4 2.8L12 13v1m0 3h.01'/%3E%3C/svg%3E");
+  --carbon-icon-flag: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.65' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M5 21V4c2-2 5-2 8-1s5 2 7 1v11c-2 1-4 0-7-1-3-1-6-1-8 1'/%3E%3C/svg%3E");
+}
+
+html[data-studio-skin="carbon"]:not(.output-mode) :is(.production-nav-icon,.production-module-icon) {
+  font-size: 0 !important;
+  --carbon-icon: var(--carbon-icon-grid);
+}
+html[data-studio-skin="carbon"]:not(.output-mode) :is(.production-nav-icon,.production-module-icon)::before {
+  content: "";
+  display: block;
+  width: 18px;
+  height: 18px;
+  background: currentColor;
+  -webkit-mask: var(--carbon-icon) center / contain no-repeat;
+  mask: var(--carbon-icon) center / contain no-repeat;
+}
+html[data-studio-skin="carbon"]:not(.output-mode) :is([data-page="scenes"] .production-nav-icon,.production-module-card:nth-child(1) .production-module-icon) { --carbon-icon: var(--carbon-icon-scenes); }
+html[data-studio-skin="carbon"]:not(.output-mode) :is([data-page="overlays"] .production-nav-icon,.production-module-card:nth-child(2) .production-module-icon) { --carbon-icon: var(--carbon-icon-overlays); }
+html[data-studio-skin="carbon"]:not(.output-mode) :is([data-page="audio"] .production-nav-icon,.production-module-card:nth-child(3) .production-module-icon) { --carbon-icon: var(--carbon-icon-mixer); }
+html[data-studio-skin="carbon"]:not(.output-mode) :is([data-page="deck"] .production-nav-icon,.production-module-card:nth-child(4) .production-module-icon) { --carbon-icon: var(--carbon-icon-chat); }
+html[data-studio-skin="carbon"]:not(.output-mode) :is([data-page="clips"] .production-nav-icon,.production-module-card:nth-child(5) .production-module-icon) { --carbon-icon: var(--carbon-icon-clips); }
+html[data-studio-skin="carbon"]:not(.output-mode) :is([data-page="modcenter"] .production-nav-icon,.production-module-card:nth-child(6) .production-module-icon) { --carbon-icon: var(--carbon-icon-shield); }
+html[data-studio-skin="carbon"]:not(.output-mode) [data-page="links"] .production-nav-icon { --carbon-icon: var(--carbon-icon-link); }
+html[data-studio-skin="carbon"]:not(.output-mode) [data-page="settings"] .production-nav-icon { --carbon-icon: var(--carbon-icon-settings); }
+html[data-studio-skin="carbon"]:not(.output-mode) [data-page="tutorials"] .production-nav-icon { --carbon-icon: var(--carbon-icon-help); }
+html[data-studio-skin="carbon"]:not(.output-mode) [data-page="report-bugs"] .production-nav-icon { --carbon-icon: var(--carbon-icon-flag); }
