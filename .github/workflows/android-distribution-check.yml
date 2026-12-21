@@ -1,0 +1,51 @@
+name: Check Android distribution
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Official version (e.g. 1.0.2)
+        required: true
+        type: string
+      build:
+        description: Official Android versionCode
+        required: true
+        type: string
+permissions: {}
+concurrency:
+  group: studio-android-distribution-verification
+  cancel-in-progress: false
+jobs:
+  verify-both-channels:
+    if: github.repository == 'ttvboblost/Overlay' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      VERSION: ${{ inputs.version }}
+      BUILD: ${{ inputs.build }}
+      CERT_SHA256: 98a23f3e472615204e72bc5d08c0132189a2534a1cd922a2564a3d1692affc60
+    steps:
+      - name: Verify exact internal version and resolve its external APK
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && ${#VERSION} -le 24 ]]
+          [[ "$BUILD" =~ ^[1-9][0-9]{0,9}$ ]] && (( BUILD <= 2100000000 ))
+          url="https://github.com/ttvboblost/Overlay/releases/download/studio-v$VERSION/BOB-LOST-STUDIO.apk"
+          curl --silent --show-error --fail --proto '=https' --connect-timeout 10 --max-time 90 \
+            https://bob-lost-studio.onrender.com/api/android-update/status |
+            jq -e --arg url "$url" --arg version "$VERSION" --argjson build "$BUILD" \
+              '.applicationId == "com.boblost.studio" and .version == $version and .build == $build and .url == $url' >/dev/null
+          curl --silent --show-error --fail --location --proto '=https' --proto-redir '=https' \
+            --connect-timeout 10 --max-time 120 --max-filesize 209715200 --output "$RUNNER_TEMP/studio-release.apk" "$url"
+      - name: Install Android Build Tools 36
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;36.0.0' || test -x "$ANDROID_HOME/build-tools/36.0.0/apksigner"
+      - name: Verify package, build, version, and official signature
+        run: |
+          set -euo pipefail
+          apk="$RUNNER_TEMP/studio-release.apk"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          badging=$("$tools/aapt" dump badging "$apk")
+          grep -Fq "package: name='com.boblost.studio' versionCode='$BUILD' versionName='$VERSION'" <<< "$badging"
+          signers=$("$tools/apksigner" verify --print-certs "$apk")
+          actual=$(sed -n 's/^Signer #[0-9][0-9]* certificate SHA-256 digest: //p' <<< "$signers")
+          [[ "$actual" == "$CERT_SHA256" ]]
+          printf 'Studio %s (%s): APK externo oficial e atualização interna conferidos.\n' "$VERSION" "$BUILD" >> "$GITHUB_STEP_SUMMARY"
