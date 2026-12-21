@@ -38,8 +38,10 @@ dependencies {
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
     // BOB LIVE
-    implementation 'com.github.pedroSG94.RootEncoder:library:2.8.2'
-    implementation "androidx.core:core-ktx:$androidxCoreVersion"
+    implementation('com.github.pedroSG94.RootEncoder:library:2.8.2') {
+        // We use RtmpStream exclusively, not the optional WHIP transport and its TLS provider.
+        exclude group: 'com.github.pedroSG94.RootEncoder', module: 'whip'
+    }
     implementation "androidx.activity:activity:$androidxActivityVersion"
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"

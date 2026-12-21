@@ -224,7 +224,7 @@
       keyInfo.textContent = d.ready ? "Chave salva: " + d.keyMasked + ". Cole outra só se quiser trocar."
         : destSel.value === "kick" ? "No Kick: Configurações → Stream URL & Key. Cole a URL e a chave."
         : destSel.value === "twitch" ? "Na Twitch: Painel do criador → Configurações → Transmissão → Chave primária."
-        : "Cole a URL RTMP/RTMPS e a chave do serviço.";
+        : "Cole a URL RTMPS e a chave do serviço. Restream é só um exemplo.";
       const saveBtn = el("button", { type: "button" }, "SALVAR CHAVE");
       const delBtn = el("button", { type: "button", disabled: !d.ready }, "APAGAR");
       saveBtn.addEventListener("click", () => guarded(saveBtn, saveKey));
@@ -235,7 +235,11 @@
     }
     async function saveKey() {
       const body = { platform: destSel.value };
-      if (ingestIn.value.trim()) body.ingestUrl = ingestIn.value.trim();
+      const ingestUrl = ingestIn.value.trim();
+      if (ingestUrl && !ingestUrl.startsWith("rtmps://")) {
+        throw new Error("Use uma URL segura que comece com rtmps://.");
+      }
+      if (ingestUrl) body.ingestUrl = ingestUrl;
       if (keyIn.value.trim()) body.streamKey = keyIn.value.trim();
       await api("/api/live/destinations", { method: "POST", body: JSON.stringify(body) });
       keyIn.value = ""; await loadDestinations(); say("Chave salva com segurança.");

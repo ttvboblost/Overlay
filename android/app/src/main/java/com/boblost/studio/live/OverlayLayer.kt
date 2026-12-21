@@ -19,7 +19,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.annotation.MainThread
-import com.pedro.encoder.input.gl.render.filters.AndroidViewFilterRender
+import com.pedro.encoder.input.gl.render.filters.ViewFilterRender
 import java.lang.ref.WeakReference
 import java.net.URL
 
@@ -50,7 +50,7 @@ class OverlayLayer(
     baseFps: Int,
     private val onWarning: (String, String) -> Unit,
 ) {
-    var filter = AndroidViewFilterRender(); private set
+    var filter = ViewFilterRender(); private set
     private var webView: WebView? = null
     private var host: Host = Host.NONE
     private var hostActivity: WeakReference<Activity>? = null
@@ -64,7 +64,7 @@ class OverlayLayer(
 
     init { configure(filter) }
 
-    private fun configure(f: AndroidViewFilterRender) {
+    private fun configure(f: ViewFilterRender) {
         f.setScale(100f, 100f)
         f.setPosition(0f, 0f)
         f.targetFps = effectiveFps()
@@ -76,9 +76,9 @@ class OverlayLayer(
      * O filtro antigo é liberado pelo stream antigo; a WebView continua a mesma, sem recarregar.
      */
     @MainThread
-    fun rebindFilter(): AndroidViewFilterRender {
+    fun rebindFilter(): ViewFilterRender {
         filter.view = null
-        filter = AndroidViewFilterRender().also { configure(it) }
+        filter = ViewFilterRender().also { configure(it) }
         return filter
     }
 
@@ -260,9 +260,8 @@ class OverlayLayer(
             }
         }
 
-        fun canDrawOverlays(ctx: Context): Boolean =
-            Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(ctx)
+        fun canDrawOverlays(ctx: Context): Boolean = Settings.canDrawOverlays(ctx)
 
-        fun overlaySettingsUri(ctx: Context): Uri = Uri.parse("package:" + ctx.packageName)
+        fun overlaySettingsUri(ctx: Context): Uri = Uri.fromParts("package", ctx.packageName, null)
     }
 }

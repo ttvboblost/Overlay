@@ -14,6 +14,7 @@ import android.os.SystemClock
 import androidx.annotation.MainThread
 import androidx.core.content.ContextCompat
 import com.pedro.common.ConnectChecker
+import com.pedro.common.socket.base.SocketType
 import com.pedro.encoder.CodecErrorCallback
 import com.pedro.encoder.input.sources.audio.AudioSource
 import com.pedro.encoder.input.sources.audio.InternalAudioSource
@@ -23,7 +24,7 @@ import com.pedro.encoder.input.sources.video.Camera2Source
 import com.pedro.encoder.input.sources.video.ScreenSource
 import com.pedro.encoder.input.sources.video.VideoSource
 import com.pedro.encoder.utils.CodecUtil
-import com.pedro.library.generic.GenericStream
+import com.pedro.library.rtmp.RtmpStream
 import com.pedro.library.util.BitrateAdapter
 import org.json.JSONObject
 import java.util.concurrent.Executors
@@ -73,7 +74,7 @@ class LiveEngine(
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "BobLive-io").apply { isDaemon = true } }
 
-    private var stream: GenericStream? = null
+    private var stream: RtmpStream? = null
     private var overlay: OverlayLayer? = null
     private var overlayUrl: String? = null
     private var overlaySuspended = false
@@ -214,13 +215,19 @@ class LiveEngine(
 
     /** Ajustes que valem para cada stream novo (início e troca de resolução). */
     @MainThread
-    private fun configureStream(s: GenericStream) {
+    private fun configureStream(s: RtmpStream) {
         val myGen = gen
         // Tela parada (menu de jogo, lobby) ainda precisa mandar quadros para a plataforma não cair.
         s.getGlInterface().setForceRender(true, profile.fps)
-        s.getStreamClient().setLogs(false) // a URL RTMP carrega a chave; nada de logcat
-        s.getStreamClient().setReTries(LiveLimits.RECONNECT_TRIES)
-        s.getStreamClient().resizeCache(profile.cacheSize)
+        s.getStreamClient().apply {
+            // The platform Java TLS socket checks its default certificate chain.
+            // Enable the library's hostname check before every handshake, including reconnects.
+            setSocketType(SocketType.JAVA)
+            setTlsHostVerification(true)
+            setLogs(false) // a URL RTMPS carrega a chave; nada de logcat
+            setReTries(LiveLimits.RECONNECT_TRIES)
+            resizeCache(profile.cacheSize)
+        }
         s.setEncoderErrorCallback(object : CodecErrorCallback {
             override fun onCodecError(type: CodecUtil.CodecTypeError, e: MediaCodec.CodecException) {
                 main.post { if (gen == myGen) onEncoderError(type) }
@@ -234,11 +241,11 @@ class LiveEngine(
     }
 
     /**
-     * Prepara um GenericStream começando em [start] e descendo a escada se o encoder recusar:
+     * Prepara um RtmpStream começando em [start] e descendo a escada se o encoder recusar:
      * hardware em cada degrau → 480p em qualquer encoder. Ex.: A01 → 720p leve → 480p → 480p software.
      */
     @MainThread
-    private fun prepareStream(c: LiveConfig, start: LiveProfile): GenericStream? {
+    private fun prepareStream(c: LiveConfig, start: LiveProfile): RtmpStream? {
         val from = DeviceProfile.LADDER.indexOf(start).coerceAtLeast(0)
         val attempts = buildList {
             DeviceProfile.LADDER.drop(from).forEach { add(it to CodecUtil.CodecType.HARDWARE) }
@@ -246,7 +253,7 @@ class LiveEngine(
         }
         for ((p, codec) in attempts) {
             val s = runCatching {
-                GenericStream(app, this, buildVideo(source, c.cameraFacing), buildAudio(audioMode))
+                RtmpStream(app, this, buildVideo(source, c.cameraFacing), buildAudio(audioMode))
             }.getOrNull() ?: continue
             s.forceCodecType(codec, CodecUtil.CodecType.FIRST_COMPATIBLE_FOUND)
             val ok = runCatching {
@@ -282,7 +289,7 @@ class LiveEngine(
     }
 
     @MainThread
-    private fun mountOverlay(s: GenericStream, url: String) {
+    private fun mountOverlay(s: RtmpStream, url: String) {
         val layer = OverlayLayer(serviceCtx, profile.width, profile.height, activityProvider, overlayFpsFor()) { code, msg ->
             if (code == "overlay_fatal") main.post { if (stream === s) fail(msg) } else warn(code, msg)
         }

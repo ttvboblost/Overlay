@@ -38,8 +38,8 @@ class LiveApi(baseUrl: String) {
         val id = o.optString("sessionId")
         val rtmp = o.optString("rtmpUrl")
         if (!SESSION_ID.matches(id)) throw ApiException(502, "bad_response", "Resposta inválida do servidor")
-        if (!(rtmp.startsWith("rtmps://") || rtmp.startsWith("rtmp://")) || rtmp.length > 2048) {
-            throw ApiException(502, "bad_response", "Resposta inválida do servidor")
+        if (!isSecureLiveIngest(rtmp)) {
+            throw ApiException(502, "invalid_secure_ingest", "A transmissão nativa exige uma URL RTMPS válida.")
         }
         val watch = o.optString("watchUrl").takeIf { it.startsWith("https://") }
         val token = o.optString("nativeToken")
