@@ -3,16 +3,19 @@ package com.boblost.studio.live
 import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
+import android.media.MediaCodec
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.provider.MediaStore
 import androidx.annotation.RequiresApi
 import com.pedro.library.base.recording.RecordController
 import com.pedro.library.util.AndroidMuxerRecordController
 import java.io.IOException
+import java.nio.ByteBuffer
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -31,6 +34,41 @@ internal class GalleryRecording private constructor(
         val muxer = AndroidMuxerRecordController()
         // StreamBase only exposes a path entry point; forward it to the library's FD overload.
         return object : RecordController by muxer {
+            private val videoClock = RecordingTrackClock()
+            private var firstVideoUs: Long? = null
+
+            @Synchronized
+            override fun recordVideo(videoBuffer: ByteBuffer, videoInfo: MediaCodec.BufferInfo) {
+                if (!isMediaSample(videoInfo) || !muxer.isRunning()) return
+                if (firstVideoUs == null) {
+                    if (videoInfo.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME == 0) return
+                    // Open the local timeline at the first decodable video frame.
+                    // Audio delivered first can otherwise set the origin ahead of
+                    // queued video and RootEncoder will clamp that video to 0.
+                    firstVideoUs = videoInfo.presentationTimeUs
+                }
+                val timeUs = videoClock.presentationTimeUs(videoInfo.presentationTimeUs, SystemClock.elapsedRealtimeNanos() / 1_000L)
+                muxer.recordVideo(videoBuffer, withClockOrigin(videoInfo, timeUs))
+            }
+
+            @Synchronized
+            override fun recordAudio(audioBuffer: ByteBuffer, audioInfo: MediaCodec.BufferInfo) {
+                val startUs = firstVideoUs ?: return
+                if (!isMediaSample(audioInfo) || audioInfo.presentationTimeUs < startUs) return
+                // Discard pre-roll before the first picture. Spacing between AAC samples is unchanged.
+                muxer.recordAudio(audioBuffer, withClockOrigin(audioInfo, audioInfo.presentationTimeUs))
+            }
+
+            private fun isMediaSample(info: MediaCodec.BufferInfo): Boolean =
+                info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0
+
+            private fun withClockOrigin(info: MediaCodec.BufferInfo, timeUs: Long): MediaCodec.BufferInfo {
+                // RootEncoder 2.8.2 uses 0 as its unset recording origin. A first PTS
+                // of 0 would cause the next packet to reset it and also land at 0.
+                // Shift both tracks equally; the recorder removes this common offset.
+                return MediaCodec.BufferInfo().apply { set(info.offset, info.size, timeUs + 1_000L, info.flags) }
+            }
+
             override fun startRecord(path: String, listener: RecordController.Listener?, tracks: RecordController.RecordTracks) {
                 muxer.startRecord(descriptor.fileDescriptor, listener, tracks)
             }
