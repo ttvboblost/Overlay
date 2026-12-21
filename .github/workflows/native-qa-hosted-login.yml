@@ -40,7 +40,11 @@ jobs:
           assert config["android"]["allowMixedContent"] is False
           print("Verified distributed QA APK and HTTPS endpoint")
           PY
-      - uses: android-actions/setup-android@v3
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@v4
       - name: Observe sign-in in the installed APK
         run: |
           set -euo pipefail
