@@ -427,6 +427,9 @@ function createLiveRouter(deps, options = {}) {
     const body = parse(req, res, SCHEMAS.stop); if (!body) return;
     const s = ownSession(res, user, body.sessionId); if (!s) return;
     if (s.sid !== user.sid || s.nativeToken !== body.nativeToken) return fail(res, 403, "transmitter_required");
+    // The first request might finish locally even when its HTTP response is lost.
+    // Treat an authenticated retry as an acknowledgement, not another stop event.
+    if (s.state === "stopped") return res.json({ ok: true });
     s.state = "stopped";
     s.lastSeen = now();
     for (const c of s.commands) if (c.status === "pending") c.status = c.kind === "stop" ? "executed" : "cancelled";
