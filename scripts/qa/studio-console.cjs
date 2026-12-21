@@ -39,7 +39,10 @@ ws.on("connection",c=>{c.send(JSON.stringify({type:"state",state}));c.on("messag
   await home.getByRole("button",{name:"Cenas",exact:true}).click();
   await page.locator("#scenes").getByRole("button",{name:"Cena B",exact:true}).click();
   await page.waitForFunction(()=>document.querySelector("#carbonHomePreview")?.childElementCount===0);
-  assert.ok(received.some(x=>x.type==="scene-switch"&&x.nextSceneId==="scene_b"));
+  const changedScene=()=>received.some(x=>x.type==="scene-switch"&&x.nextSceneId==="scene_b");
+  const deadline=Date.now()+3000;
+  while(!changedScene()&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,25));
+  assert.ok(changedScene(),"the existing scene-switch WebSocket command reached the server");
   await home.getByRole("button",{name:"Mixer",exact:true}).click();
   await page.locator("#page-audio #micGain").waitFor();
   assert.equal(await page.locator("#micGain").count(),1);
