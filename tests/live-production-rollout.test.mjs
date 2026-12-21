@@ -26,6 +26,13 @@ test("Pilot access stays account/HTTPS/origin bound and fails after session revo
   assert.equal((await access(req({method:"POST",path:"/command"},{origin:"http://"+host}))).status,403);
   assert.equal((await access(req({method:"POST",path:"/command"},{origin}))).user,user);
   assert.equal((await access(req({method:"POST",path:"/start"},{"x-bls-native":"1"}))).user,user);
+  for (const path of ["/recording/start","/recording/heartbeat"]) {
+    assert.equal((await access(req({method:"POST",path},{"x-bls-native":"1"}))).user,user);
+    assert.equal((await access(req({method:"POST",path}))).status,403);
+    assert.equal((await access(req({method:"POST",path},{origin:"https://outside.example","x-bls-native":"1"}))).status,403);
+  }
+  assert.equal((await access(req({method:"POST",path:"/recording/stop"},{"x-bls-native":"1"}))).status,403);
+  assert.equal((await access(req({method:"POST",path:"/recording/stop"},{origin}))).user,user);
   assert.equal(calls,1);
   now+=5000;valid=false;assert.equal((await access(req())).status,401);
   now+=5000;valid=null;assert.equal((await access(req())).status,503);

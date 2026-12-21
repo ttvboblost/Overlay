@@ -263,7 +263,17 @@
       if(status)status.textContent="Não foi possível atualizar as entradas: "+(error.name==="NotAllowedError"?"permissão de microfone negada. Autorize o microfone para este site nas permissões do Chrome.":error.message);
     }
   }
-  function stopStudioMicrophone(message="Microfone desconectado."){micRevision++;const status=document.getElementById("micStatus"),start=document.getElementById("micStart"),mute=document.getElementById("micMute"),stop=document.getElementById("micStop");if(micStream){micStream.getTracks().forEach(track=>track.stop());micStream=null;}stopMicPcmTransport();if(start){start.disabled=false;start.textContent="ATIVAR MIC";}if(mute){mute.disabled=true;mute.textContent="MUTAR";}if(stop)stop.disabled=true;["micMeter","deckMicMeter"].forEach(id=>{const bar=document.getElementById(id);if(bar){bar.style.width="0%";bar.parentElement?.classList?.remove("mic-clipping");bar.parentElement?.setAttribute?.("aria-label","Sem sinal");}});["micLevelText","deckMicLevelText"].forEach(id=>{const el=document.getElementById(id);if(el)el.textContent="SEM SINAL • "+message;});if(status)status.textContent=message;}
+  let deckTransmitterPeak=null;
+  globalThis.window?.addEventListener?.("bls-deck-transmitter-peak",event=>{
+    const level=Number.isInteger(event.detail)?Math.max(0,Math.min(100,event.detail)):null;
+    if(level===null&&deckTransmitterPeak===null)return;
+    deckTransmitterPeak=level;
+    const bar=document.getElementById("micMeter"),text=document.getElementById("micLevelText");
+    const label=level===null?"MIC LOCAL":("ÁUDIO DO TRANSMISSOR • "+level+"%");
+    if(bar){bar.style.width=(level??0)+"%";bar.parentElement?.classList.toggle("mic-clipping",level!==null&&level>=98);bar.parentElement?.setAttribute("aria-label",label);bar.parentElement?.setAttribute("title",label);}
+    if(text)text.textContent=label;
+  });
+  function stopStudioMicrophone(message="Microfone desconectado."){micRevision++;const status=document.getElementById("micStatus"),start=document.getElementById("micStart"),mute=document.getElementById("micMute"),stop=document.getElementById("micStop");if(micStream){micStream.getTracks().forEach(track=>track.stop());micStream=null;}stopMicPcmTransport();if(start){start.disabled=false;start.textContent="ATIVAR MIC";}if(mute){mute.disabled=true;mute.textContent="MUTAR";}if(stop)stop.disabled=true;(deckTransmitterPeak===null?["micMeter","deckMicMeter"]:[]).forEach(id=>{const bar=document.getElementById(id);if(bar){bar.style.width="0%";bar.parentElement?.classList?.remove("mic-clipping");bar.parentElement?.setAttribute?.("aria-label","Sem sinal");}});(deckTransmitterPeak===null?["micLevelText","deckMicLevelText"]:[]).forEach(id=>{const el=document.getElementById(id);if(el)el.textContent="SEM SINAL • "+message;});if(status)status.textContent=message;}
   async function startStudioMicrophone(){
     const status=document.getElementById("micStatus"),start=document.getElementById("micStart"),mute=document.getElementById("micMute"),stop=document.getElementById("micStop"),select=document.getElementById("micDevice");
     if(micOpening)return;
@@ -307,11 +317,11 @@
         if(!micAnalyser||!micStream?.active){micMeterRaf=null;return;}
         micAnalyser.getByteTimeDomainData(data);let sum=0;
         for(const value of data){const n=(value-128)/128;sum+=n*n;}
-        const rms=Math.sqrt(sum/data.length)*micInputGain;let peak=0;for(const value of data)peak=Math.max(peak,Math.abs((value-128)/128)*micInputGain);const level=Math.max(rms,peak*.72);const percent=Math.min(100,Math.round(level*100));const label=peak>=.98?"PICO / CLIP":level<.06?"SINAL BAIXO":level<.45?"NÍVEL BOM":level<.75?"ALTO — REDUZA":"MUITO ALTO";["micMeter","deckMicMeter"].forEach(id=>{const bar=document.getElementById(id);if(bar){
+        const rms=Math.sqrt(sum/data.length)*micInputGain;let peak=0;for(const value of data)peak=Math.max(peak,Math.abs((value-128)/128)*micInputGain);const level=Math.max(rms,peak*.72);const percent=Math.min(100,Math.round(level*100));const label=peak>=.98?"PICO / CLIP":level<.06?"SINAL BAIXO":level<.45?"NÍVEL BOM":level<.75?"ALTO — REDUZA":"MUITO ALTO";(deckTransmitterPeak===null?["micMeter","deckMicMeter"]:[]).forEach(id=>{const bar=document.getElementById(id);if(bar){
           bar.style.width=percent+"%";
           bar.parentElement?.classList?.toggle("mic-clipping",peak>=.98);
           bar.parentElement?.setAttribute?.("aria-label",label+" "+percent+"%");
-        }});["micLevelText","deckMicLevelText"].forEach(id=>{const el=document.getElementById(id);if(el)el.textContent=label+" • "+Math.round(percent)+"%";});
+        }});(deckTransmitterPeak===null?["micLevelText","deckMicLevelText"]:[]).forEach(id=>{const el=document.getElementById(id);if(el)el.textContent=label+" • "+Math.round(percent)+"%";});
         micMeterRaf=requestAnimationFrame(meter);
       };
       meter();
@@ -1523,7 +1533,7 @@
     previewStage.style.maxHeight="none";
     preview.append(previewLabel,previewHint,previewStage);pages.live.appendChild(preview);
     const liveRemoteControls=document.createElement("section");liveRemoteControls.id="liveRemoteControls";pages.live.appendChild(liveRemoteControls);
-    const nativeLiveSetup=document.createElement("section");nativeLiveSetup.id="nativeLiveSetup";pages.live.appendChild(nativeLiveSetup);
+    const nativeLiveSetup=document.createElement("section");nativeLiveSetup.id="nativeLiveSetup";pages.live.insertBefore(nativeLiveSetup,preview);
     const deckLiveControls=document.createElement("section");deckLiveControls.id="deckLiveControls";document.getElementById("chatDeckButtons").after(deckLiveControls);
     }
     const navGroups=[

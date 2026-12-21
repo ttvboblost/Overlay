@@ -30,32 +30,45 @@ class LiveApi(baseUrl: String) {
         override fun toString() = "ApiException($status, $code)"
     }
 
-    data class StartResult(val sessionId: String, val rtmpUrl: String, val watchUrl: String?) {
-        override fun toString() = "StartResult(sessionId=$sessionId, rtmpUrl=<oculta>)"
+    data class StartResult(val sessionId: String, val ingests: Map<String, String>, val watchUrl: String?) {
+        override fun toString() = "StartResult(sessionId=$sessionId, ingests=<ocultos>)"
     }
 
-    fun start(destination: String, title: String, privacy: String): StartResult {
-        val o = post("/api/live/start", JSONObject()
-            .put("destination", destination).put("title", title).put("privacy", privacy))
+    fun start(destination: String, title: String, privacy: String, allowPlainRtmp: Boolean, presetId: String? = null): StartResult {
+        val permitPlain = allowPlainRtmp && destination in setOf("kick", "custom")
+        val body = JSONObject().put("destination", destination).put("title", title).put("privacy", privacy)
+        if (permitPlain) body.put("allowPlainRtmp", true)
+        if (presetId != null) body.put("presetId", presetId)
+        val o = post("/api/live/start", body, readMs = 90_000)
         val id = o.optString("sessionId")
-        val rtmp = o.optString("rtmpUrl")
         if (!SESSION_ID.matches(id)) throw ApiException(502, "bad_response", "Resposta inválida do servidor")
-        if (!isSecureLiveIngest(rtmp)) {
-            throw ApiException(502, "invalid_secure_ingest", "A transmissão nativa exige uma URL RTMPS válida.")
-        }
         val watch = o.optString("watchUrl").takeIf { it.startsWith("https://") }
         val token = o.optString("nativeToken")
         if (!SESSION_ID.matches(token)) throw ApiException(502, "bad_response", "Credencial de controle ausente")
         nativeTokens[id] = token
-        return StartResult(id, rtmp, watch)
+        val ingests = if (destination == LiveConfig.MULTISTREAM_DESTINATION) {
+            val pair = o.optJSONObject("ingests")
+            if (pair != null && pair.keys().asSequence().toSet() == setOf("youtube", "twitch")) {
+                mapOf("youtube" to pair.optString("youtube"), "twitch" to pair.optString("twitch"))
+            } else emptyMap()
+        } else mapOf(destination to o.optString("rtmpUrl"))
+        val validIngest = if (destination == LiveConfig.MULTISTREAM_DESTINATION) isValidDualLiveIngests(ingests)
+            else ingests.values.singleOrNull()?.let { isValidLiveIngest(it, permitPlain) } == true
+        if (!validIngest) {
+            runCatching { stop(id, "error") }
+            nativeTokens.remove(id)
+            throw ApiException(502, "invalid_ingest", "O servidor devolveu um endereço de transmissão inválido ou não autorizado.")
+        }
+        return StartResult(id, ingests, watch)
     }
 
     fun heartbeat(sessionId: String, state: String, bitrate: Long, thermal: Int, source: String,
-                  muted: Boolean, ackId: String?): JSONObject {
+                  muted: Boolean, ackId: String?, audioPeak: Int? = null): JSONObject {
         val body = JSONObject().put("sessionId", sessionId).put("state", state)
             .put("nativeToken", nativeTokens[sessionId])
             .put("bitrate", bitrate.coerceIn(0, 100_000_000)).put("thermal", thermal.coerceIn(0, 6))
             .put("source", source).put("muted", muted)
+        if (audioPeak != null) body.put("audioPeak", audioPeak.coerceIn(0, 100))
         if (ackId != null) body.put("ackId", ackId)
         return post("/api/live/heartbeat", body)
     }
@@ -81,6 +94,34 @@ class LiveApi(baseUrl: String) {
             nativeTokens.remove(sessionId)
         }
     }
+
+    fun registerRecording(id: String): String {
+        val token = post("/api/live/recording/start", JSONObject().put("id", id), 2_000, 2_500)
+            .optString("nativeToken")
+        require(SESSION_ID.matches(token)) { "Credencial do gravador ausente" }
+        return token
+    }
+
+    fun recordingHeartbeat(id: String, token: String, frame: String? = null, result: String? = null): JSONObject {
+        val payload = JSONObject().put("id", id).put("nativeToken", token)
+        if (frame != null) payload.put("frame", frame)
+        if (result != null) payload.put("result", result)
+        return post("/api/live/recording/heartbeat", payload, 2_000, 2_500)
+    }
+
+    fun finishRecording(id: String, token: String, saved: Boolean): Boolean =
+        StopSignalRetry.send {
+            try {
+                val result = recordingHeartbeat(id, token, result = if (saved) "saved" else "failed")
+                if (result.optBoolean("ok")) StopSignalRetry.Result.ACKNOWLEDGED else StopSignalRetry.Result.RETRY
+            } catch (error: ApiException) {
+                if (StopSignalRetry.isTransientHttp(error.status)) StopSignalRetry.Result.RETRY else StopSignalRetry.Result.REJECTED
+            } catch (_: SSLException) {
+                StopSignalRetry.Result.REJECTED
+            } catch (_: IOException) {
+                StopSignalRetry.Result.RETRY
+            }
+        }
 
     private fun post(path: String, body: JSONObject, connectMs: Int = 20_000, readMs: Int = 45_000): JSONObject {
         val conn = (URL(base + path).openConnection() as HttpURLConnection).apply {
