@@ -35,7 +35,7 @@ public class RecordingTrackClockTest {
         long start = clock.presentationTimeUs(100_000L, 1_000_000L);
         long normal = clock.presentationTimeUs(700_000L, 1_600_000L);
         long reset = clock.presentationTimeUs(20_000L, 1_650_000L);
-        assertTrue(start < normal && normal < reset);
+        assertTrue(start < normal && reset - normal >= 1_000L);
         assertTrue(Math.abs(750_000L - reset) <= 150_000L);
     }
 }

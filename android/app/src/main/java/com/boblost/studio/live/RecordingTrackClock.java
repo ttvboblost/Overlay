@@ -4,6 +4,8 @@ package com.boblost.studio.live;
 final class RecordingTrackClock {
     // A little room for buffering, codec startup, and normal scheduling jitter.
     private static final long MAX_DRIFT_US = 150_000L;
+    // One millisecond survives conversion to the MP4 video track's timescale.
+    private static final long MIN_FRAME_STEP_US = 1_000L;
     private static final long UNSET = Long.MIN_VALUE;
     private long originPtsUs = UNSET;
     private long originClockUs;
@@ -17,6 +19,6 @@ final class RecordingTrackClock {
         }
         long expected = originPtsUs + Math.max(0, nowUs - originClockUs);
         long bounded = Math.max(expected - MAX_DRIFT_US, Math.min(expected + MAX_DRIFT_US, ptsUs));
-        return previousUs = Math.max(previousUs + 1, bounded);
+        return previousUs = Math.max(previousUs + MIN_FRAME_STEP_US, bounded);
     }
 }

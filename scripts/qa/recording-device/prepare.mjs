@@ -36,6 +36,10 @@ replace(engine, "            }.getOrDefault(false)\n            if (ok) {\n     
             android.util.Log.i("BLSRecorderQA", "Media prepared: " + ok)
             if (ok) {
                 if (p != start)`);
+replace(engine, 'override fun onError(e: Exception?) {\n                            main.post { if (generation == gen) fail("Falha ao gravar no armazenamento.") }',
+  `override fun onError(e: Exception?) {
+                            android.util.Log.e("BLSRecorderQA", "Local MP4 write failed", e)
+                            main.post { if (generation == gen) fail("Falha ao gravar no armazenamento.") }`);
 const strings=app+"/res/values/strings.xml";
 const names=readFileSync(strings,"utf8").replace(/(<string name="(?:app_name|title_activity_main)">)[^<]+(<\/string>)/g,
   "$1Studio · Teste de gravação$2");

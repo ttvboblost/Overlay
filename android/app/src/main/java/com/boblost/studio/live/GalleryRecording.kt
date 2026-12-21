@@ -35,20 +35,15 @@ internal class GalleryRecording private constructor(
         // StreamBase only exposes a path entry point; forward it to the library's FD overload.
         return object : RecordController by muxer {
             private val videoClock = RecordingTrackClock()
-            private val audioClock = RecordingTrackClock()
 
             override fun recordVideo(videoBuffer: ByteBuffer, videoInfo: MediaCodec.BufferInfo) {
                 muxer.recordVideo(videoBuffer, localBufferInfo(videoInfo, videoClock))
             }
 
-            override fun recordAudio(audioBuffer: ByteBuffer, audioInfo: MediaCodec.BufferInfo) {
-                muxer.recordAudio(audioBuffer, localBufferInfo(audioInfo, audioClock))
-            }
-
             private fun localBufferInfo(info: MediaCodec.BufferInfo, clock: RecordingTrackClock): MediaCodec.BufferInfo {
                 if (info.size <= 0 || info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) return info
-                // Preserve the tracks' original phase, but don't let a device-specific encoder
-                // timeline outrun or fall behind elapsed capture time. Never change the live path.
+                // Keep video near elapsed capture time when its encoder clock drifts.
+                // Leave the AAC timeline and the live path untouched.
                 val timeUs = clock.presentationTimeUs(info.presentationTimeUs, SystemClock.elapsedRealtimeNanos() / 1_000L)
                 if (timeUs == info.presentationTimeUs) return info
                 return MediaCodec.BufferInfo().apply { set(info.offset, info.size, timeUs, info.flags) }
