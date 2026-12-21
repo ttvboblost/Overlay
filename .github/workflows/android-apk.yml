@@ -141,6 +141,9 @@ jobs:
             profile=live-homologation
           fi
           grep -F "package: name='$package' " "$RUNNER_TEMP/studio-badging.txt"
+          if [ "$profile" = live-homologation ]; then
+            grep -Fx "application-label:'BOB LIVE TESTE'" "$RUNNER_TEMP/studio-badging.txt"
+          fi
           grep -F "name='android.permission.RECORD_AUDIO'" "$RUNNER_TEMP/studio-badging.txt"
           grep -F "name='android.permission.CAMERA'" "$RUNNER_TEMP/studio-badging.txt"
           grep -F "name='android.permission.MODIFY_AUDIO_SETTINGS'" "$RUNNER_TEMP/studio-badging.txt"
