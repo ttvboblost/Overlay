@@ -60,6 +60,7 @@ data class LiveConfig(
     /** true: volta sozinho de 480p para 720p quando a pressão some. false: só oferece o botão. */
     val autoRestore: Boolean,
     val competitive: Boolean,
+    val localRecording: Boolean = false,
 ) {
     val needsProjection: Boolean get() = source == SOURCE_SCREEN || audio != AUDIO_MIC
 
@@ -76,13 +77,13 @@ data class LiveConfig(
         val QUALITIES = setOf("auto", "1080p", "720p", "480p")
         val PRIVACY = setOf("public", "unlisted", "private")
 
-        fun from(call: PluginCall): LiveConfig {
+        fun from(call: PluginCall, record: Boolean = false): LiveConfig {
             val apiBase = call.getString("apiBase") ?: throw IllegalArgumentException("apiBase obrigatório")
             LiveApi.requireAllowed(apiBase)
             val overlay = call.getString("overlayUrl")?.takeIf { it.isNotBlank() }
             if (overlay != null) OverlayLayer.requireAllowed(overlay)
             val destination = call.getString("destination", "")!!
-            require(destination in DESTINATIONS) { "Destino inválido" }
+            require(record || destination in DESTINATIONS) { "Destino inválido" }
             val source = call.getString("source", SOURCE_CAMERA)!!
             require(source in SOURCES) { "Fonte de vídeo inválida" }
             val audio = call.getString("audio", AUDIO_MIC)!!
@@ -92,7 +93,8 @@ data class LiveConfig(
             val privacy = call.getString("privacy", "public")!!
             require(privacy in PRIVACY) { "Privacidade inválida" }
             val facing = if (call.getString("cameraFacing", "back") == "front") "front" else "back"
-            val competitive = call.getBoolean("competitive", false) ?: false
+            val competitive = !record && call.getBoolean("competitive", false) == true
+            require(!record || overlay != null) { "Carregue a cena do Studio antes de gravar." }
             require(!competitive || source == SOURCE_SCREEN) { "Modo competitivo transmite apenas a tela." }
             return LiveConfig(
                 apiBase = apiBase.trimEnd('/'),
@@ -108,6 +110,7 @@ data class LiveConfig(
                     .coerceIn(LiveLimits.OVERLAY_FPS_MIN, LiveLimits.OVERLAY_FPS_MAX),
                 autoRestore = !competitive && (call.getBoolean("autoRestore", false) ?: false),
                 competitive = competitive,
+                localRecording = record,
             )
         }
     }
