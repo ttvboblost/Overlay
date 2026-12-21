@@ -31,6 +31,13 @@ app.get("/api/android-update",(req,res)=>{
  if(!androidUpdate||!readStudioSession(req))return res.status(204).end();
  return res.json(androidUpdate);
 });
+// Read-only release verification; publishes only the same metadata offered to the app.
+app.get("/api/android-update/status",(req,res)=>{
+ res.set("Cache-Control","no-store");
+ if(!req.secure||req.get("host")!=="bob-lost-studio.onrender.com")return res.sendStatus(404);
+ if(!androidUpdate)return res.status(204).end();
+ return res.json(androidUpdate);
+});
 // Only enabled for a verified repair package when login itself needs updating.
 app.get("/api/android-update/login",(req,res)=>{
  res.set("Cache-Control","no-store");
