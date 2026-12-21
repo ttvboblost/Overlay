@@ -9,11 +9,11 @@
     return response.json();
   };
   let starting = false;
-  window.startStudioNativeAuth = async platform => {
+  window.startStudioNativeAuth = async (platform, options = {}) => {
     if (starting) return;
     starting = true;
     try {
-      const {url} = await post("start",{platform});
+      const {url} = await post("start",{platform,...(platform === "twitch" && options.twitchBroadcast === true ? {twitchBroadcast:true} : {})});
       if (new URL(url).origin !== location.origin) throw new Error("Origem inválida.");
       await Browser.open({url});
     } catch {

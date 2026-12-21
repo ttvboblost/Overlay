@@ -9,38 +9,48 @@ const live = require("../server/live-routes.js");
  * Monta o router como o server.js monta: express.json global de 1 MB, depois mount().
  * Supabase (callSyncFunction) e YouTube são falsos e controláveis.
  */
-function harness({ youtube = false, youtubeFails = null, syncFails = false, slowSave = 0, secureIngestOnly = false } = {}) {
-  const rows = [];
-  const logs = [], events = [];
+function harness({ youtube = false, youtubeFails = null, syncFails = false, slowSave = 0, secureIngestOnly = false, persistentRows, isolateOwner = false, multiEnabled = false, twitchScopes = [], twitchDenied = false, bindFails = false, waitOnStreams } = {}) {
+  const rows = persistentRows || [];
+  const logs = [], events = [], upstream = [];
   if (youtube) rows.push({ id: "yt", kind: "youtube", label: "YouTube", secret_ciphertext: "v1.x" });
   const enc = (v) => "v1.enc." + Buffer.from(v).toString("base64url");
   const dec = (v) => Buffer.from(String(v).split(".")[2], "base64url").toString();
+  if (twitchScopes.length) rows.push({id:"oauth-tw",kind:"twitch",label:"Twitch",public_value:"1234",secret_ciphertext:enc(JSON.stringify({scope:twitchScopes}))});
   let clock = 1_000_000;
   const app = express();
   app.use(express.json({ limit: "1mb" }));
   app.get("/auth/me", (req, res) => res.json({ owner: "server.js" })); // rota alheia: não pode ser tocada
   const router = live.mount(app, {
-    readStudioSession: (req) => req.get("x-test-user") ? { sub: req.get("x-test-user"), sid: "s", email: "a@b.c" } : null,
+    readStudioSession: (req) => req.get("x-test-user") ? { sub: req.get("x-test-user"), sid: isolateOwner ? req.get("x-test-user") : "s", email: "a@b.c" } : null,
     encryptConnectionSecret: enc, decryptConnectionSecret: dec,
-    callSyncFunction: async (p) => {
+    callSyncFunction: async (p, sid) => {
       if (syncFails) throw new Error("supabase down token=abc123 rtmps://x/live_1_secret");
-      if (p.action === "list-connections") return { connections: rows.map((r) => ({ ...r })) };
+      if (p.action === "list-connections") return { connections: rows.filter(r => !isolateOwner || r.owner === sid).map((r) => ({ ...r })) };
       if (p.action === "save-connection") {
         if (slowSave) await new Promise((r) => setTimeout(r, slowSave));
-        const i = rows.findIndex((r) => r.id === p.id);
-        const row = { id: p.id || "r" + rows.length, kind: p.kind, label: p.label, endpoint: p.endpoint, secret_ciphertext: p.secretCiphertext };
+        const i = rows.findIndex((r) => r.id === p.id && (!isolateOwner || r.owner === sid));
+        const row = { id: p.id || "r" + rows.length, kind: p.kind, label: p.label, endpoint: p.endpoint, secret_ciphertext: p.secretCiphertext, owner: sid };
         if (i >= 0) rows[i] = row; else rows.push(row);
         return { id: row.id };
       }
       if (p.action === "delete-connection") { rows.splice(rows.findIndex((r) => r.id === p.id), 1); return { ok: true }; }
       throw new Error("unexpected " + p.action);
     },
-    getNativePlatform: async () => {
+    getNativePlatform: async (_user, platform) => {
+      if (platform === "twitch") return {accountId:"1234",accountLogin:"fixture",tokens:{scope:twitchScopes}};
       if (youtubeFails) throw new Error(youtubeFails);
       if (!youtube) throw new Error("Conecte a conta YouTube");
       return { tokens: { access_token: "ya29.secret" } };
     },
-    nativeFetch: async (_p, _t, path) => {
+    nativeFetch: async (platform, _t, path, opts) => {
+      upstream.push({platform,path,method:opts?.method||"GET"});
+      if (platform === "twitch") {
+        if (twitchDenied) throw new Error("provider detail sk_sensitive_fixture");
+        if (path === "streams/key?broadcaster_id=1234") return {data:[{stream_key:"live_1234_fixture"}]};
+        throw new Error("unexpected Twitch route");
+      }
+      if (path.startsWith("liveStreams?") && waitOnStreams) await waitOnStreams;
+      if (path.startsWith("liveBroadcasts/bind?") && bindFails) throw new Error("bind failed");
       if (path.startsWith("liveStreams?") && !path.includes("POST")) return { items: [{ id: "st1", snippet: { title: "BOB LOST STUDIO (app)" },
         cdn: { ingestionInfo: { rtmpsIngestionAddress: "rtmps://a.rtmps.youtube.com/live2", streamName: "abcd-efgh-ijkl-mnop" } } }] };
       if (path.startsWith("liveBroadcasts?")) return { id: "bc1" };
@@ -48,7 +58,7 @@ function harness({ youtube = false, youtubeFails = null, syncFails = false, slow
     },
     recordNativeEvent: async (...event) => { events.push(event); },
     log: (level, msg) => logs.push(level + " " + msg),
-  }, { now: () => clock, secureIngestOnly });
+  }, { now: () => clock, secureIngestOnly, multiEnabled });
   const server = app.listen(0);
   const base = "http://127.0.0.1:" + server.address().port;
   const call = (path, { method = "GET", body, raw, user = "u1", native = false, origin, headers = {} } = {}) => fetch(base + path, {
@@ -56,7 +66,7 @@ function harness({ youtube = false, youtubeFails = null, syncFails = false, slow
     headers: { "content-type": "application/json", ...(user ? { "x-test-user": user } : {}), ...(native ? { "x-bls-native": "1" } : {}),
       ...(origin ? { origin } : {}), ...headers },
   }).then(async (r) => ({ status: r.status, json: await r.json().catch(() => null), headers: r.headers }));
-  return { call, rows, logs, events, router, tick: (ms) => { clock += ms; }, close: () => { router.close(); server.close(); } };
+  return { call, rows, logs, events, upstream, router, tick: (ms) => { clock += ms; }, close: () => { router.close(); server.close(); } };
 }
 
 const saveKick = (h) => h.call("/api/live/destinations", { method: "POST",
@@ -168,6 +178,106 @@ test("produção aceita RTMP manual, exige confirmação nativa e preserva RTMPS
     assert.equal((await start("kick", {allowPlainRtmp:true}, "u2")).status, 200);
     assert.match((await start("youtube", {}, "u3")).json.rtmpUrl, /^rtmps:/);
   } finally { h.close(); }
+});
+
+test("URL e chave RTMP são reutilizadas depois de reabrir o Studio", async () => {
+  const persistentRows = [];
+  const open = () => harness({ persistentRows, isolateOwner: true, secureIngestOnly: true });
+  const save = (h, ingestUrl, streamKey) => h.call("/api/live/destinations", {
+    method: "POST", body: { platform: "custom", ingestUrl, ...(streamKey ? { streamKey } : {}) },
+  });
+  const first = open();
+  try {
+    assert.equal((await save(first, "rtmp://first.example:1935/live", "fixture_key_secret_1234")).status, 200);
+  } finally { first.close(); }
+  const reopened = open();
+  try {
+    const get = (user) => reopened.call("/api/live/destinations", {user});
+    const owner = (await get("u1")).json.destinations.find(d => d.id === "custom");
+    assert.equal(owner.ingestUrl, "rtmp://first.example:1935/live");
+    assert.equal(owner.keyMasked, "••••1234");
+    assert.equal(owner.ready, true);
+    assert.doesNotMatch(JSON.stringify(owner), /fixture_key_secret/);
+    assert.equal((await get("u2")).json.destinations.find(d => d.id === "custom").ready, false);
+    // A URL pode mudar sem reenviar a chave salva.
+    assert.equal((await save(reopened, "rtmp://second.example:1935/app")).status, 200);
+    assert.equal(persistentRows.length, 1);
+    const newLive = await reopened.call("/api/live/start", {
+      method: "POST", native: true, body: { destination: "custom", allowPlainRtmp: true },
+    });
+    assert.equal(newLive.json.rtmpUrl, "rtmp://second.example:1935/app/fixture_key_secret_1234");
+  } finally { reopened.close(); }
+});
+
+const startDual = (h, options = {}) => h.call("/api/live/start", {
+  method: "POST", native: true, body: {destination:"youtube+twitch",privacy:"private"}, ...options,
+});
+test("Twitch conectada obtém chave só no início e só para o ingest oficial", async () => {
+  const h = harness({secureIngestOnly:true,twitchScopes:["channel:read:stream_key"]});
+  try {
+    const list = await h.call("/api/live/destinations");
+    assert.ok(list.json.destinations.find(d => d.id === "twitch").automaticReady);
+    assert.equal(h.upstream.length,0);
+    assert.doesNotMatch(JSON.stringify(list.json),/live_1234_fixture/);
+    const start = await h.call("/api/live/start", {method:"POST",native:true,body:{destination:"twitch"}});
+    assert.equal(start.json.rtmpUrl,"rtmps://ingest.global-contribute.live-video.net/app/live_1234_fixture");
+    assert.deepEqual(h.upstream,[{platform:"twitch",path:"streams/key?broadcaster_id=1234",method:"GET"}]);
+    assert.doesNotMatch(h.logs.join(" "),/live_1234_fixture/);
+  } finally { h.close(); }
+});
+test("multistream fica desligado por padrão e nunca inicia só um destino", async () => {
+  const off=harness({youtube:true,secureIngestOnly:true,twitchScopes:["channel:read:stream_key"]});
+  const denied=harness({youtube:true,secureIngestOnly:true,multiEnabled:true,twitchScopes:["channel:read:stream_key"],twitchDenied:true});
+  try {
+    assert.equal((await startDual(off)).json.error,"multistream_unavailable");
+    assert.equal(off.upstream.length,0);
+    const rejected = await startDual(denied);
+    assert.equal(rejected.json.error,"twitch_not_ready");
+    assert.equal(denied.upstream.some(r => r.platform === "youtube"),false);
+    assert.equal(denied.router.sessions.size,0);
+    assert.doesNotMatch(JSON.stringify(rejected.json),/sensitive_fixture/);
+  } finally { off.close(); denied.close(); }
+});
+test("multistream inicia uma sessão, entrega dois RTMPS só ao nativo e encerra o mesmo YouTube", async () => {
+  const h=harness({youtube:true,secureIngestOnly:true,multiEnabled:true,twitchScopes:["channel:read:stream_key"]});
+  try {
+    assert.equal((await startDual(h,{native:false})).status,403);
+    const list=(await h.call("/api/live/destinations")).json.destinations;
+    assert.equal(list.find(d => d.id === "youtube+twitch").ready,true);
+    const started=await startDual(h);
+    assert.equal(started.status,200);
+    assert.equal(started.json.rtmpUrl,undefined);
+    assert.deepEqual(Object.keys(started.json.ingests).sort(),["twitch","youtube"]);
+    assert.ok(Object.values(started.json.ingests).every(url => url.startsWith("rtmps://")));
+    assert.equal(h.router.sessions.size,1);
+    assert.doesNotMatch(JSON.stringify((await h.call("/api/live/status")).json),/rtmps:|fixture|nativeToken/);
+    assert.equal((await h.call("/api/live/stop",{method:"POST",native:true,body:{sessionId:started.json.sessionId}})).status,200);
+    assert.equal(h.upstream.filter(x=>x.path.startsWith("liveBroadcasts/transition?")).length,1);
+  } finally { h.close(); }
+});
+test("falha de bind limpa só o novo evento YouTube e não abre sessão", async () => {
+  const h=harness({youtube:true, bindFails:true});
+  try {
+    const result=await h.call("/api/live/start",{method:"POST",native:true,body:{destination:"youtube"}});
+    assert.equal(result.json.error,"youtube_failed");
+    assert.deepEqual(h.upstream.filter(x => x.method==="DELETE").map(x=>x.path),["liveBroadcasts?id=bc1"]);
+    assert.equal(h.router.sessions.size,0);
+  } finally { h.close(); }
+});
+test("start paralelo continua bloqueado após expirar o cooldown de preparação", async () => {
+  let release;
+  const waitOnStreams = new Promise(resolve=>{release=resolve;});
+  const h=harness({youtube:true,waitOnStreams});
+  const start = () => h.call("/api/live/start",{method:"POST",native:true,body:{destination:"youtube"}});
+  try {
+    const first=start();
+    while (!h.upstream.length) await new Promise(r=>setTimeout(r,1));
+    h.tick(12_000);
+    assert.equal((await start()).json.error,"live_preparing");
+    release();
+    assert.equal((await first).status,200);
+    assert.equal(h.upstream.filter(x => x.path.startsWith("liveBroadcasts?") && x.method==="POST").length,1);
+  } finally { release(); h.close(); }
 });
 
 // ---------------------------------------------------------------- payloads quebrados

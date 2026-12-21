@@ -152,6 +152,7 @@
 
     const timeTxt = el("span", {}, "00:00"), rateTxt = el("span", {}, "— kbps"), qTxt = el("span", {}, "");
     const stats = el("div", { class: "stats" }, timeTxt, rateTxt, qTxt);
+    const dualStatus = el("p", { class: "note hidden", role: "status", "aria-live": "polite" });
     const muteBtn = el("button", { type: "button", onclick: () => guarded(muteBtn, () => plugin("setMuted", { muted: muteBtn.dataset.muted !== "1" }).then(render)) }, "MUTAR MIC DESTE APARELHO");
     const swapBtn = el("button", { type: "button", onclick: () => switchSource() }, "TROCAR PARA TELA");
     const flipBtn = el("button", { type: "button", onclick: () => guarded(flipBtn, () => plugin("switchCamera")) }, "VIRAR CÂMERA");
@@ -165,7 +166,7 @@
       restorable = null; restoreBtn.classList.add("hidden");
     }) }, "VOLTAR A QUALIDADE");
     const watch = el("a", { class: "note hidden", target: "_blank", rel: "noopener" }, "Abrir a live no YouTube");
-    const liveBox = el("div", { class: "hidden", style: "display:grid;gap:10px" }, stats,
+    const liveBox = el("div", { class: "hidden", style: "display:grid;gap:10px" }, stats, dualStatus,
       el("div", { class: "row" }, muteBtn, swapBtn), el("div", { class: "row" }, flipBtn, stopBtn), overlayBackBtn, restoreBtn, watch,
       el("p", { class: "note" }, "Assistir à própria live dentro do app pesa no celular. Use outro aparelho para conferir."));
 
@@ -217,7 +218,8 @@
     }
     async function loadDestinations() {
       try {
-        destinations = (await api("/api/live/destinations")).destinations || [];
+        destinations = ((await api("/api/live/destinations")).destinations || [])
+          .filter(d => d.id !== "youtube+twitch" || caps?.multistream === true);
         if (!alive) return;
         destSel.replaceChildren(...destinations.map((d) => el("option", { value: d.id }, d.name + (d.ready ? " ✓" : ""))));
         destSel.value = destinations.some((d) => d.id === prefs.destination) ? prefs.destination : "youtube";
@@ -226,7 +228,7 @@
     }
     function renderKeyForm() {
       const d = destinations.find((x) => x.id === destSel.value);
-      ytBox.classList.toggle("hidden", destSel.value !== "youtube");
+      ytBox.classList.toggle("hidden", !["youtube", "youtube+twitch"].includes(destSel.value));
       keyBox.classList.toggle("hidden", !d || d.auto);
       if (!d) return;
       if (d.auto) { say(d.hint, d.ready ? "" : "warn"); return; }
@@ -245,6 +247,16 @@
       keyBox.replaceChildren(
         el("label", { class: destSel.value === "twitch" ? "hidden" : "" }, "URL do servidor", ingestIn),
         el("label", {}, "Chave", keyIn), keyInfo, el("div", { class: "row" }, saveBtn, delBtn));
+      if (d.id === "twitch") {
+        if (d.automaticReady) {
+          keyBox.append(el("p", { class: "note" }, "Transmissão autorizada pela conta Twitch. Você não precisa colar a chave."));
+        } else if (window.startStudioNativeAuth) {
+          const authorize = el("button", { type: "button" }, "AUTORIZAR TRANSMISSÃO TWITCH");
+          authorize.addEventListener("click", () => guarded(authorize,
+            () => window.startStudioNativeAuth("twitch", { twitchBroadcast: true })));
+          keyBox.prepend(authorize);
+        }
+      }
       if (d.ready && isPlainRtmp(d.ingestUrl)) {
         keyBox.append(el("label", {}, plainRtmpConsent, " Autorizo esta live via RTMP: a chave e o áudio/vídeo trafegam sem criptografia."));
       }
@@ -332,6 +344,13 @@
       setup.classList.toggle("hidden", live);
       liveBox.classList.toggle("hidden", !live);
       if (!s) return;
+      const outputLabels = { connecting: "conectando", live: "envio ativo", reconnecting: "reconectando", failed: "sem conexão" };
+      const outputs = [["youtube", "YouTube"], ["twitch", "Twitch"]]
+        .map(([p, label]) => outputLabels[s.outputs?.[p]] ? label + ": " + outputLabels[s.outputs[p]] : "")
+        .filter(Boolean);
+      dualStatus.classList.toggle("hidden", !live || outputs.length !== 2);
+      const statusText = live && outputs.length === 2 ? outputs.join(" · ") : "";
+      if (dualStatus.textContent !== statusText) dualStatus.textContent = statusText;
       muteBtn.dataset.muted = s.muted ? "1" : "0";
       muteBtn.textContent = s.muted ? "DESMUTAR" : "MUTAR";
       swapBtn.classList.toggle("hidden", s.competitive === true);
@@ -341,7 +360,11 @@
       if (s.quality) qTxt.textContent = s.quality;
       overlayBackBtn.classList.toggle("hidden", s.competitive === true || !s.overlaySuspended);
       if (!s.downgradedFrom) { restorable = null; restoreBtn.classList.add("hidden"); }
-      if (s.watchUrl) { watch.href = s.watchUrl; watch.classList.remove("hidden"); } else watch.classList.add("hidden");
+      if (s.watchUrl) {
+        watch.href = s.watchUrl;
+        watch.textContent = "Abrir a live no destino";
+        watch.classList.remove("hidden");
+      } else watch.classList.add("hidden");
     }
     function tick() {
       const sec = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
@@ -404,6 +427,9 @@
     // ------------------------------------------------------------ desconexão / volta
     const onOnline = () => { netNote.classList.add("hidden"); resync(); if (state === "idle" && dialog.open) loadDestinations(); };
     const onOffline = () => netNote.classList.remove("hidden");
+    on(window, "bls-platform-oauth-result", event => {
+      if (event.detail?.platform === "twitch" && event.detail?.result === "connected" && state === "idle" && dialog.open) loadDestinations();
+    });
     on(window, "online", onOnline);
     on(window, "offline", onOffline);
     on(document, "visibilitychange", () => { if (document.visibilityState === "visible") resync(); });
@@ -412,8 +438,8 @@
 
     async function openPanel() {
       if (!dialog.open) dialog.showModal();
-      if (!caps) loadCaps();
-      if (state === "idle") loadDestinations();
+      if (!caps) await loadCaps();
+      if (state === "idle" && dialog.open) loadDestinations();
     }
 
     resync();
