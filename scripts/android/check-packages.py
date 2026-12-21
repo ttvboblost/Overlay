@@ -8,7 +8,7 @@ from zipfile import ZipFile
 
 PROFILES = {
     "studio": ("com.boblost.studio", "bob-lost-studio.onrender.com"),
-    "live-homologation": ("com.boblost.studio.homolog", "bob-lost-studio-staging.onrender.com"),
+    "live-homologation": ("com.boblost.studio.homolog", "bob-lost-live-qa.onrender.com"),
 }
 
 class OfflineRetry(HTMLParser):

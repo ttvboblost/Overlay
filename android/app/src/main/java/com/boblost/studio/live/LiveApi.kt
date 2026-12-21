@@ -108,7 +108,7 @@ class LiveApi(baseUrl: String) {
 
     companion object {
         /** Adicione aqui o host de staging se usar um. */
-        val ALLOWED_HOSTS = setOf("bob-lost-studio-staging.onrender.com")
+        val ALLOWED_HOSTS = setOf("bob-lost-live-qa.onrender.com")
         private const val MAX_RESPONSE_BYTES = 64 * 1024
         private val SESSION_ID = Regex("^[A-Za-z0-9_-]{8,64}$")
 

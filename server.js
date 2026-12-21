@@ -26,7 +26,19 @@ app.use((req,res,next)=>{res.setHeader("X-Content-Type-Options","nosniff");res.s
 app.get(["/health","/healthz"],(_req,res)=>res.status(200).type("text").send("ok"));
 app.use(async(req,res,next)=>{const ownerPages=["/admin.html","/admin-support.html"];const protectedPath=req.path==="/"||req.path==="/index.html"||req.path==="/admin/support"||req.path==="/support"||req.path==="/support.html"||req.path==="/welcome"||req.path==="/welcome.html"||ownerPages.includes(req.path)||/^\/studio\/[a-zA-Z0-9_-]{4,80}$/.test(req.path);if(!protectedPath)return next();const user=readStudioSession(req);if(!user)return res.redirect(302,"/login?next="+encodeURIComponent(req.originalUrl||"/"));if(req.path==="/"||req.path==="/index.html"||req.path.startsWith("/studio/")){if(req.path==="/index.html")return res.redirect(302,"/");return next();}try{const check=await callSyncFunction({action:"validate-session"},user.sid);if(check.valid!==true){res.clearCookie(GOOGLE_SESSION_COOKIE,{httpOnly:true,secure:true,sameSite:"lax",path:"/"});return res.redirect(302,"/login?next="+encodeURIComponent(req.originalUrl||"/"));}if(ownerPages.includes(req.path)&&check.role!=="owner")return res.status(404).type("text").send("Página não encontrada.");}catch(error){console.error("[AUTH] request validation failed");return res.status(503).type("text").send("Não foi possível validar sua sessão. Tente novamente.");}if(req.path==="/index.html")return res.redirect(302,"/");if(req.path==="/support.html")return res.redirect(302,"/support");if(req.path==="/welcome.html")return res.redirect(302,"/welcome");if(req.path==="/admin-support.html")return res.redirect(302,"/admin/support");next();});
 app.use(express.static(PUBLIC_DIR,{etag:true,maxAge:"1h",index:false,setHeaders:(res,filePath)=>{if(/\.(?:html|js|css)$/.test(filePath)||filePath.endsWith("/sw.js")||filePath.endsWith("/pwa-update.js"))res.setHeader("Cache-Control","no-cache, must-revalidate");}}));
-app.get("/login",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"login.html")));
+if(liveQA?.temporary){
+ app.use(["/auth/google","/auth/platform","/auth/native"],(_req,res)=>res.sendStatus(404));
+ require("./server/live-qa-login").installTemporaryLogin(app,liveQA,{
+  exchange:async(payload,sid)=>{
+   const issued=await callSyncFunction(payload);
+   if(issued.ok!==true)throw new Error("QA session unavailable");
+   const roomKey=crypto.randomBytes(24).toString("base64url");
+   try{const ensured=await callSyncFunction({action:"ensure-room",roomKey,ciphertext:encryptConnectionSecret(roomKey)},sid);
+    return {roomKey:decryptConnectionSecret(ensured.ciphertext)};
+   }catch(error){await callSyncFunction({action:"revoke-session"},sid).catch(()=>{});throw error;}
+  },studioCookie:"bob_studio_session",signSession:createStudioSession,readSession:readStudioSession
+ });
+}else app.get("/login",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"login.html")));
 app.get("/welcome",(req,res)=>{if(!readStudioSession(req))return res.redirect(302,"/login?next=/welcome");return res.sendFile(path.join(PUBLIC_DIR,"welcome.html"));});
 
 const GOOGLE_REDIRECT_URI=process.env.GOOGLE_REDIRECT_URI||"https://bob-lost-studio.onrender.com/auth/google/callback";
@@ -47,9 +59,9 @@ function safeEqual(a,b){
  const left=Buffer.from(String(a||"")),right=Buffer.from(String(b||""));
  return left.length===right.length&&crypto.timingSafeEqual(left,right);
 }
-function createStudioSession(user){
+function createStudioSession(user,expiresAt){
  const now=Math.floor(Date.now()/1000);
- const payload={sub:user.sub,email:user.email,name:user.name||"",picture:user.picture||"",sid:user.sid,role:user.role||"user",roomKey:user.roomKey||"",iat:now,exp:now+7*24*60*60};
+ const payload={sub:user.sub,email:user.email,name:user.name||"",picture:user.picture||"",sid:user.sid,role:user.role||"user",roomKey:user.roomKey||"",iat:now,exp:expiresAt?Math.floor(expiresAt/1000):now+7*24*60*60};
  const encoded=Buffer.from(JSON.stringify(payload)).toString("base64url");
  const signature=crypto.createHmac("sha256",process.env.SESSION_SECRET).update(encoded).digest("base64url");
  return encoded+"."+signature;

@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer } from "node:net";
 import { request } from "node:http";
-import { createHmac } from "node:crypto";
+import { createHmac,createHash,generateKeyPairSync,sign } from "node:crypto";
+import {temporaryQaProfile,validatedQaSession,TEMPORARY_PROJECT_REF} from "../supabase/functions/studio-sync-v2/temporary-qa.mjs";
 import { once } from "node:events";
 import { liveHomologation, verifyLiveHomologation } from "../server/live-homologation.js";
 import { edgeDeploymentProfile, PRODUCTION_GOOGLE_AUDIENCE } from "../supabase/functions/studio-sync-v2/deployment-profile.mjs";
@@ -48,17 +49,28 @@ test("QA Edge requires its own project, login and limited tester set", () => {
     assert.throws(() => edgeDeploymentProfile(k => ({...qa,...extra})[k], url));
 });
 
-async function start(t, {configured=true, backendProfile=profile}={}) {
+async function start(t, {configured=true, backendProfile=profile,extraEnv={}, syncTarget=sync}={}) {
   const socket=createServer().listen(0,"127.0.0.1");
   await once(socket,"listening");
   const {port}=socket.address();
   await new Promise(resolve=>socket.close(resolve));
   const fixture = `
     global.fetch = async (url, options) => {
-      if (url !== ${JSON.stringify(sync)}) throw new Error("Fixture refused network");
+      if (url !== ${JSON.stringify(syncTarget)}) throw new Error("Fixture refused network");
       if (options.redirect !== "error") throw new Error("Unexpected redirect policy");
       const b=JSON.parse(options.body);
       if(b.action==="deployment-profile")return Response.json(${JSON.stringify(backendProfile)});
+      if(b.action==="create-qa-session") {
+        global.qaSessions ||= new Set();
+        global.qaSessions.add(JSON.parse(b.signed).tokenHash);
+        return Response.json({ok:true});
+      }
+      if(b.action==="ensure-room") {
+        const tokenHash=require("node:crypto").createHash("sha256").update(b.sessionToken).digest("hex");
+        if(!global.qaSessions?.has(tokenHash))return Response.json({error:"not_authorized"},{status:403});
+        global.sharedQaRoom ||= b.ciphertext;
+        return Response.json({ciphertext:global.sharedQaRoom});
+      }
       if(b.action==="load")return Response.json({state:{scenes:[],layers:[]}});
       if(b.sessionToken==="account-session" && b.action==="list-connections")
         return Response.json({connections:Object.values(global.qaConnections ||= {})});
@@ -69,7 +81,7 @@ async function start(t, {configured=true, backendProfile=profile}={}) {
       return Response.json({ok:true,valid:true});
     };
     require("./server.js");`;
-  const child = spawn(process.execPath,["-e",fixture],{env:{PATH:process.env.PATH,PORT:String(port),...(configured?env:{SESSION_SECRET:env.SESSION_SECRET})}});
+  const child = spawn(process.execPath,["-e",fixture],{env:{PATH:process.env.PATH,PORT:String(port),...(configured?env:{SESSION_SECRET:env.SESSION_SECRET}),...extraEnv}});
   t.after(() => child.kill());
   const output = await new Promise((resolve,reject) => {
     let lines="";
@@ -136,4 +148,65 @@ test("Two QA phone roles use the normal Studio entry points without a stream or 
   assert.equal((await status()).command.status,"pending");
   assert.equal((await post("stop",claim,true)).status,200);
   assert.equal((await status()).state,"stopped");
+});
+
+const qaOrigin="https://bob-lost-live-qa.onrender.com";
+const qaSync="https://"+TEMPORARY_PROJECT_REF+".supabase.co/functions/v1/studio-sync-v2";
+const qaInvite=createHash("sha256").update("known fixture, never used outside tests").digest("hex");
+const pair=generateKeyPairSync("ed25519");
+const binding={projectRef:TEMPORARY_PROJECT_REF,publicKey:pair.publicKey.export({type:"spki",format:"der"}).toString("base64")};
+const temporary=temporaryQaProfile("https://"+TEMPORARY_PROJECT_REF+".supabase.co",binding);
+const qaEnv={BLS_QA_AUTH_MODE:"temporary",RENDER_EXTERNAL_URL:qaOrigin,STUDIO_STAGING_PROJECT_REF:TEMPORARY_PROJECT_REF,SUPABASE_SYNC_URL:qaSync,
+  GOOGLE_CLIENT_ID:"",GOOGLE_CLIENT_SECRET:"",GOOGLE_REDIRECT_URI:"",
+  BLS_QA_INVITE_SHA256:createHash("sha256").update(qaInvite).digest("hex"),
+  BLS_QA_INVITE_EXPIRES_AT:new Date(Date.now()+600000).toISOString(),BLS_QA_SIGNING_KEY:pair.privateKey.export({type:"pkcs8",format:"der"}).toString("base64")};
+function localHttp(stage,path,{post,cookie}={}) {
+  return new Promise((resolve,reject)=>{
+    const headers={host:new URL(qaOrigin).host,...(cookie?{cookie}:{}),...(post?{origin:qaOrigin,"Content-Type":"application/x-www-form-urlencoded"}:{})};
+    const req=request({hostname:"127.0.0.1",port:stage.port,path,method:post?"POST":"GET",headers},res=>{
+      let raw="";res.setEncoding("utf8").on("data",s=>raw+=s).on("end",()=>resolve({status:res.statusCode,headers:res.headers,raw}));
+    });
+    req.on("error",reject);req.end(post);
+  });
+}
+test("Temporary Edge proves exact project, signed session scope and short validity",async()=>{
+  const now=Date.now();
+  assert.throws(()=>temporaryQaProfile("https://"+TEMPORARY_PROJECT_REF+".supabase.co",null));
+  assert.throws(()=>temporaryQaProfile("https://another-project.supabase.co",binding));
+  const make=(at=now)=>{
+    const signed=JSON.stringify({profile:temporary.profile,projectRef:temporary.projectRef,at,expires:at+600000,tokenHash:"a".repeat(64)});
+    return {signed,signature:sign(null,Buffer.from(signed),pair.privateKey).toString("base64")};
+  };
+  assert.equal((await validatedQaSession(temporary,make(),now)).email,"bob-live-qa@example.invalid");
+  assert.equal(await validatedQaSession(temporary,make(now-40000),now),null);
+  assert.throws(()=>liveHomologation({...env,...qaEnv,RENDER_EXTERNAL_URL:origin}));
+  assert.throws(()=>liveHomologation({...env,...qaEnv,BLS_QA_INVITE_EXPIRES_AT:new Date(now+25*3600000).toISOString()}));
+});
+test("Temporary form opens the same QA Studio in two independent sessions without Google",{timeout:10000},async t=>{
+  const normal=await start(t,{configured:false});
+  assert.equal((await localHttp(normal,"/auth/qa",{post:"invite="+qaInvite})).status,404);
+  const stage=await start(t,{extraEnv:qaEnv,syncTarget:qaSync,backendProfile:temporary});
+  assert.equal((await localHttp(stage,"/auth/google")).status,404);
+  const form=await localHttp(stage,"/login");
+  assert.match(form.raw,/action="\/auth\/qa"/);
+  assert.ok(!form.raw.includes(qaInvite));
+  assert.equal((await localHttp(stage,"/auth/qa",{post:"invite="+("b".repeat(64))})).status,401);
+  const a=await localHttp(stage,"/auth/qa",{post:"invite="+qaInvite});
+  const b=await localHttp(stage,"/auth/qa",{post:"invite="+qaInvite});
+  assert.equal(a.status,303,a.raw);assert.equal(b.status,303,b.raw);
+  assert.equal(a.headers.location,b.headers.location);
+  const cookie=result=>result.headers["set-cookie"][0];
+  assert.notEqual(cookie(a),cookie(b));
+  for(const d of [a,b]){
+    assert.match(cookie(d),/HttpOnly; Secure; SameSite=Lax/);
+    assert.ok(!cookie(d).includes(qaInvite));
+    assert.match((await localHttp(stage,d.headers.location,{cookie:cookie(d).split(";")[0]})).raw,/bls-live-homologation/);
+  }
+  for(let i=0;i<7;i++)assert.equal((await localHttp(stage,"/auth/qa",{post:"invite="+("b".repeat(64))})).status,401);
+  assert.equal((await localHttp(stage,"/auth/qa",{post:"invite="+qaInvite})).status,429);
+});
+test("Expired temporary access stays disabled after server restart",{timeout:10000},async t=>{
+  const stage=await start(t,{extraEnv:{...qaEnv,BLS_QA_INVITE_EXPIRES_AT:new Date(Date.now()-60000).toISOString()},syncTarget:qaSync,backendProfile:temporary});
+  assert.equal((await localHttp(stage,"/login")).status,410);
+  assert.equal((await localHttp(stage,"/auth/qa",{post:"invite="+qaInvite})).status,410);
 });

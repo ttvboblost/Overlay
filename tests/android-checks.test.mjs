@@ -45,7 +45,7 @@ from zipfile import ZipFile
 main=runpy.run_path("scripts/android/check-packages.py")["main"]
 prefixes=("android/app/src/main/assets/","assets/","base/assets/")
 with tempfile.TemporaryDirectory() as d:
- def make(i,host="bob-lost-studio-staging.onrender.com",app="com.boblost.studio.homolog",navigation=None,mixed=False,content="fixture",retry_host="bob-lost-studio-staging.onrender.com"):
+ def make(i,host="bob-lost-live-qa.onrender.com",app="com.boblost.studio.homolog",navigation=None,mixed=False,content="fixture",retry_host="bob-lost-live-qa.onrender.com"):
   target=Path(d)/str(i)
   with ZipFile(target,"w") as z:
    z.writestr(prefixes[i]+"capacitor.config.json",json.dumps({
@@ -65,7 +65,7 @@ with tempfile.TemporaryDirectory() as d:
  sys.argv=["check",*files,"--profile","live-homologation"]
  main()
  for override in [{"host":"bob-lost-studio.onrender.com"},{"app":"com.boblost.studio"},
-                  {"navigation":["bob-lost-studio-staging.onrender.com","bob-lost-studio.onrender.com"]},
+                  {"navigation":["bob-lost-live-qa.onrender.com","bob-lost-studio.onrender.com"]},
                   {"mixed":True},{"content":"different"},{"retry_host":"bob-lost-studio.onrender.com"}]:
   make(2,**override);rejected()
 `));

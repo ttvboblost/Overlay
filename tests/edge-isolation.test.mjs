@@ -4,6 +4,7 @@ import crypto from "node:crypto";
 import vm from "node:vm";
 import { readFileSync } from "node:fs";
 import module from "node:module";
+import {temporaryQaProfile,validatedQaSession,QA_IDENTITY} from "../supabase/functions/studio-sync-v2/temporary-qa.mjs";
 import {edgeDeploymentProfile,PRODUCTION_GOOGLE_AUDIENCE} from "../supabase/functions/studio-sync-v2/deployment-profile.mjs";
 
 const hash=value=>crypto.createHash("sha256").update(value).digest("hex");
@@ -38,7 +39,7 @@ function fixture(name){
  let handle;
  const raw=readFileSync(new URL("../supabase/functions/"+name+"/index.ts",import.meta.url),"utf8");
  const code=module.stripTypeScriptTypes(raw.replace(/^import .*$/gm,""));
- vm.runInNewContext(code,{crypto:crypto.webcrypto,console,TextEncoder,Response,createClient:()=>db,edgeDeploymentProfile,PRODUCTION_GOOGLE_AUDIENCE,
+ vm.runInNewContext(code,{crypto:crypto.webcrypto,console,TextEncoder,Response,createClient:()=>db,temporaryQaProfile,validatedQaSession,QA_IDENTITY,edgeDeploymentProfile,PRODUCTION_GOOGLE_AUDIENCE,
   Deno:{env:{get:name=>name.startsWith("SUPABASE_")?"mock":undefined},serve:f=>handle=f}});
  return async(sessionToken,action,status=200,args={})=>{
   const response=await handle({method:"POST",json:async()=>({action,sessionToken,...args})});
