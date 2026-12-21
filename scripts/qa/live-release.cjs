@@ -18,7 +18,12 @@ const app=express();app.use(express.json());
 app.get("/studio/:room",(req,res)=>res.type("html").send(req.params.room==="pilot_room"?
   html.replace("</head>",'<meta name="bls-studio-native-live" content="1"></head>'):html));
 app.get("/output/:room",(_,res)=>res.type("html").send(html.replace("</head>",'<script>window.__BOB_LOST_OUTPUT_BOOT__='+JSON.stringify(state)+'</script></head>')));
-app.get("/api/live/destinations",(_,res)=>res.json({destinations:[{id:"custom",name:"RTMPS de teste",ready:true,auto:false}]}));
+const testProfileId="11111111-1111-4111-8111-111111111111";
+app.get("/api/live/destinations",(_,res)=>res.json({
+  savedRtmpProfiles:true,
+  destinations:[{id:"custom",name:"RTMPS de teste",ready:true,auto:false,keyMasked:"••••1234"}],
+  presets:[{id:testProfileId,name:"Destino salvo",ready:true,keyMasked:"••••5678",ingestUrl:"rtmps://fixture.invalid/live"}],
+}));
 app.get("/api/live/status",(_,res)=>{polls++;res.json({...session,command});});
 app.post("/api/live/command",(req,res)=>{assert.equal(req.body.sessionId,session.sessionId);command={...req.body,status:"pending"};res.status(202).json({ok:true,command});});
 app.use("/api",(_req,res)=>res.json({authenticated:true,user:{role:"user"},state,connections:[],channels:[],messages:[]}));
@@ -81,7 +86,7 @@ wss.on("connection", ws=>ws.send(JSON.stringify({type:"state",state})));
       window.Capacitor={
         isNativePlatform:()=>true, getPlatform:()=>"android",
         Plugins:{BobLive:{
-          getCapabilities:async()=>({competitiveMode:location.hash!=="#old-native",tier:"mid",ramMb:3800,freeRamMb:600,hardware1080p30:true,recommended:"720p30",internalAudio:true,canDrawOverlays:false}),
+          getCapabilities:async()=>({competitiveMode:location.hash!=="#old-native",savedRtmpProfiles:location.hash!=="#old-native",tier:"mid",ramMb:3800,freeRamMb:600,hardware1080p30:true,recommended:"720p30",internalAudio:true,canDrawOverlays:false}),
           getStatus:async()=>idle,
           addListener:async(type,cb)=>{listeners.set(type,cb);return {remove:async()=>listeners.delete(type)};},
           start:async opts=>{
@@ -98,8 +103,11 @@ wss.on("connection", ws=>ws.send(JSON.stringify({type:"state",state})));
       await native.locator("#openNativeLive").click();
       await native.locator("#blsLiveFab").click();
       const panel=native.getByRole("dialog",{name:"Transmissão ao vivo"});
+      await panel.getByRole("heading",{name:"Onde você quer transmitir?"}).waitFor();
+      await panel.getByRole("button",{name:/RTMPS de teste/}).waitFor();
+      assert.equal(await panel.getByRole("button",{name:/Destino salvo/}).count(),suffix.includes("old-native")?0:1);
+      await panel.getByText("Opções da transmissão",{exact:true}).click();
       await panel.getByText("Aparelho:",{exact:false}).waitFor();
-      await panel.getByText("RTMPS de teste",{exact:false}).waitFor({state:"attached"});
       const toggle=panel.getByRole("checkbox",{name:/Modo competitivo/});
       assert.equal(await toggle.isVisible(),!suffix.includes("old-native"));
       if(suffix.includes("old-native")) continue;
@@ -125,6 +133,16 @@ wss.on("connection", ws=>ws.send(JSON.stringify({type:"state",state})));
       assert.equal(normal.options.competitive,false);
       assert.match(normal.options.overlayUrl,/\/output\/pilot_room\?native=1$/);
       assert.equal(normal.keep,true);
+      await panel.getByRole("button",{name:"ENCERRAR LIVE"}).click();
+      await panel.getByRole("button",{name:/Destino salvo/}).click();
+      await panel.getByRole("switch",{name:/Ativar overlay/}).uncheck();
+      await panel.getByRole("button",{name:"INICIAR LIVE"}).click();
+      await panel.getByRole("button",{name:"ENCERRAR LIVE"}).waitFor();
+      const preset=await native.evaluate(()=>({options:window.nativeStarts[2],keep:window.keepWebCamera[2]}));
+      assert.equal(preset.options.destination,"custom");
+      assert.equal(preset.options.presetId,testProfileId);
+      for(const key of ["streamKey","ingestUrl","overlayUrl"]) assert.equal(Object.hasOwn(preset.options,key),false);
+      assert.equal(preset.keep,false);
     }
     await native.close();
     assert.deepEqual(errors,[]);
