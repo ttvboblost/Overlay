@@ -454,6 +454,23 @@
     renderStudioPreview(stage,document.getElementById("liveCompositionLabel"),true);
   }
 
+  let homePreviewSignature="";
+  function updateHomeCompositionPreview(){
+    const stage=document.getElementById("carbonHomePreview"),page=document.getElementById("page-overview");
+    if(!stage||!page||!state)return;
+    if(page.classList.contains("hidden")){
+      if(stage.hasChildNodes())stage.replaceChildren();
+      homePreviewSignature="";
+      return;
+    }
+    const scene=state.scenes?.find(item=>String(item.id)===String(state.currentScene));
+    const layers=state.layers?.filter(layer=>String(layer.sceneId)===String(state.currentScene))||[];
+    const signature=JSON.stringify([scene?.id,scene?.name,scene?.orientation,layers]);
+    if(signature===homePreviewSignature)return;
+    homePreviewSignature=signature;
+    renderStudioPreview(stage,document.getElementById("carbonHomeSceneLabel"),true);
+  }
+
   function renderStudio() {
     releaseOrphanCamera();
     // Libera o shell assim que o estado inicial chega. O overlay não pode ficar preso
@@ -549,6 +566,7 @@
     updateSceneCountdownControls();
     renderStudioPreview();
     updateNativeLivePreview();
+    updateHomeCompositionPreview();
   }
 
   let selectedSceneCountdownId="";
@@ -593,6 +611,17 @@
     finally{if(button){button.disabled=false;button.onclick=createLiveClip;}}
   }
 
+  const carbonDeck = mode==="studio"&&document.documentElement.dataset.studioSkin==="carbon";
+  function carbonSceneIcon(label) {
+    const name=String(label).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+    if(/game|jogo/.test(name))return "game";
+    if(/volto|pausa|intervalo|brb/.test(name))return "pause";
+    if(/chat|conversa/.test(name))return "chat";
+    if(/fim|encerr|offline/.test(name))return "end";
+    if(/camera|cam\b/.test(name))return "camera";
+    if(/inicio|inici|intro|start/.test(name))return "start";
+    return "scene";
+  }
   function renderChatDeck() {
     const host=document.getElementById("chatDeckButtons"); if(!host||!state)return;
     host.innerHTML="";
@@ -601,9 +630,10 @@
     deck.forEach(sceneId=>{
       const scene=state.scenes.find(item=>item.id===sceneId);if(!scene)return;
       const button=document.createElement("button");button.className="chatdeck-key"+(state.currentScene===sceneId?" active":"");button.textContent=scene.name;button.title="Ativar cena "+scene.name;
+      if(carbonDeck){button.dataset.sceneIcon=carbonSceneIcon(scene.name);button.setAttribute("aria-pressed",String(state.currentScene===sceneId));}
       button.onclick=()=>switchSceneWithTransition(sceneId);host.appendChild(button);
     });
-    const clip=document.createElement("button");clip.className="chatdeck-key clip";clip.textContent="✂ CLIPAR LIVE";clip.title="Criar um clipe usando Bob Lost Clips";clip.onclick=createLiveClip;host.appendChild(clip);
+    const clip=document.createElement("button");clip.className="chatdeck-key clip";clip.textContent=carbonDeck?"CLIPAR LIVE":"✂ CLIPAR LIVE";clip.title="Criar um clipe usando Bob Lost Clips";clip.onclick=createLiveClip;host.appendChild(clip);
   }
 
 
@@ -1354,6 +1384,40 @@
       modCenterWorkspace.mountChat(mainChatPane,{readOnly:true,scope:"deck"});
       modCenterWorkspace.mountChat(modCenterWorkspace.chatHost);
     }
+    if(carbonDeck){
+      const title=(panel,text)=>{
+        const heading=panel.querySelector("h2")||document.createElement("h2");
+        heading.textContent=text;
+        if(!heading.parentNode)panel.prepend(heading);
+        return heading;
+      };
+      title(deckChatControlPane,"Deck de transmissão");
+      title(studioPreviewPane,"Prévia");
+      title(studioMixerPane,"Microfone");
+      const clipStatus=document.getElementById("chatDeckStatus");
+      if(clipStatus){
+        clipStatus.textContent="";
+        clipStatus.setAttribute("role","status");
+        deckChatControlPane.appendChild(clipStatus);
+      }
+      if(mainChatPane){
+        title(mainChatPane,"Chat do canal");
+        const modLink=document.createElement("button");
+        modLink.type="button";
+        modLink.className="secondary carbon-deck-mod-link";
+        modLink.textContent="Abrir controles do chat";
+        modLink.addEventListener("click",()=>navigateDashboard("modcenter"));
+        mainChatPane.appendChild(modLink);
+      }
+      const viewLabel=document.createElement("span");
+      viewLabel.className="carbon-deck-view-label";
+      viewLabel.textContent="Deck / Chat";
+      workspaceTopbar.appendChild(viewLabel);
+      // Match visual order and keyboard traversal without remounting players or audio controls.
+      workspaceTopbar.after(studioPreviewPane);
+      chatDeckView.appendChild(studioMixerPane);
+      studioMonitorColumn.remove();
+    }
     const audioSummary=document.createElement("section");
     audioSummary.className="panel studio-audio-summary";
     audioSummary.innerHTML='<div><strong>ÁUDIO • V8 / BM800</strong><p id="studioAudioSummaryStatus">Verificando entrada de áudio…</p></div><button type="button" class="secondary">ABRIR CONFIGURAÇÕES</button>';
@@ -1363,12 +1427,32 @@
       const target=document.getElementById("studioAudioSummaryStatus"),source=document.getElementById("micStatus");
       if(target)target.textContent=source?.textContent||"Entrada de áudio ainda não conectada.";
     };
+    const carbonLayout=document.documentElement.dataset.studioSkin==="carbon";
+    let consoleActions=null;
+    if(carbonLayout){
+      const monitor=document.createElement("section");
+      monitor.className="carbon-home-monitor";
+      monitor.innerHTML='<div class="carbon-section-title"><h2>Prévia da cena</h2><span>MONITOR</span></div><div id="carbonHomePreview" class="studio-live-preview" aria-label="Prévia silenciosa da composição da cena"></div><div class="carbon-scene-row"><span id="carbonHomeSceneLabel">Aguardando suas cenas…</span><button class="secondary" type="button" data-console-scenes>Editar cena</button></div><div class="carbon-home-actions"></div>';
+      consoleActions=monitor.querySelector(".carbon-home-actions");
+      const openDeck=document.createElement("button");
+      openDeck.type="button";openDeck.className="secondary";openDeck.textContent="Abrir Deck";
+      openDeck.addEventListener("click",()=>document.getElementById("openChatDeck")?.click());
+      consoleActions.append(openDeck);
+      monitor.querySelector("[data-console-scenes]").addEventListener("click",()=>navigateDashboard("scenes"));
+      pages.overview.prepend(monitor);
+    }
     if(nativeLiveEnabled){
     const homeLive=document.createElement("section");homeLive.className="panel studio-audio-summary";
     const hint=document.createElement("p");hint.textContent=window.Capacitor?.isNativePlatform?.()&&window.Capacitor.getPlatform?.()==="android"?"Prepare uma transmissão nativa ou controle o outro aparelho.":"Acompanhe e controle a transmissão que roda no Android.";
     const open=document.createElement("button");open.type="button";open.id="openNativeLive";open.textContent="● Live Stream";
     open.addEventListener("click",()=>{navigateDashboard("live");document.getElementById("liveCompositionLabel")?.focus();});
-    homeLive.append(open,hint);pages.overview.insertBefore(homeLive,audioSummary);
+    if(consoleActions){
+      open.textContent="Preparar live";
+      open.className="carbon-primary";
+      consoleActions.prepend(open);
+    }else{
+      homeLive.append(open,hint);pages.overview.insertBefore(homeLive,audioSummary);
+    }
     const preview=document.createElement("section");preview.className="panel";
     const previewLabel=document.createElement("h3");previewLabel.id="liveCompositionLabel";previewLabel.tabIndex=-1;previewLabel.textContent="Prévia da cena";
     const previewHint=document.createElement("p");previewHint.textContent="Prévia silenciosa da composição. Não é o vídeo da transmissão: não captura a tela, câmera ou microfone e não abre widgets.";
@@ -1604,7 +1688,7 @@
     function placeMixer(id){
       if(id==="deck"){
         deckMicKeys.append(micMuteButton);
-        workspaceTopbar.append(document.getElementById("micSettingsButton"));
+        (carbonDeck?studioMixerPane.querySelector(".audio-actions"):workspaceTopbar).append(document.getElementById("micSettingsButton"));
       }
       else if(deckMicKeys.childElementCount){
         micStartButton.after(micMuteButton);
@@ -1629,7 +1713,7 @@
     fetch("/api/clip/status",{cache:"no-store",credentials:"same-origin"}).then(response=>response.json()).then(data=>{const target=document.getElementById("clipApiStatus");if(target)target.textContent=data.configured?(data.source==="custom"?"Configurada • URL personalizada":"Configurada • Bob Lost Clips padrão"):"Pendente • verifique a configuração do serviço padrão";}).catch(()=>{const target=document.getElementById("clipApiStatus");if(target)target.textContent="Não foi possível verificar a integração.";});
     document.getElementById("dashboardRoomKey").textContent=key;
     const connectionObserver=new MutationObserver(()=>{const value=document.getElementById("connection")?.textContent||"Aguardando conexão…";const target=document.getElementById("dashboardConnection");if(target)target.textContent=value;const workspace=document.getElementById("workspaceConnection");if(workspace)workspace.textContent=value;});connectionObserver.observe(document.getElementById("connection"),{childList:true,subtree:true,characterData:true});
-    function navigateDashboard(id){if(!pages[id])return;placeMixer(id);menuDrawer.classList.toggle("studio-menu-modcenter-active",id==="modcenter");if(id!=="modcenter"&&modCenterNav)modCenterNav.querySelectorAll("[data-mod-view]").forEach(button=>{button.classList.remove("active");button.setAttribute("aria-current","false");});else if(id==="modcenter"&&modCenterWorkspace.activateView)modCenterWorkspace.activateView(modCenterWorkspace.getActiveView?.()||"live",false);const wasDeck=chatDeckView.classList.contains("active");if(id==="deck"&&!wasDeck)history.pushState({bobLostDeckGuard:true},"",location.href);if(id!=="deck"&&wasDeck){deckBackPressedAt=0;history.replaceState({bobLostStudioGuard:true},"",location.href);}Object.entries(pages).forEach(([key,page])=>page.classList.toggle("hidden",key!==id));dashboardNav.querySelectorAll("button[data-page]").forEach(button=>button.classList.toggle("active",button.dataset.page===id));chatDeckView.classList.toggle("active",id==="deck");document.body.classList.toggle("deck-chat-fullscreen",id==="deck");document.getElementById("openChatDeck").textContent=id==="deck"?"VOLTAR AO STUDIO":"CHAT / DECK";if(id==="deck"){renderChatDeck();}else if(id==="modcenter"){modCenterWorkspace.mountPreview(modCenterPreviewHost);}if(id==="audio")refreshMicrophoneDevices();if(id==="clips")clipsWorkspace.loadHistory();if(nativeLiveEnabled){updateNativeLivePreview();window.dispatchEvent(new Event("bls-live-panel-changed"));}}
+    function navigateDashboard(id){if(!pages[id])return;placeMixer(id);menuDrawer.classList.toggle("studio-menu-modcenter-active",id==="modcenter");if(id!=="modcenter"&&modCenterNav)modCenterNav.querySelectorAll("[data-mod-view]").forEach(button=>{button.classList.remove("active");button.setAttribute("aria-current","false");});else if(id==="modcenter"&&modCenterWorkspace.activateView)modCenterWorkspace.activateView(modCenterWorkspace.getActiveView?.()||"live",false);const wasDeck=chatDeckView.classList.contains("active");if(id==="deck"&&!wasDeck)history.pushState({bobLostDeckGuard:true},"",location.href);if(id!=="deck"&&wasDeck){deckBackPressedAt=0;history.replaceState({bobLostStudioGuard:true},"",location.href);}Object.entries(pages).forEach(([key,page])=>page.classList.toggle("hidden",key!==id));dashboardNav.querySelectorAll("button[data-page]").forEach(button=>button.classList.toggle("active",button.dataset.page===id));chatDeckView.classList.toggle("active",id==="deck");document.body.classList.toggle("deck-chat-fullscreen",id==="deck");document.getElementById("openChatDeck").textContent=id==="deck"?"VOLTAR AO STUDIO":"CHAT / DECK";if(id==="deck"){renderChatDeck();}else if(id==="modcenter"){modCenterWorkspace.mountPreview(modCenterPreviewHost);}if(id==="audio")refreshMicrophoneDevices();if(id==="clips")clipsWorkspace.loadHistory();if(carbonLayout)updateHomeCompositionPreview();if(nativeLiveEnabled){updateNativeLivePreview();window.dispatchEvent(new Event("bls-live-panel-changed"));}}
     // Android/PWA: um único toque em Voltar sai do Deck + Chat e retorna ao Studio.
     let deckBackPressedAt=0;
     window.addEventListener("popstate",()=>{

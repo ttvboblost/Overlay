@@ -1,0 +1,15 @@
+"use strict";
+
+// Call only on the authenticated /studio/:key route. Never modify the shared
+// index.html on disk: it is also served to Streamlabs and the audio output.
+function renderStudioDocument(html,{activeLive=false,consoleEnabled=false}={}) {
+  const liveMarkup=activeLive?'<meta name="bls-studio-native-live" content="1">':"";
+  if(!consoleEnabled)return liveMarkup?html.replace("</head>",liveMarkup+"</head>"):html;
+  const styles=["studio-carbon.css","studio-console.css","studio-console-deck.css"]
+    .map(name=>'<link rel="stylesheet" href="/'+name+'?v=1">').join("");
+  return html.replace(/<html(?=\s|>)/i,'<html data-studio-skin="carbon"')
+    .replace('/studio-app.js?v=54','/studio-app.js?v=55')
+    .replace('/studio-experience.js?v=8','/studio-experience.js?v=9')
+    .replace("</head>",liveMarkup+styles+"</head>");
+}
+module.exports={renderStudioDocument};

@@ -8,6 +8,7 @@
   const pages=layout?.querySelector("#dashboardPages");
   const header=studio?.querySelector(":scope > .top");
   if(!studio||!layout||!nav||!pages||!header||studio.dataset.productionShell==="ready")return false;
+  const carbon=document.documentElement.dataset.studioSkin==="carbon";
   studio.dataset.productionShell="ready";
   studio.classList.add("production-studio");
 
@@ -79,7 +80,16 @@
   workspaceHead.innerHTML='<div><span class="production-eyebrow">LIVE PRODUCTION / WORKSPACE</span><h1 id="productionPageTitle">Visão geral</h1><p id="productionPageSubtitle">Sua central de transmissão em um só lugar.</p></div><div class="production-workspace-tools"></div>';
   const tools=workspaceHead.querySelector(".production-workspace-tools");
   const connection=document.getElementById("connection");if(connection)tools.appendChild(connection);
-  const theme=document.getElementById("studioThemeToggle");if(theme)tools.appendChild(theme);
+  const theme=document.getElementById("studioThemeToggle");
+  if(theme){
+   const target=carbon?pages.querySelector("#page-settings"):null;
+   if(target){
+    const appearance=document.createElement("section");
+    appearance.className="panel carbon-appearance";
+    const title=document.createElement("h2");title.textContent="Aparência";
+    appearance.append(title,theme);target.prepend(appearance);
+   }else tools.appendChild(theme);
+  }
   const openChat=document.getElementById("openChatDeck");if(openChat)tools.appendChild(openChat);
   const actions=header.querySelector(".top-actions");
   if(actions){const logout=Array.from(actions.children).find(el=>el.textContent.trim()==="SAIR");if(logout)tools.appendChild(logout);}
@@ -98,7 +108,7 @@
   studio.insertBefore(header,layout);
 
   const overview=pages.querySelector("#page-overview");
-  if(overview&&!overview.querySelector(".production-home-hero")){
+  if(overview&&!carbon&&!overview.querySelector(".production-home-hero")){
    const hero=document.createElement("section");hero.className="production-home-hero";
    hero.innerHTML='<div class="production-home-copy"><span class="production-eyebrow">SEU AMBIENTE DE TRANSMISSÃO</span><h2>Controle sua live.<br><em>Do seu jeito.</em></h2><p>Cenas, áudio, overlays e plataformas em uma única central de produção.</p><div class="production-home-actions"><button type="button" class="production-primary-action" data-open-page="scenes">Abrir produção <span>→</span></button><button type="button" class="production-secondary-action" id="productionOpenDeck">Abrir Deck + Chat</button></div></div><div class="production-home-art" aria-hidden="true"><div class="production-monitor"><div class="production-monitor-top"><i></i><i></i><i></i><span>STUDIO MONITOR</span></div><div class="production-monitor-screen"><div class="production-screen-grid"></div><b>LIVE</b><small>PRODUCTION READY</small></div><div class="production-monitor-base"></div></div><div class="production-orbit orbit-one"></div><div class="production-orbit orbit-two"></div></div>';
    overview.insertBefore(hero,overview.querySelector(".studio-audio-summary"));
@@ -113,6 +123,19 @@
    });
    overview.appendChild(grid);
   }
+  const footerNav=carbon?document.createElement("nav"):null;
+  if(footerNav){
+   footerNav.className="carbon-console-nav";
+   footerNav.setAttribute("aria-label","Atalhos de produção");
+   const navPaths={overview:"M3 10l9-7 9 7v10h-7v-6h-4v6H3z",scenes:"M5 7h14v13H5zm2-3h10",deck:"M4 5h16v14H4zm0 7h16m-8-7v14",audio:"M5 11v2a7 7 0 0 0 14 0v-2m-7 9v3m-3 0h6M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0z"};
+   for(const [id,label] of [["overview","Estúdio"],["scenes","Cenas"],["deck","Deck"],["audio","Mixer"]]){
+    const target=nav.querySelector('[data-page="'+id+'"]');if(!target)continue;
+    const shortcut=document.createElement("button");shortcut.type="button";shortcut.dataset.consolePage=id;
+    shortcut.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+navPaths[id]+'"/></svg><span>'+label+'</span>';
+    shortcut.addEventListener("click",()=>target.click());footerNav.appendChild(shortcut);
+   }
+   studio.appendChild(footerNav);
+  }
   const overviewPage=pages.querySelector("#page-overview");
   const scenesPage=pages.querySelector("#page-scenes");
   const scenePanel=scenesPage?.querySelector("#scenes")?.closest(".panel");
@@ -121,7 +144,7 @@
   const mixerPane=document.getElementById("studioMixerPane");
   const mixerControls=document.querySelector("#chatDeckView .studio-mixer-pane .audio-control");
   let controlRoom=null;
-  if(overviewPage&&scenePanel&&previewCard&&previewPane&&mixerPane&&mixerControls){
+  if(!carbon&&overviewPage&&scenePanel&&previewCard&&previewPane&&mixerPane&&mixerControls){
    controlRoom=document.createElement("section");controlRoom.className="production-control-room";
    controlRoom.innerHTML='<div class="production-dock production-dock-preview"><div class="production-dock-heading"><span>MONITOR DE PROGRAMA</span><b><i></i> PRÉVIA</b></div><div class="production-preview-mount"></div></div><div class="production-dock production-dock-scenes"><div class="production-dock-heading"><span>SELETOR DE CENAS</span><b>LIVE CONTROL</b></div><div class="production-scenes-mount"></div></div><div class="production-dock production-dock-mixer"><div class="production-dock-heading"><span>MIXER</span><b>ÁUDIO</b></div><div class="production-mixer-mount"></div></div>';
    overviewPage.insertBefore(controlRoom,overviewPage.firstChild);
@@ -144,13 +167,21 @@
    nav.addEventListener("click",()=>requestAnimationFrame(syncWorkspace));
    syncWorkspace();
   }
-  const titleMap={tutorials:["Tutoriais","Abra um tópico para ver o passo a passo."],overview:["Visão geral","Status da operação e atalhos da sua central."],scenes:["Cenas","Prepare a composição e controle o que aparece na transmissão."],overlays:["Overlays","Fontes, mídia, widgets e camadas da sua produção."],audio:["Mixer de áudio","Entradas, ganho e monitoramento do microfone."],clips:["CLIPS","Gerencie a captura e os atalhos de clipes."],modcenter:["MOD CENTER","Chat, canais e moderação em um só lugar."],links:["Conexões","Integrações e endereços de saída."],deck:["Deck + Chat","Comandos rápidos e chat ao vivo."],settings:["Preferências","Transições e configurações do ambiente."]};
+  const titleMap={live:["Live Stream","Prepare e acompanhe a transmissão nativa."],about:["Sobre","Informações do Studio."],tutorials:["Tutoriais","Abra um tópico para ver o passo a passo."],overview:[carbon?"Estúdio":"Visão geral","Status da operação e atalhos da sua central."],scenes:["Cenas","Prepare a composição e controle o que aparece na transmissão."],overlays:["Overlays","Fontes, mídia, widgets e camadas da sua produção."],audio:["Mixer de áudio","Entradas, ganho e monitoramento do microfone."],clips:["CLIPS","Gerencie a captura e os atalhos de clipes."],modcenter:["MOD CENTER","Chat, canais e moderação em um só lugar."],links:["Conexões","Integrações e endereços de saída."],deck:["Deck + Chat","Comandos rápidos e chat ao vivo."],settings:["Preferências","Transições e configurações do ambiente."]};
   const updateTitle=()=>{
    const active=nav.querySelector("[data-page].active")?.dataset.page||"overview",data=titleMap[active]||titleMap.overview;
    const t=document.getElementById("productionPageTitle"),sub=document.getElementById("productionPageSubtitle");
    if(t)t.textContent=data[0];if(sub)sub.textContent=data[1];
+   if(footerNav)footerNav.querySelectorAll("button[data-console-page]").forEach(button=>{
+    if(button.dataset.consolePage===active)button.setAttribute("aria-current","page");
+    else button.removeAttribute("aria-current");
+   });
   };
   nav.addEventListener("click",event=>{if(event.target.closest("button"))requestAnimationFrame(updateTitle);});
+  if(carbon){
+   const pageWatcher=new MutationObserver(updateTitle);
+   pageWatcher.observe(nav,{subtree:true,attributes:true,attributeFilter:["class"]});
+  }
   updateTitle();
   return true;
  };
