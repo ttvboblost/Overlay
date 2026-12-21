@@ -932,3 +932,60 @@ body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control .audio-m
 }
 .audio-meter.mic-clipping #micMeter{background:#ff425b!important}
 .audio-meter.mic-clipping{outline:2px solid #ff425b;outline-offset:1px}
+
+/* MOD CENTER / Prévia + Chat: a mídia determina sua própria altura. Não
+   comprima o vídeo para forçar um par de painéis na altura da janela. */
+#page-modcenter .modcenter-live-chat-view[data-mod-panel="live"] {
+  grid-template-columns:minmax(0,1fr)!important;
+  grid-template-rows:auto auto!important;
+  grid-template-areas:"preview" "chat";
+  align-items:start!important;
+  height:auto!important;
+  min-height:0!important;
+}
+#page-modcenter .modcenter-live-chat-view[data-mod-panel="live"] > .panel {
+  grid-area:preview!important;
+  align-self:start;
+  height:auto!important;
+  min-height:0!important;
+  overflow:visible!important;
+}
+#page-modcenter .modcenter-live-chat-view[data-mod-panel="live"] > .modcenter-chat-host {
+  grid-area:chat!important;
+  align-self:start;
+  height:auto!important;
+}
+#page-modcenter .modcenter-live-chat-view[data-mod-panel="live"] #modCenterPlayer {
+  display:grid!important;
+  flex:none!important;
+  width:100%!important;
+  height:auto!important;
+  min-height:0!important;
+  max-height:none!important;
+  aspect-ratio:16/9!important;
+  margin-inline:auto;
+  place-items:center;
+  text-align:center;
+}
+#page-modcenter .modcenter-live-chat-view[data-mod-panel="live"] > .panel > .row > button {
+  flex:0 0 auto;
+}
+#page-modcenter .modcenter-live-chat-view[data-mod-panel="live"] > .panel > .row > div {
+  flex:1 1 135px;
+}
+@media screen and (orientation:landscape) and (min-width:480px) {
+  #page-modcenter .modcenter-live-chat-view[data-mod-panel="live"] {
+    grid-template-columns:minmax(0,1.55fr) minmax(190px,1fr)!important;
+    grid-template-rows:auto!important;
+    grid-template-areas:"preview chat";
+  }
+}
+@media screen and (orientation:landscape) and (max-height:520px) {
+  #page-modcenter .modcenter-live-chat-view[data-mod-panel="live"] > .panel {
+    padding:8px!important;
+    gap:5px!important;
+  }
+  #page-modcenter .modcenter-live-chat-view[data-mod-panel="live"] .preview-picker {
+    margin-block:0;
+  }
+}
