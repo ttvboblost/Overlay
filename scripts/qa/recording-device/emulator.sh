@@ -31,5 +31,6 @@ adb install "$test_apk"
 adb shell pm grant "$app" android.permission.CAMERA
 adb shell pm grant "$app" android.permission.RECORD_AUDIO
 adb shell pm grant "$app" android.permission.POST_NOTIFICATIONS
+trap 'adb logcat -d -v brief -s BLSRecorderQA MediaCodec CCodec VideoEncoder AudioEncoder Camera2Source EGL_emulation | tail -160 || true; kill "$pid" 2>/dev/null || true' EXIT
 adb shell am instrument -w -r -e class com.boblost.studio.StudioLocalMp4Test "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/recording-test.log"
 grep -q 'OK (1 test)' "$RUNNER_TEMP/recording-test.log"

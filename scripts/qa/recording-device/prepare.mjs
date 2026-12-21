@@ -27,6 +27,15 @@ replace(app+"/java/com/boblost/studio/live/OverlayLayer.kt", "        wv.loadUrl
         check(url == "https://bob-lost-studio.onrender.com/output/recording-qa?native=1")
         val scene = ctx.assets.open("recording-qa-overlay.html").bufferedReader().use { it.readText() }
         wv.loadDataWithBaseURL(null, scene, "text/html", "UTF-8", null)`);
+const engine=app+"/java/com/boblost/studio/live/LiveEngine.kt";
+replace(engine, "        for ((p, codec) in attempts) {", `        for ((p, codec) in attempts) {
+            android.util.Log.i("BLSRecorderQA", "Trying " + p.label + " via " + codec)
+`);
+replace(engine, "            }.getOrDefault(false)\n            if (ok) {\n                if (p != start)",
+  `            }.onFailure { android.util.Log.w("BLSRecorderQA", "Media preparation failed: " + it.javaClass.simpleName, it) }.getOrDefault(false)
+            android.util.Log.i("BLSRecorderQA", "Media prepared: " + ok)
+            if (ok) {
+                if (p != start)`);
 const strings=app+"/res/values/strings.xml";
 const names=readFileSync(strings,"utf8").replace(/(<string name="(?:app_name|title_activity_main)">)[^<]+(<\/string>)/g,
   "$1Studio · Teste de gravação$2");

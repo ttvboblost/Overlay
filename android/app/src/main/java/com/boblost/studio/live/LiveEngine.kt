@@ -329,7 +329,9 @@ class LiveEngine(
         val from = DeviceProfile.LADDER.indexOf(start).coerceAtLeast(0)
         val attempts = buildList {
             DeviceProfile.LADDER.drop(from).forEach { add(it to CodecUtil.CodecType.HARDWARE) }
-            if (!c.competitive && !c.localRecording) add(DeviceProfile.P480 to CodecUtil.CodecType.FIRST_COMPATIBLE_FOUND)
+            // Offline recording still has a bounded 480p fallback when no hardware AVC encoder accepts the source.
+            // Capture/encoding remains single and hardware retains priority. Competitive live keeps its original rule.
+            if (!c.competitive) add(DeviceProfile.P480 to CodecUtil.CodecType.FIRST_COMPATIBLE_FOUND)
         }
         for ((p, codec) in attempts) {
             val s = runCatching {
