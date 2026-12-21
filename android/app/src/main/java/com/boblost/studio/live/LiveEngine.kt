@@ -1,0 +1,847 @@
+package com.boblost.studio.live
+
+import android.app.Activity
+import android.content.ComponentCallbacks2
+import android.content.Context
+import android.media.MediaCodec
+import android.media.MediaRecorder
+import android.media.projection.MediaProjection
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
+import androidx.annotation.MainThread
+import androidx.core.content.ContextCompat
+import com.pedro.common.ConnectChecker
+import com.pedro.encoder.CodecErrorCallback
+import com.pedro.encoder.input.sources.audio.AudioSource
+import com.pedro.encoder.input.sources.audio.InternalAudioSource
+import com.pedro.encoder.input.sources.audio.MicrophoneSource
+import com.pedro.encoder.input.sources.audio.MixAudioSource
+import com.pedro.encoder.input.sources.video.Camera2Source
+import com.pedro.encoder.input.sources.video.ScreenSource
+import com.pedro.encoder.input.sources.video.VideoSource
+import com.pedro.encoder.utils.CodecUtil
+import com.pedro.library.generic.GenericStream
+import com.pedro.library.util.BitrateAdapter
+import org.json.JSONObject
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
+
+/**
+ * Motor da live: fontes → GPU (+ overlay) → H.264/AAC por hardware → RTMPS.
+ *
+ * Threads: todo método público roda na thread principal (o plugin garante isso).
+ * Rede (Render) só em [io]. Callbacks do RootEncoder chegam em threads dele e são
+ * reenviados para a principal com a geração atual ([gen]); se a live mudou, o callback é ignorado.
+ *
+ * Proteções para 1–2 GB:
+ *  - Faixa do aparelho ([DeviceTier]) decide resolução, bitrate, fila de envio e teto do overlay.
+ *  - Quadros nunca saem da GPU (sem Bitmap/ByteArray por quadro → sem pausas de GC).
+ *  - Fila RTMP limitada ([LiveProfile.cacheSize]). Fila cheia por ~10 s com bitrate no piso →
+ *    descarta o atrasado e pede keyframe (atraso não cresce; RAM não cresce).
+ *  - Memória: 1º aviso reduz o overlay; crítico tira o overlay; crítico de novo em 60 s desce
+ *    para 480p30. Sem pressão por 5 min, oferece voltar (ou volta sozinho com autoRestore).
+ *  - Encoder: erro → reset do encoder (até 2 em 60 s) → desce um degrau. Encoder parado ~6 s → idem.
+ *
+ * Troca de resolução no meio da live ("soft restart"): para o stream, libera câmera e encoder,
+ * prepara de novo no novo perfil e reconecta na mesma URL e na mesma sessão. Corta 2–4 s.
+ * Exceção: modo Tela no Android 14+ — o MediaProjection só cria a tela virtual uma vez, então
+ * ali a queda é "no lugar": mesma resolução, com bitrate, fps e overlay do perfil menor.
+ */
+private const val MEMORY_POLL_TICKS = 5
+
+class LiveEngine(
+    ctx: Context,
+    private val activityProvider: () -> Activity?,
+    private val listener: Listener,
+) : ConnectChecker {
+
+    interface Listener { fun onEvent(type: String, data: JSONObject) }
+
+    enum class State(val js: String) {
+        IDLE("idle"), STARTING("starting"), LIVE("live"), RECONNECTING("reconnecting"),
+        ADJUSTING("adjusting"), STOPPING("stopping")
+    }
+
+    /** Service (dono do motor). Usado só para o overlay; o resto usa o contexto da aplicação. */
+    private val serviceCtx = ctx
+    private val app = ctx.applicationContext
+    private val main = Handler(Looper.getMainLooper())
+    private val io = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "BobLive-io").apply { isDaemon = true } }
+
+    private var stream: GenericStream? = null
+    private var overlay: OverlayLayer? = null
+    private var overlayUrl: String? = null
+    private var overlaySuspended = false
+    private var api: LiveApi? = null
+    private var cfg: LiveConfig? = null
+    private var tier: DeviceTier = DeviceTier.MID
+    private var profile: LiveProfile = DeviceProfile.P720
+    /** Perfil de onde a live desceu (para poder voltar). null = está no perfil escolhido. */
+    private var downgradedFrom: LiveProfile? = null
+    /** Queda "no lugar" (Android 14+ no modo Tela): resolução igual, limites do perfil menor. */
+    private var inPlaceProfile: LiveProfile? = null
+    private var sessionId: String? = null
+    @Volatile private var acknowledgedCommand: String? = null
+    private var watchUrl: String? = null
+    /** URL com a chave. Só em memória, só durante a live, nunca em log nem em evento. */
+    private var rtmpUrl: String? = null
+    private var projection: MediaProjection? = null
+    /** Android 14+: este MediaProjection já criou uma tela virtual e não pode criar outra. */
+    private var projectionScreenUsed = false
+    private var bitrateAdapter: BitrateAdapter? = null
+    private var heartbeat: ScheduledFuture<*>? = null
+    private var thermalListener: PowerManager.OnThermalStatusChangedListener? = null
+    private var gen = 0
+    private var released = false
+    /** Hora (relógio de parede) em que a live entrou no ar; o painel usa para o cronômetro. */
+    private var startedAtWall = 0L
+
+    var state = State.IDLE; private set
+    var source = LiveConfig.SOURCE_CAMERA; private set
+    var audioMode = LiveConfig.AUDIO_MIC; private set
+    var muted = false; private set
+    val hasProjection get() = projection != null
+    /** A tela pode ser (re)ligada com a projeção atual? */
+    val canUseScreen get() = projection != null && !(projectionScreenUsed && Build.VERSION.SDK_INT >= 34)
+
+    @Volatile private var lastBitrate = 0L
+    @Volatile private var thermalStatus = 0
+    private var thermalCap = 1f
+
+    // monitor
+    private var lastSentVideo = 0L
+    private var stallTicks = 0
+    private var queueHighTicks = 0
+    private var encoderResets = ArrayDeque<Long>()
+    private var pressureEvents = ArrayDeque<Long>()
+    private var lastPressureAt = 0L
+    private var restoreOffered = false
+    private var softRestarts = 0
+    private val lastWarnAt = HashMap<String, Long>()
+
+    private val ticker = object : Runnable {
+        override fun run() { tick(); main.postDelayed(this, LiveLimits.TICK_MS) }
+    }
+
+    private val effective get() = inPlaceProfile ?: profile
+
+    // ------------------------------------------------------------------ início
+
+    @MainThread
+    fun start(c: LiveConfig, mp: MediaProjection?) {
+        check(!released) { "motor liberado" }
+        if (state != State.IDLE) { warn("already_live", "Já existe uma live em andamento."); return }
+        val myGen = ++gen
+        cfg = c
+        projection = mp
+        source = c.source
+        audioMode = c.audio
+        muted = false
+        tier = DeviceProfile.tier(app)
+        profile = DeviceProfile.choose(app, c.quality)
+        resetMonitor()
+        softRestarts = 0
+        downgradedFrom = null
+        inPlaceProfile = null
+        if (c.quality == "1080p" && profile.height < 1080) {
+            warn("quality_downgraded", "Este aparelho não aguenta 1080p30 com segurança. Usando ${profile.label}.")
+        }
+        if (c.quality == "720p" && tier == DeviceTier.MIN) {
+            warn("quality_heavy", "720p pode travar neste aparelho. Se a live engasgar, use 480p30.")
+        }
+        val free = DeviceProfile.availRamMb(app)
+        if (free < LiveLimits.MIN_FREE_MB_START) {
+            warn("memory_before_start", "Só $free MB de memória livre. Feche outros apps antes da live para ela não cair.")
+        }
+        if (c.audio != LiveConfig.AUDIO_MIC && (mp == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)) {
+            audioMode = LiveConfig.AUDIO_MIC
+            warn("internal_audio_unavailable", "Som do celular exige Android 10+ e permissão de captura. Usando só o microfone.")
+        }
+        setState(State.STARTING, "Pedindo a URL de transmissão…")
+        val client = LiveApi(c.apiBase).also { api = it }
+        submitIo {
+            try {
+                val res = client.start(c.destination, c.title, c.privacy)
+                main.post {
+                    if (gen == myGen && state == State.STARTING) begin(res)
+                    else submitIo { runCatching { client.stop(res.sessionId, "cancelled") } }
+                }
+            } catch (e: Exception) {
+                val msg = (e as? LiveApi.ApiException)?.message ?: "sem conexão com o servidor"
+                main.post { if (gen == myGen) fail("Não foi possível iniciar: $msg") }
+            }
+        }
+    }
+
+    @MainThread
+    private fun begin(res: LiveApi.StartResult) {
+        val c = cfg ?: return
+        acknowledgedCommand = null
+        sessionId = res.sessionId
+        watchUrl = res.watchUrl
+        rtmpUrl = res.rtmpUrl
+
+        val s = prepareStream(c, profile) ?: run { fail("O aparelho não conseguiu preparar o encoder de vídeo."); return }
+        stream = s
+        configureStream(s)
+
+        overlayUrl = c.overlayUrl
+        overlaySuspended = false
+        c.overlayUrl?.let { url ->
+            mountOverlay(s, url)
+            if (!OverlayLayer.canDrawOverlays(app) && c.source == LiveConfig.SOURCE_SCREEN) {
+                warn("overlay_background", "Sem a permissão \"Sobrepor a outros apps\", o overlay pode congelar enquanto você estiver no jogo.")
+            }
+        }
+
+        setState(State.STARTING, "Conectando à plataforma…")
+        try {
+            s.startStream(res.rtmpUrl)
+            if (source == LiveConfig.SOURCE_SCREEN) projectionScreenUsed = true
+        } catch (e: Exception) {
+            fail("Falha ao abrir câmera/microfone.")
+            return
+        }
+        applyMute()
+        registerThermal()
+        startTicker()
+    }
+
+    /** Ajustes que valem para cada stream novo (início e troca de resolução). */
+    @MainThread
+    private fun configureStream(s: GenericStream) {
+        val myGen = gen
+        // Tela parada (menu de jogo, lobby) ainda precisa mandar quadros para a plataforma não cair.
+        s.getGlInterface().setForceRender(true, profile.fps)
+        s.getStreamClient().setLogs(false) // a URL RTMP carrega a chave; nada de logcat
+        s.getStreamClient().setReTries(LiveLimits.RECONNECT_TRIES)
+        s.getStreamClient().resizeCache(profile.cacheSize)
+        s.setEncoderErrorCallback(object : CodecErrorCallback {
+            override fun onCodecError(type: CodecUtil.CodecTypeError, e: MediaCodec.CodecException) {
+                main.post { if (gen == myGen) onEncoderError(type) }
+            }
+        })
+        val p = profile
+        bitrateAdapter = BitrateAdapter { bitrate ->
+            // Piso: abaixo dele é melhor descartar quadros atrasados do que mandar borrão.
+            stream?.setVideoBitrateOnFly(maxOf(bitrate, p.minBitrate))
+        }.apply { setMaxBitrate((p.videoBitrate * thermalCap).toInt()) }
+    }
+
+    /**
+     * Prepara um GenericStream começando em [start] e descendo a escada se o encoder recusar:
+     * hardware em cada degrau → 480p em qualquer encoder. Ex.: A01 → 720p leve → 480p → 480p software.
+     */
+    @MainThread
+    private fun prepareStream(c: LiveConfig, start: LiveProfile): GenericStream? {
+        val from = DeviceProfile.LADDER.indexOf(start).coerceAtLeast(0)
+        val attempts = buildList {
+            DeviceProfile.LADDER.drop(from).forEach { add(it to CodecUtil.CodecType.HARDWARE) }
+            add(DeviceProfile.P480 to CodecUtil.CodecType.FIRST_COMPATIBLE_FOUND)
+        }
+        for ((p, codec) in attempts) {
+            val s = runCatching {
+                GenericStream(app, this, buildVideo(source, c.cameraFacing), buildAudio(audioMode))
+            }.getOrNull() ?: continue
+            s.forceCodecType(codec, CodecUtil.CodecType.FIRST_COMPATIBLE_FOUND)
+            val ok = runCatching {
+                s.prepareVideo(p.width, p.height, p.videoBitrate, p.fps, p.iFrameInterval, 0) &&
+                    s.prepareAudio(p.sampleRate, p.stereo, p.audioBitrate)
+            }.getOrDefault(false)
+            if (ok) {
+                if (p != start) warn("quality_downgraded", "O encoder não aceitou ${start.label}. Usando ${p.label}.")
+                profile = p
+                return s
+            }
+            runCatching { s.release() }
+        }
+        return null
+    }
+
+    private fun buildVideo(src: String, facing: String): VideoSource {
+        val mp = projection
+        return if (src == LiveConfig.SOURCE_SCREEN && mp != null) ScreenSource(app, mp)
+        else Camera2Source(app).also { if (facing == "front") it.switchCamera() }
+    }
+
+    private fun buildAudio(mode: String): AudioSource {
+        val mp = projection
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && mp != null) {
+            when (mode) {
+                // CAMCORDER: microfone afinado para vídeo e bloqueia outros apps de abrir o mic.
+                LiveConfig.AUDIO_MIX -> return MixAudioSource(mp, null, MediaRecorder.AudioSource.CAMCORDER)
+                LiveConfig.AUDIO_INTERNAL -> return InternalAudioSource(mp, null)
+            }
+        }
+        return MicrophoneSource(MediaRecorder.AudioSource.CAMCORDER)
+    }
+
+    @MainThread
+    private fun mountOverlay(s: GenericStream, url: String) {
+        val layer = OverlayLayer(serviceCtx, profile.width, profile.height, activityProvider, overlayFpsFor()) { code, msg ->
+            if (code == "overlay_fatal") main.post { if (stream === s) fail(msg) } else warn(code, msg)
+        }
+        overlay = layer
+        layer.load(url)
+        s.getGlInterface().addFilter(layer.filter)
+    }
+
+    private fun overlayFpsFor(): Int =
+        minOf(cfg?.overlayFps ?: LiveLimits.OVERLAY_FPS_DEFAULT, effective.overlayMaxFps).coerceAtLeast(LiveLimits.OVERLAY_FPS_MIN)
+
+    // ------------------------------------------------------------------ controles durante a live
+
+    /** Projeção nova (ou fim dela). Se o áudio usava a antiga, refaz o áudio com a nova. */
+    @MainThread
+    fun setProjection(mp: MediaProjection?) {
+        val replaced = projection != null && mp != null && projection !== mp
+        projection = mp
+        projectionScreenUsed = false
+        if (replaced && stream != null && audioMode != LiveConfig.AUDIO_MIC) setAudio(audioMode)
+    }
+
+    /** Troca câmera ⇄ tela sem reconectar. Retorna false se faltar a permissão de captura. */
+    @MainThread
+    fun setSource(src: String, newOverlayUrl: String?): Boolean {
+        val s = stream ?: return false
+        if (src == LiveConfig.SOURCE_SCREEN && !canUseScreen) return false
+        return try {
+            s.changeVideoSource(buildVideo(src, cfg?.cameraFacing ?: "back"))
+            source = src
+            if (src == LiveConfig.SOURCE_SCREEN) projectionScreenUsed = true
+            if (newOverlayUrl != null) {
+                overlayUrl = newOverlayUrl
+                overlay?.load(newOverlayUrl)
+            }
+            s.requestKeyframe()
+            emitState()
+            true
+        } catch (e: Exception) {
+            warn("source_failed", "Não deu para trocar a fonte.")
+            false
+        }
+    }
+
+    @MainThread
+    fun setAudio(mode: String): Boolean {
+        val s = stream ?: return false
+        if (mode != LiveConfig.AUDIO_MIC && (projection == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)) return false
+        return try {
+            s.changeAudioSource(buildAudio(mode))
+            audioMode = mode
+            applyMute()
+            emitState()
+            true
+        } catch (e: Exception) {
+            warn("audio_failed", "Não deu para trocar o áudio.")
+            false
+        }
+    }
+
+    @MainThread
+    fun setMuted(value: Boolean) { muted = value; applyMute(); emitState() }
+
+    private fun applyMute() {
+        val a = stream?.audioSource ?: return
+        when {
+            a is MicrophoneSource -> if (muted) a.mute() else a.unMute()
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && a is MixAudioSource -> a.microphoneVolume = if (muted) 0f else 1f
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && a is InternalAudioSource -> Unit // mic mute never changes game-only audio
+        }
+    }
+
+    @MainThread
+    fun switchCamera() { (stream?.videoSource as? Camera2Source)?.switchCamera() }
+
+    @MainThread
+    fun setOverlayVisible(visible: Boolean) {
+        val s = stream ?: return
+        val layer = overlay
+        if (layer == null) {
+            // Overlay foi desligado por falta de memória: recria só se pedirem.
+            val url = overlayUrl ?: return
+            if (visible) { overlaySuspended = false; mountOverlay(s, url); emitState() }
+            return
+        }
+        runCatching { s.getGlInterface().removeFilter(layer.filter) }
+        if (visible) s.getGlInterface().addFilter(layer.filter)
+    }
+
+    /**
+     * Troca de qualidade pedida pela UI (inclusive "voltar para 720p" depois de uma queda).
+     * Retorna false se não for possível agora.
+     */
+    @MainThread
+    fun setQuality(requested: String): Boolean {
+        if (state != State.LIVE) return false
+        val target = DeviceProfile.choose(app, requested)
+        if (target == effective) return true
+        val ok = changeProfile(target, "user")
+        if (ok) { downgradedFrom = null; restoreOffered = false }
+        return ok
+    }
+
+    /** A Activity do Studio foi destruída (o serviço segue). */
+    @MainThread
+    fun onActivityGone() { overlay?.onActivityGone() }
+
+    @MainThread
+    fun onActivityAvailable() { overlay?.onActivityAvailable() }
+
+    // ------------------------------------------------------------------ queda e volta de qualidade
+
+    /** Desce um degrau. Retorna false se já estiver no mais leve ou se estourou o limite de trocas. */
+    @MainThread
+    private fun downgrade(reason: String): Boolean {
+        val next = DeviceProfile.lower(effective) ?: return false
+        val from = downgradedFrom ?: profile
+        val ok = changeProfile(next, reason)
+        if (ok) {
+            downgradedFrom = from
+            restoreOffered = false
+            warn("quality_auto_down", when (reason) {
+                "memory" -> "Memória acabando: a live desceu para ${next.label} para não cair."
+                "encoder" -> "O encoder falhou: a live desceu para ${next.label}."
+                else -> "A live desceu para ${next.label}."
+            })
+        }
+        return ok
+    }
+
+    @MainThread
+    private fun changeProfile(target: LiveProfile, reason: String): Boolean {
+        val c = cfg ?: return false
+        if (stream == null || rtmpUrl == null) return false
+        // Android 14+, modo Tela: não dá para criar outra tela virtual com a mesma permissão.
+        if (source == LiveConfig.SOURCE_SCREEN && Build.VERSION.SDK_INT >= 34) {
+            applyInPlace(target)
+            return true
+        }
+        if (softRestarts >= LiveLimits.SOFT_RESTARTS_MAX) {
+            warn("quality_locked", "A qualidade já mudou muitas vezes nesta live. Fica como está.")
+            return false
+        }
+        softRestarts++
+        return softRestart(c, target, reason)
+    }
+
+    /** Mesma resolução, limites do perfil menor (ou de volta ao normal se [target] == profile). */
+    @MainThread
+    private fun applyInPlace(target: LiveProfile) {
+        val s = stream ?: return
+        inPlaceProfile = if (target == profile) null else target
+        val p = effective
+        bitrateAdapter?.setMaxBitrate((p.videoBitrate * thermalCap).toInt())
+        s.setVideoBitrateOnFly(minOf(p.videoBitrate, maxOf(lastBitrate.toInt(), p.minBitrate)))
+        overlay?.setBaseFps(overlayFpsFor())
+        if (inPlaceProfile != null) {
+            warn("quality_in_place", "No modo Tela do Android 14+, a resolução não muda no meio da live; reduzi taxa e overlay.")
+        }
+        emitState()
+    }
+
+    @MainThread
+    private fun softRestart(c: LiveConfig, target: LiveProfile, reason: String): Boolean {
+        val url = rtmpUrl ?: return false
+        val old = stream ?: return false
+        val myGen = ++gen // callbacks do stream antigo deixam de valer
+        setState(State.ADJUSTING, "Ajustando a qualidade para ${target.label}…")
+        stopTicker()
+        overlay?.let { runCatching { old.getGlInterface().removeFilter(it.filter) } }
+        old.setEncoderErrorCallback(null)
+        runCatching { if (old.isStreaming) old.stopStream() }
+        runCatching { old.release() } // câmera, microfone e encoder do perfil antigo
+        stream = null
+        inPlaceProfile = null
+        bitrateAdapter = null
+
+        val s = prepareStream(c, target) ?: run { fail("Não foi possível trocar a qualidade ($reason)."); return false }
+        if (gen != myGen) { runCatching { s.release() }; return false }
+        stream = s
+        configureStream(s)
+        overlay?.let { layer ->
+            layer.setBaseFps(overlayFpsFor())
+            s.getGlInterface().addFilter(layer.rebindFilter())
+        }
+        try {
+            s.startStream(url)
+        } catch (e: Exception) {
+            fail("Falha ao reabrir a live em ${profile.label}.")
+            return false
+        }
+        applyMute()
+        resetMonitor()
+        startTicker()
+        emitState()
+        return true
+    }
+
+    // ------------------------------------------------------------------ fim
+
+    @MainThread
+    fun stop(reason: String = "user") {
+        if (state == State.IDLE || state == State.STOPPING) return
+        gen++
+        setState(State.STOPPING, null)
+        val id = sessionId
+        val client = api
+        teardown()
+        if (id != null && client != null) submitIo { runCatching { client.stop(id, reason.take(LiveLimits.REASON_MAX)) } }
+        setState(State.IDLE, null)
+    }
+
+    /**
+     * Liberação determinística, sempre na mesma ordem, idempotente:
+     * monitor → heartbeat → calor → callbacks do encoder → overlay sai da GPU → stream
+     * (para envio, câmera, microfone, encoder) → WebView → referências.
+     * A projeção é do serviço (ele chama setProjection(null) e para a projeção).
+     */
+    @MainThread
+    private fun teardown() {
+        stopTicker()
+        heartbeat?.cancel(true); heartbeat = null
+        unregisterThermal()
+        stream?.let { s ->
+            s.setEncoderErrorCallback(null)
+            overlay?.let { runCatching { s.getGlInterface().removeFilter(it.filter) } }
+            runCatching { if (s.isStreaming) s.stopStream() }
+            runCatching { s.getGlInterface().clearFilters() }
+            runCatching { s.release() }
+        }
+        stream = null
+        overlay?.release(); overlay = null
+        overlayUrl = null
+        overlaySuspended = false
+        bitrateAdapter = null
+        rtmpUrl = null
+        sessionId = null
+        watchUrl = null
+        downgradedFrom = null
+        inPlaceProfile = null
+        lastBitrate = 0
+        startedAtWall = 0L
+        resetMonitor()
+        lastWarnAt.clear()
+    }
+
+    private fun fail(message: String) {
+        gen++
+        val id = sessionId
+        val client = api
+        teardown()
+        if (id != null && client != null) submitIo { runCatching { client.stop(id, "error") } }
+        state = State.IDLE
+        listener.onEvent("liveState", JSONObject().put("state", "error").put("message", message))
+        listener.onEvent("liveState", status())
+    }
+
+    /** Chamado pelo serviço no onDestroy. Depois disso o motor não aceita mais nada. */
+    @MainThread
+    fun release() {
+        if (released) return
+        stop("released")
+        released = true
+        main.removeCallbacks(ticker)
+        io.shutdown() // deixa sair o aviso de fim já enfileirado; não aceita mais tarefas
+        api = null
+        cfg = null
+    }
+
+    private fun submitIo(task: () -> Unit) {
+        if (io.isShutdown) return
+        try { io.execute(task) } catch (_: RejectedExecutionException) { }
+    }
+
+    // ------------------------------------------------------------------ monitor (fila, encoder, volta)
+
+    private fun startTicker() { main.removeCallbacks(ticker); main.postDelayed(ticker, LiveLimits.TICK_MS) }
+    private fun stopTicker() = main.removeCallbacks(ticker)
+
+    private fun resetMonitor() {
+        lastSentVideo = 0; stallTicks = 0; queueHighTicks = 0
+        encoderResets.clear(); pressureEvents.clear(); lastPressureAt = 0; restoreOffered = false
+    }
+
+    @MainThread
+    private fun tick() {
+        val s = stream ?: return
+        val client = s.getStreamClient()
+
+        if (state == State.LIVE) {
+            // Encoder parado com a conexão aberta.
+            val sent = client.getSentVideoFrames()
+            stallTicks = if (sent == lastSentVideo) stallTicks + 1 else 0
+            lastSentVideo = sent
+            if (stallTicks >= LiveLimits.STALL_TICKS) {
+                stallTicks = 0
+                onEncoderError(CodecUtil.CodecTypeError.VIDEO_CODEC)
+                return
+            }
+
+            // Fila de envio: a rede não dá conta nem com o bitrate no piso.
+            val cap = client.getCacheSize()
+            val used = if (cap > 0) client.getItemsInCache().toFloat() / cap else 0f
+            queueHighTicks = if (used >= LiveLimits.QUEUE_HIGH) queueHighTicks + 1 else 0
+            if (queueHighTicks >= LiveLimits.QUEUE_HIGH_TICKS) {
+                queueHighTicks = 0
+                if (lastBitrate <= effective.minBitrate * 1.2) {
+                    client.clearCache()
+                    s.requestKeyframe()
+                    warn("network_backpressure", "Internet lenta: descartei quadros atrasados para a live não ficar para trás.")
+                }
+            }
+
+            maybeOfferRestore(used)
+            pollMemory()
+        }
+
+        listener.onEvent("liveStats", JSONObject()
+            .put("bitrate", lastBitrate)
+            .put("droppedVideo", client.getDroppedVideoFrames())
+            .put("queue", client.getItemsInCache())
+            .put("queueMax", client.getCacheSize())
+            .put("thermal", thermalStatus)
+            .put("quality", effective.label))
+    }
+
+    private fun maybeOfferRestore(queueUsed: Float) {
+        val target = downgradedFrom ?: return
+        if (restoreOffered) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastPressureAt < LiveLimits.RESTORE_STABLE_MS) return
+        if (thermalStatus >= PowerManager.THERMAL_STATUS_MODERATE || queueUsed > 0.3f) return
+        if (DeviceProfile.systemLowMemory(app) || DeviceProfile.availRamMb(app) < DeviceProfile.restoreFreeMb(target)) return
+        restoreOffered = true
+        listener.onEvent("liveQualityRestorable", JSONObject().put("quality", target.key).put("label", target.label))
+        if (cfg?.autoRestore == true) {
+            val back = if (source == LiveConfig.SOURCE_SCREEN && Build.VERSION.SDK_INT >= 34) { applyInPlace(target); true }
+            else changeProfile(target, "restore")
+            if (back) { downgradedFrom = null; warn("quality_restored", "A memória folgou: a live voltou para ${target.label}.") }
+        }
+    }
+
+    @MainThread
+    private fun onEncoderError(type: CodecUtil.CodecTypeError) {
+        if (state != State.LIVE && state != State.RECONNECTING) return
+        val s = stream ?: return
+        val now = SystemClock.elapsedRealtime()
+        while (encoderResets.isNotEmpty() && now - encoderResets.first() > LiveLimits.ENCODER_WINDOW_MS) encoderResets.removeFirst()
+        if (encoderResets.size < LiveLimits.ENCODER_RESETS_MAX) {
+            encoderResets.addLast(now)
+            val ok = runCatching {
+                if (type == CodecUtil.CodecTypeError.AUDIO_CODEC) s.resetAudioEncoder() else s.resetVideoEncoder()
+            }.getOrDefault(false)
+            if (ok) { s.requestKeyframe(); warn("encoder_reset", "O encoder engasgou e foi reiniciado."); return }
+        }
+        if (!downgrade("encoder")) fail("O encoder deste aparelho parou de funcionar.")
+    }
+
+    // ------------------------------------------------------------------ heartbeat / estado
+
+    private fun startHeartbeat() {
+        if (heartbeat != null || io.isShutdown) return
+        heartbeat = runCatching {
+            io.scheduleWithFixedDelay({
+                val id = sessionId ?: return@scheduleWithFixedDelay
+                val sentAt = SystemClock.elapsedRealtime()
+                runCatching {
+                    val response = api?.heartbeat(id, state.js, lastBitrate, thermalStatus, source, muted, acknowledgedCommand)
+                    val command = response?.optJSONObject("command") ?: return@runCatching
+                    val commandId = command.optString("id")
+                    val ttl = command.optLong("ttlMs", 0).coerceIn(0, 15_000)
+                    main.post {
+                        if (sessionId != id || state == State.IDLE || state == State.STOPPING ||
+                            SystemClock.elapsedRealtime() - sentAt >= ttl || commandId.isBlank() ||
+                            acknowledgedCommand == commandId) return@post
+                        when (command.optString("kind")) {
+                            "stop" -> stop("remote_controller")
+                            "mute" -> {
+                                setMuted(command.optBoolean("muted"))
+                                acknowledgedCommand = commandId
+                            }
+                        }
+                    }
+                }
+            }, 0, LiveLimits.HEARTBEAT_S, TimeUnit.SECONDS)
+        }.getOrNull()
+    }
+
+    private fun setState(s: State, message: String?) {
+        state = s
+        listener.onEvent("liveState", status().apply { message?.let { put("message", it) } })
+    }
+
+    private fun emitState() = listener.onEvent("liveState", status())
+
+    fun status(): JSONObject = JSONObject()
+        .put("state", state.js)
+        .put("source", source)
+        .put("audio", audioMode)
+        .put("muted", muted)
+        .put("quality", effective.label)
+        .put("qualityKey", effective.key)
+        .put("downgradedFrom", downgradedFrom?.key ?: JSONObject.NULL)
+        .put("tier", tier.js)
+        .put("overlaySuspended", overlaySuspended)
+        .put("hasProjection", projection != null)
+        .put("watchUrl", watchUrl ?: JSONObject.NULL)
+        .put("startedAt", if (startedAtWall > 0) startedAtWall else JSONObject.NULL)
+
+    /** Avisos repetidos dentro de 10 s são descartados (a ponte JS não enche de eventos). */
+    private fun warn(code: String, message: String) {
+        val now = SystemClock.elapsedRealtime()
+        val last = lastWarnAt[code]
+        if (last != null && now - last < LiveLimits.WARN_DEDUP_MS) return
+        lastWarnAt[code] = now
+        listener.onEvent("liveWarning", JSONObject().put("code", code).put("message", message))
+    }
+
+    // ------------------------------------------------------------------ calor e memória
+
+    private fun registerThermal() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || thermalListener != null) return
+        val pm = app.getSystemService(PowerManager::class.java)
+        val myGen = gen
+        val l = PowerManager.OnThermalStatusChangedListener { status -> main.post { if (gen == myGen || stream != null) applyThermal(status) } }
+        pm.addThermalStatusListener(ContextCompat.getMainExecutor(app), l)
+        thermalListener = l
+        applyThermal(pm.currentThermalStatus)
+    }
+
+    private fun unregisterThermal() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        val l = thermalListener ?: return
+        runCatching { app.getSystemService(PowerManager::class.java).removeThermalStatusListener(l) }
+        thermalListener = null
+    }
+
+    /**
+     * Calor não troca a resolução (isso corta a live). Reduz teto de bitrate, fps e overlay.
+     */
+    private fun applyThermal(status: Int) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        thermalStatus = status
+        val s = stream ?: return
+        val p = effective
+        data class Step(val cap: Float, val fps: Int, val overlayFps: Int?)
+        val weak = DeviceProfile.isWeak(tier)
+        val step = when {
+            status >= PowerManager.THERMAL_STATUS_CRITICAL -> Step(0.45f, 20, 5)
+            status >= PowerManager.THERMAL_STATUS_SEVERE -> Step(0.6f, 24, 5)
+            status >= PowerManager.THERMAL_STATUS_MODERATE -> Step(if (weak) 0.7f else 0.8f, p.fps, if (weak) 5 else 10)
+            else -> Step(1f, p.fps, null)
+        }
+        thermalCap = step.cap
+        s.getGlInterface().forceFpsLimit(step.fps)
+        overlay?.throttle(step.overlayFps)
+        val maxVideo = maxOf((p.videoBitrate * step.cap).toInt(), p.minBitrate)
+        bitrateAdapter?.setMaxBitrate(maxVideo)
+        if (lastBitrate > maxVideo) s.setVideoBitrateOnFly(maxVideo)
+        listener.onEvent("liveThermal", JSONObject().put("status", status).put("fps", step.fps).put("maxBitrate", maxVideo))
+        if (status >= PowerManager.THERMAL_STATUS_SEVERE) {
+            warn("thermal", "Celular muito quente: qualidade reduzida. Tire a capinha, evite carregar durante a live e baixe o brilho.")
+        }
+    }
+
+    /**
+     * Aviso do sistema. Os níveis RUNNING_* só chegam até o Android 13; do 14 em diante o
+     * [tick] mede a memória sozinho (ver [pollMemory]). UI_HIDDEN (app minimizado) não é falta de memória.
+     */
+    @Suppress("DEPRECATION")
+    @MainThread
+    fun onTrimMemory(level: Int) {
+        val critical = level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL || level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE
+        val low = level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW || level == ComponentCallbacks2.TRIM_MEMORY_MODERATE
+        if (critical || low) onMemoryPressure(critical)
+    }
+
+    /**
+     * Medição própria (todas as versões; essencial no Android 14+):
+     * lowMemory do sistema → crítico; RAM livre abaixo de 1,5× o limiar do sistema → baixo.
+     * Uma chamada ao ActivityManager a cada [MEMORY_POLL_TICKS] ciclos (~10 s).
+     */
+    private var memoryTicks = 0
+    private fun pollMemory() {
+        if (++memoryTicks < MEMORY_POLL_TICKS) return
+        memoryTicks = 0
+        val mi = android.app.ActivityManager.MemoryInfo()
+        runCatching { app.getSystemService(android.app.ActivityManager::class.java).getMemoryInfo(mi) }.onFailure { return }
+        when {
+            mi.lowMemory -> onMemoryPressure(critical = true)
+            mi.availMem < mi.threshold * 3 / 2 -> onMemoryPressure(critical = false)
+        }
+    }
+
+    /**
+     * Escada de memória:
+     *  baixo   → overlay a 5 fps.
+     *  crítico, 1ª vez em 60 s → overlay sai da live (aparelho fraco) ou vai a 5 fps (forte).
+     *  crítico, 2ª vez em 60 s → desce um degrau (720p → 480p), reversível depois.
+     */
+    @MainThread
+    private fun onMemoryPressure(critical: Boolean) {
+        if (state != State.LIVE && state != State.RECONNECTING) return
+        val now = SystemClock.elapsedRealtime()
+        lastPressureAt = now
+        restoreOffered = false
+        if (!critical) {
+            overlay?.throttle(5)
+            warn("memory_low", "Pouca memória livre: o overlay foi reduzido. Feche outros apps se puder.")
+            return
+        }
+        // Never drop an opaque scene and expose camera/gameplay under it.
+        fail("Memória crítica: transmissão encerrada para preservar a composição da cena.")
+    }
+
+    // ------------------------------------------------------------------ callbacks RTMP (threads da biblioteca)
+
+    override fun onConnectionStarted(url: String) {}
+
+    override fun onConnectionSuccess() {
+        val myGen = gen
+        main.post {
+            if (gen != myGen || stream == null) return@post
+            if (startedAtWall == 0L) startedAtWall = System.currentTimeMillis()
+            setState(State.LIVE, null)
+            startHeartbeat()
+        }
+    }
+
+    override fun onConnectionFailed(reason: String) {
+        val myGen = gen
+        main.post {
+            if (gen != myGen) return@post
+            val s = stream ?: return@post
+            if (s.getStreamClient().reTry(LiveLimits.RECONNECT_DELAY_MS, reason, null)) {
+                setState(State.RECONNECTING, "Rede instável, reconectando…")
+            } else {
+                fail("Conexão perdida com a plataforma.")
+            }
+        }
+    }
+
+    override fun onNewBitrate(bitrate: Long) {
+        lastBitrate = bitrate
+        val myGen = gen
+        main.post {
+            if (gen != myGen) return@post
+            val s = stream ?: return@post
+            val video = (bitrate - effective.audioBitrate).coerceAtLeast(0)
+            bitrateAdapter?.adaptBitrate(video, s.getStreamClient().hasCongestion(20f))
+        }
+    }
+
+    override fun onDisconnect() {}
+
+    override fun onAuthError() {
+        val myGen = gen
+        main.post { if (gen == myGen) fail("A plataforma recusou a chave de transmissão. Confira a chave salva.") }
+    }
+
+    override fun onAuthSuccess() {}
+}

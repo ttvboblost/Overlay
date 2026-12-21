@@ -652,6 +652,9 @@
     const status=document.getElementById("nativeCameraStatus");
     if(status)status.textContent="Câmera desligada.";
   }
+  // BOB LIVE: a live nativa assume câmera e microfone; ao terminar, a câmera da cena volta.
+  if(typeof window!=="undefined"&&window.addEventListener){window.addEventListener("bls-live-release-media",event=>{const detail=event.detail||{};detail.hasCameraLayer=Array.isArray(state?.layers)&&state.layers.some(l=>l.type==="camera"&&l.sceneId===state.currentScene);stopStudioMicrophone("Microfone em uso pela live do app.");if(!detail.keepCamera&&nativeCameraStream){nativeCameraStream.getTracks().forEach(t=>t.stop());nativeCameraStream=null;const s=document.getElementById("nativeCameraStatus");if(s)s.textContent="Câmera em uso pela live do app.";}});
+  window.addEventListener("bls-live-restore-media",()=>{const saved=state?.layers?.find(l=>l.type==="camera"&&l.sceneId===state.currentScene);if(saved&&!nativeCameraStream)requestCamera(saved,false).catch(()=>{});const s=document.getElementById("micStatus");if(s)s.textContent="Live encerrada. Ative o microfone de novo quando quiser.";});}
   async function addNativeCameraLayer(){return requestCamera(null,true);}
   async function requestCamera(saved,add){
     if(cameraOpening)return false;
@@ -1104,7 +1107,7 @@
       el.style.height=(fullFrameImage?Math.max(100,layerH):layerH)+"%";
       if(layer.type==="countdown"){el.className="layer-out native-countdown";el.dataset.status=layer.timerStatus||"idle";el.dataset.endsAt=layer.endsAt||"";el.dataset.remaining=layer.remainingSeconds??(Number(layer.durationMinutes||5)*60);el.dataset.finishedAt=layer.finishedAt||"";el.dataset.fontSize=layer.fontSize||110;el.style.display="grid";el.style.placeItems="center";el.style.overflow="hidden";el.style.boxSizing="border-box";el.style.background="transparent";el.style.color=layer.color||"#ffffff";el.style.fontWeight="900";el.style.fontSize=Math.max(12,Number(layer.fontSize)||110)+"px";el.style.border="0";el.style.borderRadius="0";el.style.textShadow="0 3px 12px #000";el.textContent=layer.timerStatus==="finished"?"PREPARANDO TRANSMISSÃO...":"05:00";}
       else if(layer.type==="text")el.textContent=layer.text||"";
-      else if(layer.type==="camera"){el.autoplay=true;el.muted=true;el.playsInline=true;el.srcObject=outputCameraStreams.get(layer.cameraStreamId||"camera")||null;el.style.objectFit="cover";if(layer.mirror)el.style.transform="translate(-50%,-50%) scaleX(-1)";}
+      else if(layer.type==="camera"){el.autoplay=true;el.muted=true;el.playsInline=true;el.srcObject=outputCameraStreams.get(layer.cameraStreamId||"camera")||null;if(new URLSearchParams(location.search).get("hideCamera")==="1")el.style.visibility="hidden";el.style.objectFit="cover";if(layer.mirror)el.style.transform="translate(-50%,-50%) scaleX(-1)";}
       else if(layer.type==="image"&&validImageSource(layer.src)){
         el.alt=layer.name||"Imagem/GIF";
         el.loading="eager";
@@ -1301,6 +1304,7 @@
       scenes:makePage("scenes","Cenas e editor","Crie cenas e monte a composição visual da live."),
       overlays:makePage("overlays","Overlays e camadas","Imagens, GIFs, widgets, textos, câmera e biblioteca."),
       audio:makePage("audio","Áudio","Entrada de áudio, captura da V8 e envio para o Streamlabs."),
+      live:makePage("live","Live Stream","Moto G42 transmite; o outro aparelho controla a sessão. Homologação."),
       links:makePage("links","Conexões","Endereços de saída e integrações particulares desta conta."),
       clips:clipsWorkspace.page,
       modcenter:modCenterWorkspace.page,
@@ -1350,7 +1354,10 @@
       const target=document.getElementById("studioAudioSummaryStatus"),source=document.getElementById("micStatus");
       if(target)target.textContent=source?.textContent||"Entrada de áudio ainda não conectada.";
     };
-    const navItems=[["overview","⌂ Início"],["scenes","🎬 Cenas"],["overlays","▧ Overlays"],["audio","🎙 Áudio"],["clips","✂ CLIPS"],["modcenter","◉ MOD CENTER"],["links","🔗 Conexões"],["deck","▦ Deck + Chat"],["settings","⚙ Ajustes"],["tutorials","? Tutoriais"],["about","ⓘ Sobre"]];
+    const liveRemoteControls=document.createElement("section");liveRemoteControls.id="liveRemoteControls";pages.live.appendChild(liveRemoteControls);
+    const nativeLiveSetup=document.createElement("section");nativeLiveSetup.id="nativeLiveSetup";pages.live.appendChild(nativeLiveSetup);
+    const deckLiveControls=document.createElement("section");deckLiveControls.id="deckLiveControls";document.getElementById("chatDeckButtons").after(deckLiveControls);
+    const navItems=[["live","● Live Stream"],["overview","⌂ Início"],["scenes","🎬 Cenas"],["overlays","▧ Overlays"],["audio","🎙 Áudio"],["clips","✂ CLIPS"],["modcenter","◉ MOD CENTER"],["links","🔗 Conexões"],["deck","▦ Deck + Chat"],["settings","⚙ Ajustes"],["tutorials","? Tutoriais"],["about","ⓘ Sobre"]];
     navItems.forEach(([id,label])=>{const b=document.createElement("button");b.type="button";b.textContent=label;b.dataset.page=id;b.className=id==="overview"?"active":"";b.addEventListener("click",event=>{
       if(id==="modcenter"&&modCenterNav&&document.body.classList.contains("studio-menu-open")){
         event.stopPropagation();

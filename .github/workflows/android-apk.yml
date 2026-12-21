@@ -62,6 +62,10 @@ jobs:
       - name: Apply Bob Lost Studio Android identity and permissions
         run: node scripts/android/prepare-android.mjs
 
+      - name: Isolate native live test APK
+        if: github.head_ref == 'feat/live-restream-remote-homologation' || github.ref_name == 'feat/live-restream-remote-homologation'
+        run: node scripts/android/configure-live-homologation.mjs
+
       - name: Sync Capacitor Android project
         run: npx cap sync android
 

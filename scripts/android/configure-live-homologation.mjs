@@ -1,0 +1,12 @@
+// Only used by the isolated native-live CI branch, after ordinary Studio tests.
+import fs from 'node:fs';
+const config = JSON.parse(fs.readFileSync('capacitor.config.json', 'utf8'));
+config.appId = 'com.boblost.studio.homolog';
+config.appName = 'BOB LIVE TESTE';
+config.server.url = 'https://bob-lost-studio-staging.onrender.com/?bls_native=1';
+config.server.allowNavigation = ['bob-lost-studio-staging.onrender.com'];
+fs.writeFileSync('capacitor.config.json', JSON.stringify(config, null, 2) + '\n');
+const gradle = 'android/app/build.gradle';
+fs.writeFileSync(gradle, fs.readFileSync(gradle, 'utf8').replace('applicationId "com.boblost.studio"', 'applicationId "com.boblost.studio.homolog"'));
+const manifest = 'android/app/src/main/AndroidManifest.xml';
+fs.writeFileSync(manifest, fs.readFileSync(manifest, 'utf8').replaceAll('android:scheme="com.boblost.studio"', 'android:scheme="com.boblost.studio.homolog"'));
