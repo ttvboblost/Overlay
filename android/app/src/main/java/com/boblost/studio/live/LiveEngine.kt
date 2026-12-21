@@ -167,7 +167,7 @@ class LiveEngine(
         val client = LiveApi(c.apiBase).also { api = it }
         submitIo {
             try {
-                val res = client.start(c.destination, c.title, c.privacy)
+                val res = client.start(c.destination, c.title, c.privacy, c.allowPlainRtmp)
                 main.post {
                     if (gen == myGen && state == State.STARTING) begin(res)
                     else submitIo { runCatching { client.stop(res.sessionId, "cancelled") } }

@@ -124,7 +124,9 @@
     const netNote = el("p", { class: "note warn hidden" }, "Sem internet no celular. A live tenta reconectar sozinha.");
     const destSel = el("select", { "aria-label": "Destino", onchange: () => { prefs.destination = destSel.value; savePrefs(); renderKeyForm(); } });
     const keyBox = el("div", { class: "hidden", style: "display:grid;gap:8px" });
-    const ingestIn = el("input", { type: "url", placeholder: "rtmps://…", autocomplete: "off", maxlength: "512" });
+    const ingestIn = el("input", { type: "url", placeholder: "rtmps://… ou rtmp://…", autocomplete: "off", maxlength: "512" });
+    const plainRtmpConsent = el("input", { type: "checkbox" });
+    const isPlainRtmp = (value) => /^rtmp:\/\//.test(value || "");
     const keyIn = el("input", { type: "password", placeholder: "Chave de transmissão", autocomplete: "off", maxlength: "300" });
     const keyInfo = el("p", { class: "note" });
     const titleIn = el("input", { type: "text", maxlength: "100", placeholder: "Título da live (YouTube)", value: prefs.title });
@@ -230,11 +232,12 @@
       if (d.auto) { say(d.hint, d.ready ? "" : "warn"); return; }
       say("");
       ingestIn.value = d.ingestUrl || "";
+      plainRtmpConsent.checked = false;
       keyIn.value = "";
       keyInfo.textContent = d.ready ? "Chave salva: " + d.keyMasked + ". Cole outra só se quiser trocar."
         : destSel.value === "kick" ? "No Kick: Configurações → Stream URL & Key. Cole a URL e a chave."
         : destSel.value === "twitch" ? "Na Twitch: Painel do criador → Configurações → Transmissão → Chave primária."
-        : "Cole a URL RTMPS e a chave do serviço. Restream é só um exemplo.";
+        : "Cole a URL RTMPS ou RTMP e a chave do serviço. Prefira RTMPS.";
       const saveBtn = el("button", { type: "button" }, "SALVAR CHAVE");
       const delBtn = el("button", { type: "button", disabled: !d.ready }, "APAGAR");
       saveBtn.addEventListener("click", () => guarded(saveBtn, saveKey));
@@ -242,17 +245,24 @@
       keyBox.replaceChildren(
         el("label", { class: destSel.value === "twitch" ? "hidden" : "" }, "URL do servidor", ingestIn),
         el("label", {}, "Chave", keyIn), keyInfo, el("div", { class: "row" }, saveBtn, delBtn));
+      if (d.ready && isPlainRtmp(d.ingestUrl)) {
+        keyBox.append(el("label", {}, plainRtmpConsent, " Autorizo esta live via RTMP: a chave e o áudio/vídeo trafegam sem criptografia."));
+      }
     }
     async function saveKey() {
       const body = { platform: destSel.value };
       const ingestUrl = ingestIn.value.trim();
-      if (ingestUrl && !ingestUrl.startsWith("rtmps://")) {
-        throw new Error("Use uma URL segura que comece com rtmps://.");
+      if (ingestUrl && !/^rtmps?:\/\//.test(ingestUrl)) {
+        throw new Error("Use uma URL que comece com rtmps:// ou rtmp://.");
+      }
+      if (isPlainRtmp(ingestUrl) && caps?.manualRtmp !== true) {
+        throw new Error("Atualize o APK do Studio para usar RTMP. Esta versão aceita apenas RTMPS.");
       }
       if (ingestUrl) body.ingestUrl = ingestUrl;
       if (keyIn.value.trim()) body.streamKey = keyIn.value.trim();
       await api("/api/live/destinations", { method: "POST", body: JSON.stringify(body) });
-      keyIn.value = ""; await loadDestinations(); say("Chave salva com segurança.");
+      keyIn.value = ""; await loadDestinations();
+      say(isPlainRtmp(ingestUrl) ? "Destino RTMP salvo. Confirme o aviso antes de iniciar." : "Chave salva com segurança.");
     }
     async function removeKey() {
       await api("/api/live/destinations/" + encodeURIComponent(destSel.value), { method: "DELETE" });
@@ -276,6 +286,10 @@
       const d = destinations.find((x) => x.id === destSel.value);
       if (!d?.ready) { say(d?.auto ? d.hint : "Salve a chave desse destino primeiro.", "warn"); return; }
       if (!navigator.onLine) { say("Sem internet no celular.", "err"); return; }
+      const plainRtmp = isPlainRtmp(d.ingestUrl);
+      if (plainRtmp && caps?.manualRtmp !== true) { say("Atualize o APK do Studio para usar RTMP.", "warn"); return; }
+      if (plainRtmp && !plainRtmpConsent.checked) { say("Confirme o uso de RTMP sem criptografia antes de iniciar.", "warn"); return; }
+      plainRtmpConsent.checked = false;
       await guarded(goBtn, async () => {
         const source = srcSel.value;
         const competitive = caps?.competitiveMode === true && source === "screen" && competitiveInput.checked;
@@ -289,7 +303,7 @@
             source, audio: audSel.value, cameraFacing: camSel.value, competitive,
             // Modo Tela com facecam: 24 fps deixa o rosto fluido; sem ela, 15 fps. O Android limita pelo aparelho.
             overlayFps: source === "screen" && hasCameraLayer ? 24 : 15,
-            autoRestore: false,
+            autoRestore: false, ...(plainRtmp ? { allowPlainRtmp: true } : {}),
           }, 180_000);
           if (res?.audio === "mic" && audSel.value !== "mic") say("Sem permissão de captura: seguindo só com o microfone.", "warn");
         } catch (e) {

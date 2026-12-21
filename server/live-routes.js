@@ -36,6 +36,7 @@ const LIVE_STATES = ["starting", "live", "reconnecting", "adjusting"];
 const SOURCES = ["camera", "screen"];
 const KEY_LABEL = (platform) => "BOB LIVE KEY " + platform;
 const YT_STREAM_TITLE = "BOB LOST STUDIO (app)";
+const allowsPlainIngest = (platform) => platform === "custom" || platform === "kick";
 const DEFAULT_INGEST = { twitch: "rtmps://live.twitch.tv:443/app" };
 
 const LIMITS = Object.freeze({
@@ -56,7 +57,7 @@ function validIngest(value) {
   if (!raw || raw.length > LIMITS.ingest) return null;
   let url;
   try { url = new URL(raw); } catch { return null; }
-  if (!["rtmp:", "rtmps:"].includes(url.protocol) || !url.hostname || url.username || url.password || url.search || url.hash) return null;
+  if (!["rtmp:", "rtmps:"].includes(url.protocol) || !url.hostname || url.username || url.password || url.search || url.hash || url.port === "0") return null;
   return url.toString().replace(/\/+$/, "");
 }
 function validKey(value) {
@@ -120,6 +121,7 @@ const SCHEMAS = {
     destination: { type: "string", required: true, enum: DESTINATIONS },
     title: { type: "string", max: LIMITS.title, default: "" },
     privacy: { type: "string", enum: PRIVACY, default: "public" },
+    allowPlainRtmp: { type: "boolean" },
   },
   heartbeat: {
     sessionId: { type: "string", required: true, pattern: SESSION_ID },
@@ -160,7 +162,9 @@ function createLiveRouter(deps, options = {}) {
     const url = validIngest(value);
     return (!options.secureIngestOnly || url?.startsWith("rtmps://")) ? url : null;
   };
-  const ingestError = options.secureIngestOnly ? "Use uma URL rtmps:// válida." : "Use uma URL rtmp:// ou rtmps:// válida.";
+  const manualIngest = (platform, value) => allowsPlainIngest(platform) ? validIngest(value) : normalizeIngest(value);
+  const ingestError = (platform) => allowsPlainIngest(platform) || !options.secureIngestOnly
+    ? "Use uma URL rtmp:// ou rtmps:// válida." : "Use uma URL rtmps:// válida.";
 
   const sessions = new Map(); // sessionId -> { sub, sid, email, destination, broadcastId, state, startedAt, lastSeen }
   const lastStart = new Map(); // user.sub -> timestamp
@@ -262,7 +266,7 @@ function createLiveRouter(deps, options = {}) {
     for (const platform of PLATFORMS) {
       const row = keyRow(all, platform), key = readKey(row);
       list.push({ id: platform, name: platform === "custom" ? "RTMP personalizado" : platform[0].toUpperCase() + platform.slice(1),
-        auto: false, ready: Boolean(key && normalizeIngest(row.endpoint)), ingestUrl: row?.endpoint || DEFAULT_INGEST[platform] || "",
+        auto: false, ready: Boolean(key && manualIngest(platform, row.endpoint)), ingestUrl: row?.endpoint || DEFAULT_INGEST[platform] || "",
         keyMasked: mask(key) });
     }
     res.json({ ok: true, destinations: list });
@@ -274,8 +278,8 @@ function createLiveRouter(deps, options = {}) {
         !PLATFORMS.includes(req.body.platform)) return fail(res, 400, "invalid_platform", "Plataforma inválida.");
     const body = parse(req, res, SCHEMAS.saveDestination); if (!body) return;
     const platform = body.platform;
-    const ingest = normalizeIngest(body.ingestUrl || DEFAULT_INGEST[platform]);
-    if (!ingest) return fail(res, 400, "invalid_ingest", ingestError);
+    const ingest = manualIngest(platform, body.ingestUrl || DEFAULT_INGEST[platform]);
+    if (!ingest) return fail(res, 400, "invalid_ingest", ingestError(platform));
     if (body.streamKey !== undefined && !validKey(body.streamKey)) return fail(res, 400, "invalid_key", "Chave de transmissão inválida.");
 
     const lock = user.sub + ":" + platform;
@@ -381,8 +385,11 @@ function createLiveRouter(deps, options = {}) {
     } else {
       const row = keyRow(await rows(user), body.destination), key = readKey(row);
       if (!key || !row.endpoint) return fail(res, 400, "key_missing", "Salve a chave de transmissão desse destino primeiro.");
-      const base = normalizeIngest(row.endpoint);
-      if (!base) return fail(res, 400, "invalid_ingest", ingestError);
+      const base = manualIngest(body.destination, row.endpoint);
+      if (!base) return fail(res, 400, "invalid_ingest", ingestError(body.destination));
+      if (base.startsWith("rtmp://") && body.allowPlainRtmp !== true) {
+        return fail(res, 409, "plain_rtmp_confirmation_required", "Para iniciar via RTMP sem criptografia, atualize o app e confirme o aviso.");
+      }
       rtmpUrl = base + "/" + key;
     }
     const sessionId = crypto.randomBytes(16).toString("base64url");

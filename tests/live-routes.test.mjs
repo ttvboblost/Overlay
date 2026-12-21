@@ -9,7 +9,7 @@ const live = require("../server/live-routes.js");
  * Monta o router como o server.js monta: express.json global de 1 MB, depois mount().
  * Supabase (callSyncFunction) e YouTube são falsos e controláveis.
  */
-function harness({ youtube = false, youtubeFails = null, syncFails = false, slowSave = 0 } = {}) {
+function harness({ youtube = false, youtubeFails = null, syncFails = false, slowSave = 0, secureIngestOnly = false } = {}) {
   const rows = [];
   const logs = [], events = [];
   if (youtube) rows.push({ id: "yt", kind: "youtube", label: "YouTube", secret_ciphertext: "v1.x" });
@@ -48,7 +48,7 @@ function harness({ youtube = false, youtubeFails = null, syncFails = false, slow
     },
     recordNativeEvent: async (...event) => { events.push(event); },
     log: (level, msg) => logs.push(level + " " + msg),
-  }, { now: () => clock });
+  }, { now: () => clock, secureIngestOnly });
   const server = app.listen(0);
   const base = "http://127.0.0.1:" + server.address().port;
   const call = (path, { method = "GET", body, raw, user = "u1", native = false, origin, headers = {} } = {}) => fetch(base + path, {
@@ -134,6 +134,39 @@ test("apaga a chave salva e responde no formato padrão", async () => {
     assert.deepEqual((await h.call("/api/live/destinations/kick", { method: "DELETE" })).json, { ok: true, removed: true });
     assert.equal((await h.call("/api/live/destinations/kick", { method: "DELETE" })).json.removed, false);
     assert.equal((await h.call("/api/live/destinations/xyz", { method: "DELETE" })).json.error, "invalid_platform");
+  } finally { h.close(); }
+});
+
+test("produção aceita RTMP manual, exige confirmação nativa e preserva RTMPS padrão", async () => {
+  const h = harness({ secureIngestOnly: true, youtube: true });
+  try {
+    const save = (platform, ingestUrl, user = "u1") => h.call("/api/live/destinations", {
+      method: "POST", user, body: { platform, ingestUrl, streamKey: "fixture_key_1234" },
+    });
+    const start = (destination, extra = {}, user = "u1", native = true) => h.call("/api/live/start", {
+      method: "POST", user, native, body: { destination, ...extra },
+    });
+    assert.equal((await save("custom", "rtmp://ingest.example:1935/live/")).status, 200);
+    assert.equal((await save("kick", "rtmp://ingest.example:1935/live/", "u2")).status, 200);
+    assert.equal((await save("twitch", "rtmp://ingest.example:1935/live")).json.error, "invalid_ingest");
+    assert.equal((await save("custom", "rtmp://ingest.example:0/live")).json.error, "invalid_ingest");
+
+    const list = (await h.call("/api/live/destinations")).json.destinations;
+    assert.deepEqual(list.find(d => d.id === "custom"), {
+      id: "custom", name: "RTMP personalizado", auto: false, ready: true,
+      ingestUrl: "rtmp://ingest.example:1935/live", keyMasked: "••••1234",
+    });
+    assert.doesNotMatch(JSON.stringify(list), /fixture_key/);
+    assert.equal((await start("custom", {allowPlainRtmp:true}, "u1", false)).status, 403);
+    const old = await start("custom");
+    assert.equal(old.json.error, "plain_rtmp_confirmation_required");
+    assert.equal(h.router.sessions.size, 0);
+    assert.doesNotMatch(JSON.stringify(old.json), /fixture_key/);
+    h.tick(15_000);
+    const result = await start("custom", {allowPlainRtmp:true});
+    assert.equal(result.json.rtmpUrl, "rtmp://ingest.example:1935/live/fixture_key_1234");
+    assert.equal((await start("kick", {allowPlainRtmp:true}, "u2")).status, 200);
+    assert.match((await start("youtube", {}, "u3")).json.rtmpUrl, /^rtmps:/);
   } finally { h.close(); }
 });
 

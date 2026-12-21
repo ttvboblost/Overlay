@@ -60,6 +60,7 @@ data class LiveConfig(
     /** true: volta sozinho de 480p para 720p quando a pressão some. false: só oferece o botão. */
     val autoRestore: Boolean,
     val competitive: Boolean,
+    val allowPlainRtmp: Boolean = false,
 ) {
     val needsProjection: Boolean get() = source == SOURCE_SCREEN || audio != AUDIO_MIC
 
@@ -108,6 +109,7 @@ data class LiveConfig(
                     .coerceIn(LiveLimits.OVERLAY_FPS_MIN, LiveLimits.OVERLAY_FPS_MAX),
                 autoRestore = !competitive && (call.getBoolean("autoRestore", false) ?: false),
                 competitive = competitive,
+                allowPlainRtmp = destination in setOf("custom", "kick") && call.getBoolean("allowPlainRtmp", false) == true,
             )
         }
     }

@@ -34,14 +34,16 @@ class LiveApi(baseUrl: String) {
         override fun toString() = "StartResult(sessionId=$sessionId, rtmpUrl=<oculta>)"
     }
 
-    fun start(destination: String, title: String, privacy: String): StartResult {
-        val o = post("/api/live/start", JSONObject()
-            .put("destination", destination).put("title", title).put("privacy", privacy))
+    fun start(destination: String, title: String, privacy: String, allowPlainRtmp: Boolean): StartResult {
+        val permitPlain = allowPlainRtmp && destination in setOf("kick", "custom")
+        val body = JSONObject().put("destination", destination).put("title", title).put("privacy", privacy)
+        if (permitPlain) body.put("allowPlainRtmp", true)
+        val o = post("/api/live/start", body)
         val id = o.optString("sessionId")
         val rtmp = o.optString("rtmpUrl")
         if (!SESSION_ID.matches(id)) throw ApiException(502, "bad_response", "Resposta inválida do servidor")
-        if (!isSecureLiveIngest(rtmp)) {
-            throw ApiException(502, "invalid_secure_ingest", "A transmissão nativa exige uma URL RTMPS válida.")
+        if (!isValidLiveIngest(rtmp, permitPlain)) {
+            throw ApiException(502, "invalid_ingest", "O servidor devolveu um endereço de transmissão inválido ou não autorizado.")
         }
         val watch = o.optString("watchUrl").takeIf { it.startsWith("https://") }
         val token = o.optString("nativeToken")
