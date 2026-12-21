@@ -20,7 +20,7 @@ function installTemporaryLogin(app, config, { exchange, studioCookie, signSessio
   const { origin, temporary, projectRef } = config;
   const recent = new Map();
   let globalCount=0, windowStart=0;
-  const baseHeaders = res => res.set({"Cache-Control":"no-store","Referrer-Policy":"no-referrer",
+  const baseHeaders = res => res.set({"Cache-Control":"no-store","Referrer-Policy":"same-origin",
     "Content-Security-Policy":"default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"});
   const page = message => '<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BOB LIVE TESTE</title><h1>BOB LIVE TESTE</h1><p>'+message+'</p><form action="/auth/qa" method="post"><label>Código temporário <input name="invite" type="password" maxlength="64" required autocomplete="off" autocapitalize="none" spellcheck="false"></label> <button>Entrar</button></form>';
   app.get("/login",(req,res)=>{
