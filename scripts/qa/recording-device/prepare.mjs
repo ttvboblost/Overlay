@@ -46,6 +46,13 @@ if(!phase) throw Error("No state method for synthetic recorder diagnostics");
 replace(engine,phase[1],phase[1]+
   '\n        android.util.Log.i("BLSRecorderQA", "Recorder state: " + '+(phase[1].match(/setState\((\w+)/)?.[1]||"state")+
   ' + " — " + '+(phase[1].match(/,\s*(\w+):\s*String/)?.[1]||'""')+')');
+replace(engine,'private fun setState(s: State, message: String?) {',
+  `private fun setState(s: State, message: String?) {
+        val qaMillis = SystemClock.elapsedRealtime()
+        if (s == State.RECORDING || s == State.STOPPING) {
+            app.getSharedPreferences("isolated-recording-qa", 0).edit()
+                .putLong(s.name, qaMillis).apply()
+        }`);
 const strings=app+"/res/values/strings.xml";
 const names=readFileSync(strings,"utf8").replace(/(<string name="(?:app_name|title_activity_main)">)[^<]+(<\/string>)/g,
   "$1Studio · Teste de gravação$2");
