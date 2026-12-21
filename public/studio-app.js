@@ -596,19 +596,31 @@
   document.getElementById("sceneCountdownStop")?.addEventListener("click",()=>controlSceneCountdown("stop"));
   setInterval(updateSceneCountdownControls,250);
 
+  // Clipping is a momentary action, separate from the selected scene.
+  let deckClipPending=false;
+  function syncDeckClipButton(button){
+    if(!button)return;
+    button.disabled=deckClipPending;
+    if(deckClipPending)button.setAttribute("aria-busy","true");
+    else button.removeAttribute("aria-busy");
+  }
   async function createLiveClip(){
-    const status=document.getElementById("chatDeckStatus");const button=document.querySelector("#chatDeckButtons .clip");
-    if(button?.disabled)return;
-    if(button){button.disabled=true;button.textContent="⏳ CRIANDO CLIP…";}
+    if(deckClipPending)return;
+    deckClipPending=true;
+    const status=document.getElementById("chatDeckStatus");
+    const currentButton=()=>document.querySelector("#chatDeckButtons [data-deck-action=clip]");
+    syncDeckClipButton(currentButton());
     if(status)status.textContent="Solicitando um clipe pela API configurada…";
     try{
       const response=await fetch("/api/clip",{method:"POST",headers:{"Accept":"application/json"}});
       const data=await response.json().catch(()=>({}));
       if(!response.ok||!data.ok)throw new Error(data.message||"Não foi possível criar o clipe.");
       if(status){status.textContent=(data.status==="processing"?"✓ Clip solicitado: ":"✓ Clip criado: ")+data.clipUrl;const link=document.createElement("a");link.href=data.clipUrl;link.target="_blank";link.rel="noopener noreferrer";link.textContent=" Abrir clip";link.style.marginLeft="8px";status.appendChild(link);}
-      if(button)button.textContent=data.status==="processing"?"✓ CLIP SOLICITADO":"✓ CLIP CRIADO";
-    }catch(error){if(status)status.textContent="Falha ao criar clip: "+(error.message||"erro desconhecido");if(button)button.textContent="✂ TENTAR CLIP NOVAMENTE";}
-    finally{if(button){button.disabled=false;button.onclick=createLiveClip;}}
+    }catch(error){if(status)status.textContent="Falha ao criar clip: "+(error.message||"erro desconhecido");}
+    finally{
+      deckClipPending=false;
+      syncDeckClipButton(currentButton());
+    }
   }
 
   const carbonDeck = mode==="studio"&&document.documentElement.dataset.studioSkin==="carbon";
@@ -622,6 +634,29 @@
     if(/inicio|inici|intro|start/.test(name))return "start";
     return "scene";
   }
+  let pendingDeckFacecam=null;
+  function finishDeckFacecam(requestId,ok){
+    if(pendingDeckFacecam?.requestId!==requestId)return;
+    clearTimeout(pendingDeckFacecam.timer);
+    pendingDeckFacecam=null;
+    const status=document.getElementById("chatDeckStatus");
+    if(status&&!ok)status.textContent="Não foi possível mudar a facecam. Confira a cena e a conexão.";
+    renderChatDeck();
+  }
+  function toggleDeckFacecam(layer){
+    const status=document.getElementById("chatDeckStatus");
+    if(pendingDeckFacecam)return;
+    if(ws?.readyState!==WebSocket.OPEN||pendingSave){
+      if(status)status.textContent="Aguarde a sincronização antes de mudar a facecam.";
+      return;
+    }
+    const requestId=crypto.randomUUID?.()||String(Date.now());
+    pendingDeckFacecam={requestId,timer:setTimeout(()=>finishDeckFacecam(requestId,false),8000)};
+    try{
+      ws.send(JSON.stringify({type:"deck-facecam",requestId,sceneId:state.currentScene,layerId:layer.id,visible:layer.visible===false}));
+      renderChatDeck();
+    }catch{finishDeckFacecam(requestId,false);}
+  }
   function renderChatDeck() {
     const host=document.getElementById("chatDeckButtons"); if(!host||!state)return;
     host.innerHTML="";
@@ -633,7 +668,30 @@
       if(carbonDeck){button.dataset.sceneIcon=carbonSceneIcon(scene.name);button.setAttribute("aria-pressed",String(state.currentScene===sceneId));}
       button.onclick=()=>switchSceneWithTransition(sceneId);host.appendChild(button);
     });
-    const clip=document.createElement("button");clip.className="chatdeck-key clip";clip.textContent=carbonDeck?"CLIPAR LIVE":"✂ CLIPAR LIVE";clip.title="Criar um clipe usando Bob Lost Clips";clip.onclick=createLiveClip;host.appendChild(clip);
+    const clip=document.createElement("button");
+    clip.type="button";
+    clip.className="chatdeck-key clip";
+    clip.dataset.deckAction="clip";
+    clip.textContent=carbonDeck?"CLIPAR LIVE":"✂ CLIPAR LIVE";
+    clip.title="Criar um clipe usando Bob Lost Clips";
+    clip.addEventListener("click",createLiveClip);
+    syncDeckClipButton(clip);
+    host.appendChild(clip);
+
+    if(carbonDeck){
+      const layer=state.layers.find(l=>l.sceneId===state.currentScene&&l.type==="camera");
+      const on=Boolean(layer&&layer.visible!==false);
+      const facecam=document.createElement("button");
+      facecam.type="button";
+      facecam.className="chatdeck-key deck-facecam";
+      facecam.dataset.deckAction="facecam";
+      facecam.textContent=layer?(on?"Desligar facecam":"Ligar facecam"):"Facecam indisponível";
+      facecam.title=layer?"Mostra ou oculta a câmera da cena sem trocar de cena.":"Adicione uma câmera no editor desta cena.";
+      facecam.setAttribute("aria-pressed",String(on));
+      facecam.disabled=!layer||Boolean(pendingDeckFacecam);
+      if(layer)facecam.addEventListener("click",()=>toggleDeckFacecam(layer));
+      host.appendChild(facecam);
+    }
   }
 
 
@@ -1229,6 +1287,7 @@
         if(message.type==="audio-transport"&&mode==="audio"){const status=document.getElementById("audioOutputStatus");if(status)status.textContent="Servidor seguro conectado • aguardando áudio do Studio…";return;}
         if(message.type==="transition"&&mode==="audio"){const cfg=message.config||{};playTransitionOnAudioOutput(message.audioUrl,cfg.volume);return;}
         if(message.type==="transition"&&mode==="output"){const cfg=message.config||{type:"slide",duration:5000,cut:50};animateStingerOverlay(cfg,message.imageUrl||"");const overlay=document.getElementById("sceneTransitionOverlay");const duration=Math.max(250,Math.min(15000,Number(cfg.duration)||5000));if(overlay){clearTimeout(outputTransitionCleanup);outputTransitionCleanup=setTimeout(()=>{overlay.className="";overlay.style.removeProperty("--stinger-duration");},duration+80);overlay.addEventListener("animationend",()=>{overlay.className="";clearTimeout(outputTransitionCleanup);},{once:true});}return;}
+        if(mode==="studio"&&message.type==="deck-facecam-result"){finishDeckFacecam(message.requestId,message.ok===true);return;}
         if (message.type === "state") { if(mode==="output")outputRevision++; if(initialStateTimer){clearTimeout(initialStateTimer);initialStateTimer=null;} if (pendingSave && mode === "studio"&&!studioStateIsPlaceholder) { if (awaitingInitialState) { awaitingInitialState = false; send(); } return; } awaitingInitialState = false; state = message.state; studioStateFromCache=false; studioStateIsPlaceholder=false; if(mode==="output"||mode==="audio")preloadOutputAssets(state); if (mode === "output" || mode === "audio") renderOutput(); else renderStudio(); }
         else if (message.type === "chat" && mode === "studio") {
           if(message.event==="message"){
@@ -1437,9 +1496,13 @@
       const openDeck=document.createElement("button");
       openDeck.type="button";openDeck.className="secondary";openDeck.textContent="Abrir Deck";
       openDeck.addEventListener("click",()=>document.getElementById("openChatDeck")?.click());
-      consoleActions.append(openDeck);
+      const openMod=document.createElement("button");
+      openMod.type="button";openMod.className="secondary";openMod.textContent="Mod Center";
+      openMod.addEventListener("click",()=>navigateDashboard("modcenter"));
+      consoleActions.append(openDeck,openMod);
+
       monitor.querySelector("[data-console-scenes]").addEventListener("click",()=>navigateDashboard("scenes"));
-      pages.overview.prepend(monitor);
+      pages.overview.prepend(consoleActions,monitor);
     }
     if(nativeLiveEnabled){
     const homeLive=document.createElement("section");homeLive.className="panel studio-audio-summary";
@@ -1463,7 +1526,13 @@
     const nativeLiveSetup=document.createElement("section");nativeLiveSetup.id="nativeLiveSetup";pages.live.appendChild(nativeLiveSetup);
     const deckLiveControls=document.createElement("section");deckLiveControls.id="deckLiveControls";document.getElementById("chatDeckButtons").after(deckLiveControls);
     }
-    const navItems=[...(nativeLiveEnabled?[["live","● Live Stream"]]:[]),["overview","⌂ Início"],["scenes","🎬 Cenas"],["overlays","▧ Overlays"],["audio","🎙 Áudio"],["clips","✂ CLIPS"],["modcenter","◉ MOD CENTER"],["links","🔗 Conexões"],["deck","▦ Deck + Chat"],["settings","⚙ Ajustes"],["tutorials","? Tutoriais"],["about","ⓘ Sobre"]];
+    const navGroups=[
+      ["Ao vivo",[["overview","⌂ Início"],...(nativeLiveEnabled?[["live","● Live Stream"]]:[]),["deck","▦ Deck + Chat"],["modcenter","◉ MOD CENTER"]]],
+      ["Produção",[["scenes","🎬 Cenas"],["overlays","▧ Overlays"],["audio","🎙 Áudio"],["clips","✂ CLIPS"]]],
+      ["Preferências",[["links","🔗 Conexões"],["settings","⚙ Ajustes"],["tutorials","? Tutoriais"],["about","ⓘ Sobre"]]],
+    ];
+    const navItems=navGroups.flatMap(([,items])=>items);
+
     navItems.forEach(([id,label])=>{const b=document.createElement("button");b.type="button";b.textContent=label;b.dataset.page=id;b.className=id==="overview"?"active":"";b.addEventListener("click",event=>{
       if(id==="modcenter"&&modCenterNav&&document.body.classList.contains("studio-menu-open")){
         event.stopPropagation();
@@ -1472,6 +1541,33 @@
       }
       navigateDashboard(id);
     });dashboardNav.appendChild(b);});
+    if(carbonLayout){
+      for(const [group,items] of navGroups){
+        const heading=document.createElement("span");
+        heading.className="carbon-nav-group";
+        heading.textContent=group;
+        dashboardNav.querySelector('[data-page="'+items[0][0]+'"]')?.before(heading);
+      }
+      const collections=document.createElement("div");
+      collections.className="carbon-home-collections";
+      for(const [group,items] of navGroups.slice(1)){
+        const section=document.createElement("section");
+        const title=document.createElement("h2");
+        title.textContent=group;
+        const itemsGrid=document.createElement("div");
+        itemsGrid.className="carbon-home-link-grid";
+        for(const [id] of items){
+          const button=document.createElement("button");
+          button.type="button";
+          button.className="secondary";
+          button.textContent=pages[id].querySelector("h2")?.textContent || dashboardNav.querySelector('[data-page="'+id+'"]')?.textContent;
+          button.addEventListener("click",()=>navigateDashboard(id));
+          itemsGrid.appendChild(button);
+        }
+        section.append(title,itemsGrid);collections.appendChild(section);
+      }
+      pages.overview.appendChild(collections);
+    }
     const aboutContent=document.createElement("div");
     aboutContent.className="studio-about-content";
     aboutContent.innerHTML=`
