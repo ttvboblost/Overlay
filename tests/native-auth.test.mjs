@@ -136,3 +136,18 @@ test("Restart before open and before concurrent exchanges keeps one valid result
   assert.equal(jars.filter(j=>j.studio==="private-session").length,1);
   for(const value of [code,id,app["__Host-bls-proof"],"private-session"])assert.ok(!wire.join("").includes(value));
 });
+
+test("Twitch broadcast permission is explicit and carried by the signed native flow", async () => {
+  const {request, bridge}=setup();
+  const user={sub:"owner"};
+  assert.equal((await request("start",{},{platform:"youtube",twitchBroadcast:true},{},user)).res.status,400);
+  assert.equal((await request("start",{},{platform:"twitch",twitchBroadcast:"true"},{},user)).res.status,400);
+  for (const wantsBroadcast of [false,true]) {
+    const app={},browser={};
+    const {url}=(await request("start",app,{platform:"twitch",...(wantsBroadcast?{twitchBroadcast:true}:{})},{},user)).res.data;
+    const id=new URL(url).searchParams.get("id");
+    const {req}=await request("open",browser,null,{id,twitchBroadcast:!wantsBroadcast},user);
+    assert.equal(bridge.flowFor(req,"twitch").twitchBroadcast,wantsBroadcast);
+    assert.equal(bridge.flowFor(req,"youtube"),null);
+  }
+});

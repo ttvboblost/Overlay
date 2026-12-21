@@ -13,14 +13,24 @@ const state={currentScene:"scene", scenes:[role("Cena sintética")], deck:["scen
   layers:[layer("text","text",{text:"Camada visível"}),layer("camera","camera"),layer("widget","iframe",{src:"https://widget.invalid/"})]};
 const html=fs.readFileSync("public/index.html","utf8");
 let polls=0,command=null,destinationReads=0;
+let dualFixture=false;
 let recState="unknown", recStop=0, recViews=0;
 const jpeg="/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAJABADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDmaKKK+pPHP//Z";
-const session={ok:true,sessionId:"fixture_session",state:"live",live:true,muted:false};
+const session={ok:true,sessionId:"fixture_session",state:"live",live:true,muted:false,audioPeak:37};
 const app=express();app.use(express.json());
 app.get("/studio/:room",(req,res)=>res.type("html").send(req.params.room==="pilot_room"?
   html.replace("</head>",'<meta name="bls-studio-native-live" content="1"></head>'):html));
 app.get("/output/:room",(_,res)=>res.type("html").send(html.replace("</head>",'<script>window.__BOB_LOST_OUTPUT_BOOT__='+JSON.stringify(state)+'</script></head>')));
-app.get("/api/live/destinations",(_,res)=>{destinationReads++;res.json({destinations:[{id:"custom",name:"RTMPS de teste",ready:true,auto:false}]});});
+const testProfileId="11111111-1111-4111-8111-111111111111";
+app.get("/api/live/destinations",(_,res)=>{destinationReads++;res.json({
+  savedRtmpProfiles:true,
+  destinations:[{id:"custom",name:"RTMPS de teste",ready:true,auto:false,keyMasked:"••••1234"},...(dualFixture?[
+    {id:"youtube",name:"YouTube",ready:true,auto:true,hint:"Conectado"},
+    {id:"twitch",name:"Twitch",ready:true,automaticReady:true,auto:false,ingestUrl:"rtmps://live.twitch.tv/app"},
+    {id:"youtube+twitch",name:"YouTube + Twitch",ready:true,auto:true,hint:"Duas plataformas"}
+  ]:[])],
+  presets:[{id:testProfileId,name:"Destino salvo",ready:true,keyMasked:"••••5678",ingestUrl:"rtmps://fixture.invalid/live"}],
+});});
 app.get("/api/live/status",(_,res)=>{polls++;res.json({...session,command});});
 app.post("/api/live/command",(req,res)=>{assert.equal(req.body.sessionId,session.sessionId);command={...req.body,status:"pending"};res.status(202).json({ok:true,command});});
 app.get("/api/live/recording/status",(req,res)=>{
@@ -82,6 +92,7 @@ wss.on("connection", ws=>ws.send(JSON.stringify({type:"state",state})));
     const recCard=page.locator('#deckLiveControls [aria-label="Gravação no outro celular"]');
     await recCard.getByRole("button",{name:"Ver prévia da gravação"}).waitFor();
     assert.equal(recViews,0);
+    await page.waitForFunction(()=>document.getElementById("micMeter")?.parentElement?.getAttribute("aria-label")==="ÁUDIO DO TRANSMISSOR • 37%");
     await recCard.getByRole("button",{name:"Ver prévia da gravação"}).click();
     await page.waitForFunction(()=>document.querySelector("#deckLiveControls img")?.naturalWidth === 16);
     page.once("dialog",d=>d.accept());
@@ -106,7 +117,7 @@ wss.on("connection", ws=>ws.send(JSON.stringify({type:"state",state})));
       window.Capacitor={
         isNativePlatform:()=>true, getPlatform:()=>"android",
         Plugins:{BobLive:{
-          getCapabilities:async()=>({localRecording:location.hash!=="#old-native",recordingDeck:location.hash==="#recording",competitiveMode:location.hash!=="#old-native",tier:"mid",ramMb:3800,freeRamMb:600,hardware1080p30:true,recommended:"720p30",internalAudio:true,canDrawOverlays:location.hash==="#recording"}),
+          getCapabilities:async()=>({localRecording:location.hash!=="#old-native",recordingDeck:location.hash==="#recording",multistream:location.hash==="#dual",savedRtmpProfiles:location.hash!=="#old-native",competitiveMode:location.hash!=="#old-native",tier:"mid",ramMb:3800,freeRamMb:600,hardware1080p30:true,recommended:"720p30",internalAudio:true,canDrawOverlays:location.hash==="#recording"}),
           getStatus:async()=>idle,
           addListener:async(type,cb)=>{listeners.set(type,cb);return {remove:async()=>listeners.delete(type)};},
           start:async opts=>{
@@ -127,8 +138,11 @@ wss.on("connection", ws=>ws.send(JSON.stringify({type:"state",state})));
       await native.locator("#openNativeLive").click();
       await native.locator("#blsLiveFab").click();
       const panel=native.getByRole("dialog",{name:"Transmissão ao vivo"});
+      await panel.getByRole("heading",{name:"Onde você quer transmitir?"}).waitFor();
+      await panel.getByRole("button",{name:/RTMPS de teste/}).waitFor();
+      assert.equal(await panel.getByRole("button",{name:/Destino salvo/}).count(),suffix.includes("old-native")?0:1);
+      await panel.getByText("Opções da transmissão",{exact:true}).click();
       await panel.getByText("Aparelho:",{exact:false}).waitFor();
-      await panel.getByText("RTMPS de teste",{exact:false}).waitFor({state:"attached"});
       const toggle=panel.getByRole("checkbox",{name:/Modo competitivo/});
       assert.equal(await toggle.isVisible(),!suffix.includes("old-native"));
       if(suffix.includes("old-native")) { assert.equal(await panel.getByRole("button",{name:"Gravar",exact:true}).isVisible(),false); continue; }
@@ -154,7 +168,36 @@ wss.on("connection", ws=>ws.send(JSON.stringify({type:"state",state})));
       assert.equal(normal.options.competitive,false);
       assert.match(normal.options.overlayUrl,/\/output\/pilot_room\?native=1$/);
       assert.equal(normal.keep,true);
+      await panel.getByRole("button",{name:"ENCERRAR LIVE"}).click();
+      await panel.getByRole("button",{name:/Destino salvo/}).click();
+      await panel.getByRole("switch",{name:/Ativar overlay/}).uncheck();
+      await panel.getByRole("button",{name:"INICIAR LIVE"}).click();
+      await panel.getByRole("button",{name:"ENCERRAR LIVE"}).waitFor();
+      const preset=await native.evaluate(()=>({options:window.nativeStarts[2],keep:window.keepWebCamera[2]}));
+      assert.equal(preset.options.destination,"custom");
+      assert.equal(preset.options.presetId,testProfileId);
+      for(const key of ["streamKey","ingestUrl","overlayUrl"]) assert.equal(Object.hasOwn(preset.options,key),false);
+      assert.equal(preset.keep,false);
     }
+    dualFixture=true;
+    await native.goto(origin+"/studio/pilot_room?build=dual#dual");
+    await native.locator("#openNativeLive").click();
+    await native.locator("#blsLiveFab").click();
+    const dualPanel=native.getByRole("dialog",{name:"Transmissão ao vivo"});
+    const youtubeCard=dualPanel.locator('[data-destination="youtube"]');
+    const twitchCard=dualPanel.locator('[data-destination="twitch"]');
+    await youtubeCard.waitFor();
+    await youtubeCard.click();
+    await twitchCard.click();
+    assert.equal(await youtubeCard.getAttribute("aria-pressed"),"true");
+    assert.equal(await twitchCard.getAttribute("aria-pressed"),"true");
+    await dualPanel.getByRole("button",{name:"INICIAR LIVE"}).click();
+    await dualPanel.getByRole("button",{name:"ENCERRAR LIVE"}).waitFor();
+    const dualStart=await native.evaluate(()=>window.nativeStarts[0]);
+    assert.equal(dualStart.destination,"youtube+twitch");
+    assert.equal(Object.hasOwn(dualStart,"streamKey"),false);
+    await dualPanel.getByRole("button",{name:"ENCERRAR LIVE"}).click();
+    dualFixture=false;
     await native.goto(origin+"/studio/pilot_room?build=recording#recording");
     await native.locator("#openNativeLive").click();
     await native.locator("#blsLiveFab").waitFor();

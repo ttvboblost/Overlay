@@ -62,6 +62,8 @@ data class LiveConfig(
     val competitive: Boolean,
     val localRecording: Boolean = false,
     val recordingDeck: Boolean = false,
+    val allowPlainRtmp: Boolean = false,
+    val presetId: String? = null,
 ) {
     val needsProjection: Boolean get() = source == SOURCE_SCREEN || audio != AUDIO_MIC
 
@@ -72,7 +74,8 @@ data class LiveConfig(
         const val AUDIO_MIX = "mic+internal"
         const val AUDIO_INTERNAL = "internal"
 
-        val DESTINATIONS = setOf("twitch", "youtube", "kick", "custom")
+        const val MULTISTREAM_DESTINATION = "youtube+twitch"
+        val DESTINATIONS = setOf("twitch", "youtube", "kick", "custom", MULTISTREAM_DESTINATION)
         val SOURCES = setOf(SOURCE_CAMERA, SOURCE_SCREEN)
         val AUDIOS = setOf(AUDIO_MIC, AUDIO_MIX, AUDIO_INTERNAL)
         val QUALITIES = setOf("auto", "1080p", "720p", "480p")
@@ -85,6 +88,11 @@ data class LiveConfig(
             if (overlay != null) OverlayLayer.requireAllowed(overlay)
             val destination = call.getString("destination", "")!!
             require(record || destination in DESTINATIONS) { "Destino inválido" }
+            val presetId = call.getString("presetId")
+            require(presetId == null || (!record && destination == "custom" &&
+                Regex("^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$").matches(presetId))) {
+                "Destino salvo inválido"
+            }
             val source = call.getString("source", SOURCE_CAMERA)!!
             require(source in SOURCES) { "Fonte de vídeo inválida" }
             val audio = call.getString("audio", AUDIO_MIC)!!
@@ -113,6 +121,8 @@ data class LiveConfig(
                 competitive = competitive,
                 localRecording = record,
                 recordingDeck = record && call.getBoolean("recordingDeck", false) == true,
+                allowPlainRtmp = destination in setOf("custom", "kick") && call.getBoolean("allowPlainRtmp", false) == true,
+                presetId = presetId,
             )
         }
     }

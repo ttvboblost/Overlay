@@ -14,6 +14,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import androidx.annotation.MainThread
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.scale
 import com.pedro.common.ConnectChecker
 import com.pedro.common.socket.base.SocketType
 import com.pedro.encoder.CodecErrorCallback
@@ -26,7 +27,9 @@ import com.pedro.encoder.input.sources.video.ScreenSource
 import com.pedro.encoder.input.sources.video.VideoSource
 import com.pedro.encoder.utils.CodecUtil
 import com.pedro.library.base.recording.RecordController
+import com.pedro.library.base.StreamBase
 import com.pedro.library.rtmp.RtmpStream
+import com.pedro.library.util.streamclient.RtmpStreamClient
 import com.pedro.library.util.BitrateAdapter
 import org.json.JSONObject
 import java.util.concurrent.Executors
@@ -76,7 +79,7 @@ class LiveEngine(
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "BobLive-io").apply { isDaemon = true } }
 
-    private var stream: RtmpStream? = null
+    private var stream: StreamBase? = null
     private var localFile: GalleryRecording? = null
     private class RecordingRemote(val api: LiveApi) {
         val id = java.util.UUID.randomUUID().toString()
@@ -101,8 +104,15 @@ class LiveEngine(
     private var sessionId: String? = null
     @Volatile private var acknowledgedCommand: String? = null
     private var watchUrl: String? = null
-    /** URL com a chave. Só em memória, só durante a live, nunca em log nem em evento. */
-    private var rtmpUrl: String? = null
+    /** URLs com chave: em memória só durante a live; nunca em log ou evento. */
+    private var ingestUrls: Map<String, String> = emptyMap()
+    private enum class OutputState(val js: String) {
+        CONNECTING("connecting"), LIVE("live"), RETRYING("reconnecting"), FAILED("failed")
+    }
+    private data class Output(var state: OutputState = OutputState.CONNECTING, var bitrate: Long = 0L,
+                              var queueHighTicks: Int = 0, var lastSent: Long = 0, var stallTicks: Int = 0,
+                              var connectSince: Long = SystemClock.elapsedRealtime())
+    private val outputs = linkedMapOf<String, Output>()
     private var projection: MediaProjection? = null
     /** Android 14+: este MediaProjection já criou uma tela virtual e não pode criar outra. */
     private var projectionScreenUsed = false
@@ -122,6 +132,7 @@ class LiveEngine(
     /** A tela pode ser (re)ligada com a projeção atual? */
     val canUseScreen get() = projection != null && !(projectionScreenUsed && Build.VERSION.SDK_INT >= 34)
 
+    private val audioPeak = java.util.concurrent.atomic.AtomicInteger(-1)
     @Volatile private var lastBitrate = 0L
     @Volatile private var thermalStatus = 0
     private var thermalCap = 1f
@@ -138,7 +149,13 @@ class LiveEngine(
     private val lastWarnAt = HashMap<String, Long>()
 
     private val ticker = object : Runnable {
-        override fun run() { tick(); main.postDelayed(this, LiveLimits.TICK_MS) }
+        override fun run() {
+            tick()
+            if (stream != null && state != State.STOPPING && state != State.IDLE) {
+                main.removeCallbacks(this)
+                main.postDelayed(this, LiveLimits.TICK_MS)
+            }
+        }
     }
 
     private val effective get() = inPlaceProfile ?: profile
@@ -157,6 +174,11 @@ class LiveEngine(
         muted = false
         tier = DeviceProfile.tier(app)
         profile = if (c.localRecording && c.quality == "1080p") DeviceProfile.P1080 else DeviceProfile.choose(app, c.quality)
+        if (!c.localRecording && c.destination == LiveConfig.MULTISTREAM_DESTINATION &&
+            profile.videoBitrate > DeviceProfile.P720_LITE.videoBitrate) {
+            profile = DeviceProfile.P720_LITE
+            warn("multistream_quality", "Duas plataformas usam mais upload. Começando em 720p30 leve.")
+        }
         resetMonitor()
         softRestarts = 0
         downgradedFrom = null
@@ -183,7 +205,7 @@ class LiveEngine(
         val client = LiveApi(c.apiBase).also { api = it }
         submitIo {
             try {
-                val res = client.start(c.destination, c.title, c.privacy)
+                val res = client.start(c.destination, c.title, c.privacy, c.allowPlainRtmp, c.presetId)
                 main.post {
                     if (gen == myGen && state == State.STARTING) begin(res)
                     else submitIo { runCatching { client.stop(res.sessionId, "cancelled") } }
@@ -276,7 +298,7 @@ class LiveEngine(
         acknowledgedCommand = null
         sessionId = res.sessionId
         watchUrl = res.watchUrl
-        rtmpUrl = res.rtmpUrl
+        ingestUrls = res.ingests.toMap()
 
         val s = prepareStream(c, profile) ?: run {
             fail(if (c.competitive) "Modo competitivo: não foi possível iniciar o encoder H.264 por hardware."
@@ -297,7 +319,7 @@ class LiveEngine(
 
         setState(State.STARTING, "Conectando à plataforma…")
         try {
-            s.startStream(res.rtmpUrl)
+            startTransport(s)
             if (source == LiveConfig.SOURCE_SCREEN) projectionScreenUsed = true
         } catch (e: Exception) {
             fail("Falha ao abrir câmera/microfone.")
@@ -305,23 +327,24 @@ class LiveEngine(
         }
         applyMute()
         registerThermal()
+        if (s is StudioDualRtmpStream) startHeartbeat()
         startTicker()
     }
 
     /** Ajustes que valem para cada stream novo (início e troca de resolução). */
     @MainThread
-    private fun configureStream(s: RtmpStream) {
+    private fun configureStream(s: StreamBase) {
         val myGen = gen
         // Tela parada (menu de jogo, lobby) ainda precisa mandar quadros para a plataforma não cair.
         s.getGlInterface().setForceRender(true, profile.fps)
-        s.getStreamClient().apply {
-            // The platform Java TLS socket checks its default certificate chain.
-            // Enable the library's hostname check before every handshake, including reconnects.
-            setSocketType(SocketType.JAVA)
-            setTlsHostVerification(true)
-            setLogs(false) // a URL RTMPS carrega a chave; nada de logcat
-            setReTries(LiveLimits.RECONNECT_TRIES)
-            resizeCache(profile.cacheSize)
+        outputs.clear()
+        if (s is StudioDualRtmpStream) {
+            s.outputs.forEach { (name, client) ->
+                outputs[name] = Output()
+                configureClient(client, dual = true)
+            }
+        } else {
+            configureClient((s as RtmpStream).getStreamClient(), dual = false)
         }
         s.setEncoderErrorCallback(object : CodecErrorCallback {
             override fun onCodecError(type: CodecUtil.CodecTypeError, e: MediaCodec.CodecException) {
@@ -335,12 +358,26 @@ class LiveEngine(
         }.apply { setMaxBitrate((p.videoBitrate * thermalCap).toInt()) }
     }
 
+    private fun configureClient(client: RtmpStreamClient, dual: Boolean) = client.apply {
+        // Keep normal server trust and hostname validation on every handshake/reconnect.
+        setSocketType(SocketType.JAVA)
+        setTlsHostVerification(true)
+        setLogs(false)
+        setReTries(LiveLimits.RECONNECT_TRIES)
+        resizeCache(if (dual) minOf(profile.cacheSize, 120) else profile.cacheSize)
+        if (dual) shouldFailOnRead(true)
+    }
+
+    private fun startTransport(s: StreamBase) {
+        s.startStream(if (s is StudioDualRtmpStream) "" else ingestUrls.values.single())
+    }
+
     /**
-     * Prepara um RtmpStream começando em [start] e descendo a escada se o encoder recusar:
+     * Prepara um stream começando em [start] e descendo a escada se o encoder recusar:
      * hardware em cada degrau → 480p em qualquer encoder. Ex.: A01 → 720p leve → 480p → 480p software.
      */
     @MainThread
-    private fun prepareStream(c: LiveConfig, start: LiveProfile): RtmpStream? {
+    private fun prepareStream(c: LiveConfig, start: LiveProfile): StreamBase? {
         val from = DeviceProfile.LADDER.indexOf(start).coerceAtLeast(0)
         val fixedRecordingResolution = c.localRecording && c.quality != "auto"
         val attempts = buildList {
@@ -360,7 +397,12 @@ class LiveEngine(
         }
         for ((p, codec) in attempts) {
             val s = runCatching {
-                RtmpStream(app, this, buildVideo(source, c.cameraFacing), buildAudio(audioMode))
+                val video = buildVideo(source, c.cameraFacing)
+                val audio = buildAudio(audioMode)
+                if (ingestUrls.size == 2) {
+                    val generation = gen
+                    StudioDualRtmpStream(app, video, audio, ingestUrls) { dualChecker(it, generation) }
+                } else RtmpStream(app, this, video, audio)
             }.getOrNull() ?: continue
             s.forceCodecType(codec, CodecUtil.CodecType.FIRST_COMPATIBLE_FOUND)
             val ok = runCatching {
@@ -384,6 +426,14 @@ class LiveEngine(
     }
 
     private fun buildAudio(mode: String): AudioSource {
+        val input = buildAudioInput(mode)
+        return if (cfg?.localRecording == true) input else MeteredAudioSource(input) { level ->
+            var old = audioPeak.get()
+            while (level > old && !audioPeak.compareAndSet(old, level)) old = audioPeak.get()
+        }
+    }
+
+    private fun buildAudioInput(mode: String): AudioSource {
         val mp = projection
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && mp != null) {
             when (mode) {
@@ -396,7 +446,7 @@ class LiveEngine(
     }
 
     @MainThread
-    private fun mountOverlay(s: RtmpStream, url: String) {
+    private fun mountOverlay(s: StreamBase, url: String) {
         if (cfg?.competitive == true) return
         val layer = OverlayLayer(serviceCtx, profile.width, profile.height, activityProvider, overlayFpsFor()) { code, msg ->
             if (code == "overlay_fatal") main.post { if (stream === s) fail(msg) } else warn(code, msg)
@@ -463,7 +513,8 @@ class LiveEngine(
     fun setMuted(value: Boolean) { muted = value; applyMute(); emitState() }
 
     private fun applyMute() {
-        val a = stream?.audioSource ?: return
+        val input = stream?.audioSource ?: return
+        val a = (input as? MeteredAudioSource)?.input ?: input
         when {
             a is MicrophoneSource -> if (muted) a.mute() else a.unMute()
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && a is MixAudioSource -> a.microphoneVolume = if (muted) 0f else 1f
@@ -521,6 +572,7 @@ class LiveEngine(
         if (ok) {
             downgradedFrom = from
             restoreOffered = false
+            if (stream is StudioDualRtmpStream && inPlaceProfile != null) return true
             warn("quality_auto_down", when (reason) {
                 "memory" -> "Memória acabando: a live desceu para ${next.label} para não cair."
                 "encoder" -> "O encoder falhou: a live desceu para ${next.label}."
@@ -533,7 +585,12 @@ class LiveEngine(
     @MainThread
     private fun changeProfile(target: LiveProfile, reason: String): Boolean {
         val c = cfg ?: return false
-        if (stream == null || rtmpUrl == null) return false
+        if (stream == null || ingestUrls.isEmpty()) return false
+        // Never restart both publishers for thermal/network quality changes in the pilot.
+        if (stream is StudioDualRtmpStream) {
+            applyInPlace(if (target.videoBitrate <= DeviceProfile.P720_LITE.videoBitrate) target else DeviceProfile.P720_LITE)
+            return true
+        }
         // Android 14+, modo Tela: não dá para criar outra tela virtual com a mesma permissão.
         if (source == LiveConfig.SOURCE_SCREEN && Build.VERSION.SDK_INT >= 34) {
             applyInPlace(target)
@@ -557,14 +614,15 @@ class LiveEngine(
         s.setVideoBitrateOnFly(minOf(p.videoBitrate, maxOf(lastBitrate.toInt(), p.minBitrate)))
         overlay?.setBaseFps(overlayFpsFor())
         if (inPlaceProfile != null) {
-            warn("quality_in_place", "No modo Tela do Android 14+, a resolução não muda no meio da live; reduzi taxa e overlay.")
+            val mode = if (s is StudioDualRtmpStream) "No multistream" else "No modo Tela do Android 14+"
+            warn("quality_in_place", "$mode, a resolução não muda no meio da live; reduzi taxa e overlay.")
         }
         emitState()
     }
 
     @MainThread
     private fun softRestart(c: LiveConfig, target: LiveProfile, reason: String): Boolean {
-        val url = rtmpUrl ?: return false
+        if (ingestUrls.isEmpty()) return false
         val old = stream ?: return false
         val myGen = ++gen // callbacks do stream antigo deixam de valer
         setState(State.ADJUSTING, "Ajustando a qualidade para ${target.label}…")
@@ -586,7 +644,7 @@ class LiveEngine(
             s.getGlInterface().addFilter(layer.rebindFilter())
         }
         try {
-            s.startStream(url)
+            startTransport(s)
         } catch (e: Exception) {
             fail("Falha ao reabrir a live em ${profile.label}.")
             return false
@@ -674,7 +732,8 @@ class LiveEngine(
         overlayUrl = null
         overlaySuspended = false
         bitrateAdapter = null
-        rtmpUrl = null
+        ingestUrls = emptyMap()
+        outputs.clear()
         sessionId = null
         watchUrl = null
         downgradedFrom = null
@@ -721,6 +780,7 @@ class LiveEngine(
 
     private fun resetMonitor() {
         lastSentVideo = 0; stallTicks = 0; queueHighTicks = 0
+        audioPeak.set(-1)
         encoderResets.clear(); pressureEvents.clear(); lastPressureAt = 0; restoreOffered = false
     }
 
@@ -735,7 +795,8 @@ class LiveEngine(
             }
             return
         }
-        val client = s.getStreamClient()
+        if (s is StudioDualRtmpStream) { tickDual(s); return }
+        val client = (s as RtmpStream).getStreamClient()
 
         if (state == State.LIVE) {
             // Encoder parado com a conexão aberta.
@@ -771,7 +832,7 @@ class LiveEngine(
             .put("queue", client.getItemsInCache())
             .put("queueMax", client.getCacheSize())
             .put("thermal", thermalStatus)
-            .put("quality", effective.label))
+            .put("quality", displayedQuality()))
     }
 
     private fun maybeOfferRestore(queueUsed: Float) {
@@ -848,7 +909,7 @@ class LiveEngine(
 
     private fun encodeRecordingPreview(photo: Bitmap): String? {
         val scale = minOf(1.0, 240.0 / maxOf(photo.width, photo.height))
-        val small = Bitmap.createScaledBitmap(photo, (photo.width * scale).toInt().coerceAtLeast(1),
+        val small = photo.scale((photo.width * scale).toInt().coerceAtLeast(1),
             (photo.height * scale).toInt().coerceAtLeast(1), true)
         return try {
             val bytes = java.io.ByteArrayOutputStream(9_000)
@@ -868,7 +929,7 @@ class LiveEngine(
                 val id = sessionId ?: return@scheduleWithFixedDelay
                 val sentAt = SystemClock.elapsedRealtime()
                 runCatching {
-                    val response = api?.heartbeat(id, state.js, lastBitrate, thermalStatus, source, muted, acknowledgedCommand)
+                    val response = api?.heartbeat(id, state.js, lastBitrate, thermalStatus, source, muted, acknowledgedCommand, audioPeak.getAndSet(-1).takeIf { it >= 0 })
                     val command = response?.optJSONObject("command") ?: return@runCatching
                     val commandId = command.optString("id")
                     val ttl = command.optLong("ttlMs", 0).coerceIn(0, 15_000)
@@ -896,20 +957,28 @@ class LiveEngine(
 
     private fun emitState() = listener.onEvent("liveState", status())
 
+    private fun displayedQuality() =
+        if (stream is StudioDualRtmpStream && inPlaceProfile != null) profile.label + " · bitrate reduzido"
+        else effective.label
+
     fun status(): JSONObject = JSONObject()
         .put("state", state.js)
         .put("recording", isLocalRecording)
         .put("source", source)
         .put("audio", audioMode)
         .put("muted", muted)
-        .put("quality", effective.label)
+        .put("quality", displayedQuality())
         .put("qualityKey", effective.key)
         .put("downgradedFrom", downgradedFrom?.key ?: JSONObject.NULL)
         .put("tier", tier.js)
         .put("competitive", cfg?.competitive == true)
         .put("overlaySuspended", overlaySuspended)
+        .put("overlayEnabled", cfg?.overlayUrl != null)
         .put("hasProjection", projection != null)
-        .put("watchUrl", watchUrl ?: JSONObject.NULL)
+        .put("outputs", if (outputs.isEmpty()) JSONObject.NULL else JSONObject().apply {
+            outputs.forEach { (name, output) -> put(name, output.state.js) }
+        })
+        .put("watchUrl", watchUrl.takeIf { outputs.isEmpty() || outputs["youtube"]?.state == OutputState.LIVE } ?: JSONObject.NULL)
         .put("startedAt", if (startedAtWall > 0) startedAtWall else JSONObject.NULL)
 
     /** Avisos repetidos dentro de 10 s são descartados (a ponte JS não enche de eventos). */
@@ -1024,6 +1093,147 @@ class LiveEngine(
         fail("Memória crítica: transmissão encerrada para preservar a composição da cena.")
     }
 
+    // ------------------------------------------------------------------ multistream: transporte por destino
+
+    private fun outputName(name: String) = if (name == "youtube") "YouTube" else "Twitch"
+
+    private fun aggregateDualState() {
+        when {
+            outputs.values.any { it.state == OutputState.LIVE } -> {
+                if (startedAtWall == 0L) startedAtWall = System.currentTimeMillis()
+                setState(State.LIVE, null)
+                startHeartbeat()
+            }
+            outputs.values.all { it.state == OutputState.FAILED } ->
+                fail("Nenhuma plataforma está recebendo a transmissão.")
+            outputs.values.any { it.state == OutputState.RETRYING } || startedAtWall > 0L ->
+                setState(State.RECONNECTING, "Reconectando aos destinos disponíveis…")
+            else -> emitState()
+        }
+    }
+
+    private fun dualChecker(name: String, generation: Int) = object : ConnectChecker {
+        private fun deliver(action: (StudioDualRtmpStream, Output) -> Unit) {
+            main.post {
+                if (gen != generation || state == State.STOPPING || state == State.IDLE) return@post
+                val active = stream as? StudioDualRtmpStream ?: return@post
+                val output = outputs[name] ?: return@post
+                if (output.state != OutputState.FAILED) action(active, output)
+            }
+        }
+
+        // The library passes a credential-bearing URL here. Never copy it or log it.
+        override fun onConnectionStarted(url: String) = deliver { _, output ->
+            if (output.state == OutputState.RETRYING) output.state = OutputState.CONNECTING
+            output.connectSince = SystemClock.elapsedRealtime()
+            emitState()
+        }
+
+        override fun onConnectionSuccess() = deliver { active, output ->
+            output.state = OutputState.LIVE
+            output.stallTicks = 0
+            output.queueHighTicks = 0
+            output.lastSent = 0
+            // An asynchronous RTMP publish may complete after the initial IDR.
+            active.requestKeyframe()
+            aggregateDualState()
+        }
+
+        override fun onConnectionFailed(reason: String) = deliver { active, output ->
+            if (output.state != OutputState.RETRYING) retryDualOutput(active, name, output, reason)
+        }
+
+        override fun onNewBitrate(bitrate: Long) = deliver { _, output ->
+            if (output.state == OutputState.LIVE) output.bitrate = bitrate.coerceAtLeast(0)
+        }
+
+        override fun onDisconnect() {}
+        override fun onAuthError() = deliver { active, output ->
+            failDualOutput(active, name, output, "recusou a chave de transmissão.")
+        }
+        override fun onAuthSuccess() {}
+    }
+
+    private fun retryDualOutput(s: StudioDualRtmpStream, name: String, output: Output, reason: String) {
+        val client = s.outputs.getValue(name)
+        if (client.reTry(LiveLimits.RECONNECT_DELAY_MS, reason, null)) {
+            output.state = OutputState.RETRYING
+            output.bitrate = 0
+            output.connectSince = SystemClock.elapsedRealtime()
+            aggregateDualState()
+            warn("multistream_retry_$name", "${outputName(name)}: tentando reconectar.")
+        } else {
+            failDualOutput(s, name, output, "perdeu a conexão.")
+        }
+    }
+
+    private fun failDualOutput(s: StudioDualRtmpStream, name: String, output: Output, reason: String) {
+        output.state = OutputState.FAILED
+        output.bitrate = 0
+        if (outputs.values.any { it.state != OutputState.FAILED }) s.disconnectOutput(name)
+        aggregateDualState()
+        if (stream === s) warn("multistream_failed_$name", "${outputName(name)} $reason")
+    }
+
+    private fun tickDual(s: StudioDualRtmpStream) {
+        val now = SystemClock.elapsedRealtime()
+        var queueUsed = 0f
+        var items = 0
+        var capacity = 0
+        var dropped = 0L
+        for ((name, output) in outputs.toList()) {
+            if (stream !== s) return
+            if ((output.state == OutputState.CONNECTING || output.state == OutputState.RETRYING) &&
+                now - output.connectSince >= 25_000L) {
+                // A server can accept the socket but never acknowledge publish. Keep its peer alive.
+                failDualOutput(s, name, output, "não confirmou a transmissão a tempo.")
+                continue
+            }
+            if (output.state != OutputState.LIVE) continue
+            val client = s.outputs.getValue(name)
+            val sent = client.getSentVideoFrames()
+            val cap = client.getCacheSize()
+            val used = if (cap > 0) client.getItemsInCache().toFloat() / cap else 0f
+            output.stallTicks = if (sent == output.lastSent) output.stallTicks + 1 else 0
+            output.lastSent = sent
+            output.queueHighTicks = if (used >= LiveLimits.QUEUE_HIGH) output.queueHighTicks + 1 else 0
+            if (output.stallTicks >= LiveLimits.STALL_TICKS) {
+                retryDualOutput(s, name, output, "No video packets sent")
+                continue
+            }
+            if (output.queueHighTicks >= LiveLimits.QUEUE_HIGH_TICKS && lastBitrate <= effective.minBitrate * 1.2) {
+                output.queueHighTicks = 0
+                client.clearCache()
+                s.requestKeyframe()
+                warn("network_backpressure_$name", "${outputName(name)}: descartei quadros atrasados para não aumentar o atraso.")
+            }
+            queueUsed = maxOf(queueUsed, used)
+            items += client.getItemsInCache()
+            capacity += cap
+            dropped += client.getDroppedVideoFrames()
+        }
+        if (stream !== s) return
+        val measured = outputs.values.filter { it.state == OutputState.LIVE && it.bitrate > 0 }.map { it.bitrate }
+        lastBitrate = measured.minOrNull() ?: 0
+        if (measured.isNotEmpty()) {
+            val video = (lastBitrate - effective.audioBitrate).coerceAtLeast(0)
+            bitrateAdapter?.adaptBitrate(video, queueUsed >= .2f)
+        }
+        if (state == State.LIVE) {
+            maybeOfferRestore(queueUsed)
+            pollMemory()
+        }
+        if (stream !== s) return
+        listener.onEvent("liveStats", JSONObject()
+            .put("bitrate", lastBitrate)
+            .put("uploadBitrate", measured.sum())
+            .put("droppedVideo", dropped)
+            .put("queue", items)
+            .put("queueMax", capacity)
+            .put("thermal", thermalStatus)
+            .put("quality", displayedQuality()))
+    }
+
     // ------------------------------------------------------------------ callbacks RTMP (threads da biblioteca)
 
     override fun onConnectionStarted(url: String) {}
@@ -1031,7 +1241,7 @@ class LiveEngine(
     override fun onConnectionSuccess() {
         val myGen = gen
         main.post {
-            if (gen != myGen || stream == null) return@post
+            if (gen != myGen || stream !is RtmpStream) return@post
             if (startedAtWall == 0L) startedAtWall = System.currentTimeMillis()
             setState(State.LIVE, null)
             startHeartbeat()
@@ -1042,7 +1252,7 @@ class LiveEngine(
         val myGen = gen
         main.post {
             if (gen != myGen) return@post
-            val s = stream ?: return@post
+            val s = stream as? RtmpStream ?: return@post
             if (s.getStreamClient().reTry(LiveLimits.RECONNECT_DELAY_MS, reason, null)) {
                 setState(State.RECONNECTING, "Rede instável, reconectando…")
             } else {
@@ -1052,11 +1262,11 @@ class LiveEngine(
     }
 
     override fun onNewBitrate(bitrate: Long) {
-        lastBitrate = bitrate
         val myGen = gen
         main.post {
             if (gen != myGen) return@post
-            val s = stream ?: return@post
+            val s = stream as? RtmpStream ?: return@post
+            lastBitrate = bitrate
             val video = (bitrate - effective.audioBitrate).coerceAtLeast(0)
             bitrateAdapter?.adaptBitrate(video, s.getStreamClient().hasCongestion(20f))
         }
@@ -1066,7 +1276,7 @@ class LiveEngine(
 
     override fun onAuthError() {
         val myGen = gen
-        main.post { if (gen == myGen) fail("A plataforma recusou a chave de transmissão. Confira a chave salva.") }
+        main.post { if (gen == myGen && stream is RtmpStream) fail("A plataforma recusou a chave de transmissão. Confira a chave salva.") }
     }
 
     override fun onAuthSuccess() {}

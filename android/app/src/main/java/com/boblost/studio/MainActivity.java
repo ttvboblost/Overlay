@@ -2,6 +2,7 @@ package com.boblost.studio;
 
 import android.content.res.Configuration;
 import android.os.Bundle;
+import android.view.View;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
@@ -9,6 +10,27 @@ import com.boblost.studio.live.BobLivePlugin;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+    private int immersiveRevision;
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        refreshImmersiveMode();
+    }
+
+    private void refreshImmersiveMode() {
+        final View decor = getWindow().getDecorView();
+        final int revision = ++immersiveRevision;
+        applyImmersiveMode();
+        // Android recreates its inset control targets asynchronously on rotation/resume.
+        // Only retry during that transition; never poll or re-hide transient swipe bars.
+        for (long delay : new long[] { 80L, 240L, 700L }) {
+            decor.postDelayed(() -> {
+                if (revision == immersiveRevision && hasWindowFocus()) applyImmersiveMode();
+            }, delay);
+        }
+    }
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(BobLivePlugin.class); // BOB LIVE
@@ -20,16 +42,15 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus) applyImmersiveMode();
+        if (hasFocus) refreshImmersiveMode();
+        else immersiveRevision++;
     }
 
     @Override
     public void onConfigurationChanged(Configuration configuration) {
         super.onConfigurationChanged(configuration);
         // Capacitor keeps this Activity instance across rotations.
-        getWindow().getDecorView().post(() -> {
-            if (hasWindowFocus()) applyImmersiveMode();
-        });
+        refreshImmersiveMode();
     }
 
     private void applyImmersiveMode() {

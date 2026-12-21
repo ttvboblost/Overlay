@@ -55,10 +55,12 @@ module.exports = function installNativeAuth(app, {cookieValue, readStudioSession
   app.post("/auth/native/start",guard,protect(async(req,res)=>{
     const platform = req.body?.platform;
     if (!["google","youtube","twitch","clips"].includes(platform)) return res.sendStatus(400);
+    const wantsBroadcast = req.body?.twitchBroadcast === true;
+    if (req.body?.twitchBroadcast !== undefined && (platform !== "twitch" || !wantsBroadcast)) return res.sendStatus(400);
     const user = readStudioSession(req);
     if (platform !== "google" && !user) return res.sendStatus(401);
     const key=random(),ref=digest(key),verifier=platform+"."+random();
-    const flow={ref,platform,owner:platform==="google"?undefined:user.sub,proof:digest(verifier),expires:Date.now()+ttl};
+    const flow={ref,platform,twitchBroadcast:wantsBroadcast,owner:platform==="google"?undefined:user.sub,proof:digest(verifier),expires:Date.now()+ttl};
     if(await store("start",{ref,box:seal(flow,"start:"+ref)})!=="ok")return res.sendStatus(429);
     res.cookie(proof,verifier,{...options,maxAge:ttl+60000});
     res.json({url:origin+"/auth/native/open?id="+key});

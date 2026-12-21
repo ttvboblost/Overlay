@@ -30,12 +30,18 @@ const crypto = require("crypto");
 const express = require("express");
 
 const PLATFORMS = ["twitch", "kick", "custom"];
-const DESTINATIONS = ["youtube", ...PLATFORMS];
+const DUAL = "youtube+twitch";
+const DESTINATIONS = ["youtube", ...PLATFORMS, DUAL];
 const PRIVACY = ["public", "unlisted", "private"];
 const LIVE_STATES = ["starting", "live", "reconnecting", "adjusting"];
 const SOURCES = ["camera", "screen"];
 const KEY_LABEL = (platform) => "BOB LIVE KEY " + platform;
 const YT_STREAM_TITLE = "BOB LOST STUDIO (app)";
+const TWITCH_STREAM_KEY_SCOPE = "channel:read:stream_key";
+const TWITCH_AUTO_INGEST = "rtmps://ingest.global-contribute.live-video.net/app";
+const hasTwitchStreamScope = (tokens) => (Array.isArray(tokens?.scope)
+  ? tokens.scope : String(tokens?.scope || "").split(/\s+/)).includes(TWITCH_STREAM_KEY_SCOPE);
+const allowsPlainIngest = (platform) => platform === "custom" || platform === "kick";
 const DEFAULT_INGEST = { twitch: "rtmps://live.twitch.tv:443/app" };
 
 const LIMITS = Object.freeze({
@@ -47,6 +53,9 @@ const LIMITS = Object.freeze({
   title: 100, reason: 200, ingest: 512,
 });
 
+const PROFILE_LABEL = "BOB LIVE RTMP PROFILE";
+const PROFILE_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+const PROFILE_LIMIT = 16;
 const SESSION_ID = /^[A-Za-z0-9_-]{8,64}$/;
 
 // ---------------------------------------------------------------- utilidades puras (exportadas para teste)
@@ -56,7 +65,7 @@ function validIngest(value) {
   if (!raw || raw.length > LIMITS.ingest) return null;
   let url;
   try { url = new URL(raw); } catch { return null; }
-  if (!["rtmp:", "rtmps:"].includes(url.protocol) || !url.hostname || url.username || url.password || url.search || url.hash) return null;
+  if (!["rtmp:", "rtmps:"].includes(url.protocol) || !url.hostname || url.username || url.password || url.search || url.hash || url.port === "0") return null;
   return url.toString().replace(/\/+$/, "");
 }
 function validKey(value) {
@@ -64,6 +73,7 @@ function validKey(value) {
   return /^[\x21-\x7e]{8,300}$/.test(key) ? key : null;
 }
 function mask(key) { return key ? "••••" + key.slice(-4) : ""; }
+function isProviderStreamKey(key) { return typeof key === "string" && /^[A-Za-z0-9_-]{8,300}$/.test(key); }
 
 /** Tira de qualquer texto: URLs rtmp(s) inteiras, chaves de stream conhecidas e tokens Bearer. */
 function redact(text) {
@@ -120,6 +130,8 @@ const SCHEMAS = {
     destination: { type: "string", required: true, enum: DESTINATIONS },
     title: { type: "string", max: LIMITS.title, default: "" },
     privacy: { type: "string", enum: PRIVACY, default: "public" },
+    allowPlainRtmp: { type: "boolean" },
+    presetId: { type:"string", pattern: PROFILE_ID },
   },
   heartbeat: {
     sessionId: { type: "string", required: true, pattern: SESSION_ID },
@@ -128,6 +140,7 @@ const SCHEMAS = {
     thermal: { type: "number", int: true, min: 0, maxNum: 6 },
     source: { type: "string", enum: SOURCES },
     muted: { type: "boolean" },
+    audioPeak: { type: "number", int:true, min:0, maxNum:100 },
     nativeToken: { type: "string", required: true, pattern: SESSION_ID },
     ackId: { type: "string", pattern: SESSION_ID },
   },
@@ -160,7 +173,9 @@ function createLiveRouter(deps, options = {}) {
     const url = validIngest(value);
     return (!options.secureIngestOnly || url?.startsWith("rtmps://")) ? url : null;
   };
-  const ingestError = options.secureIngestOnly ? "Use uma URL rtmps:// válida." : "Use uma URL rtmp:// ou rtmps:// válida.";
+  const manualIngest = (platform, value) => allowsPlainIngest(platform) ? validIngest(value) : normalizeIngest(value);
+  const ingestError = (platform) => allowsPlainIngest(platform) || !options.secureIngestOnly
+    ? "Use uma URL rtmp:// ou rtmps:// válida." : "Use uma URL rtmps:// válida.";
 
   const sessions = new Map(); // sessionId -> { sub, sid, email, destination, broadcastId, state, startedAt, lastSeen }
   // One opted-in recording per owner; media stays in memory and never goes to logs/database.
@@ -168,6 +183,7 @@ function createLiveRouter(deps, options = {}) {
   const RECORD_WINDOW = 12_000, FRAME_INTERVAL = 4_000;
   const FRAME_MAX = 12_000; // base64 JPEG, fits the existing 16 KiB route cap
   const lastStart = new Map(); // user.sub -> timestamp
+  const preparing = new Set(); // Upstream broadcast creation can outlast the start cooldown.
   const saving = new Set();    // user.sub:platform com gravação em andamento
 
   const router = express.Router();
@@ -238,6 +254,41 @@ function createLiveRouter(deps, options = {}) {
   function keyRow(all, platform) {
     return all.find((r) => r.kind === "other" && r.label === KEY_LABEL(platform));
   }
+  function profileRows(all) { return all.filter(row => row.kind === "other" && row.label === PROFILE_LABEL && PROFILE_ID.test(row.id)); }
+  function nativeRow(all, platform) {
+    const label = options.nativePlatformLabel?.(platform) || (platform === "twitch" ? "Twitch" : "YouTube");
+    return all.find((row) => row.kind === platform && row.label === label && row.secret_ciphertext);
+  }
+  function twitchAutomaticAvailable(all) {
+    const row = nativeRow(all, "twitch");
+    if (!row) return false;
+    try { return hasTwitchStreamScope(JSON.parse(decryptConnectionSecret(row.secret_ciphertext))); }
+    catch { return false; }
+  }
+  async function twitchIngest(user, { automaticOnly = false, providerOnly = false } = {}) {
+    const all = await rows(user);
+    if (twitchAutomaticAvailable(all)) {
+      try {
+        const account = await getNativePlatform(user, "twitch");
+        if (!hasTwitchStreamScope(account.tokens) || !/^\d+$/.test(account.accountId)) throw new Error("invalid_grant");
+        const result = await nativeFetch("twitch", account.tokens, "streams/key?" + new URLSearchParams({ broadcaster_id: account.accountId }));
+        const key = validKey(result?.data?.[0]?.stream_key);
+        if (!isProviderStreamKey(key)) throw new Error("invalid_key");
+        const login = String(account.accountLogin || "");
+        const watchUrl = /^[a-z0-9_]{1,25}$/i.test(login) ? "https://www.twitch.tv/" + login : null;
+        return { rtmpUrl: TWITCH_AUTO_INGEST + "/" + key, watchUrl };
+      } catch {
+        // Do not pass through provider error text, OAuth tokens or secret-bearing URLs.
+        throw new Error("A Twitch não autorizou a transmissão. Confira a autorização da mesma conta em Conexões.");
+      }
+    }
+    if (!automaticOnly) {
+      const row = keyRow(all, "twitch"), key = readKey(row), base = row && manualIngest("twitch", row.endpoint);
+      if (providerOnly && isProviderStreamKey(key)) return { rtmpUrl: TWITCH_AUTO_INGEST + "/" + key, watchUrl: null };
+      if (!providerOnly && key && base) return { rtmpUrl: base + "/" + key, watchUrl: null };
+    }
+    throw new Error("Autorize a transmissão da Twitch ou salve uma chave manual.");
+  }
   function readKey(row) {
     if (!row?.secret_ciphertext) return null;
     try { return decryptConnectionSecret(row.secret_ciphertext); } catch { return null; }
@@ -261,16 +312,28 @@ function createLiveRouter(deps, options = {}) {
   router.get("/destinations", wrap("destinations", async (req, res) => {
     const user = auth(req, res); if (!user) return;
     const all = await rows(user);
-    const youtube = all.some((r) => r.kind === "youtube" && r.secret_ciphertext);
+    const youtube = Boolean(nativeRow(all, "youtube"));
     const list = [{ id: "youtube", name: "YouTube", auto: true, ready: youtube,
       hint: youtube ? "Automático pela conta conectada." : "Conecte o YouTube na aba Conexões." }];
     for (const platform of PLATFORMS) {
       const row = keyRow(all, platform), key = readKey(row);
+      const automaticReady = platform === "twitch" && twitchAutomaticAvailable(all);
       list.push({ id: platform, name: platform === "custom" ? "RTMP personalizado" : platform[0].toUpperCase() + platform.slice(1),
-        auto: false, ready: Boolean(key && normalizeIngest(row.endpoint)), ingestUrl: row?.endpoint || DEFAULT_INGEST[platform] || "",
+        auto: false, ...(platform === "twitch" && automaticReady ? { automaticReady: true } : {}),
+        ready: automaticReady || Boolean(key && manualIngest(platform, row.endpoint)), ingestUrl: row?.endpoint || DEFAULT_INGEST[platform] || "",
         keyMasked: mask(key) });
     }
-    res.json({ ok: true, destinations: list });
+    if (options.multiEnabled === true) {
+      const twitch = list.find(d => d.id === "twitch");
+      list.push({ id: DUAL, name: "YouTube + Twitch", auto: true, ready: youtube && twitch.ready,
+        hint: youtube && twitch.ready ? "O Studio envia direto para os dois serviços (mais uso de upload)."
+          : "Conecte o YouTube e prepare a transmissão da Twitch antes de usar os dois." });
+    }
+    const presets = profileRows(all).map(row => ({
+      id: row.id, name: row.public_value, ingestUrl: row.endpoint,
+      keyMasked: mask(readKey(row)), ready: Boolean(validIngest(row.endpoint) && readKey(row)),
+    }));
+    res.json({ ok: true, destinations: list, savedRtmpProfiles: true, presets });
   }));
 
   router.post("/destinations", wrap("destination-save", async (req, res) => {
@@ -279,8 +342,8 @@ function createLiveRouter(deps, options = {}) {
         !PLATFORMS.includes(req.body.platform)) return fail(res, 400, "invalid_platform", "Plataforma inválida.");
     const body = parse(req, res, SCHEMAS.saveDestination); if (!body) return;
     const platform = body.platform;
-    const ingest = normalizeIngest(body.ingestUrl || DEFAULT_INGEST[platform]);
-    if (!ingest) return fail(res, 400, "invalid_ingest", ingestError);
+    const ingest = manualIngest(platform, body.ingestUrl || DEFAULT_INGEST[platform]);
+    if (!ingest) return fail(res, 400, "invalid_ingest", ingestError(platform));
     if (body.streamKey !== undefined && !validKey(body.streamKey)) return fail(res, 400, "invalid_key", "Chave de transmissão inválida.");
 
     const lock = user.sub + ":" + platform;
@@ -306,9 +369,50 @@ function createLiveRouter(deps, options = {}) {
     res.json({ ok: true, removed: Boolean(row) });
   }));
 
+  router.post("/rtmp-profiles", wrap("rtmp-profile-save", async (req, res) => {
+    const user = auth(req, res); if (!user) return;
+    const body = parse(req, res, {
+      id: { type:"string", pattern:PROFILE_ID },
+      name: {type:"string", required:true, max:48},
+      ingestUrl: {type:"string", required:true, max:LIMITS.ingest},
+      streamKey: {type:"string", max:300},
+    }); if (!body) return;
+    const ingest = validIngest(body.ingestUrl);
+    if (!ingest) return fail(res, 400, "invalid_ingest", ingestError("custom"));
+    const lock = user.sub + ":rtmp-profiles";
+    if (saving.has(lock)) return fail(res, 409, "save_in_progress", "Já estou salvando um destino. Aguarde.");
+    saving.add(lock);
+    try {
+      const all = profileRows(await rows(user));
+      const previous = all.find(row => row.id === body.id);
+      if (body.id && !previous) return fail(res, 404, "preset_not_found", "Destino salvo não encontrado.");
+      if (!previous && all.length >= PROFILE_LIMIT) return fail(res, 409, "preset_limit", "Você pode salvar até 16 destinos personalizados.");
+      if (!body.streamKey && !readKey(previous)) return fail(res, 400, "invalid_key", "Cole a chave de transmissão.");
+      const key = body.streamKey === undefined ? null : validKey(body.streamKey);
+      if (body.streamKey !== undefined && !key) return fail(res, 400, "invalid_key", "Chave de transmissão inválida.");
+      const updated = await callSyncFunction({action:"save-connection",id:previous?.id || "",kind:"other",label:PROFILE_LABEL,
+        endpoint:ingest, publicValue:body.name, ...(key ? {secretCiphertext:encryptConnectionSecret(key)} : {})}, user.sid);
+      if (!PROFILE_ID.test(updated?.id || "")) return fail(res, 502, "save_failed", "Não foi possível confirmar o destino salvo.");
+      res.json({ok:true,id:updated.id});
+    } finally { saving.delete(lock); }
+  }));
+
+  router.delete("/rtmp-profiles/:id", wrap("rtmp-profile-delete", async (req, res) => {
+    const user = auth(req, res); if (!user) return;
+    const lock = user.sub + ":rtmp-profiles";
+    if (saving.has(lock)) return fail(res, 409, "save_in_progress", "Aguarde o destino terminar de salvar.");
+    saving.add(lock);
+    try {
+      const profile = profileRows(await rows(user)).find(row => row.id === req.params.id);
+      if (!profile) return fail(res, 404, "preset_not_found", "Destino salvo não encontrado.");
+      await callSyncFunction({action:"delete-connection",id:profile.id}, user.sid);
+      res.json({ok:true});
+    } finally { saving.delete(lock); }
+  }));
+
   // ---------------------------------------------------------------- YouTube automático
 
-  async function youtubeIngest(user, title, privacy) {
+  async function youtubeIngest(user, title, privacy, forceSecure = false) {
     const account = await getNativePlatform(user, "youtube");
     const yt = (path, opts) => nativeFetch("youtube", account.tokens, path, opts);
 
@@ -324,21 +428,28 @@ function createLiveRouter(deps, options = {}) {
     }
     const info = stream.cdn?.ingestionInfo || {};
     const base = normalizeIngest(info.rtmpsIngestionAddress || info.ingestionAddress);
-    if (!base || !info.streamName) throw new Error("O YouTube não devolveu um endereço de transmissão compatível.");
+    if (!base || (forceSecure && !base.startsWith("rtmps://")) || !isProviderStreamKey(info.streamName)) throw new Error("O YouTube não devolveu um endereço de transmissão compatível.");
     const broadcast = await yt("liveBroadcasts?part=id,snippet,status,contentDetails", { method: "POST", body: JSON.stringify({
       snippet: { title: title || "Ao vivo pelo BOB LOST STUDIO", scheduledStartTime: new Date(now()).toISOString() },
       status: { privacyStatus: privacy, selfDeclaredMadeForKids: false },
       contentDetails: { enableAutoStart: true, enableAutoStop: true, latencyPreference: "low", monitorStream: { enableMonitorStream: false } },
     }) });
     if (!broadcast?.id || !stream?.id) throw new Error("O YouTube não criou a transmissão.");
-    await yt("liveBroadcasts/bind?" + new URLSearchParams({ id: broadcast.id, streamId: stream.id, part: "id,contentDetails" }), { method: "POST" });
+    try {
+      await yt("liveBroadcasts/bind?" + new URLSearchParams({ id: broadcast.id, streamId: stream.id, part: "id,contentDetails" }), { method: "POST" });
+    } catch (error) {
+      // Roll back only the unused event just created by this request; do not delete the reusable stream.
+      try { await yt("liveBroadcasts?" + new URLSearchParams({id: broadcast.id}), {method:"DELETE"}); }
+      catch { log("warn", "Não foi possível limpar o evento recém-criado no YouTube."); }
+      throw error;
+    }
 
     return { rtmpUrl: base + "/" + info.streamName, broadcastId: broadcast.id,
       watchUrl: "https://www.youtube.com/watch?v=" + encodeURIComponent(broadcast.id) };
   }
 
   async function finishYouTube(s) {
-    if (s.destination !== "youtube" || !s.broadcastId || s.finished) return;
+    if (!s.broadcastId || s.finished) return;
     s.finished = true;
     const account = await getNativePlatform({ sid: s.sid, sub: s.sub, email: s.email }, "youtube");
     await nativeFetch("youtube", account.tokens, "liveBroadcasts/transition?" +
@@ -362,6 +473,9 @@ function createLiveRouter(deps, options = {}) {
     if (req.body && typeof req.body === "object" && !Array.isArray(req.body) && req.body.destination !== undefined &&
         !DESTINATIONS.includes(req.body.destination)) return fail(res, 400, "invalid_destination", "Destino inválido.");
     const body = parse(req, res, SCHEMAS.start); if (!body) return;
+    if (body.presetId && body.destination !== "custom") return fail(res, 400, "invalid_destination", "Selecione um destino personalizado.");
+    if (body.destination === DUAL && options.multiEnabled !== true)
+      return fail(res, 404, "multistream_unavailable", "Multistream ainda não está liberado.");
     const t = now();
 
     // Conflito: live com heartbeat recente. Sessão parada (app caiu) é substituída.
@@ -373,30 +487,50 @@ function createLiveRouter(deps, options = {}) {
       dropSession(id, s);
     }
     if (t - (lastStart.get(user.sub) || 0) < LIMITS.startIntervalMs) return fail(res, 429, "too_fast", "Aguarde alguns segundos.");
-    if (sessions.size >= LIMITS.maxSessions) return fail(res, 503, "server_busy", "Servidor cheio. Tente em instantes.");
+    if (preparing.has(user.sub)) return fail(res, 409, "live_preparing", "Já existe uma live sendo preparada.");
+    if (sessions.size + preparing.size >= LIMITS.maxSessions) return fail(res, 503, "server_busy", "Servidor cheio. Tente em instantes.");
     lastStart.set(user.sub, t);
-
-    let rtmpUrl, broadcastId = null, watchUrl = null;
-    if (body.destination === "youtube") {
-      try { ({ rtmpUrl, broadcastId, watchUrl } = await youtubeIngest(user, body.title, body.privacy)); }
-      catch (error) {
-        log("warn", "YouTube recusou: " + error?.message);
-        return fail(res, 400, "youtube_failed", youtubeMessage(error));
+    preparing.add(user.sub);
+    try {
+      let rtmpUrl, broadcastId = null, watchUrl = null, ingests;
+      if (body.destination === "youtube" || body.destination === DUAL) {
+        let twitchUrl;
+        if (body.destination === DUAL) {
+          // Resolve Twitch first: without a ready Twitch destination, never create a YouTube broadcast.
+          try { ({ rtmpUrl: twitchUrl } = await twitchIngest(user, { providerOnly: true })); }
+          catch { return fail(res, 400, "twitch_not_ready", "Prepare a transmissão da Twitch antes de usar multistream."); }
+        }
+        try {
+          ({ rtmpUrl, broadcastId, watchUrl } = await youtubeIngest(user, body.title, body.privacy, body.destination === DUAL));
+          if (body.destination === DUAL) ingests = { youtube: rtmpUrl, twitch: twitchUrl };
+        }
+        catch (error) {
+          log("warn", "YouTube recusou: " + error?.message);
+          return fail(res, 400, "youtube_failed", youtubeMessage(error));
+        }
+      } else if (body.destination === "twitch") {
+        try { ({ rtmpUrl, watchUrl } = await twitchIngest(user)); }
+        catch (error) { return fail(res, 400, "twitch_failed", error.message); }
+      } else {
+        const all = await rows(user);
+        const row = body.presetId ? profileRows(all).find(p => p.id === body.presetId) : keyRow(all, body.destination);
+        const key = readKey(row);
+        if (!key || !row.endpoint) return fail(res, 400, "key_missing", "Salve a chave de transmissão desse destino primeiro.");
+        const base = manualIngest(body.destination, row.endpoint);
+        if (!base) return fail(res, 400, "invalid_ingest", ingestError(body.destination));
+        if (base.startsWith("rtmp://") && body.allowPlainRtmp !== true) {
+          return fail(res, 409, "plain_rtmp_confirmation_required", "Para iniciar via RTMP sem criptografia, atualize o app e confirme o aviso.");
+        }
+        rtmpUrl = base + "/" + key;
       }
-    } else {
-      const row = keyRow(await rows(user), body.destination), key = readKey(row);
-      if (!key || !row.endpoint) return fail(res, 400, "key_missing", "Salve a chave de transmissão desse destino primeiro.");
-      const base = normalizeIngest(row.endpoint);
-      if (!base) return fail(res, 400, "invalid_ingest", ingestError);
-      rtmpUrl = base + "/" + key;
-    }
-    const sessionId = crypto.randomBytes(16).toString("base64url");
-    const nativeToken = crypto.randomBytes(24).toString("base64url");
-    sessions.set(sessionId, { sub: user.sub, sid: user.sid, email: user.email, destination: body.destination, broadcastId,
-      state: "starting", startedAt: t, lastSeen: t, nativeToken, commands: [], muted: false });
-    recordNativeEvent(user, body.destination, "live", "Live iniciada pelo app Android.").catch(() => {});
-    log("info", "start " + body.destination + " sessão " + sessionId.slice(0, 6));
-    res.json({ ok: true, sessionId, nativeToken, rtmpUrl, watchUrl });
+      const sessionId = crypto.randomBytes(16).toString("base64url");
+      const nativeToken = crypto.randomBytes(24).toString("base64url");
+      sessions.set(sessionId, { sub: user.sub, sid: user.sid, email: user.email, destination: body.destination, broadcastId,
+        state: "starting", startedAt: t, lastSeen: t, nativeToken, commands: [], muted: false });
+      recordNativeEvent(user, body.destination, "live", "Live iniciada pelo app Android.").catch(() => {});
+      log("info", "start " + body.destination + " sessão " + sessionId.slice(0, 6));
+      res.json({ ok: true, sessionId, nativeToken, ...(ingests ? { ingests } : { rtmpUrl }), watchUrl });
+    } finally { preparing.delete(user.sub); }
   }));
 
   function ownSession(res, user, sessionId) {
@@ -414,6 +548,7 @@ function createLiveRouter(deps, options = {}) {
     if (s.state === "stopped") return fail(res, 409, "session_stopped");
     s.lastSeen = now();
     if (body.muted !== undefined) s.muted = body.muted;
+    s.audioPeak = body.audioPeak;
     if (body.ackId) {
       const c = s.commands.find(x => x.id === body.ackId);
       if (c && c.status === "pending" && c.kind !== "stop") c.status = "executed";
@@ -483,7 +618,9 @@ function createLiveRouter(deps, options = {}) {
     res.json({ ok: true, sessionId, live: s.state === "stopped" ? false : fresh ? true : null,
       state: s.state === "stopped" ? "stopped" : fresh ? s.state : "unknown",
       destination: s.destination, bitrate: s.bitrate || 0, source: s.source || "camera",
-      startedAt: s.startedAt, muted: s.muted, command: s.commands.at(-1) || null });
+      startedAt: s.startedAt, muted: s.muted,
+      ...(fresh && s.state !== "stopped" && now() - s.lastSeen < 6500 && Number.isInteger(s.audioPeak) ? {audioPeak:s.audioPeak} : {}),
+      command: s.commands.at(-1) || null });
   });
 
   const recId = { type: "string", required: true, pattern: SESSION_ID };

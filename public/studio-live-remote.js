@@ -92,7 +92,11 @@
       return data;
     } finally { clearTimeout(timeout); requests.delete(ctrl); }
   }
+  function renderMeter(peak) {
+    window.dispatchEvent(new CustomEvent("bls-deck-transmitter-peak",{detail:deckOpen() && Number.isInteger(peak) ? peak : null}));
+  }
   function render(message) {
+    renderMeter(snapshot?.live ? snapshot.audioPeak : null);
     const pending = snapshot?.command?.status === "pending";
     const available = snapshot?.live === true && !pending && !busy;
     for (const panel of panels) {
@@ -122,9 +126,9 @@
     catch { snapshot = null; }
     finally { busy = false; if (!disposed) render(); }
   }
-  function wake() { if (!disposed) { refresh(); refreshRecording(); } }
+  function wake() { if (!disposed) { if (!deckOpen()) renderMeter(null); refresh(); refreshRecording(); } }
   window.addEventListener("bls-live-panel-changed",wake);
-  function suspend() { clearInterval(timer); timer = null; viewing = false; rec = null; requests.forEach(ctrl => ctrl.abort()); renderRecording(); }
+  function suspend() { clearInterval(timer); timer = null; viewing = false; rec = null; requests.forEach(ctrl => ctrl.abort()); renderMeter(null); renderRecording(); }
   function resume() { if (disposed) return; if (!timer) timer = setInterval(wake, 2000); wake(); }
   document.addEventListener("visibilitychange", wake);
   window.addEventListener("pagehide", suspend);
