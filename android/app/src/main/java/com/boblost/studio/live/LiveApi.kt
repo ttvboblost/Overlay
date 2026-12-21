@@ -30,26 +30,35 @@ class LiveApi(baseUrl: String) {
         override fun toString() = "ApiException($status, $code)"
     }
 
-    data class StartResult(val sessionId: String, val rtmpUrl: String, val watchUrl: String?) {
-        override fun toString() = "StartResult(sessionId=$sessionId, rtmpUrl=<oculta>)"
+    data class StartResult(val sessionId: String, val ingests: Map<String, String>, val watchUrl: String?) {
+        override fun toString() = "StartResult(sessionId=$sessionId, ingests=<ocultos>)"
     }
 
     fun start(destination: String, title: String, privacy: String, allowPlainRtmp: Boolean): StartResult {
         val permitPlain = allowPlainRtmp && destination in setOf("kick", "custom")
         val body = JSONObject().put("destination", destination).put("title", title).put("privacy", privacy)
         if (permitPlain) body.put("allowPlainRtmp", true)
-        val o = post("/api/live/start", body)
+        val o = post("/api/live/start", body, readMs = 90_000)
         val id = o.optString("sessionId")
-        val rtmp = o.optString("rtmpUrl")
         if (!SESSION_ID.matches(id)) throw ApiException(502, "bad_response", "Resposta inválida do servidor")
-        if (!isValidLiveIngest(rtmp, permitPlain)) {
-            throw ApiException(502, "invalid_ingest", "O servidor devolveu um endereço de transmissão inválido ou não autorizado.")
-        }
         val watch = o.optString("watchUrl").takeIf { it.startsWith("https://") }
         val token = o.optString("nativeToken")
         if (!SESSION_ID.matches(token)) throw ApiException(502, "bad_response", "Credencial de controle ausente")
         nativeTokens[id] = token
-        return StartResult(id, rtmp, watch)
+        val ingests = if (destination == LiveConfig.MULTISTREAM_DESTINATION) {
+            val pair = o.optJSONObject("ingests")
+            if (pair != null && pair.keys().asSequence().toSet() == setOf("youtube", "twitch")) {
+                mapOf("youtube" to pair.optString("youtube"), "twitch" to pair.optString("twitch"))
+            } else emptyMap()
+        } else mapOf(destination to o.optString("rtmpUrl"))
+        val validIngest = if (destination == LiveConfig.MULTISTREAM_DESTINATION) isValidDualLiveIngests(ingests)
+            else ingests.values.singleOrNull()?.let { isValidLiveIngest(it, permitPlain) } == true
+        if (!validIngest) {
+            runCatching { stop(id, "error") }
+            nativeTokens.remove(id)
+            throw ApiException(502, "invalid_ingest", "O servidor devolveu um endereço de transmissão inválido ou não autorizado.")
+        }
+        return StartResult(id, ingests, watch)
     }
 
     fun heartbeat(sessionId: String, state: String, bitrate: Long, thermal: Int, source: String,

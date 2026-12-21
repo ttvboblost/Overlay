@@ -71,7 +71,8 @@ data class LiveConfig(
         const val AUDIO_MIX = "mic+internal"
         const val AUDIO_INTERNAL = "internal"
 
-        val DESTINATIONS = setOf("twitch", "youtube", "kick", "custom")
+        const val MULTISTREAM_DESTINATION = "youtube+twitch"
+        val DESTINATIONS = setOf("twitch", "youtube", "kick", "custom", MULTISTREAM_DESTINATION)
         val SOURCES = setOf(SOURCE_CAMERA, SOURCE_SCREEN)
         val AUDIOS = setOf(AUDIO_MIC, AUDIO_MIX, AUDIO_INTERNAL)
         val QUALITIES = setOf("auto", "1080p", "720p", "480p")

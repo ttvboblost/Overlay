@@ -12,3 +12,6 @@ internal fun isValidLiveIngest(value: String, allowPlainRtmp: Boolean = false): 
         uri.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null &&
         !uri.rawPath.isNullOrEmpty() && uri.rawPath.length > 1
 }
+
+internal fun isValidDualLiveIngests(values: Map<String, String>): Boolean =
+    values.keys == setOf("youtube", "twitch") && values.values.all { isValidLiveIngest(it) }

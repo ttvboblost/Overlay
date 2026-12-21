@@ -138,6 +138,7 @@ class BobLivePlugin : Plugin() {
             put("hardware1080p30", DeviceProfile.hardwareAvcSupports(1920, 1080, 30))
             put("competitiveMode", true)
             put("manualRtmp", true)
+            put("multistream", true)
             put("recommended", DeviceProfile.choose(ctx, "auto").label)
             put("recommendedKey", DeviceProfile.choose(ctx, "auto").key)
             put("tier", DeviceProfile.tier(ctx).js)

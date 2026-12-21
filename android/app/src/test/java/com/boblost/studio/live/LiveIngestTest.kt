@@ -18,6 +18,15 @@ class LiveIngestTest {
         assertFalse(isValidLiveIngest("https://broadcast.example.invalid/app/fixture", true))
     }
 
+    @Test fun dualIngestRequiresExactlyTwoSecureDestinations() {
+        val pair = mapOf("youtube" to "rtmps://youtube.example.invalid/live/fixture",
+            "twitch" to "rtmps://twitch.example.invalid/app/fixture")
+        assertTrue(isValidDualLiveIngests(pair))
+        assertFalse(isValidDualLiveIngests(pair - "twitch"))
+        assertFalse(isValidDualLiveIngests(pair + ("third" to pair.getValue("twitch"))))
+        assertFalse(isValidDualLiveIngests(pair + ("youtube" to "rtmp://youtube.example.invalid/live/fixture")))
+    }
+
     @Test fun rejectsIncompleteDestinationWithoutNetworking() {
         assertFalse(isValidLiveIngest("rtmp://broadcast.example.invalid/app/fixture"))
         assertFalse(isValidLiveIngest("rtmps:///app/fixture"))
