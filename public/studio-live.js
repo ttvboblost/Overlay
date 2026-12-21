@@ -167,11 +167,14 @@
     const recordTab=el("button",{type:"button","aria-pressed":"false",onclick:()=>selectMode("record")},"Gravar");
     const recordingModeLabel=el("div",{class:"bls-mode-switch hidden",role:"group","aria-label":"Modo"},liveTab,recordTab);
     const localExplain=el("p",{class:"note bls-local-explain hidden"},"O MP4 fica na galeria. Escolha tela ou câmera, áudio e qualidade, sem selecionar um destino.");
+    const recordingDeckInput = el("input",{type:"checkbox"});
+    const recordingDeckLabel = el("label",{class:"check hidden"},recordingDeckInput,
+      "Permitir prévia e controle pelo Deck da minha conta (envia só imagens enquanto você estiver vendo)");
     const destinationLabel = el("label", {}, "Destino", destSel);
     const isRecordMode = () => mode === "record" && caps?.localRecording === true;
     const goBtn = el("button", { type: "button", class: "primary", onclick: () => isRecordMode() ? recordLocally() : goLive() }, "INICIAR LIVE");
     const setup = el("div", { style: "display:grid;gap:12px" },
-      recordingModeLabel, localExplain, destinationLabel, keyBox, ytBox,
+      recordingModeLabel, localExplain, recordingDeckLabel, destinationLabel, keyBox, ytBox,
       el("div", { class: "row" }, el("label", {}, "Vídeo", srcSel), camLabel),
       el("div", { class: "row" }, el("label", {}, "Áudio", audSel), qualLabel),
       competitiveLabel, capsInfo, overlayBtn, goBtn);
@@ -250,6 +253,7 @@
       liveTab.setAttribute("aria-pressed",String(!recording));
       recordTab.setAttribute("aria-pressed",String(recording));
       localExplain.classList.toggle("hidden", !recording);
+      recordingDeckLabel.classList.toggle("hidden", !recording || caps?.recordingDeck !== true);
       if (!active) renderTitle(recording);
       netNote.textContent=recording ? "Sem internet para carregar as overlays da cena." : "Sem internet no celular. A live tenta reconectar sozinha.";
       destinationLabel.classList.toggle("hidden", recording);
@@ -370,6 +374,7 @@
         await releaseWebMedia(source, true);
         try {
           await plugin("startRecording", {
+            recordingDeck: caps?.recordingDeck === true && recordingDeckInput.checked,
             apiBase: location.origin, overlayUrl: overlayUrl(source), source, audio: audSel.value,
             cameraFacing: camSel.value, quality: qualSel.value, overlayFps: source === "screen" && hasCameraLayer ? 24 : 15,
           }, 180_000);
@@ -435,7 +440,7 @@
       if (!s || typeof s.state !== "string") return;
       if (s.state === "error") { say(s.message, "err"); return; }
       const was = state; state = s.state;
-      window.dispatchEvent(new CustomEvent("bls-native-live-active",{detail:LIVE_STATES.includes(state) && s.recording !== true}));
+      window.dispatchEvent(new CustomEvent("bls-native-live-active",{detail:LIVE_STATES.includes(state)}));
       if (s.message) say(s.message);
       if (state === "recording") { startClock(s.startedAt); say(""); }
       if (state === "live") { startClock(s.startedAt); if (was !== "live" && was !== "adjusting") say(""); }

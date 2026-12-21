@@ -13,6 +13,8 @@ const state={currentScene:"scene", scenes:[role("Cena sintética")], deck:["scen
   layers:[layer("text","text",{text:"Camada visível"}),layer("camera","camera"),layer("widget","iframe",{src:"https://widget.invalid/"})]};
 const html=fs.readFileSync("public/index.html","utf8");
 let polls=0,command=null,destinationReads=0;
+let recState="unknown", recStop=0, recViews=0;
+const jpeg="/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAJABADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDmaKKK+pPHP//Z";
 const session={ok:true,sessionId:"fixture_session",state:"live",live:true,muted:false};
 const app=express();app.use(express.json());
 app.get("/studio/:room",(req,res)=>res.type("html").send(req.params.room==="pilot_room"?
@@ -21,6 +23,13 @@ app.get("/output/:room",(_,res)=>res.type("html").send(html.replace("</head>",'<
 app.get("/api/live/destinations",(_,res)=>{destinationReads++;res.json({destinations:[{id:"custom",name:"RTMPS de teste",ready:true,auto:false}]});});
 app.get("/api/live/status",(_,res)=>{polls++;res.json({...session,command});});
 app.post("/api/live/command",(req,res)=>{assert.equal(req.body.sessionId,session.sessionId);command={...req.body,status:"pending"};res.status(202).json({ok:true,command});});
+app.get("/api/live/recording/status",(req,res)=>{
+  if(req.query.preview==="1")recViews++;
+  res.json({state:recState,id:"remote_record_fixture",...(recState==="recording"&&req.query.preview==="1"?{frame:jpeg}:{})});
+});
+app.post("/api/live/recording/stop",(req,res)=>{
+  assert.equal(req.body.id,"remote_record_fixture");recStop++;recState="stopping";res.status(202).json({ok:true});
+});
 app.use("/api",(_req,res)=>res.json({authenticated:true,user:{role:"user"},state,connections:[],channels:[],messages:[]}));
 app.use(express.static("public"));
 const server=createServer(app);
@@ -67,6 +76,21 @@ wss.on("connection", ws=>ws.send(JSON.stringify({type:"state",state})));
     await page.locator('#studioMenuDrawer [data-page="overview"]').tap();
     assert.equal(await preview.locator(".studio-preview-layer").count(),0);
     assert.equal(await page.evaluate(()=>window.unexpectedCapture),0);
+    recState="recording";
+    await page.locator("#studioHamburgerButton").tap();
+    await page.locator('#studioMenuDrawer [data-page="deck"]').tap();
+    const recCard=page.locator('#deckLiveControls [aria-label="Gravação no outro celular"]');
+    await recCard.getByRole("button",{name:"Ver prévia da gravação"}).waitFor();
+    assert.equal(recViews,0);
+    await recCard.getByRole("button",{name:"Ver prévia da gravação"}).click();
+    await page.waitForFunction(()=>document.querySelector("#deckLiveControls img")?.naturalWidth === 16);
+    page.once("dialog",d=>d.accept());
+    await recCard.getByRole("button",{name:"Parar gravação"}).click();
+    await recCard.getByText(/aguardando salvar/).waitFor();
+    assert.equal(recStop,1);
+    assert.equal(await recCard.locator("img").getAttribute("src"),null);
+    recState="saved";
+    await recCard.getByText("Gravação salva no outro celular.").waitFor();
     const output=await page.goto(origin+"/output/pilot_room");
     assert.equal(output.status(),200);
     assert.equal(await page.locator("#openNativeLive,#deckLiveControls").count(),0);
@@ -82,7 +106,7 @@ wss.on("connection", ws=>ws.send(JSON.stringify({type:"state",state})));
       window.Capacitor={
         isNativePlatform:()=>true, getPlatform:()=>"android",
         Plugins:{BobLive:{
-          getCapabilities:async()=>({localRecording:location.hash!=="#old-native",competitiveMode:location.hash!=="#old-native",tier:"mid",ramMb:3800,freeRamMb:600,hardware1080p30:true,recommended:"720p30",internalAudio:true,canDrawOverlays:location.hash==="#recording"}),
+          getCapabilities:async()=>({localRecording:location.hash!=="#old-native",recordingDeck:location.hash==="#recording",competitiveMode:location.hash!=="#old-native",tier:"mid",ramMb:3800,freeRamMb:600,hardware1080p30:true,recommended:"720p30",internalAudio:true,canDrawOverlays:location.hash==="#recording"}),
           getStatus:async()=>idle,
           addListener:async(type,cb)=>{listeners.set(type,cb);return {remove:async()=>listeners.delete(type)};},
           start:async opts=>{
@@ -140,6 +164,7 @@ wss.on("connection", ws=>ws.send(JSON.stringify({type:"state",state})));
     await recorder.getByRole("button",{name:"Gravar",pressed:true,exact:true}).waitFor();
     assert.equal(await recorder.getByLabel("Destino",{exact:true}).isVisible(),false);
     await recorder.getByLabel("Áudio").selectOption("mic+internal");
+    await recorder.getByRole("checkbox",{name:/Permitir prévia e controle pelo Deck/}).check();
     await recorder.getByRole("button",{name:"INICIAR GRAVAÇÃO",exact:true}).tap();
     await recorder.getByRole("button",{name:"PARAR GRAVAÇÃO",exact:true}).waitFor();
     const recorded=await native.evaluate(()=>({record:window.recordStarts,streams:window.nativeStarts}));
@@ -148,12 +173,13 @@ wss.on("connection", ws=>ws.send(JSON.stringify({type:"state",state})));
     assert.equal(recorded.record.length,1);
     assert.match(recorded.record[0].overlayUrl,/\/output\/pilot_room\?native=1$/);
     assert.equal(recorded.record[0].audio,"mic+internal");
+    assert.equal(recorded.record[0].recordingDeck,true);
     assert.equal(Object.hasOwn(recorded.record[0],"destination"),false);
     await recorder.getByRole("button",{name:"PARAR GRAVAÇÃO",exact:true}).tap();
     await recorder.getByText("Gravação salva em Vídeos › Bob Lost Studio.",{exact:true}).waitFor();
     await native.close();
     assert.deepEqual(errors,[]);
-    console.log("PASS mobile Studio: off parity; pilot home, silent preview, mute acknowledgement; competitive 480p without overlay; unchanged normal live and Web Source");
+    console.log("PASS mobile Studio: off parity; pilot home, silent preview, mute acknowledgement; competitive 480p without overlay; remote recording preview and save acknowledgement; unchanged normal live and Web Source");
   }finally{
     await browser.close();
     for(const ws of wss.clients)ws.terminate();

@@ -82,6 +82,20 @@ class LiveApi(baseUrl: String) {
         }
     }
 
+    fun registerRecording(id: String): String {
+        val token = post("/api/live/recording/start", JSONObject().put("id", id), 2_000, 2_500)
+            .optString("nativeToken")
+        require(SESSION_ID.matches(token)) { "Credencial do gravador ausente" }
+        return token
+    }
+
+    fun recordingHeartbeat(id: String, token: String, frame: String? = null, result: String? = null): JSONObject {
+        val payload = JSONObject().put("id", id).put("nativeToken", token)
+        if (frame != null) payload.put("frame", frame)
+        if (result != null) payload.put("result", result)
+        return post("/api/live/recording/heartbeat", payload, 2_000, 2_500)
+    }
+
     private fun post(path: String, body: JSONObject, connectMs: Int = 20_000, readMs: Int = 45_000): JSONObject {
         val conn = (URL(base + path).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"

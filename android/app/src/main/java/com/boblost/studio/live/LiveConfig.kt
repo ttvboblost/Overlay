@@ -61,6 +61,7 @@ data class LiveConfig(
     val autoRestore: Boolean,
     val competitive: Boolean,
     val localRecording: Boolean = false,
+    val recordingDeck: Boolean = false,
 ) {
     val needsProjection: Boolean get() = source == SOURCE_SCREEN || audio != AUDIO_MIC
 
@@ -111,6 +112,7 @@ data class LiveConfig(
                 autoRestore = !competitive && (call.getBoolean("autoRestore", false) ?: false),
                 competitive = competitive,
                 localRecording = record,
+                recordingDeck = record && call.getBoolean("recordingDeck", false) == true,
             )
         }
     }

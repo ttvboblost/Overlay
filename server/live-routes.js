@@ -163,6 +163,10 @@ function createLiveRouter(deps, options = {}) {
   const ingestError = options.secureIngestOnly ? "Use uma URL rtmps:// válida." : "Use uma URL rtmp:// ou rtmps:// válida.";
 
   const sessions = new Map(); // sessionId -> { sub, sid, email, destination, broadcastId, state, startedAt, lastSeen }
+  // One opted-in recording per owner; media stays in memory and never goes to logs/database.
+  const recordings = new Map();
+  const RECORD_WINDOW = 12_000, FRAME_INTERVAL = 4_000;
+  const FRAME_MAX = 12_000; // base64 JPEG, fits the existing 16 KiB route cap
   const lastStart = new Map(); // user.sub -> timestamp
   const saving = new Set();    // user.sub:platform com gravação em andamento
 
@@ -247,6 +251,7 @@ function createLiveRouter(deps, options = {}) {
   const sweeper = setInterval(() => {
     const t = now();
     for (const [id, s] of sessions) if (t - s.lastSeen > 24 * 60 * 60 * 1000) dropSession(id, s);
+    for (const [sub, r] of recordings) if (t - r.lastSeen >= RECORD_WINDOW) recordings.delete(sub);
     for (const [sub, at] of lastStart) if (t - at > LIMITS.startIntervalMs) lastStart.delete(sub);
   }, 30_000);
   sweeper.unref?.();
@@ -479,6 +484,104 @@ function createLiveRouter(deps, options = {}) {
       state: s.state === "stopped" ? "stopped" : fresh ? s.state : "unknown",
       destination: s.destination, bitrate: s.bitrate || 0, source: s.source || "camera",
       startedAt: s.startedAt, muted: s.muted, command: s.commands.at(-1) || null });
+  });
+
+  const recId = { type: "string", required: true, pattern: SESSION_ID };
+  function recording(req, res, native, schema) {
+    const user = auth(req, res); if (!user) return null;
+    if (native && !nativeOnly(req, res)) return null;
+    if (!native && req.get("sec-fetch-site") === "cross-site") { fail(res, 403, "foreign_origin"); return null; }
+    if (!native && req.get("origin")) {
+      let host; try { host = new URL(req.get("origin")).host; } catch {}
+      if (host !== req.get("host")) { fail(res, 403, "foreign_origin"); return null; }
+    }
+    const body = schema ? parse(req, res, schema) : {};
+    if (!body) return null;
+    return { user, body, rec: recordings.get(user.sub) };
+  }
+
+  router.post("/recording/start", (req, res) => {
+    const input = recording(req, res, true, { id: recId }); if (!input) return;
+    const { user, body, rec } = input;
+    const t = now();
+    if (rec && !rec.finished && t - rec.lastSeen < RECORD_WINDOW) {
+      if (rec.sid !== user.sid || rec.id !== body.id) return fail(res, 409, "recording_already_active");
+      return res.json({ ok: true, nativeToken: rec.token });
+    }
+    if (!rec && recordings.size >= LIMITS.maxSessions) return fail(res, 503, "server_busy");
+    const token = crypto.randomBytes(24).toString("base64url");
+    recordings.set(user.sub, { id: body.id, sid: user.sid, token, lastSeen: t, startedAt: t, frameAt: 0, framesUntil: 0 });
+    res.json({ ok: true, nativeToken: token });
+  });
+
+  function validPreviewJpeg(encoded) {
+    const bytes = Buffer.from(encoded, "base64");
+    if (bytes.length < 12 || bytes.readUInt16BE(0) !== 0xffd8 ||
+        bytes.readUInt16BE(bytes.length - 2) !== 0xffd9) return false;
+    for (let p = 2; p + 4 <= bytes.length;) {
+      if (bytes[p++] !== 0xff) return false;
+      while (bytes[p] === 0xff) p++;
+      const marker = bytes[p++];
+      if (p + 2 > bytes.length || marker === 0xda || marker === 0xd9) return false;
+      const length = bytes.readUInt16BE(p);
+      if (length < 2 || p + length > bytes.length) return false;
+      if (marker === 0xc0 || marker === 0xc2) {
+        if (length < 8) return false;
+        const h = bytes.readUInt16BE(p + 3), w = bytes.readUInt16BE(p + 5);
+        return h > 0 && h <= 240 && w > 0 && w <= 240;
+      }
+      p += length;
+    }
+    return false;
+  }
+
+  router.post("/recording/heartbeat", (req, res) => {
+    const input = recording(req, res, true, { id: recId, nativeToken: recId,
+      frame: { type: "string", max: FRAME_MAX, pattern: /^\/9j\/[A-Za-z0-9+/]+={0,2}$/ },
+      result: { type: "string", enum: ["saved", "failed"] },
+    }); if (!input) return;
+    const { user, body, rec } = input;
+    if (!rec || rec.id !== body.id) return fail(res, 404, "recording_not_found");
+    if (rec.sid !== user.sid || rec.token !== body.nativeToken) return fail(res, 403, "recorder_required");
+    if (rec.finished) return res.json({ ok: true });
+    const t = now();
+    rec.lastSeen = t;
+    if (body.result) {
+      rec.finished = body.result; rec.frame = null; rec.framesUntil = 0;
+      return res.json({ ok: true });
+    }
+    const stop = t < (rec.stopUntil || 0);
+    const viewing = !stop && t < rec.framesUntil;
+    if (viewing && body.frame && t - rec.frameAt >= FRAME_INTERVAL - 500 && validPreviewJpeg(body.frame)) {
+      rec.frame = body.frame; rec.frameAt = t;
+    }
+    if (!viewing) rec.frame = null;
+    res.json({ ok: true, stop, wantFrame: viewing && t - rec.frameAt >= FRAME_INTERVAL });
+  });
+
+  router.get("/recording/status", (req, res) => {
+    const input = recording(req, res, false); if (!input) return;
+    const { rec } = input;
+    const t = now();
+    if (!rec || t - rec.lastSeen >= RECORD_WINDOW) return res.json({ ok: true, state: "unknown" });
+    if (rec.finished) return res.json({ ok: true, state: rec.finished });
+    const stopping = t < (rec.stopUntil || 0);
+    if (!stopping && req.query.preview === "1") rec.framesUntil = t + 6_000;
+    const frame = !stopping && req.query.preview === "1" && rec.frame && t - rec.frameAt < 7_000 ? rec.frame : null;
+    // GET may refresh only a short-lived preview subscription, never stop or start recording.
+    res.json({ ok: true, state: stopping ? "stopping" : "recording", id: rec.id,
+      startedAt: rec.startedAt, ...(frame ? { frame } : {}) });
+  });
+
+  router.post("/recording/stop", (req, res) => {
+    const input = recording(req, res, false, { id: recId }); if (!input) return;
+    const { body, rec } = input;
+    const t = now();
+    if (!rec || rec.id !== body.id || rec.finished || t - rec.lastSeen >= RECORD_WINDOW)
+      return fail(res, 409, "recorder_unavailable", "Gravador não confirmou conexão. Confira o celular.");
+    if (!(t < (rec.stopUntil || 0))) rec.stopUntil = t + 10_000;
+    rec.framesUntil = 0; rec.frame = null;
+    res.status(202).json({ ok: true });
   });
 
   // Qualquer outra coisa em /api/live: 404 no mesmo formato.

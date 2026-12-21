@@ -11,7 +11,9 @@ test("Studio layout opt-in does not attach itself to shared Web Source bytes",()
  const studio=renderStudioDocument(template,{consoleEnabled:true});
  assert.match(studio,/<html data-studio-skin="carbon"/);
  assert.match(studio,/studio-console-deck\.css\?v=4/);
- assert.match(studio,/studio-app\.js\?v=58/);
+ const appScript=/<script src="\/studio-app\.js\?v=\d+"><\/script>/;
+ assert.match(template,appScript);
+ assert.equal(studio.match(appScript)?.[0],template.match(appScript)?.[0]);
  assert.doesNotMatch(studio,/name="bls-studio-native-live"/);
  assert.match(studio,/id="openChatDeck"/);
  assert.match(studio,/id="micSettings"/);

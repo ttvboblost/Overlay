@@ -3,6 +3,7 @@ package com.boblost.studio.live
 import android.app.Activity
 import android.content.ComponentCallbacks2
 import android.content.Context
+import android.graphics.Bitmap
 import android.media.MediaCodec
 import android.media.MediaRecorder
 import android.media.projection.MediaProjection
@@ -77,6 +78,14 @@ class LiveEngine(
 
     private var stream: RtmpStream? = null
     private var localFile: GalleryRecording? = null
+    private class RecordingRemote(val api: LiveApi) {
+        val id = java.util.UUID.randomUUID().toString()
+        @Volatile var token: String? = null
+        @Volatile var closed = false
+        val frame = java.util.concurrent.atomic.AtomicReference<String?>()
+        var lastPhoto = 0L // main thread
+    }
+    private var recordingRemote: RecordingRemote? = null
     val isLocalRecording get() = cfg?.localRecording == true && state != State.IDLE
     private var overlay: OverlayLayer? = null
     private var overlayUrl: String? = null
@@ -232,6 +241,7 @@ class LiveEngine(
                                 if (generation == gen && state == State.STARTING) {
                                     startedAtWall = System.currentTimeMillis()
                                     setState(State.RECORDING, null)
+                                    if (c.recordingDeck) startRecordingRemote(c.apiBase, generation)
                                 }
                             }
                         }
@@ -619,6 +629,9 @@ class LiveEngine(
         ++gen
         setState(State.STOPPING, "Salvando a gravação…")
         val file = localFile
+        val remote = recordingRemote
+        recordingRemote = null
+        remote?.closed = true
         localFile = null
         // stopRecord waits for the MP4 muxer to finalize; never publish before this returns.
         stream?.let { runCatching { it.stopRecord() } }
@@ -631,6 +644,9 @@ class LiveEngine(
                         else "Não foi possível salvar um vídeo válido."
                     setState(State.IDLE, listOfNotNull(problem, message).joinToString(" "))
                 }
+            }
+            remote?.token?.let { token ->
+                runCatching { remote.api.recordingHeartbeat(remote.id, token, result = if (saved) "saved" else "failed") }
             }
         }
     }
@@ -792,6 +808,59 @@ class LiveEngine(
 
     // ------------------------------------------------------------------ heartbeat / estado
 
+    private fun startRecordingRemote(base: String, generation: Int) {
+        val remote = RecordingRemote(LiveApi(base))
+        recordingRemote = remote
+        heartbeat = io.scheduleWithFixedDelay({
+            if (remote.closed) return@scheduleWithFixedDelay
+            runCatching {
+                val token = remote.token ?: remote.api.registerRecording(remote.id).also { remote.token = it }
+                if (remote.closed) return@runCatching
+                val response = remote.api.recordingHeartbeat(remote.id, token, remote.frame.getAndSet(null))
+                if (response.optBoolean("stop")) {
+                    main.post {
+                        if (!remote.closed && gen == generation && state == State.RECORDING) stop("remote_controller")
+                    }
+                } else if (response.optBoolean("wantFrame")) {
+                    main.post {
+                        val now = SystemClock.elapsedRealtime()
+                        if (remote.closed || gen != generation || state != State.RECORDING ||
+                            now - remote.lastPhoto < 4_000 || thermalStatus >= PowerManager.THERMAL_STATUS_MODERATE ||
+                            lastPressureAt > 0 && now - lastPressureAt < 30_000 ||
+                            DeviceProfile.availRamMb(app) < LiveLimits.MIN_FREE_MB_START) return@post
+                        remote.lastPhoto = now
+                        // One occasional sample of the same composited output; no second encoder.
+                        stream?.getGlInterface()?.takePhoto { photo ->
+                            if (remote.closed || io.isShutdown) photo.recycle()
+                            else try {
+                                io.execute {
+                                    try {
+                                        if (!remote.closed) remote.frame.set(encodeRecordingPreview(photo))
+                                    } finally { photo.recycle() }
+                                }
+                            } catch (_: RejectedExecutionException) { photo.recycle() }
+                        }
+                    }
+                }
+            }
+        }, 0, LiveLimits.HEARTBEAT_S, TimeUnit.SECONDS)
+    }
+
+    private fun encodeRecordingPreview(photo: Bitmap): String? {
+        val scale = minOf(1.0, 240.0 / maxOf(photo.width, photo.height))
+        val small = Bitmap.createScaledBitmap(photo, (photo.width * scale).toInt().coerceAtLeast(1),
+            (photo.height * scale).toInt().coerceAtLeast(1), true)
+        return try {
+            val bytes = java.io.ByteArrayOutputStream(9_000)
+            for (quality in listOf(55, 35, 20)) {
+                bytes.reset()
+                small.compress(Bitmap.CompressFormat.JPEG, quality, bytes)
+                if (bytes.size() <= 9_000) return android.util.Base64.encodeToString(bytes.toByteArray(), android.util.Base64.NO_WRAP)
+            }
+            null
+        } finally { if (small !== photo) small.recycle() }
+    }
+
     private fun startHeartbeat() {
         if (heartbeat != null || io.isShutdown) return
         heartbeat = runCatching {
@@ -937,6 +1006,7 @@ class LiveEngine(
     @MainThread
     private fun onMemoryPressure(critical: Boolean) {
         if (state == State.RECORDING) {
+            lastPressureAt = SystemClock.elapsedRealtime()
             if (critical) stopRecording("Memória crítica. Gravação encerrada para salvar o vídeo.")
             else overlay?.throttle(5)
             return

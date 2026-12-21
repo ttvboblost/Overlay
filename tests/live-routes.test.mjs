@@ -349,3 +349,45 @@ test("comandos expiram e mute só é confirmado pelo transmissor", async () => {
     assert.equal((await command({id:"missing_bool_001",kind:"mute"})).status,400);
   } finally {h.close();}
 });
+
+test("Deck da mesma conta pede imagens privadas e só confirma após o Android salvar", async () => {
+  const h = harness();
+  try {
+    const id = "recording-owner-device";
+    const rec = '/api/live/recording/';
+    const post = (path, body, extra) => h.call(rec + path, {method:"POST", body, ...extra});
+    const started = await post("start", {id}, {native:true});
+    assert.equal(started.status, 200);
+    const native = {native:true};
+    const beat = (body, extra = native) => post("heartbeat", {id,nativeToken:started.json.nativeToken,...body}, extra);
+    // Minimal JPEG SOF mock exercises dimensions and storage; Chromium uses a real JPEG separately.
+    const frame = Buffer.from("ffd8ffc000080800f000f001ffd9", "hex").toString("base64");
+    const oversized = Buffer.from("ffd8ffc0000808ffff00f001ffd9", "hex").toString("base64");
+    assert.equal((await beat({frame})).json.wantFrame,false);
+    assert.equal((await h.call(rec+"status?preview=1",{user:"u2"})).json.state,"unknown");
+    assert.equal((await beat({})).json.wantFrame,false);
+    const before = await h.call(rec+"status?preview=1");
+    assert.equal(before.json.state,"recording");
+    assert.equal(before.json.frame,undefined);
+    assert.equal(before.json.nativeToken,undefined);
+    assert.equal((await beat({})).json.wantFrame,true);
+    assert.equal((await beat({frame:oversized})).json.wantFrame,true);
+    assert.equal((await h.call(rec+"status?preview=1")).json.frame,undefined);
+    assert.equal((await beat({frame})).json.wantFrame,false);
+    assert.equal((await h.call(rec+"status?preview=1")).json.frame,frame);
+    assert.equal((await h.call(rec+"status")).json.frame,undefined);
+    assert.equal((await post("stop",{id},{user:"u2"})).status,409);
+    assert.equal((await post("stop",{id},{origin:"https://foreign.example"})).status,403);
+    assert.equal((await post("stop",{id})).status,202);
+    assert.equal((await beat({})).json.stop,true);
+    const pending = await h.call(rec+"status?preview=1");
+    assert.equal(pending.json.state,"stopping");
+    assert.equal(pending.json.frame,undefined);
+    assert.equal((await beat({result:"saved",nativeToken:"incorrect-token"})).status,403);
+    assert.equal((await beat({result:"saved"})).status,200);
+    assert.equal((await h.call(rec+"status")).json.state,"saved");
+    assert.equal(h.events.length,0); // never invokes any live platform
+    h.tick(12000);
+    assert.equal((await h.call(rec+"status?preview=1")).json.state,"unknown");
+  } finally { h.close(); }
+});
