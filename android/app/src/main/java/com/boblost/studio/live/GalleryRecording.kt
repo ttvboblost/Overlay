@@ -36,17 +36,28 @@ internal class GalleryRecording private constructor(
         return object : RecordController by muxer {
             private val videoClock = RecordingTrackClock()
 
+            @Synchronized
             override fun recordVideo(videoBuffer: ByteBuffer, videoInfo: MediaCodec.BufferInfo) {
-                muxer.recordVideo(videoBuffer, localBufferInfo(videoInfo, videoClock))
+                if (!isMediaSample(videoInfo)) return
+                val timeUs = videoClock.presentationTimeUs(videoInfo.presentationTimeUs, SystemClock.elapsedRealtimeNanos() / 1_000L)
+                muxer.recordVideo(videoBuffer, withClockOrigin(videoInfo, timeUs))
             }
 
-            private fun localBufferInfo(info: MediaCodec.BufferInfo, clock: RecordingTrackClock): MediaCodec.BufferInfo {
-                if (info.size <= 0 || info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) return info
-                // Keep video near elapsed capture time when its encoder clock drifts.
-                // Leave the AAC timeline and the live path untouched.
-                val timeUs = clock.presentationTimeUs(info.presentationTimeUs, SystemClock.elapsedRealtimeNanos() / 1_000L)
-                if (timeUs == info.presentationTimeUs) return info
-                return MediaCodec.BufferInfo().apply { set(info.offset, info.size, timeUs, info.flags) }
+            @Synchronized
+            override fun recordAudio(audioBuffer: ByteBuffer, audioInfo: MediaCodec.BufferInfo) {
+                if (!isMediaSample(audioInfo)) return
+                // AAC sample spacing is unchanged. Only the common muxer origin is offset.
+                muxer.recordAudio(audioBuffer, withClockOrigin(audioInfo, audioInfo.presentationTimeUs))
+            }
+
+            private fun isMediaSample(info: MediaCodec.BufferInfo): Boolean =
+                info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0
+
+            private fun withClockOrigin(info: MediaCodec.BufferInfo, timeUs: Long): MediaCodec.BufferInfo {
+                // RootEncoder 2.8.2 uses 0 as its unset recording origin. A first PTS
+                // of 0 would cause the next packet to reset it and also land at 0.
+                // Shift both tracks equally; the recorder removes this common offset.
+                return MediaCodec.BufferInfo().apply { set(info.offset, info.size, timeUs + 1_000L, info.flags) }
             }
 
             override fun startRecord(path: String, listener: RecordController.Listener?, tracks: RecordController.RecordTracks) {
