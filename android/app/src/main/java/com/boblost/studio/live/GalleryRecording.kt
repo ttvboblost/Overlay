@@ -35,18 +35,27 @@ internal class GalleryRecording private constructor(
         // StreamBase only exposes a path entry point; forward it to the library's FD overload.
         return object : RecordController by muxer {
             private val videoClock = RecordingTrackClock()
+            private var firstVideoUs: Long? = null
 
             @Synchronized
             override fun recordVideo(videoBuffer: ByteBuffer, videoInfo: MediaCodec.BufferInfo) {
-                if (!isMediaSample(videoInfo)) return
+                if (!isMediaSample(videoInfo) || !muxer.isRunning()) return
+                if (firstVideoUs == null) {
+                    if (videoInfo.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME == 0) return
+                    // Open the local timeline at the first decodable video frame.
+                    // Audio delivered first can otherwise set the origin ahead of
+                    // queued video and RootEncoder will clamp that video to 0.
+                    firstVideoUs = videoInfo.presentationTimeUs
+                }
                 val timeUs = videoClock.presentationTimeUs(videoInfo.presentationTimeUs, SystemClock.elapsedRealtimeNanos() / 1_000L)
                 muxer.recordVideo(videoBuffer, withClockOrigin(videoInfo, timeUs))
             }
 
             @Synchronized
             override fun recordAudio(audioBuffer: ByteBuffer, audioInfo: MediaCodec.BufferInfo) {
-                if (!isMediaSample(audioInfo)) return
-                // AAC sample spacing is unchanged. Only the common muxer origin is offset.
+                val startUs = firstVideoUs ?: return
+                if (!isMediaSample(audioInfo) || audioInfo.presentationTimeUs < startUs) return
+                // Discard pre-roll before the first picture. Spacing between AAC samples is unchanged.
                 muxer.recordAudio(audioBuffer, withClockOrigin(audioInfo, audioInfo.presentationTimeUs))
             }
 
