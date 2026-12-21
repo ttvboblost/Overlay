@@ -117,7 +117,7 @@ html[data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #cha
   font-size:clamp(10px,1.2vw,12px)!important;letter-spacing:0!important;text-transform:none!important;
   overflow-wrap:anywhere!important;overflow:visible!important;
 }
-html[data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView #chatDeckButtons .chatdeck-key.active {
+html[data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView #chatDeckButtons .chatdeck-key[data-scene-icon].active {
   outline:0!important;background:var(--deck-lime)!important;border-color:var(--deck-lime)!important;color:#151700!important;
 }
 html[data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView #chatDeckButtons .chatdeck-key:focus-visible {

@@ -21,7 +21,7 @@ const ownMessages=[
  {provider_message_id:"3",author_name:"Duda",content:"Bora pro jogo!",received_at:"2026-12-21T05:16:00.000Z",platform:"twitch"},
  ...Array.from({length:18},(_,i)=>({provider_message_id:String(10+i),author_name:"Pessoa "+i,content:"Mensagem de teste "+i,received_at:"2026-12-21T05:16:00.000Z",platform:"twitch"})),
 ];
-let clipRequests=0,command=null,switches=[],unexpectedRequests=[];
+let clipRequests=0,releaseClip,command=null,switches=[],unexpectedRequests=[];
 const app=express();app.use(express.json());
 app.get("/studio/:room",(req,res)=>res.type("html").send(renderStudioDocument(untouched,{
  consoleEnabled:!req.query.legacy,activeLive:req.params.room==="pilot_room"
@@ -33,7 +33,11 @@ app.get("/api/mod-center/chat/messages",(req,res)=>res.json({messages:req.query.
  req.query.channelId==="moderated"?[{...ownMessages[0],provider_message_id:"a",author_name:"Canal Alheio"}]:[]}));
 app.get("/api/mod-center/live",(_,res)=>res.json({status:"offline"}));
 app.get("/api/mod-center/chat/poll",(_,res)=>res.json({live:false,messages:[],pollingIntervalMillis:5000}));
-app.post("/api/clip",(_,res)=>{clipRequests++;res.json({ok:true,clipUrl:"https://fixture.invalid/clip"});});
+app.post("/api/clip",(_,res)=>{
+ clipRequests++;
+ releaseClip=()=>res.json({ok:true,clipUrl:"https://fixture.invalid/clip"});
+ switchEvents.emit("clip-request");
+});
 const session={ok:true,sessionId:"fixture_session",state:"live",live:true,muted:false};
 app.get("/api/live/status",(_,res)=>res.json({...session,command}));
 app.post("/api/live/command",(req,res)=>{assert.equal(req.body.sessionId,session.sessionId);command={...req.body,status:"pending"};res.status(202).json({ok:true,command});});
@@ -152,8 +156,32 @@ wss.on("connection", ws=>{
         }
       }
     }
-    await deck.locator("#chatDeckButtons .clip").click();
+    const clip=deck.locator("#chatDeckButtons [data-deck-action=clip]");
+    const clipLabel=await clip.textContent();
+    const selected=deck.locator("#chatDeckButtons .chatdeck-key.active");
+    const selectedBefore=await selected.allTextContents();
+    assert.deepEqual(selectedBefore,[legacy?"Volto já":"Gameplay"]);
+    const switchCount=switches.length;
+    const clipCount=clipRequests;
+    assert.equal(await clip.getAttribute("aria-pressed"),null);
+    await Promise.all([
+      once(switchEvents,"clip-request",{signal:AbortSignal.timeout(7000)}),
+      mobile?clip.tap():clip.click(),
+    ]);
+    assert.equal(await clip.isDisabled(),true);
+    assert.equal(await clip.getAttribute("aria-busy"),"true");
+    // Even a competing event while the request is in flight cannot clip twice.
+    await clip.dispatchEvent("click");
+    assert.deepEqual(await selected.allTextContents(),selectedBefore);
+    releaseClip();
     if(!legacy)await deck.getByRole("link",{name:"Abrir clip"}).waitFor();
+    await page.waitForFunction(()=>!document.querySelector("[data-deck-action=clip]")?.disabled);
+    assert.equal(clipRequests,clipCount+1);
+    assert.equal(switches.length,switchCount);
+    assert.equal(await clip.getAttribute("aria-pressed"),null);
+    assert.equal(await clip.getAttribute("aria-busy"),null);
+    assert.equal(await clip.textContent(),clipLabel);
+    assert.deepEqual(await selected.allTextContents(),selectedBefore);
     if(!legacy){
       await deck.locator("#micSettingsButton").click();
       const input=page.locator("dialog#micSettings");

@@ -596,19 +596,31 @@
   document.getElementById("sceneCountdownStop")?.addEventListener("click",()=>controlSceneCountdown("stop"));
   setInterval(updateSceneCountdownControls,250);
 
+  // Clipping is a momentary action, separate from the selected scene.
+  let deckClipPending=false;
+  function syncDeckClipButton(button){
+    if(!button)return;
+    button.disabled=deckClipPending;
+    if(deckClipPending)button.setAttribute("aria-busy","true");
+    else button.removeAttribute("aria-busy");
+  }
   async function createLiveClip(){
-    const status=document.getElementById("chatDeckStatus");const button=document.querySelector("#chatDeckButtons .clip");
-    if(button?.disabled)return;
-    if(button){button.disabled=true;button.textContent="⏳ CRIANDO CLIP…";}
+    if(deckClipPending)return;
+    deckClipPending=true;
+    const status=document.getElementById("chatDeckStatus");
+    const currentButton=()=>document.querySelector("#chatDeckButtons [data-deck-action=clip]");
+    syncDeckClipButton(currentButton());
     if(status)status.textContent="Solicitando um clipe pela API configurada…";
     try{
       const response=await fetch("/api/clip",{method:"POST",headers:{"Accept":"application/json"}});
       const data=await response.json().catch(()=>({}));
       if(!response.ok||!data.ok)throw new Error(data.message||"Não foi possível criar o clipe.");
       if(status){status.textContent=(data.status==="processing"?"✓ Clip solicitado: ":"✓ Clip criado: ")+data.clipUrl;const link=document.createElement("a");link.href=data.clipUrl;link.target="_blank";link.rel="noopener noreferrer";link.textContent=" Abrir clip";link.style.marginLeft="8px";status.appendChild(link);}
-      if(button)button.textContent=data.status==="processing"?"✓ CLIP SOLICITADO":"✓ CLIP CRIADO";
-    }catch(error){if(status)status.textContent="Falha ao criar clip: "+(error.message||"erro desconhecido");if(button)button.textContent="✂ TENTAR CLIP NOVAMENTE";}
-    finally{if(button){button.disabled=false;button.onclick=createLiveClip;}}
+    }catch(error){if(status)status.textContent="Falha ao criar clip: "+(error.message||"erro desconhecido");}
+    finally{
+      deckClipPending=false;
+      syncDeckClipButton(currentButton());
+    }
   }
 
   const carbonDeck = mode==="studio"&&document.documentElement.dataset.studioSkin==="carbon";
@@ -633,7 +645,15 @@
       if(carbonDeck){button.dataset.sceneIcon=carbonSceneIcon(scene.name);button.setAttribute("aria-pressed",String(state.currentScene===sceneId));}
       button.onclick=()=>switchSceneWithTransition(sceneId);host.appendChild(button);
     });
-    const clip=document.createElement("button");clip.className="chatdeck-key clip";clip.textContent=carbonDeck?"CLIPAR LIVE":"✂ CLIPAR LIVE";clip.title="Criar um clipe usando Bob Lost Clips";clip.onclick=createLiveClip;host.appendChild(clip);
+    const clip=document.createElement("button");
+    clip.type="button";
+    clip.className="chatdeck-key clip";
+    clip.dataset.deckAction="clip";
+    clip.textContent=carbonDeck?"CLIPAR LIVE":"✂ CLIPAR LIVE";
+    clip.title="Criar um clipe usando Bob Lost Clips";
+    clip.addEventListener("click",createLiveClip);
+    syncDeckClipButton(clip);
+    host.appendChild(clip);
   }
 
 
