@@ -38,7 +38,7 @@ Deno.serve(async (req: Request) => {
     const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
     if (!supabaseUrl || !serviceRoleKey) throw new Error("Supabase function environment is incomplete");
     const temporary=temporaryQaProfile(supabaseUrl);
-    const qa = !temporary && edgeDeploymentProfile((name: string) => Deno.env.get(name), supabaseUrl);
+    const qa = temporary ? null : edgeDeploymentProfile((name: string) => Deno.env.get(name), supabaseUrl);
     if (action === "deployment-profile") {
       if (temporary) return json(temporary);
       if (!qa) return json({ error: "invalid_action" }, 400);
