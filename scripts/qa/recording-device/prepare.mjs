@@ -1,0 +1,39 @@
+// Test build only. Run in a disposable checkout; do not use for a production build.
+import {readFileSync, writeFileSync, mkdirSync, copyFileSync} from "node:fs";
+function replace(file, target, replacement) {
+  const source=readFileSync(file,"utf8");
+  if(source.split(target).length!==2)throw Error("Estrutura inesperada: "+file);
+  writeFileSync(file,source.replace(target,replacement));
+}
+const cfgPath="capacitor.config.json";
+const cfg=JSON.parse(readFileSync(cfgPath,"utf8"));
+if(cfg.appId!=="com.boblost.studio")throw Error("Identidade inesperada.");
+cfg.appId="com.boblost.studio.recordingqa";
+cfg.appName="Studio · Teste de gravação";
+cfg.webDir="recording-qa-web";
+delete cfg.server;
+writeFileSync(cfgPath,JSON.stringify(cfg));
+const app="android/app/src/main";
+replace("android/app/build.gradle",'applicationId "com.boblost.studio"','applicationId "com.boblost.studio.recordingqa"');
+const manifest=app+"/AndroidManifest.xml";
+replace(manifest,'<manifest xmlns:android="http://schemas.android.com/apk/res/android">',
+  '<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">');
+replace(manifest,'<uses-permission android:name="android.permission.INTERNET" />',
+  '<uses-permission android:name="android.permission.INTERNET" tools:node="remove" />');
+replace(manifest,'android:scheme="com.boblost.studio"','android:scheme="com.boblost.studio.recordingqa"');
+replace(app+"/java/com/boblost/studio/MainActivity.java","        registerPlugin(StudioGoogleSignInPlugin.class);","");
+replace(app+"/java/com/boblost/studio/live/OverlayLayer.kt", "        wv.loadUrl(url)",
+  `        // Exact test scene, served from assets. This QA app has no Internet permission.
+        check(url == "https://bob-lost-studio.onrender.com/output/recording-qa?native=1")
+        val scene = ctx.assets.open("recording-qa-overlay.html").bufferedReader().use { it.readText() }
+        wv.loadDataWithBaseURL(null, scene, "text/html", "UTF-8", null)`);
+const strings=app+"/res/values/strings.xml";
+const names=readFileSync(strings,"utf8").replace(/(<string name="(?:app_name|title_activity_main)">)[^<]+(<\/string>)/g,
+  "$1Studio · Teste de gravação$2");
+if(!names.includes("Teste de gravação")) throw Error("Nome de teste não aplicado.");
+writeFileSync(strings,names);
+mkdirSync("recording-qa-web",{recursive:true});
+mkdirSync(app+"/assets",{recursive:true});
+const fixtures="scripts/qa/recording-device/";
+copyFileSync(fixtures+"index.html","recording-qa-web/index.html");
+copyFileSync(fixtures+"overlay.html",app+"/assets/recording-qa-overlay.html");
