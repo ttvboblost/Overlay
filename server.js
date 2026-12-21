@@ -31,6 +31,13 @@ app.get("/api/android-update",(req,res)=>{
  if(!androidUpdate||!readStudioSession(req))return res.status(204).end();
  return res.json(androidUpdate);
 });
+// Only enabled for a verified repair package when login itself needs updating.
+app.get("/api/android-update/login",(req,res)=>{
+ res.set("Cache-Control","no-store");
+ if(!req.secure||req.get("host")!=="bob-lost-studio.onrender.com")return res.sendStatus(404);
+ if(!androidUpdate||process.env.BLS_STUDIO_ANDROID_RELEASE_LOGIN_NOTICE!=="1")return res.status(204).end();
+ return res.json(androidUpdate);
+});
 app.use(async(req,res,next)=>{const ownerPages=["/admin.html","/admin-support.html"];const protectedPath=req.path==="/"||req.path==="/index.html"||req.path==="/admin/support"||req.path==="/support"||req.path==="/support.html"||req.path==="/welcome"||req.path==="/welcome.html"||ownerPages.includes(req.path)||/^\/studio\/[a-zA-Z0-9_-]{4,80}$/.test(req.path);if(!protectedPath)return next();const user=readStudioSession(req);if(!user)return res.redirect(302,"/login?next="+encodeURIComponent(req.originalUrl||"/"));if(req.path==="/"||req.path==="/index.html"||req.path.startsWith("/studio/")){if(req.path==="/index.html")return res.redirect(302,"/");return next();}try{const check=await callSyncFunction({action:"validate-session"},user.sid);if(check.valid!==true){res.clearCookie(GOOGLE_SESSION_COOKIE,{httpOnly:true,secure:true,sameSite:"lax",path:"/"});return res.redirect(302,"/login?next="+encodeURIComponent(req.originalUrl||"/"));}if(ownerPages.includes(req.path)&&check.role!=="owner")return res.status(404).type("text").send("Página não encontrada.");}catch(error){console.error("[AUTH] request validation failed");return res.status(503).type("text").send("Não foi possível validar sua sessão. Tente novamente.");}if(req.path==="/index.html")return res.redirect(302,"/");if(req.path==="/support.html")return res.redirect(302,"/support");if(req.path==="/welcome.html")return res.redirect(302,"/welcome");if(req.path==="/admin-support.html")return res.redirect(302,"/admin/support");next();});
 require("./server/privacy-page")(app,process.env.BLS_PRIVACY_CONTACT);
 app.use(express.static(PUBLIC_DIR,{etag:true,maxAge:"1h",index:false,setHeaders:(res,filePath)=>{if(/\.(?:html|js|css)$/.test(filePath)||filePath.endsWith("/sw.js")||filePath.endsWith("/pwa-update.js"))res.setHeader("Cache-Control","no-cache, must-revalidate");}}));
@@ -99,6 +106,7 @@ if(handoffStore)require("./native-handoff").check(handoffStore).then(
  ()=>console.error("[NATIVE AUTH] Shared store verification failed")
 );
 const nativeAuth=require("./native-auth")(app,{store:handoffStore,cookieValue,readStudioSession,sessionCookie:GOOGLE_SESSION_COOKIE});
+require("./server/android-google-login")(app,{env:process.env,cookieValue,authorize:authorizeGoogleStudio,verify:async(idToken,audience)=>(await googleOAuth.verifyIdToken({idToken,audience})).getPayload()});
 app.get("/auth/google",(req,res)=>{
  res.set("Cache-Control","no-store");
  if(!process.env.GOOGLE_CLIENT_ID||!process.env.GOOGLE_CLIENT_SECRET||!process.env.SESSION_SECRET||process.env.SESSION_SECRET.length<32)return res.status(503).type("text").send("Login Google ainda não configurado no servidor.");
@@ -148,7 +156,18 @@ app.get("/auth/google/callback",async(req,res)=>{
   const ticket=await googleOAuth.verifyIdToken({idToken:tokens.id_token,audience:process.env.GOOGLE_CLIENT_ID});
   const identity=ticket.getPayload();
   if(!identity?.sub||!identity.email||identity.email_verified!==true)throw new Error("A conta Google não foi verificada.");
-  const account=await callSyncFunction({action:"create-session",idToken:tokens.id_token});
+  const {session,destination}=await authorizeGoogleStudio(identity,tokens.id_token,nextPath);
+  res.cookie(GOOGLE_SESSION_COOKIE,session,{httpOnly:true,secure:true,sameSite:"lax",path:"/",maxAge:7*24*60*60*1000});
+  if(transaction.nativeBinding && safeEqual(transaction.nativeBinding,cookieValue(req,"__Host-bls-browser")) && await nativeAuth.finish(req,res,"google","connected",session))return;
+  return res.redirect(destination);
+ }catch(error){
+  console.error("[GOOGLE OAUTH] callback failed");
+  return res.status(401).type("text").send("Não foi possível concluir o login Google. Tente novamente.");
+ }
+});
+
+async function authorizeGoogleStudio(identity,idToken,nextPath="/"){
+  const account=await callSyncFunction({action:"create-session",idToken});
   if(typeof account.sessionToken!=="string"||!account.sessionToken)throw new Error("A conta não foi autorizada para o Studio.");
   let destination=nextPath.startsWith("/")&&!nextPath.startsWith("//")?nextPath:"/";
   let roomKey=destination.match(/^\/studio\/([a-zA-Z0-9_-]{4,80})(?:[/?#]|$)/)?.[1]||"";
@@ -194,15 +213,8 @@ app.get("/auth/google/callback",async(req,res)=>{
    if(process.env.STUDIO_STAGING!=="true")await callSyncFunction({action:"store-room-key",roomKey,ciphertext:encryptConnectionSecret(roomKey)},account.sessionToken);
   }
   const session=createStudioSession({sub:identity.sub,email:String(identity.email).toLowerCase(),name:identity.name,picture:identity.picture,sid:account.sessionToken,role:account.role,roomKey});
-  res.cookie(GOOGLE_SESSION_COOKIE,session,{httpOnly:true,secure:true,sameSite:"lax",path:"/",maxAge:7*24*60*60*1000});
-  if(transaction.nativeBinding && safeEqual(transaction.nativeBinding,cookieValue(req,"__Host-bls-browser")) && await nativeAuth.finish(req,res,"google","connected",session))return;
-  return res.redirect(destination);
- }catch(error){
-  console.error("[GOOGLE OAUTH] callback failed");
-  return res.status(401).type("text").send("Não foi possível concluir o login Google. Tente novamente.");
- }
-});
-
+  return {destination,session,cookie:GOOGLE_SESSION_COOKIE};
+}
 app.get("/api/auth/me",async(req,res)=>{
  res.set("Cache-Control","no-store");
  const user=readStudioSession(req);

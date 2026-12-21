@@ -8,6 +8,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(BobLivePlugin.class); // BOB LIVE
+        registerPlugin(StudioGoogleSignInPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

@@ -3,8 +3,9 @@
   "use strict";
   const cap=window.Capacitor;
   const packageId="com.boblost.studio";
+  const onLogin=location.pathname==="/login";
   if (location.origin!=="https://bob-lost-studio.onrender.com" ||
-      !/^\/studio\/[a-zA-Z0-9_-]{4,80}$/.test(location.pathname) ||
+      (!onLogin&&!/^\/studio\/[a-zA-Z0-9_-]{4,80}$/.test(location.pathname)) ||
       !cap?.isNativePlatform?.() || cap.getPlatform?.()!=="android") return;
   const app=cap.Plugins?.App;
   if (!app?.getInfo) return;
@@ -23,7 +24,7 @@
     try {
       const info=await app.getInfo();
       if(info?.id!==packageId || !/^\d{1,10}$/.test(String(info.build||"")))return;
-      const result=await fetch("/api/android-update",{credentials:"same-origin",cache:"no-store",redirect:"error",signal:abort.signal});
+      const result=await fetch(onLogin?"/api/android-update/login":"/api/android-update",{credentials:"same-origin",cache:"no-store",redirect:"error",signal:abort.signal});
       if(result.status===204){checked=true;return;}
       if(!result.ok)return;
       const release=await result.json();
@@ -33,7 +34,7 @@
       const play="https://play.google.com/store/apps/details?id="+packageId;
       const apk="https://github.com/ttvboblost/Overlay/releases/download/studio-v"+release.version+"/BOB-LOST-STUDIO.apk";
       if(release.url!==play&&release.url!==apk)return;
-      const home=document.getElementById("page-overview");
+      const home=document.getElementById(onLogin?"androidUpdateLoginHost":"page-overview");
       if(!home)return;
       checked=true;
       panel=document.createElement("section");
@@ -43,11 +44,11 @@
       panel.classList.toggle("hidden",busy);
       panel.setAttribute("aria-label","Atualização do aplicativo Android");
       const details=document.createElement("p");
-      details.textContent="Studio "+release.version+" está disponível. Você pode atualizar quando terminar de usar o Studio.";
+      details.textContent=onLogin?"Studio "+release.version+" está disponível com uma correção de login.":"Studio "+release.version+" está disponível. Você pode atualizar quando terminar de usar o Studio.";
       const link=document.createElement("a");
       link.href=release.url;
       link.rel="noopener noreferrer";
-      link.textContent="Ver atualização";
+      link.textContent=onLogin?"Baixar correção de login":"Ver atualização";
       link.addEventListener("click",event=>{if(busy)event.preventDefault();});
       panel.append(details,link);
       home.append(panel);
