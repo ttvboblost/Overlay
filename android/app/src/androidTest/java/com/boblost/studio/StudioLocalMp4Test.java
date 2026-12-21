@@ -71,20 +71,28 @@ public class StudioLocalMp4Test {
                     extractor.selectTrack(videoTrack);
                     extractor.selectTrack(audioTrack);
                     long[] first = {-1L, -1L}, last = {-1L, -1L};
-                    int[] samples = {0, 0};
+                    int[] samples = {0, 0}, duplicates = {0, 0}, reversed = {0, 0};
                     for (int track=extractor.getSampleTrackIndex(); track >= 0; track=extractor.getSampleTrackIndex()) {
                         int slot = track == videoTrack ? 0 : 1;
                         long pts = extractor.getSampleTime();
                         assertTrue("empty packet on track "+track, extractor.getSampleSize() > 0);
-                        assertTrue("track time moved backwards: "+track+" "+last[slot]+" => "+pts,
-                            samples[slot] == 0 || pts > last[slot]);
+                        if (samples[slot] > 0) {
+                            if (pts == last[slot]) duplicates[slot]++;
+                            else if (pts < last[slot]) reversed[slot]++;
+                        }
                         if (samples[slot]++ == 0) first[slot] = pts;
                         last[slot] = pts;
                         if (!extractor.advance()) break;
                     }
                     long videoDurationUs=last[0]-first[0], audioDurationUs=last[1]-first[1];
                     android.util.Log.i("BLSRecorderQA", "PTS us: video="+videoDurationUs+" audio="+audioDurationUs+
-                        " packets: video="+samples[0]+" audio="+samples[1]+" elapsed ms="+actualMs);
+                        " first="+first[0]+"/"+first[1]+" last="+last[0]+"/"+last[1]+
+                        " packets="+samples[0]+"/"+samples[1]+" duplicates="+duplicates[0]+"/"+duplicates[1]+
+                        " reversed="+reversed[0]+"/"+reversed[1]+" elapsed ms="+actualMs);
+                    assertEquals("duplicate video PTS", 0, duplicates[0]);
+                    assertEquals("duplicate audio PTS", 0, duplicates[1]);
+                    assertEquals("reversed video PTS", 0, reversed[0]);
+                    assertEquals("reversed audio PTS", 0, reversed[1]);
                     assertTrue("insufficient MP4 samples: video="+samples[0]+" audio="+samples[1],
                         samples[0] > 100 && samples[1] > 100);
                     assertTrue("tracks diverged: video="+videoDurationUs+" audio="+audioDurationUs,
@@ -100,7 +108,7 @@ public class StudioLocalMp4Test {
             try {
                 retriever.setDataSource(app, file);
                 long duration = Long.parseLong(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
-                assertTrue("unexpected MP4 duration: " + duration, duration >= 23_000 && duration < 29_000);
+                assertTrue("unexpected MP4 duration: " + duration, duration >= 23_000 && Math.abs(duration - actualMs) < 3_000);
                 Bitmap frame = retriever.getFrameAtTime(2_000_000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
                 assertNotNull("video frame could not decode", frame);
                 try {
