@@ -1,6 +1,7 @@
 /* Remote encoder controls. No media capture, stream keys or optimistic stop state. */
 (() => {
   "use strict";
+  if (!document.querySelector('meta[name="bls-live-homologation"][content="1"]')) return;
   const root = document.getElementById("liveRemoteControls");
   const deck = document.getElementById("deckLiveControls");
   if (!root || !deck || window.BobLiveRemote) return;

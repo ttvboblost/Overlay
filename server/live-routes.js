@@ -156,6 +156,11 @@ function createLiveRouter(deps, options = {}) {
           getNativePlatform, nativeFetch, recordNativeEvent } = deps;
   const log = (level, msg) => { try { (deps.log || ((l, m) => console[l === "error" ? "error" : "log"](m)))(level, "[live] " + redact(msg)); } catch {} };
   const now = options.now || Date.now;
+  const normalizeIngest = (value) => {
+    const url = validIngest(value);
+    return (!options.secureIngestOnly || url?.startsWith("rtmps://")) ? url : null;
+  };
+  const ingestError = options.secureIngestOnly ? "Use uma URL rtmps:// válida." : "Use uma URL rtmp:// ou rtmps:// válida.";
 
   const sessions = new Map(); // sessionId -> { sub, sid, email, destination, broadcastId, state, startedAt, lastSeen }
   const lastStart = new Map(); // user.sub -> timestamp
@@ -243,7 +248,7 @@ function createLiveRouter(deps, options = {}) {
     for (const platform of PLATFORMS) {
       const row = keyRow(all, platform), key = readKey(row);
       list.push({ id: platform, name: platform === "custom" ? "RTMP personalizado" : platform[0].toUpperCase() + platform.slice(1),
-        auto: false, ready: Boolean(key && row.endpoint), ingestUrl: row?.endpoint || DEFAULT_INGEST[platform] || "",
+        auto: false, ready: Boolean(key && normalizeIngest(row.endpoint)), ingestUrl: row?.endpoint || DEFAULT_INGEST[platform] || "",
         keyMasked: mask(key) });
     }
     res.json({ ok: true, destinations: list });
@@ -255,8 +260,8 @@ function createLiveRouter(deps, options = {}) {
         !PLATFORMS.includes(req.body.platform)) return fail(res, 400, "invalid_platform", "Plataforma inválida.");
     const body = parse(req, res, SCHEMAS.saveDestination); if (!body) return;
     const platform = body.platform;
-    const ingest = validIngest(body.ingestUrl || DEFAULT_INGEST[platform]);
-    if (!ingest) return fail(res, 400, "invalid_ingest", "Use uma URL rtmp:// ou rtmps:// válida.");
+    const ingest = normalizeIngest(body.ingestUrl || DEFAULT_INGEST[platform]);
+    if (!ingest) return fail(res, 400, "invalid_ingest", ingestError);
     if (body.streamKey !== undefined && !validKey(body.streamKey)) return fail(res, 400, "invalid_key", "Chave de transmissão inválida.");
 
     const lock = user.sub + ":" + platform;
@@ -298,6 +303,9 @@ function createLiveRouter(deps, options = {}) {
         contentDetails: { isReusable: true },
       }) });
     }
+    const info = stream.cdn?.ingestionInfo || {};
+    const base = normalizeIngest(info.rtmpsIngestionAddress || info.ingestionAddress);
+    if (!base || !info.streamName) throw new Error("O YouTube não devolveu um endereço de transmissão compatível.");
     const broadcast = await yt("liveBroadcasts?part=id,snippet,status,contentDetails", { method: "POST", body: JSON.stringify({
       snippet: { title: title || "Ao vivo pelo BOB LOST STUDIO", scheduledStartTime: new Date(now()).toISOString() },
       status: { privacyStatus: privacy, selfDeclaredMadeForKids: false },
@@ -306,10 +314,7 @@ function createLiveRouter(deps, options = {}) {
     if (!broadcast?.id || !stream?.id) throw new Error("O YouTube não criou a transmissão.");
     await yt("liveBroadcasts/bind?" + new URLSearchParams({ id: broadcast.id, streamId: stream.id, part: "id,contentDetails" }), { method: "POST" });
 
-    const info = stream.cdn?.ingestionInfo || {};
-    const base = info.rtmpsIngestionAddress || info.ingestionAddress;
-    if (!base || !info.streamName) throw new Error("O YouTube não devolveu o endereço de transmissão.");
-    return { rtmpUrl: base.replace(/\/+$/, "") + "/" + info.streamName, broadcastId: broadcast.id,
+    return { rtmpUrl: base + "/" + info.streamName, broadcastId: broadcast.id,
       watchUrl: "https://www.youtube.com/watch?v=" + encodeURIComponent(broadcast.id) };
   }
 
@@ -362,7 +367,9 @@ function createLiveRouter(deps, options = {}) {
     } else {
       const row = keyRow(await rows(user), body.destination), key = readKey(row);
       if (!key || !row.endpoint) return fail(res, 400, "key_missing", "Salve a chave de transmissão desse destino primeiro.");
-      rtmpUrl = row.endpoint.replace(/\/+$/, "") + "/" + key;
+      const base = normalizeIngest(row.endpoint);
+      if (!base) return fail(res, 400, "invalid_ingest", ingestError);
+      rtmpUrl = base + "/" + key;
     }
     const sessionId = crypto.randomBytes(16).toString("base64url");
     const nativeToken = crypto.randomBytes(24).toString("base64url");

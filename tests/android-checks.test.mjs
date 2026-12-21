@@ -45,14 +45,15 @@ from zipfile import ZipFile
 main=runpy.run_path("scripts/android/check-packages.py")["main"]
 prefixes=("android/app/src/main/assets/","assets/","base/assets/")
 with tempfile.TemporaryDirectory() as d:
- def make(i,host="bob-lost-studio-staging.onrender.com",app="com.boblost.studio.homolog",navigation=None,mixed=False,content="fixture"):
+ def make(i,host="bob-lost-studio-staging.onrender.com",app="com.boblost.studio.homolog",navigation=None,mixed=False,content="fixture",retry_host="bob-lost-studio-staging.onrender.com"):
   target=Path(d)/str(i)
   with ZipFile(target,"w") as z:
    z.writestr(prefixes[i]+"capacitor.config.json",json.dumps({
     "appId":app,"server":{"url":"https://"+host+"/?bls_native=1","cleartext":False,
     "allowNavigation":[host] if navigation is None else navigation},"android":{"allowMixedContent":mixed}}))
-   for name in ("index.html","studio-app.js","android-offline.html"):
+   for name in ("index.html","studio-app.js"):
     z.writestr(prefixes[i]+"public/"+name,content)
+   z.writestr(prefixes[i]+"public/android-offline.html",'<a id="retry" href="https://'+retry_host+'/?bls_native=1">Retry</a>')
  def rejected():
   try: main()
   except ValueError: return
@@ -65,6 +66,6 @@ with tempfile.TemporaryDirectory() as d:
  main()
  for override in [{"host":"bob-lost-studio.onrender.com"},{"app":"com.boblost.studio"},
                   {"navigation":["bob-lost-studio-staging.onrender.com","bob-lost-studio.onrender.com"]},
-                  {"mixed":True},{"content":"different"}]:
+                  {"mixed":True},{"content":"different"},{"retry_host":"bob-lost-studio.onrender.com"}]:
   make(2,**override);rejected()
 `));

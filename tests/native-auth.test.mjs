@@ -3,12 +3,13 @@ import assert from "node:assert/strict";
 import install from "../native-auth.js";
 const origin="https://bob-lost-studio.onrender.com";
 import stores from "../native-handoff.js";
-function setup(store=stores.localStore()){
+function setup(store=stores.localStore(),config={}){
+  const expectedOrigin=config.origin||origin;
   const routes={};
   const route=(path,guard,handler)=>{routes[path]=(req,res)=>guard(req,res,()=>handler(req,res));};
-  const bridge=install({get:route,post:route},{store,cookieValue:(req,key)=>req.jar[key]||"",readStudioSession:req=>req.user,sessionCookie:"studio",secret:"test-only".repeat(5)});
-  async function request(path,jar,body,query={},user=null,site=origin){
-    const req={jar,body,user,query,method:body?"POST":"GET",get:key=>key==="origin"?site:new URL(origin).host,is:()=>true};
+  const bridge=install({get:route,post:route},{store,cookieValue:(req,key)=>req.jar[key]||"",readStudioSession:req=>req.user,sessionCookie:"studio",secret:"test-only".repeat(5),...config});
+  async function request(path,jar,body,query={},user=null,site=expectedOrigin){
+    const req={jar,body,user,query,method:body?"POST":"GET",get:key=>key==="origin"?site:new URL(expectedOrigin).host,is:()=>true};
     const res={set(){return this;},cookie(k,v){jar[k]=v;},clearCookie(k){delete jar[k];},sendStatus(n){this.status=n;},json(value){this.data=value;},redirect(url){this.url=url;},type(){return this;},send(html){this.html=html;}};
     await routes["/auth/native/"+path](req,res);
     return {req,res};
@@ -135,4 +136,20 @@ test("Restart before open and before concurrent exchanges keeps one valid result
   assert.equal(results.filter(r=>r.res.status===403).length,1);
   assert.equal(jars.filter(j=>j.studio==="private-session").length,1);
   for(const value of [code,id,app["__Host-bls-proof"],"private-session"])assert.ok(!wire.join("").includes(value));
+});
+
+test("QA native handoff returns to the QA app, not the installed production app",async()=>{
+  const stage="https://bob-lost-studio-staging.onrender.com";
+  const {request,bridge}=setup(undefined,{origin:stage,callbackScheme:"com.boblost.studio.homolog",platforms:["google"]});
+  const app={};
+  const {url}=(await request("start",app,{platform:"google"})).res.data;
+  const parsed=new URL(url);
+  assert.equal(parsed.origin,stage);
+  const {req,res}=await request("open",{},null,{id:parsed.searchParams.get("id")});
+  assert.equal(await bridge.finish(req,res,"google","connected","fixture-session"),true);
+  assert.match(res.html,/com\.boblost\.studio\.homolog:\/\/oauth\/callback#/);
+  const code=res.html.match(/callback#([\w-]{43})/)[1];
+  assert.equal((await request("exchange",app,{code})).res.data.result,"connected");
+  assert.equal(app.studio,"fixture-session");
+  assert.equal((await request("start",{},{platform:"clips"})).res.status,400);
 });

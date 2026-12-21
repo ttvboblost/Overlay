@@ -15,6 +15,7 @@
  */
 (() => {
   "use strict";
+  if (!document.querySelector('meta[name="bls-live-homologation"][content="1"]')) return;
   const cap = window.Capacitor;
   if (!cap?.isNativePlatform?.() || cap.getPlatform?.() !== "android") return;
   if (window.BobLiveUI) return; // script incluído duas vezes

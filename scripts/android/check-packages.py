@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+from html.parser import HTMLParser
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -9,6 +10,16 @@ PROFILES = {
     "studio": ("com.boblost.studio", "bob-lost-studio.onrender.com"),
     "live-homologation": ("com.boblost.studio.homolog", "bob-lost-studio-staging.onrender.com"),
 }
+
+class OfflineRetry(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.links = []
+
+    def handle_starttag(self, tag, attrs):
+        attributes = dict(attrs)
+        if tag == "a" and attributes.get("id") == "retry":
+            self.links.append(attributes.get("href"))
 
 def inventory(path, prefix, profile):
     app_id, host = PROFILES[profile]
@@ -29,6 +40,11 @@ def inventory(path, prefix, profile):
                  for name in names if name.startswith(prefix + "public/") and not name.endswith("/")}
         if not {"public/index.html", "public/studio-app.js", "public/android-offline.html"} <= files.keys():
             raise ValueError("Aplicativo incompleto")
+        if profile == "live-homologation":
+            retry = OfflineRetry()
+            retry.feed(archive.read(prefix + "public/android-offline.html").decode("utf-8"))
+            if retry.links != [server["url"]]:
+                raise ValueError("Tela offline da homologação aponta para outro servidor")
         return config, files
 
 def main():

@@ -15,7 +15,7 @@ async function check(status,body){
   };
   runInNewContext(sync+me,{
     app:{get:(_,fn)=>{handler=fn;}},GOOGLE_SESSION_COOKIE:"studio",
-    readStudioSession:()=>({sid:"test"}),SUPABASE_SYNC_URL:"test",AbortSignal,
+    readStudioSession:()=>({sid:"test"}),liveQA:null,SUPABASE_SYNC_URL:"test",AbortSignal,
     fetch:async()=>({status,ok:status===200,text:async()=>JSON.stringify(body)})
   });
   await handler({},response);
