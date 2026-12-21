@@ -55,6 +55,7 @@ class LiveService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
     private var foreground = false
+    private var localCapture = false
 
     override fun onCreate() {
         super.onCreate()
@@ -82,7 +83,10 @@ class LiveService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> engine.stop("notification")
-            else -> if (!promote(camera = true, withProjection = false)) stopSelf()
+            else -> {
+                if (engine.state == LiveEngine.State.IDLE) localCapture = intent?.getBooleanExtra(EXTRA_RECORDING, false) == true
+                if (!promote(camera = true, withProjection = false)) stopSelf()
+            }
         }
         return START_NOT_STICKY
     }
@@ -102,7 +106,7 @@ class LiveService : Service() {
             type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
         }
         try {
-            ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification("Preparando a live…"), type)
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(if (localCapture) "Preparando a gravação…" else "Preparando a live…"), type)
         } catch (e: Exception) {
             // Android 12+: ForegroundServiceStartNotAllowedException (app em segundo plano);
             // Android 14+: SecurityException se faltar permissão do tipo pedido.
@@ -129,6 +133,10 @@ class LiveService : Service() {
                     projection = null
                     projectionCallback = null
                     engine.setProjection(null)
+                    if (engine.isLocalRecording) {
+                        engine.stop("projection_stopped")
+                        return@post
+                    }
                     if (engine.state != LiveEngine.State.IDLE) {
                         if (engine.source == LiveConfig.SOURCE_SCREEN) engine.setSource(LiveConfig.SOURCE_CAMERA, null)
                         if (engine.audioMode != LiveConfig.AUDIO_MIC) engine.setAudio(LiveConfig.AUDIO_MIC)
@@ -154,7 +162,10 @@ class LiveService : Service() {
         runCatching { mp.stop() }
     }
 
-    fun startLive(cfg: LiveConfig) = engine.start(cfg, projection)
+    fun startLive(cfg: LiveConfig) {
+        localCapture = cfg.localRecording
+        engine.start(cfg, projection)
+    }
 
     /** Live não chegou a começar (permissão negada etc.): sai do primeiro plano na hora. */
     fun cancelIfIdle() { if (engine.state == LiveEngine.State.IDLE) goIdle() }
@@ -162,7 +173,9 @@ class LiveService : Service() {
     private fun onEngineState(state: String) {
         val text = when (state) {
             "live" -> "AO VIVO"
-            "starting" -> "Conectando…"
+            "recording" -> "GRAVANDO NO CELULAR"
+            "stopping" -> if (localCapture) "Salvando a gravação…" else null
+            "starting" -> if (localCapture) "Preparando a gravação…" else "Conectando…"
             "reconnecting" -> "Reconectando…"
             "adjusting" -> "Ajustando a qualidade…"
             "error" -> "A live parou"
@@ -214,7 +227,7 @@ class LiveService : Service() {
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "BobLive:stream")
                 .apply { setReferenceCounted(false); acquire(8 * 60 * 60 * 1000L) }
         }
-        if (wifiLock?.isHeld != true) {
+        if (!localCapture && wifiLock?.isHeld != true) {
             val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) WifiManager.WIFI_MODE_FULL_LOW_LATENCY
             else @Suppress("DEPRECATION") WifiManager.WIFI_MODE_FULL_HIGH_PERF
             wifiLock = (applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager)
@@ -253,7 +266,7 @@ class LiveService : Service() {
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .apply { open?.let { setContentIntent(it) } }
-            .addAction(0, "Encerrar live", stop)
+            .addAction(0, if (localCapture) "Parar gravação" else "Encerrar live", stop)
             .build()
     }
 
@@ -262,6 +275,7 @@ class LiveService : Service() {
     companion object {
         const val ACTION_STOP = "com.boblost.studio.live.STOP"
         const val EXTRA_CAMERA = "camera"
+        const val EXTRA_RECORDING = "recording"
         private const val CHANNEL_ID = "bob_live"
         private const val NOTIFICATION_ID = 7301
     }

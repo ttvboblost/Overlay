@@ -75,20 +75,25 @@ wss.on("connection", ws=>ws.send(JSON.stringify({type:"state",state})));
     await native.route("**/*",route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
     await native.addInitScript(()=>{
       window.nativeStarts=[];
+      window.recordStarts=[];
       window.keepWebCamera=[];
       let listeners=new Map();
       const idle={state:"idle",source:"screen"};
       window.Capacitor={
         isNativePlatform:()=>true, getPlatform:()=>"android",
         Plugins:{BobLive:{
-          getCapabilities:async()=>({competitiveMode:location.hash!=="#old-native",tier:"mid",ramMb:3800,freeRamMb:600,hardware1080p30:true,recommended:"720p30",internalAudio:true,canDrawOverlays:false}),
+          getCapabilities:async()=>({localRecording:location.hash!=="#old-native",competitiveMode:location.hash!=="#old-native",tier:"mid",ramMb:3800,freeRamMb:600,hardware1080p30:true,recommended:"720p30",internalAudio:true,canDrawOverlays:location.hash==="#recording"}),
           getStatus:async()=>idle,
           addListener:async(type,cb)=>{listeners.set(type,cb);return {remove:async()=>listeners.delete(type)};},
           start:async opts=>{
             window.nativeStarts.push(opts);
             listeners.get("liveState")?.({state:"live",source:opts.source,competitive:opts.competitive,quality:opts.quality});
           },
-          stop:async()=>listeners.get("liveState")?.(idle),
+          startRecording:async opts=>{
+            window.recordStarts.push(opts);
+            listeners.get("liveState")?.({state:"recording",source:opts.source,recording:true,quality:opts.quality});
+          },
+          stop:async()=>listeners.get("liveState")?.(window.recordStarts.length?{...idle,message:"Gravação salva em Vídeos › Bob Lost Studio."}:idle),
         }},
       };
       window.addEventListener("bls-live-release-media",e=>window.keepWebCamera.push(e.detail.keepCamera));
@@ -102,7 +107,7 @@ wss.on("connection", ws=>ws.send(JSON.stringify({type:"state",state})));
       await panel.getByText("RTMPS de teste",{exact:false}).waitFor({state:"attached"});
       const toggle=panel.getByRole("checkbox",{name:/Modo competitivo/});
       assert.equal(await toggle.isVisible(),!suffix.includes("old-native"));
-      if(suffix.includes("old-native")) continue;
+      if(suffix.includes("old-native")) { assert.equal(await panel.getByLabel("Modo",{exact:true}).isVisible(),false); continue; }
       await panel.getByLabel("Áudio").selectOption("mic+internal");
       await toggle.check();
       assert.equal(await panel.getByLabel("Qualidade").isVisible(),false);
@@ -126,6 +131,23 @@ wss.on("connection", ws=>ws.send(JSON.stringify({type:"state",state})));
       assert.match(normal.options.overlayUrl,/\/output\/pilot_room\?native=1$/);
       assert.equal(normal.keep,true);
     }
+    await native.goto(origin+"/studio/pilot_room?build=recording#recording");
+    await native.locator("#openNativeLive").click();
+    await native.locator("#blsLiveFab").click();
+    const recorder=native.getByRole("dialog",{name:"Transmissão ao vivo"});
+    await recorder.getByLabel("Modo",{exact:true}).selectOption("record");
+    assert.equal(await recorder.getByLabel("Destino",{exact:true}).isVisible(),false);
+    await recorder.getByLabel("Áudio").selectOption("mic+internal");
+    await recorder.getByRole("button",{name:"INICIAR GRAVAÇÃO",exact:true}).tap();
+    await recorder.getByRole("button",{name:"PARAR GRAVAÇÃO",exact:true}).waitFor();
+    const recorded=await native.evaluate(()=>({record:window.recordStarts,streams:window.nativeStarts}));
+    assert.equal(recorded.streams.length,0);
+    assert.equal(recorded.record.length,1);
+    assert.match(recorded.record[0].overlayUrl,/\/output\/pilot_room\?native=1$/);
+    assert.equal(recorded.record[0].audio,"mic+internal");
+    assert.equal(Object.hasOwn(recorded.record[0],"destination"),false);
+    await recorder.getByRole("button",{name:"PARAR GRAVAÇÃO",exact:true}).tap();
+    await recorder.getByText("Gravação salva em Vídeos › Bob Lost Studio.",{exact:true}).waitFor();
     await native.close();
     assert.deepEqual(errors,[]);
     console.log("PASS mobile Studio: off parity; pilot home, silent preview, mute acknowledgement; competitive 480p without overlay; unchanged normal live and Web Source");

@@ -1,6 +1,10 @@
 package com.boblost.studio;
 
+import android.content.res.Configuration;
 import android.os.Bundle;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import com.boblost.studio.live.BobLivePlugin;
 import com.getcapacitor.BridgeActivity;
 
@@ -10,5 +14,32 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(BobLivePlugin.class); // BOB LIVE
         registerPlugin(StudioGoogleSignInPlugin.class);
         super.onCreate(savedInstanceState);
+        applyImmersiveMode();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) applyImmersiveMode();
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration configuration) {
+        super.onConfigurationChanged(configuration);
+        // Capacitor keeps this Activity instance across rotations.
+        getWindow().getDecorView().post(() -> {
+            if (hasWindowFocus()) applyImmersiveMode();
+        });
+    }
+
+    private void applyImmersiveMode() {
+        // Only our window. Leave Android permission dialogs, keyboards, and system gestures alone.
+        // Do not fight the desktop/freeform window's own title bar and controls.
+        if (isInMultiWindowMode()) return;
+        WindowInsetsControllerCompat controller =
+            WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        controller.setSystemBarsBehavior(
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        controller.hide(WindowInsetsCompat.Type.statusBars() | WindowInsetsCompat.Type.navigationBars());
     }
 }

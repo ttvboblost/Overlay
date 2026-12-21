@@ -91,6 +91,29 @@ class OverlayLayer(
         wv.loadUrl(url)
     }
 
+    /** Wait for real Studio scene data and the visible image assets before starting local capture. */
+    @MainThread
+    fun awaitScene(done: (Boolean) -> Unit) {
+        val view = webView ?: run { done(false); return }
+        val deadline = SystemClock.elapsedRealtime() + 12_000
+        fun check() {
+            if (released || view !== webView) return
+            view.evaluateJavascript(
+                "Boolean(document.documentElement.classList.contains('output-mode') && " +
+                "(window.__BOB_LOST_OUTPUT_BOOT__ || {}).currentScene && " +
+                "(document.querySelector('#output .output-canvas') || {style:{}}).style.width && " +
+                "Array.from(document.querySelectorAll('#output .layer-out img, #output img.layer-out'))" +
+                ".every(img => img.complete && img.naturalWidth > 0))"
+            ) { result ->
+                if (released || view !== webView) return@evaluateJavascript
+                if (result == "true") done(true)
+                else if (SystemClock.elapsedRealtime() >= deadline) done(false)
+                else view.postDelayed({ check() }, 250)
+            }
+        }
+        check()
+    }
+
     @MainThread
     fun setBaseFps(fps: Int) { baseFps = fps.coerceIn(LiveLimits.OVERLAY_FPS_MIN, LiveLimits.OVERLAY_FPS_MAX); applyFps() }
 
