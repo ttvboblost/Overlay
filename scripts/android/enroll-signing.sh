@@ -9,7 +9,7 @@ readonly key_dir="$HOME/.bob-lost-studio-signing"
 readonly key="$key_dir/release.p12"
 readonly backup="$HOME/storage/downloads/bob-lost-studio-release.p12"
 die() { printf '%s\n' "$*" >&2; exit 1; }
-[[ $# == 1 && ( $1 == preparar || $1 == cadastrar ) ]] || die "Uso: bash enroll-signing.sh preparar|cadastrar"
+[[ $# == 1 && ( $1 == preparar || $1 == preparar-local || $1 == cadastrar ) ]] || die "Uso: bash enroll-signing.sh preparar|preparar-local|cadastrar"
 command -v keytool >/dev/null || die "No Termux: pkg install openjdk-21"
 [[ -t 0 ]] || die "Abra o terminal do próprio aparelho para digitar a senha."
 read_password() {
@@ -25,8 +25,10 @@ fp() {
 enroll_exports() {
   gh secret set "$1" --repo "$repo" --env "$env_name"
 }
-if [[ $1 == preparar ]]; then
-  [[ -d "${backup%/*}" ]] || die "No Termux: termux-setup-storage. Depois permita o acesso a arquivos."
+if [[ $1 == preparar || $1 == preparar-local ]]; then
+  if [[ $1 == preparar ]]; then
+    [[ -d "${backup%/*}" ]] || die "No Termux: termux-setup-storage. Depois permita o acesso a arquivos."
+  fi
   [[ ! -e "$key" && ! -e "$backup" ]] || die "Já existe uma chave ou uma cópia. Pare para não substituir a identidade do app."
   read_password
   read -rsp 'Repita a senha: ' confirmation
@@ -37,8 +39,14 @@ if [[ $1 == preparar ]]; then
   keytool -genkeypair -storetype PKCS12 -keystore "$key" -alias "$alias_name" \
     -dname 'CN=Bob Lost Studio Android Release' -keyalg RSA -keysize 3072 -validity 10950 \
     -storepass:env BOB_STORE_PASSWORD -noprompt
-  (set -o noclobber; cat "$key" > "$backup")
   original_fp=$(fp "$key")
+  [[ $original_fp =~ ^[0-9a-f]{64}$ ]] || die "Não foi possível conferir a chave criada. Não apague o arquivo."
+  if [[ $1 == preparar-local ]]; then
+    unset BOB_STORE_PASSWORD
+    printf '%s\n' 'Chave criada no Termux. Para baixar uma cópia só neste celular, rode: python backup-local.py'
+    exit 0
+  fi
+  (set -o noclobber; cat "$key" > "$backup")
   backup_fp=$(fp "$backup")
   [[ $original_fp =~ ^[0-9a-f]{64}$ && $original_fp == "$backup_fp" ]] || die "A cópia não confere. Preserve a chave original."
   unset BOB_STORE_PASSWORD
