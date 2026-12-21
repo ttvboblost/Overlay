@@ -32,19 +32,20 @@
   recordingImage.style.display = "none";
   recording.append(recordingStatus, recordingImage, showRecording, stopRecording);
   deck.append(recording);
-  let rec = null, recBusy = false, viewing = false, recRequest = null;
+  let rec = null, recBusy = false, viewing = false, recRequest = null, recExpectedUntil = 0;
   const deckOpen = () => deck.closest("#chatDeckView")?.classList.contains("active") && document.visibilityState !== "hidden";
   function renderRecording() {
     const active = rec?.state === "recording";
     const stopping = rec?.state === "stopping";
     const frame = viewing && deckOpen() && active && typeof rec.frame === "string" && /^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(rec.frame) ? rec.frame : "";
-    recording.hidden = !deckOpen() || !rec || !["recording","stopping","saved","failed"].includes(rec.state);
+    recording.hidden = !deckOpen() || !rec || !["recording","stopping","saved","failed","unconfirmed"].includes(rec.state);
     if (recording.hidden || !frame) { recordingImage.removeAttribute("src"); recordingImage.style.display = "none"; }
     else { recordingImage.src = "data:image/jpeg;base64," + frame; recordingImage.style.display = "block"; }
     recordingStatus.textContent = active ? (viewing && !frame ? "● Gravando · aguardando imagem" : "● Gravando no outro celular")
       : stopping ? "Comando enviado · aguardando salvar no outro celular"
       : rec?.state === "saved" ? "Gravação salva no outro celular."
-      : rec?.state === "failed" ? "O outro celular não conseguiu salvar a gravação." : "";
+      : rec?.state === "failed" ? "O outro celular não conseguiu salvar a gravação."
+      : rec?.state === "unconfirmed" ? "Sem confirmação. Confira a gravação na galeria do celular que gravou." : "";
     showRecording.hidden = !active;
     showRecording.textContent = viewing ? "Fechar prévia" : "Ver prévia da gravação";
     showRecording.setAttribute("aria-pressed", String(viewing));
@@ -61,9 +62,14 @@
     recRequest = ctrl;
     try {
       rec = await api("recording/status" + (viewing ? "?preview=1" : ""), {}, ctrl);
-      if (rec?.state !== "recording") viewing = false;
+      if (["recording","stopping"].includes(rec?.state)) recExpectedUntil = Date.now()+30_000;
+      if (["saved","failed"].includes(rec?.state)) recExpectedUntil = 0;
     } catch { rec = null; }
-    finally { recBusy = false; recRequest = null; if (!disposed) renderRecording(); }
+    finally {
+      if ((!rec || rec.state==="unknown") && Date.now()<recExpectedUntil) rec={state:"unconfirmed"};
+      if (rec?.state !== "recording") viewing = false;
+      recBusy = false; recRequest = null; if (!disposed) renderRecording();
+    }
   }
   showRecording.onclick = () => {
     viewing = !viewing;
@@ -78,7 +84,7 @@
     try {
       await api("recording/stop", {method:"POST", body:JSON.stringify({id:rec.id})});
       viewing = false; rec = {state:"stopping"};
-    } catch { rec = null; }
+    } catch { rec = {state:"unconfirmed"}; }
     finally { recBusy = false; if (!disposed) renderRecording(); }
   };
   async function api(path, options = {}, ctrl = new AbortController()) {

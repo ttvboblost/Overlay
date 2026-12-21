@@ -704,7 +704,7 @@ class LiveEngine(
                 }
             }
             remote?.token?.let { token ->
-                runCatching { remote.api.recordingHeartbeat(remote.id, token, result = if (saved) "saved" else "failed") }
+                runCatching { remote.api.finishRecording(remote.id, token, saved) }
             }
         }
     }

@@ -109,6 +109,20 @@ class LiveApi(baseUrl: String) {
         return post("/api/live/recording/heartbeat", payload, 2_000, 2_500)
     }
 
+    fun finishRecording(id: String, token: String, saved: Boolean): Boolean =
+        StopSignalRetry.send {
+            try {
+                val result = recordingHeartbeat(id, token, result = if (saved) "saved" else "failed")
+                if (result.optBoolean("ok")) StopSignalRetry.Result.ACKNOWLEDGED else StopSignalRetry.Result.RETRY
+            } catch (error: ApiException) {
+                if (StopSignalRetry.isTransientHttp(error.status)) StopSignalRetry.Result.RETRY else StopSignalRetry.Result.REJECTED
+            } catch (_: SSLException) {
+                StopSignalRetry.Result.REJECTED
+            } catch (_: IOException) {
+                StopSignalRetry.Result.RETRY
+            }
+        }
+
     private fun post(path: String, body: JSONObject, connectMs: Int = 20_000, readMs: Int = 45_000): JSONObject {
         val conn = (URL(base + path).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
