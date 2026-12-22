@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import {readFileSync} from "node:fs";
 const html=readFileSync(new URL("../public/scene-editor.html",import.meta.url),"utf8");
+const coreSource=readFileSync(new URL("../public/studio-core.js",import.meta.url),"utf8");
 function setup(){
   const pending=[],events={},messages=[];
   const env={
@@ -12,6 +13,8 @@ function setup(){
     toast:text=>messages.push(text),render(){},nativeStream:null,
     $:()=>({querySelector:()=>null})
   };
+  env.window ??= {};
+  vm.runInNewContext(coreSource,{window:env.window});
   const source=html.slice(html.indexOf("async function acquireCamera"),html.indexOf("function moveStart"));
   const api=vm.runInNewContext(source+";({acquireCamera,release:typeof releaseUnusedCameras==='function'?releaseUnusedCameras:()=>{}})",env);
   function resolve(index){
@@ -53,6 +56,8 @@ test("Editor honors the camera selection, retries a denial and releases on backg
   const retry=s.acquireCamera(l,v);
   assert.equal(s.pending[1].options.video.deviceId.exact,"usb");
   assert.equal(s.pending[1].options.audio,false);
+  assert.equal(s.pending[1].options.video.height.ideal,1080);
+  assert.equal(s.pending[1].options.video.height.min,undefined);
   const {track}=s.resolve(1);
   await retry;
   s.env.document.hidden=true;

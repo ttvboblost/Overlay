@@ -5,6 +5,7 @@ import {runInNewContext} from 'node:vm';
 
 const implementation=readFileSync(new URL('../public/studio-app.js',import.meta.url),'utf8');
 const fn=implementation.slice(implementation.indexOf('  async function requestCamera(saved'),implementation.indexOf('  document.getElementById("nativeCameraDevice")?.addEventListener("change"'));
+const coreSource=readFileSync(new URL("../public/studio-core.js",import.meta.url),"utf8");
 function setup({liveDevice,chosen,savedDevice,pickerUsed=true,error}){
   const status={};const seen=[];
   const makeTrack=id=>({readyState:'live',label:id,getSettings:()=>({deviceId:id}),stop(){}});
@@ -18,6 +19,8 @@ function setup({liveDevice,chosen,savedDevice,pickerUsed=true,error}){
       seen.push(constraints.video.deviceId?.exact??'default');
       if(error)throw Object.assign(Error(),{name:error});
       return makeStream(seen.at(-1));}}}};
+  browser.window ??= {};
+  runInNewContext(coreSource,{window:browser.window});
   const request=runInNewContext(fn+'\nrequestCamera',browser);
   return {result:request(layer,false),seen,status,layer};
 }

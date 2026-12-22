@@ -45,7 +45,7 @@ function settle(){return new Promise(resolve=>setImmediate(resolve));}
 test("A01 only requests video on local tap and releases it when the selected source changes",async()=>{
   let permission=0, epoch=1, reply=null;
   const track=new Track(), peer=new Peer(), host=new Widget(), messages=[];
-  const f=fixture(async opts=>{permission++;assert.equal(opts.audio,false);return {getTracks:()=>[track],getVideoTracks:()=>[track]};});
+  const f=fixture(async opts=>{permission++;assert.equal(opts.audio,false);assert.equal(opts.video.height.ideal,720);assert.equal(opts.video.height.min,undefined);return {getTracks:()=>[track],getVideoTracks:()=>[track]};});
   const ctl=f.app.mount({host,createPeer:()=>peer,api:async(path,options)=>{
     if(options.method==="POST"){ messages.push(JSON.parse(options.body)); return {}; }
     return {enabled:true,id:"fixture_recording",epoch,answer:reply};
@@ -55,6 +55,8 @@ test("A01 only requests video on local tap and releases it when the selected sou
   start.tap(); await settle();
   assert.equal(permission,1);
   assert.equal(peer.media.options.direction,"sendonly");
+  assert.equal(peer.params.encodings[0].maxBitrate,1_500_000);
+  assert.equal(peer.params.degradationPreference,"balanced");
   assert.equal(messages[0].kind,"offer");
   assert.equal(messages[0].payload.sdp,offer.sdp);
   assert.equal(messages[0].epoch,1);

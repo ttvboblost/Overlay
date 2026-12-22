@@ -98,3 +98,15 @@ test("legacy boot stops, allows retry and cannot redirect to itself",async()=>{
  await handlers.click();
  assert.equal(new URL(destination).pathname,"/");
 });
+
+test("Waiting pages show a normal loading state; a persistent failure still allows retry",async()=>{
+ const pages=await Promise.all(["index","boot","startup"].map(name=>readFile(new URL("../public/"+name+".html",import.meta.url),"utf8")));
+ for(const [index,html] of pages.entries()){
+  const page=index===0?html.slice(html.indexOf('<div id="studioStartupScreen"'),html.indexOf('<div id="studio"')):html;
+  assert.match(page,/Carregando…/);
+  assert.doesNotMatch(page,/Aguardando o Render|Tentativa .*de 5|Verifique a conexão|Confira a conexão/);
+ }
+ const result=await simulate("/",async()=>{throw Error("offline");});
+ assert.equal(result.nodes.message.textContent,"Não foi possível carregar agora.");
+ assert.equal(result.nodes.retry.style.display,"block");
+});

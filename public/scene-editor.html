@@ -66,7 +66,7 @@ input,select,textarea{background:#101116!important;border:1px solid #3b3e47!impo
 <div class="mobile-tabs"><button id="mobileLayers">Camadas</button><button id="mobileProps">Propriedades</button></div>
 <aside class="side" id="side"><div class="tabs"><button data-tab="sources" class="active">FONTES</button><button data-tab="layers">CAMADAS</button><button data-tab="properties">PROPRIEDADES</button></div><div class="side-content" id="sideContent"></div><div class="footer-actions"><button id="closePanel">FECHAR</button><button class="save" id="savePanel">APLICAR</button></div></aside>
 </main></div><div id="toast" hidden class="toast"></div>
-<script src="/studio-core.js?v=2"></script>
+<script src="/studio-core.js?v=4"></script>
 <script>
 (()=>{"use strict";
 const $=id=>document.getElementById(id),clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),copy=x=>JSON.parse(JSON.stringify(x));
@@ -111,7 +111,8 @@ async function acquireCamera(layer,video){
   if(!entry){
     entry={stream:null};
     cameras.set(key,entry);
-    const options={video:key?{deviceId:{exact:key}}:{facingMode:"user"},audio:false};
+    const options={video:window.BobLostStudioCore.sceneCameraConstraints(
+      key&&key!=="default"?{deviceId:{exact:key}}:{facingMode:"user"}),audio:false};
     entry.open=(async()=>{
       try{
         const stream=await navigator.mediaDevices.getUserMedia(options);

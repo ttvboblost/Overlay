@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import {readFileSync} from "node:fs";
 const js=readFileSync(new URL("../public/studio-app.js",import.meta.url),"utf8");
+const coreSource=readFileSync(new URL("../public/studio-core.js",import.meta.url),"utf8");
 function setup(){
  const state={layers:[],currentScene:"one"},requests=[],elements={};
  let permission="prompt",permissionChecks=0;
@@ -11,6 +12,8 @@ function setup(){
    navigator:{permissions:{query:async()=>{permissionChecks++;return {state:permission};}},mediaDevices:{enumerateDevices:async()=>[],getUserMedia:opts=>new Promise((resolve,reject)=>requests.push({opts,resolve,reject}))}},
    renderStudio(){},send(){},selectedLayerId:null,nativeCameraDeviceList:[],
    createCameraPeer:()=>({getSenders:()=>[],addTrack(){}})};
+  ctx.window ??= {};
+  vm.runInNewContext(coreSource,{window:ctx.window});
  const api=vm.runInNewContext(js.slice(js.indexOf("async function refreshNativeCameraDevices"),js.indexOf('document.getElementById("refreshNativeCameras")'))+
    ';({open:addNativeCameraLayer,refresh:refreshNativeCameraDevices,cleanup:typeof releaseOrphanCamera==="function"?releaseOrphanCamera:()=>{},sync:scheduleIntentionalSceneCamera})',ctx);
  function grant(i){
@@ -108,4 +111,15 @@ test("Output camera never draws a Play placeholder; it appears only after a real
  bind(next,stream,true);await flush();
  assert.equal(next.style.visibility,"hidden");
  assert.equal(next.srcObject,undefined);
+});
+
+test("Studio requests full HD as an ideal without rejecting a camera that delivers less",async()=>{
+ const s=setup();s.el("nativeCameraDevice").value="usb";
+ const p=s.open();
+ const video=s.requests[0].opts.video;
+ assert.equal(video.width.ideal,1920);assert.equal(video.height.ideal,1080);
+ assert.equal(video.width.exact,undefined);assert.equal(video.height.min,undefined);
+ const track=s.grant(0);track.getSettings=()=>({deviceId:"usb",width:640,height:480,frameRate:24});
+ assert.equal(await p,true);
+ assert.match(s.el("nativeCameraStatus").textContent,/640 × 480 · 24 fps/);
 });

@@ -1,11 +1,10 @@
 <!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#080e19"><title>BOB LOST STUDIO — Inicializando</title><style>
-:root{color-scheme:dark;font-family:Inter,system-ui,-apple-system,Segoe UI,sans-serif}*{box-sizing:border-box}html,body{width:100%;height:100%;margin:0}
-body{display:grid;place-items:center;overflow:hidden;padding:24px;background:radial-gradient(ellipse at 50% 35%,#183454 0%,#0b1423 42%,#05080f 100%);color:#f4f7fc}
-main{width:min(100%,390px);text-align:center}.mark{font-size:clamp(25px,7vw,34px);font-weight:900;letter-spacing:.13em}.mark span{color:#57d8ed}.kicker{margin-top:9px;color:#91a7c2;font-size:10px;font-weight:700;letter-spacing:.24em}
-.visual{position:relative;width:76px;height:76px;margin:38px auto 25px}.spinner{position:absolute;inset:0;border:3px solid #263a55;border-top-color:#55d9ef;border-right-color:#438cff;border-radius:50%;animation:spin .9s linear infinite;box-shadow:0 0 35px #438cff35}.core{position:absolute;inset:22px;border-radius:12px;background:linear-gradient(145deg,#55d9ef,#438cff);box-shadow:0 0 24px #438cff70}
-h1{margin:0;font-size:18px;font-weight:750}p{margin:10px 0 0;color:#b5c4d8;font-size:13px;line-height:1.65}.track{height:4px;margin:26px auto 0;max-width:260px;overflow:hidden;border-radius:99px;background:#25354c}.track:after{content:"";display:block;width:38%;height:100%;border-radius:99px;background:linear-gradient(90deg,#438cff,#55d9ef);animation:load 1.7s ease-in-out infinite}small{display:block;margin-top:22px;color:#7389a5;font-size:10px;font-weight:700;letter-spacing:.14em}
-@keyframes spin{to{transform:rotate(360deg)}}@keyframes load{0%{transform:translateX(-110%)}100%{transform:translateX(370%)}}@media(prefers-reduced-motion:reduce){.spinner,.track:after{animation-duration:4s}}
-</style></head><body><main role="status" aria-live="polite"><div class="mark">BOB LOST <span>STUDIO</span></div><div class="kicker">CENTRAL DE PRODUÇÃO</div><div class="visual" aria-hidden="true"><div class="spinner"></div><div class="core"></div></div><h1>Preparando seu Studio</h1><p id="message">Aguardando o servidor ficar pronto. Isso pode levar alguns instantes.</p><div class="track" id="track" aria-hidden="true"></div><a id="retry" href="#" style="display:none;margin:22px auto 0;padding:12px 18px;width:max-content;border:1px solid #55d9ef;border-radius:10px;color:#eafaff;text-decoration:none;font-size:13px;font-weight:700">Tentar novamente</a><a id="login" href="#" style="display:none;margin:10px auto 0;color:#9edff0;font-size:12px;text-decoration:underline">Ir para o login</a><small>INICIALIZANDO AMBIENTE • RENDER</small></main>
+ *{box-sizing:border-box}html,body{margin:0;min-height:100%;background:#090d16;color:#f3f6fc;font:14px/1.5 system-ui,sans-serif}
+ body{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:24px}
+ main{text-align:center;max-width:320px}.spinner{width:34px;height:34px;margin:0 auto;border:3px solid #26364e;border-top-color:#46d7e8;border-radius:50%;animation:spin 1s linear infinite}
+ p{margin:12px 0 0;color:#c4cfdf}button,a{display:none;margin:12px auto 0;color:inherit;font:inherit}button{padding:8px 14px;border:1px solid #52667f;border-radius:8px;background:#172b45;cursor:pointer}
+ @keyframes spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.spinner{animation:none}}
+ </style></head><body><main><div class="spinner" aria-hidden="true"></div><p id="message" role="status" aria-live="polite">Carregando…</p><button id="retry" type="button">Tentar novamente</button><a id="login" href="/login">Entrar</a></main>
 <script>
 (() => {
   const current=new URL(location.href);
@@ -17,12 +16,11 @@ h1{margin:0;font-size:18px;font-weight:750}p{margin:10px 0 0;color:#b5c4d8;font-
   } catch {}
   target.searchParams.delete("__bls_ready");
   const message=document.getElementById("message"),retry=document.getElementById("retry");
-  const login=document.getElementById("login"),track=document.getElementById("track");
+  const login=document.getElementById("login");
   let busy=false;
   function showError(detail) {
     busy=false;
     message.textContent=detail;
-    track.style.display="none";
     retry.style.display=login.style.display="block";
     login.href="/login?next="+encodeURIComponent(target.pathname+target.search);
   }
@@ -30,9 +28,8 @@ h1{margin:0;font-size:18px;font-weight:750}p{margin:10px 0 0;color:#b5c4d8;font-
     if(busy)return;
     busy=true;
     retry.style.display=login.style.display="none";
-    track.style.display="block";
     for(let attempt=0;attempt<5;attempt++){
-      message.textContent="Conectando ao Studio… Tentativa "+(attempt+1)+" de 5.";
+      message.textContent="Carregando…";
       const controller=new AbortController();
       const timer=setTimeout(()=>controller.abort(),15000);
       try {
@@ -44,7 +41,7 @@ h1{margin:0;font-size:18px;font-weight:750}p{margin:10px 0 0;color:#b5c4d8;font-
         if(finalUrl.origin!==location.origin)return showError("Não foi possível confirmar o endereço do Studio.");
         if(response.status===401||response.status===403)return showError("Sua sessão precisa ser renovada. Entre novamente.");
         if(response.ok){
-          message.textContent="Abrindo seu Studio…";
+          message.textContent="Carregando…";
           if(response.redirected && finalUrl.pathname!==target.pathname)return location.replace(finalUrl.href);
           const ready=new URL(target.href);
           ready.searchParams.set("__bls_ready","1");
@@ -53,7 +50,7 @@ h1{margin:0;font-size:18px;font-weight:750}p{margin:10px 0 0;color:#b5c4d8;font-
       }catch{}finally{clearTimeout(timer);}
       if(attempt<4)await new Promise(resolve=>setTimeout(resolve,1800));
     }
-    showError("Não foi possível abrir o Studio. Verifique a conexão e tente novamente.");
+    showError("Não foi possível carregar agora.");
   }
   retry.addEventListener("click",event=>{event.preventDefault();run();});
   window.addEventListener("online",run);
