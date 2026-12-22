@@ -58,6 +58,8 @@ for migration in \
   cp "$root/supabase/migrations/$migration.sql" supabase/migrations/
 done
 cp -R "$root/supabase/functions/studio-sync-v2" supabase/functions/
+mkdir -p supabase/functions/_shared
+cp "$root/supabase/functions/_shared/scene-layer-fields.mjs" supabase/functions/_shared/
 
 # This local gateway delegates session validation to the real Studio Edge code.
 # No hosted configuration or function deployment is created by this fixture.

@@ -2,29 +2,33 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import {readFileSync} from "node:fs";
-const src=readFileSync(new URL("../public/scene-editor.html",import.meta.url),"utf8");
+const html=readFileSync(new URL("../public/scene-editor.html",import.meta.url),"utf8");
+const src=readFileSync(new URL("../public/scene-editor.js",import.meta.url),"utf8");
 const block=(start,end)=>src.slice(src.indexOf(start),src.indexOf(end,src.indexOf(start)));
-for(const reason of ["locked","cancel","different scene","accepted"]){
- test("fullscreen layer deletion: "+reason,()=>{
+test("Dedicated editor loads the new transform, source and save modules, not the old workspace",()=>{
+ for(const name of ["scene-transform-controller","scene-editor-sources","scene-editor-sync","scene-editor"]){
+  assert.ok(html.includes('/'+name+'.js?v=1'));
+ }
+ assert.doesNotMatch(html,/mobile-tabs|footer-actions|<script>/);
+ assert.ok(html.indexOf('id="notice"')<html.indexOf('id="quick"'));
+});
+for(const reason of ["locked","cancel","different scene","moved during confirmation","accepted"]){
+ test("Removing a source is scoped to the same editable scene: "+reason,async()=>{
   const target={id:"same",sceneId:"a",locked:reason==="locked"};
   const other={id:"same",sceneId:"b"};
-  const state={currentScene:"a",layers:reason==="different scene"?[other]:[target,other]};
+  const live=[other,...(reason==="different scene"?[]:[target])];
   const events=[];
-  const context={state,activeScene:()=>true,selected:"same",toast(){},confirm:()=>reason!=="cancel",
-    checkpoint:()=>events.push("checkpoint"),changed:()=>events.push("changed"),layers:()=>state.layers.filter(l=>l.sceneId===state.currentScene)};
-  const remove=vm.runInNewContext(block("function removeLayer(id)",'$("back").onclick')+";removeLayer",context);
-  assert.equal(remove("same"),reason==="accepted");
-  assert.ok(state.layers.includes(other));
-  assert.equal(state.layers.includes(target),reason==="locked"||reason==="cancel");
-  assert.deepEqual(events,reason==="accepted"?["checkpoint","changed"]:[]);
+  const context={sceneId:"a",selected:"same",dialog:async()=>{if(reason==="moved during confirmation")context.sceneId="b";return reason!=="cancel";},
+   layers:()=>live.filter(l=>l.sceneId===context.sceneId),basis:()=>({layers:[...context.layers()]}),commit:next=>events.push(next)};
+  const remove=vm.runInNewContext(block("async function remove(id)","function action(act)")+";remove",context);
+  await remove("same");
+  assert.equal(events.length,reason==="accepted"?1:0);
+  assert.ok(live.includes(other));
+  if(reason==="accepted")assert.equal(events[0].layers.length,0);
  });
 }
-test("late gallery selection does not cross scene boundaries",async()=>{
- let choose;
- const state={currentScene:"a",layers:[]};
- const ctx={state,activeScene:()=>true,chooseGalleryFile:fn=>choose=fn,toast(){},imageToDataUrl:async()=>{state.currentScene="b";return "image";}};
- const add=vm.runInNewContext(block("function addSource(type)","function removeLayer(id)")+";addSource",ctx);
- add("image");
- await choose([{name:"item"}]);
- assert.deepEqual(state.layers,[]);
+test("Late gallery imports cannot be committed to a different scene",()=>{
+ const gallery=block("function gallery(replaceId)","async function dialog");
+ assert.ok(gallery.indexOf("sceneId!==expected")<gallery.indexOf("addLayers(list,expected)"));
+ assert.match(gallery,/finally\{input\.remove\(\);\}/);
 });

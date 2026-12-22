@@ -1,6 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { toPublicState } from "./public-state.mjs";
+import { projectSceneLayerFields } from "../_shared/scene-layer-fields.mjs";
 import { provisionGoogleAccount } from "./account-provisioning.mjs";
 
 const cors = {
@@ -460,6 +461,7 @@ Deno.serve(async (req: Request) => {
           cameraDeviceId: type === "camera" ? String(l?.cameraDeviceId || "").slice(0, 256) : "",
           cameraStreamId: type === "camera" ? String(l?.cameraStreamId || "camera").slice(0, 64) : "",
           mirror: type === "camera" && l?.mirror === true, visible: l?.visible !== false, locked: l?.locked === true,
+          ...projectSceneLayerFields(l, type),
           x: Math.max(0, Math.min(100, Number(l?.x) || 0)), y: Math.max(0, Math.min(100, Number(l?.y) || 0)),
           width: Math.max(1, Math.min(100, Number(l?.width) || 30)), height: Math.max(1, Math.min(200, Number(l?.height) || 20))
         };

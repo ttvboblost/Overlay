@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright-core");
+const {applySceneEdit,sceneVersions}=require("../../server/scene-edit");
 
 const origin = "http://127.0.0.1:38004";
 const makeLayer = (id, name, sceneId = "main", extras = {}) => ({
@@ -11,7 +12,7 @@ const makeLayer = (id, name, sceneId = "main", extras = {}) => ({
 });
 const initial = {
   currentScene: "main",
-  scenes: [{ id: "main", name: "Cena" }, { id: "other", name: "Outra cena" }],
+  scenes: [{ id: "main", name: "Cena", orientation:"landscape" }, { id: "other", name: "Outra cena", orientation:"landscape" }],
   layers: [
     makeLayer("bottom", "Base"),
     makeLayer("other0", "Outra base", "other"),
@@ -39,12 +40,14 @@ async function runAt(browser, viewport, verifyOutput) {
   await page.routeWebSocket(url => url.pathname === "/ws/fixture", ws => {
     ws.onMessage(raw => {
       const message = JSON.parse(raw);
-      if (message.type !== "update") return;
-      saved = message.state;
-      writes.push(saved);
-      ws.send(JSON.stringify({ type: "saved" }));
+      if(message.type!=="scene-edit")return;
+      const result=applySceneEdit(saved,message,s=>s);
+      assert.ok(result.state,result.error);
+      saved=result.state;
+      writes.push(message);
+      ws.send(JSON.stringify({type:"scene-edit-result",requestId:message.requestId,ok:true,state:saved,sceneVersions:sceneVersions(saved)}));
     });
-    ws.send(JSON.stringify({ type: "state", state: saved }));
+    ws.send(JSON.stringify({type:"state",state:saved,sceneVersions:sceneVersions(saved)}));
   });
   await page.route("**/*", route => {
     const url = new URL(route.request().url());
@@ -61,20 +64,26 @@ async function runAt(browser, viewport, verifyOutput) {
     } catch { return route.fulfill({ status: 404, body: "Not found" }); }
   });
   const open = () => page.goto(origin + "/scene-editor.html?room=fixture");
-  const sceneRows = () => page.locator("#sideContent .layer-name").evaluateAll(items => items.map(item => item.dataset.select));
-  const row = id => page.locator('.layer-row:has([data-select="'+id+'"])');
-  const orderButton = (id, direction) => row(id).locator('[data-order-step="'+direction+'"]');
-  const openLayers = () => page.locator("#mobileLayers").tap();
+  const sceneRows=()=>page.locator("#drawerBody [data-row]").evaluateAll(items=>items.map(item=>item.dataset.row));
+  const row=id=>page.locator('[data-row="'+id+'"]');
+  const orderButton = (id, direction) => row(id).getByRole('button',{name:direction===1?/para frente$/:/para trás$/});
+  const openLayers=()=>page.getByRole("button",{name:"Camadas",exact:true}).tap();
   const tapAndSave = async (control, expected, count) => {
     await control.tap();
-    await page.waitForFunction(() => document.getElementById("save").textContent === "SALVO ✓");
+    await page.waitForFunction(() => document.getElementById("connection").dataset.state==="saved");
     assert.equal(writes.length, count);
-    assert.deepEqual(saved, expected); // No settings, positions or other scenes can change.
+    for(const sceneId of ["main","other"]){
+      assert.deepEqual(saved.layers.filter(l=>l.sceneId===sceneId),expected.layers.filter(l=>l.sceneId===sceneId));
+    }
+    assert.deepEqual(saved.settings,expected.settings);
+    assert.deepEqual(saved.deck,expected.deck);
+    assert.deepEqual(saved.scenes,expected.scenes);
+    assert.equal(saved.currentScene,expected.currentScene);
     assert.deepEqual(await sceneRows(), expected.layers.filter(layer => layer.sceneId === "main").map(layer => layer.id).reverse());
   };
   const visibleAtCenter = () => page.locator("#stage").evaluate(stage => {
     const b = stage.getBoundingClientRect();
-    return document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)?.closest(".layer")?.dataset.id;
+    return document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)?.closest("[data-layer]")?.dataset.layer;
   });
   try {
     await open();
@@ -86,33 +95,48 @@ async function runAt(browser, viewport, verifyOutput) {
     assert.ok(await orderButton("bottom", -1).isDisabled());
     assert.ok(await orderButton("locked", -1).isDisabled());
     assert.ok(await orderButton("locked", 1).isDisabled());
-    assert.match(await orderButton("target", -1).getAttribute("aria-label"), /para trás: Texto <Cartão>/);
+    assert.match(await orderButton("target", -1).getAttribute("aria-label"), /Texto <Cartão> para trás/);
     const hit = await orderButton("target", -1).boundingBox();
     assert.ok(hit.height >= 44 && hit.width >= 44 && hit.x >= 0 && hit.x + hit.width <= viewport.width + 1);
-    await row("target").locator(".layer-name").tap();
-    assert.equal(await page.locator("#pName").inputValue(), "Texto <Cartão>");
-    await page.locator('.tabs [data-tab="layers"]').tap();
+    await row("target").locator(".label").tap();
+    await page.getByRole("button",{name:"Ajustes",exact:true}).tap();
+    assert.equal(await page.getByLabel("Nome",{exact:true}).inputValue(),"Texto <Cartão>");
+    await openLayers();
     assert.deepEqual(writes, []);
 
     await tapAndSave(orderButton("target", -1), stable1, 1);
     await tapAndSave(orderButton("target", -1), stable2, 2);
     assert.ok(await orderButton("target", -1).isDisabled());
-    assert.equal(await page.locator('#stage [data-id="target"]').evaluate(el => el.classList.contains("selected")), true);
+    assert.ok(await row("target").evaluate(el=>el.classList.contains("current")));
     assert.equal(await visibleAtCenter(), "bottom", "a selected lower layer must not cover the real front layer");
-    await row("target").locator(".layer-name").tap();
-    assert.equal(await page.locator("#pName").inputValue(), "Texto <Cartão>", "occluded layer remains editable from list");
-    await page.locator('.tabs [data-tab="layers"]').tap();
+    await row("target").locator(".label").tap();
+    await page.getByRole("button",{name:"Ajustes",exact:true}).tap();
+    assert.equal(await page.getByLabel("Nome",{exact:true}).inputValue(),"Texto <Cartão>","occluded layer remains editable from list");
+    await openLayers();
 
     await tapAndSave(page.locator("#undo"), stable1, 3);
     await tapAndSave(page.locator("#redo"), stable2, 4);
     await tapAndSave(orderButton("target", 1), stable1, 5);
     await tapAndSave(page.locator("#undo"), stable2, 6);
+    if(verifyOutput){
+      const grip=row("target").locator(".grip");
+      await grip.scrollIntoViewIfNeeded();
+      const start=await grip.boundingBox(),over=await row("bottom").boundingBox();
+      await page.mouse.move(start.x+start.width/2,start.y+start.height/2);
+      await page.mouse.down();
+      await page.mouse.move(over.x+over.width/2,over.y+over.height/4,{steps:5});
+      await page.mouse.up();
+      await page.waitForFunction(()=>document.getElementById("connection").dataset.state==="saved");
+      assert.deepEqual(saved.layers.filter(l=>l.sceneId==="main").map(l=>l.id),["bottom","target","hidden","locked","top"]);
+      assert.equal(writes.length,7,"drag handle changes order and saves once");
+      await tapAndSave(page.locator("#undo"),stable2,8);
+    }
 
     await page.reload();
     await openLayers();
     await row("target").waitFor();
     assert.deepEqual(await sceneRows(), ["top","locked","hidden","bottom","target"]);
-    assert.equal(writes.length, 6, "opening the saved scene doesn't write");
+    assert.equal(writes.length, verifyOutput?8:6, "opening the saved scene doesn't write");
     if (verifyOutput) {
       await page.goto(origin + "/output/fixture");
       await page.locator("#output .layer-out").first().waitFor();

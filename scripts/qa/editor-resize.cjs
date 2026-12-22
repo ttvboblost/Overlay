@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright-core");
+const { applySceneEdit, sceneVersions } = require("../../server/scene-edit");
 
 const origin = "http://127.0.0.1:38001";
 const initial = {
@@ -40,13 +41,23 @@ async function browserFixture(browser, fullscreen, mobile) {
     connection = ws;
     ws.onMessage(raw => {
       const msg = JSON.parse(raw);
+      if (fullscreen) {
+        if(msg.type!=="scene-edit")return;
+        const result=applySceneEdit(last,msg,s=>s);
+        assert.ok(result.state,result.error);
+        last=result.state;
+        writes.push(last);
+        ws.send(JSON.stringify({type:"scene-edit-result",requestId:msg.requestId,ok:true,state:last,sceneVersions:sceneVersions(last)}));
+        waiter?.();
+        return;
+      }
       if (msg.type !== "update") return;
       last = structuredClone(msg.state);
       writes.push(last);
       ws.send(JSON.stringify({ type: "saved" }));
       waiter?.();
     });
-    ws.send(JSON.stringify({ type: "state", state: last }));
+    ws.send(JSON.stringify({ type: "state", state: last, ...(fullscreen ? {sceneVersions:sceneVersions(last)}:{}) }));
   });
   await page.route("**/*", route => {
     const url = new URL(route.request().url());
@@ -67,11 +78,11 @@ async function browserFixture(browser, fullscreen, mobile) {
     await page.locator('#studioMenuDrawer [data-page="scenes"]').click();
   }
   const stage = page.locator(fullscreen ? "#stage" : "#editorStage");
-  const item = stage.locator(fullscreen ? ".layer" : ".editor-layer").first();
+  const item = stage.locator(fullscreen ? "[data-layer]" : ".editor-layer").first();
   await item.waitFor();
   async function select() {
-    if (!fullscreen) await item.click();
-    await item.locator(fullscreen ? ".handle" : ".resize-handle").first().waitFor();
+    await item.click();
+    await (fullscreen ? page.locator("#selection .h") : item.locator(".resize-handle")).first().waitFor();
   }
   await select();
   return {
@@ -79,9 +90,9 @@ async function browserFixture(browser, fullscreen, mobile) {
     async reset(value = initial) {
       last = structuredClone(value);
       writes = [];
-      connection.send(JSON.stringify({ type: "state", state: last }));
+      connection.send(JSON.stringify({ type: "state", state: last, ...(fullscreen ? {sceneVersions:sceneVersions(last)}:{}) }));
       await page.waitForFunction(({ w, h, x, y, fullscreen }) => {
-        const el = document.querySelector(fullscreen ? "#stage .layer" : "#editorStage .editor-layer");
+        const el = document.querySelector(fullscreen ? "#stage [data-layer]" : "#editorStage .editor-layer");
         return el && parseFloat(el.style.width) === w && parseFloat(el.style.height) === h &&
           parseFloat(el.style.left) === x && parseFloat(el.style.top) === y;
       }, { w: last.layers[0].width, h: last.layers[0].height, x: last.layers[0].x, y: last.layers[0].y, fullscreen });
@@ -98,13 +109,15 @@ async function browserFixture(browser, fullscreen, mobile) {
   };
 }
 async function drag(page, stage, item, handle, percentX, percentY, observe, finish = "up") {
-  const target = item.locator(".resize-" + handle + ",.handle." + handle);
+  const target=(await stage.getAttribute("id"))==="stage" ? stage.locator('#selection [data-edge="'+handle+'"]') : item.locator(".resize-" + handle);
   const box = await target.boundingBox(), canvas = await stage.boundingBox();
   assert.ok(box && canvas, "alça e canvas visíveis para " + handle);
   const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await page.keyboard.down("Alt");
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + canvas.width * percentX / 100, y + canvas.height * percentY / 100, { steps: 4 });
+  await page.evaluate(() => new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
   const during = await item.boundingBox();
   try { observe(during, canvas); }
   finally {
@@ -112,6 +125,7 @@ async function drag(page, stage, item, handle, percentX, percentY, observe, fini
       await target.dispatchEvent("pointercancel", { pointerId: 1, bubbles: true });
     }
     await page.mouse.up();
+    await page.keyboard.up("Alt");
   }
   return { during, canvas };
 }
@@ -144,8 +158,11 @@ async function run() {
     }
     await fixture.reset();
     if (fullscreen) {
-      await page.locator("#props").click();
-      await page.locator("#pRatio").check();
+      await page.getByRole("button",{name:"Ajustes",exact:true}).click();
+      await page.getByLabel("Manter proporção",{exact:true}).check();
+      await page.getByRole("button",{name:"Recolher painel"}).click();
+      await page.waitForFunction(()=>document.getElementById("connection").dataset.state==="saved");
+      await fixture.reset({ ...initial, layers:[{...initial.layers[0],keepAspectRatio:true}] });
     } else {
       await page.locator("#resizeMode").click();
       assert.match(await page.locator("#resizeMode").textContent(), /fixa/);
@@ -156,12 +173,13 @@ async function run() {
       same(bounds.width / bounds.height, lockedBefore.width / lockedBefore.height, "proporção preservada", .05);
     });
     const saved = (await fixture.waitForWrite()).layers[0];
+    await page.waitForFunction(fullscreen=>!fullscreen||document.getElementById("connection").dataset.state==="saved",fullscreen);
     same(saved.width / saved.height, 36 / 45, "proporção salva", .001);
     await page.locator(fullscreen ? "#save" : "#saveEditorNow").click();
-    await page.waitForFunction(fullscreen => document.getElementById(fullscreen ? "save" : "saveEditorNow").textContent === (fullscreen ? "SALVO ✓" : "Salvo ✓"), fullscreen);
+    await page.waitForFunction(fullscreen => fullscreen ? document.getElementById("connection").dataset.state==="saved" : document.getElementById("saveEditorNow").textContent==="Salvo ✓", fullscreen);
     await page.reload({ waitUntil: "domcontentloaded" });
     await page.waitForFunction(({x,y,w,h,fullscreen})=>{
-      const layer=document.querySelector(fullscreen ? "#stage .layer" : "#editorStage .editor-layer");
+      const layer=document.querySelector(fullscreen ? "#stage [data-layer]" : "#editorStage .editor-layer");
       return layer&&Math.abs(parseFloat(layer.style.left)-x)<.01&&Math.abs(parseFloat(layer.style.top)-y)<.01&&
         Math.abs(parseFloat(layer.style.width)-w)<.01&&Math.abs(parseFloat(layer.style.height)-h)<.01;
     }, { x:saved.x, y:saved.y, w:saved.width, h:saved.height, fullscreen });
@@ -182,13 +200,14 @@ async function run() {
     await page.close();
     }
     const mobile = await browserFixture(browser, true, true);
-    const handle = await mobile.item.locator(".handle.e").boundingBox();
+    const handle = await mobile.stage.locator('#selection [data-edge="e"]').boundingBox();
     const before = await mobile.item.boundingBox();
     const frame = await mobile.stage.boundingBox();
     const client = await mobile.page.context().newCDPSession(mobile.page);
     const x = Math.round(handle.x + handle.width / 2), y = Math.round(handle.y + handle.height / 2);
     await client.send("Input.dispatchTouchEvent", { type:"touchStart", touchPoints:[{ x, y }] });
     await client.send("Input.dispatchTouchEvent", { type:"touchMove", touchPoints:[{ x:Math.round(x+frame.width/10), y }] });
+    await mobile.page.evaluate(() => new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     const touched = await mobile.item.boundingBox();
     await client.send("Input.dispatchTouchEvent", { type:"touchEnd", touchPoints:[] });
     assertWidthAndHeight(touched, before, 1, 0, "toque em Android emulado");

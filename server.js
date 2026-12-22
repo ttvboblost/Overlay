@@ -23,8 +23,10 @@ app.use(express.json({limit:"1mb"}));
 app.use((req,res,next)=>{res.setHeader("X-Content-Type-Options","nosniff");res.setHeader("Referrer-Policy","strict-origin-when-cross-origin");res.setHeader("Permissions-Policy","camera=(self), microphone=(self), geolocation=()");next();});
 app.get(["/health","/healthz"],(_req,res)=>res.status(200).type("text").send("ok"));
 const {getVerifiedAndroidUpdate}=require("./server/android-update");
+const {projectSceneLayerFields}=require("./server/scene-layer-fields");
 const {renderStudioDocument}=require("./server/studio-console");
 const {updateDeckFacecam}=require("./server/deck-facecam");
+const {sceneVersions,applySceneEdit}=require("./server/scene-edit");
 const androidUpdate=getVerifiedAndroidUpdate(process.env);
 app.get("/api/android-update",(req,res)=>{
  res.set("Cache-Control","no-store");
@@ -831,14 +833,17 @@ function sanitizeState(incoming){
   const text=typeof layer?.text==="string"?layer.text.slice(0,500):"";
   if(!["text","camera","countdown"].includes(type)&&!src)return null;
   if(type==="text"&&!text.trim())return null;
-  const durationMinutes=type==="countdown"?Math.max(1,Math.min(1440,Number(layer?.durationMinutes)||5)):undefined;const timerStatus=type==="countdown"&&["idle","running","paused","finished"].includes(layer?.timerStatus)?layer.timerStatus:"idle";const remainingSeconds=type==="countdown"?Math.max(0,Math.min(86400,Math.floor(Number(layer?.remainingSeconds??(durationMinutes*60))||0))):undefined;const endsAt=type==="countdown"&&timerStatus==="running"&&Number.isFinite(Number(layer?.endsAt))?Math.max(0,Math.min(Date.now()+86400000,Number(layer.endsAt))):null;const finishedAt=type==="countdown"&&timerStatus==="finished"&&Number.isFinite(Number(layer?.finishedAt))?Math.max(0,Math.min(Date.now(),Number(layer.finishedAt))):null;return {id,type,sceneId,src,text,...(type==="countdown"?{durationMinutes,timerStatus,remainingSeconds,endsAt,finishedAt}:{}),name:String(layer?.name||"Camada").slice(0,100),color:/^#[0-9a-f]{6}$/i.test(layer?.color||"")?layer.color:"#ffffff",fontSize:Math.max(8,Math.min(240,Number(layer?.fontSize)||56)),cameraDeviceId:type==="camera"?String(layer?.cameraDeviceId||"").slice(0,256):"",cameraStreamId:type==="camera"?String(layer?.cameraStreamId||"camera").slice(0,64):"",mirror:type==="camera"&&layer?.mirror===true,visible:layer?.visible!==false,locked:layer?.locked===true,x:Math.max(0,Math.min(100,Number(layer?.x)||0)),y:Math.max(0,Math.min(100,Number(layer?.y)||0)),width:Math.max(1,Math.min(100,Number(layer?.width)||30)),height:Math.max(1,Math.min(200,Number(layer?.height)||20))};
+  const durationMinutes=type==="countdown"?Math.max(1,Math.min(1440,Number(layer?.durationMinutes)||5)):undefined;const timerStatus=type==="countdown"&&["idle","running","paused","finished"].includes(layer?.timerStatus)?layer.timerStatus:"idle";const remainingSeconds=type==="countdown"?Math.max(0,Math.min(86400,Math.floor(Number(layer?.remainingSeconds??(durationMinutes*60))||0))):undefined;const endsAt=type==="countdown"&&timerStatus==="running"&&Number.isFinite(Number(layer?.endsAt))?Math.max(0,Math.min(Date.now()+86400000,Number(layer.endsAt))):null;const finishedAt=type==="countdown"&&timerStatus==="finished"&&Number.isFinite(Number(layer?.finishedAt))?Math.max(0,Math.min(Date.now(),Number(layer.finishedAt))):null;return {id,type,sceneId,src,text,...(type==="countdown"?{durationMinutes,timerStatus,remainingSeconds,endsAt,finishedAt}:{}),name:String(layer?.name||"Camada").slice(0,100),color:/^#[0-9a-f]{6}$/i.test(layer?.color||"")?layer.color:"#ffffff",fontSize:Math.max(8,Math.min(240,Number(layer?.fontSize)||56)),cameraDeviceId:type==="camera"?String(layer?.cameraDeviceId||"").slice(0,256):"",cameraStreamId:type==="camera"?String(layer?.cameraStreamId||"camera").slice(0,64):"",mirror:type==="camera"&&layer?.mirror===true,visible:layer?.visible!==false,locked:layer?.locked===true,...projectSceneLayerFields(layer,type),x:Math.max(0,Math.min(100,Number(layer?.x)||0)),y:Math.max(0,Math.min(100,Number(layer?.y)||0)),width:Math.max(1,Math.min(100,Number(layer?.width)||30)),height:Math.max(1,Math.min(200,Number(layer?.height)||20))};
  }).filter(Boolean);
  const rawDeck=Array.isArray(incoming.deck)?incoming.deck:[];
  const deck=[...new Set(rawDeck.map(id=>String(id)).filter(id=>sceneIds.has(id)))].slice(0,20);
  const rawSettings=incoming.settings&&typeof incoming.settings==="object"?incoming.settings:{};const rawStinger=rawSettings.stinger&&typeof rawSettings.stinger==="object"?rawSettings.stinger:{};const rawCountdown=rawSettings.countdown&&typeof rawSettings.countdown==="object"?rawSettings.countdown:{};const entryMs=Math.max(250,Math.min(3000,Number(rawStinger.entryMs)||850)),holdMs=Math.max(1000,Math.min(10000,Number(rawStinger.holdMs)||2500)),exitMs=Math.max(250,Math.min(3000,Number(rawStinger.exitMs)||850));const stinger={type:["slide","wipe","flash"].includes(rawStinger.type)?rawStinger.type:"slide",duration:entryMs+holdMs+exitMs,entryMs,holdMs,exitMs,cut:Math.max(10,Math.min(90,Number(rawStinger.cut)||50)),volume:Math.max(0,Math.min(1,Number(rawStinger.volume??0.7))),imageUrl:safeHttps(rawStinger.imageUrl),audioUrl:safeHttps(rawStinger.audioUrl)};const countdownStatus=["idle","running","paused","finished"].includes(rawCountdown.status)?rawCountdown.status:"idle";const countdown={status:countdownStatus,remainingSeconds:Math.max(0,Math.min(86400,Math.floor(Number(rawCountdown.remainingSeconds??300)||0))),endsAt:countdownStatus==="running"&&Number.isFinite(Number(rawCountdown.endsAt))?Math.max(0,Math.min(Date.now()+86400000,Number(rawCountdown.endsAt))):null,finishedAt:countdownStatus==="finished"&&Number.isFinite(Number(rawCountdown.finishedAt))?Math.max(0,Math.min(Date.now(),Number(rawCountdown.finishedAt))):null};return {currentScene,scenes,deck,cameraUrl,layers:scenes.length?layers:[],settings:{stinger,countdown},updatedAt:Date.now()};
 }
 function send(ws,payload){if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify(payload));}
-function broadcast(key){const state=rooms.get(key);if(state)for(const client of clients.get(key)||[])send(client,{type:"state",state});}
+function sendRoomState(ws,state){
+ send(ws,ws.sceneEditor?{type:"state",state,sceneVersions:sceneVersions(state)}:{type:"state",state});
+}
+function broadcast(key){const state=rooms.get(key);if(state)for(const client of clients.get(key)||[])sendRoomState(client,state);}
 function broadcastAudioListeners(key){
  const roomClients=clients.get(key)||[];
  const receiver=audioReceivers.get(key);
@@ -869,7 +874,7 @@ server.on("upgrade",async(request,socket,head)=>{
   try{const access=await callSyncFunction({action:"authorize-room",roomKey:key},session.sid);if(access.authorized!==true){socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");return socket.destroy();}}catch{socket.write("HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n");return socket.destroy();}
  }
  const roomClients=clients.get(key)||new Set();if(roomClients.size>=8)return socket.destroy();
- wss.handleUpgrade(request,socket,head,ws=>{ws.roomKey=key;ws.clientType=clientType;ws.sessionToken=session?.sid||"";console.log("[WS] connected",clientType);wss.emit("connection",ws);});
+ wss.handleUpgrade(request,socket,head,ws=>{ws.roomKey=key;ws.clientType=clientType;ws.sessionToken=session?.sid||"";ws.sceneEditor=clientType==="studio"&&url.searchParams.get("editor")==="scene";console.log("[WS] connected",clientType);wss.emit("connection",ws);});
 });
 wss.on("connection",ws=>{
  ws._socket?.setNoDelay(true);
@@ -877,7 +882,7 @@ wss.on("connection",ws=>{
  if(!clients.has(key))clients.set(key,new Set());
  clients.get(key).add(ws);
  const ready=ensureRoomLoaded(key);
- ready.then(state=>send(ws,{type:"state",state})).catch(error=>{console.error("Persistent load error");send(ws,{type:"error",error:"persistence_unavailable"});ws.close(1011,"Persistent storage unavailable");});
+ ready.then(state=>sendRoomState(ws,state)).catch(error=>{console.error("Persistent load error");send(ws,{type:"error",error:"persistence_unavailable"});ws.close(1011,"Persistent storage unavailable");});
  if(ws.clientType==="countdown"||ws.clientType==="studio"){ready.then(state=>{const timer=state.settings?.countdown||countdownStates.get(key)||{status:"idle",remainingSeconds:300,endsAt:null,finishedAt:null};countdownStates.set(key,timer);send(ws,{type:"countdown-state",timer});}).catch(()=>{});}
  if(ws.clientType==="audio"){
   const previousReceiver=audioReceivers.get(key);
@@ -990,6 +995,31 @@ wss.on("connection",ws=>{
    return;
   }
   if(ws.clientType==="studio"&&message.type==="transition"){const nextSceneId=String(message.nextSceneId||"");const cfg=message.config&&typeof message.config==="object"?message.config:{};const safeImage=typeof message.imageUrl==="string"&&/^https:\/\//i.test(message.imageUrl)?message.imageUrl.slice(0,2048):"";const safeAudio=typeof message.audioUrl==="string"&&/^https:\/\//i.test(message.audioUrl)?message.audioUrl.slice(0,2048):"";if((rooms.get(key)?.scenes||[]).some(scene=>scene.id===nextSceneId)){for(const peer of clients.get(key)||[])if((peer.clientType==="output"||peer.clientType==="audio")&&peer.readyState===WebSocket.OPEN)send(peer,{type:"transition",nextSceneId,config:{type:["slide","wipe","flash"].includes(cfg.type)?cfg.type:"slide",duration:5000,cut:Math.max(10,Math.min(90,Number(cfg.cut)||50)),volume:Math.max(0,Math.min(1,Number(cfg.volume)||0))},imageUrl:safeImage,audioUrl:safeAudio});}return;}
+  if(message.type==="scene-edit"){
+   if(!ws.sceneEditor||!ws.sessionToken)return;
+   const requestId=message.requestId;
+   if(typeof requestId!=="string"||!/^[A-Za-z0-9_-]{1,64}$/.test(requestId))return;
+   const reply=(error,state=rooms.get(key))=>send(ws,{type:"scene-edit-result",requestId,ok:!error,
+    ...(error?{error}:{}),...(state?{state,sceneVersions:sceneVersions(state)}:{})});
+   const now=Date.now();
+   if(ws.sceneEditInFlight||now-(ws.lastSceneEditAt||0)<120){reply("scene_rate_limited");return;}
+   ws.sceneEditInFlight=true;ws.lastSceneEditAt=now;
+   const previous=updateQueues.get(key)||Promise.resolve();
+   const next=previous.catch(()=>{}).then(async()=>{
+    await ready;
+    const edit=applySceneEdit(rooms.get(key),message,sanitizeState);
+    if(!edit.state){reply(edit.error);return;}
+    // The existing store verifies the current session and room owner on every save.
+    await savePersistentState(key,edit.state,ws.sessionToken);
+    rooms.set(key,edit.state);
+    reply(null,edit.state);
+    broadcast(key);
+   });
+   updateQueues.set(key,next);
+   next.catch(()=>{console.error("[SCENE EDIT] persistent save failed");reply("scene_save_failed");})
+    .finally(()=>{ws.sceneEditInFlight=false;if(updateQueues.get(key)===next)updateQueues.delete(key);});
+   return;
+  }
   if(ws.clientType!=="studio"||message.type!=="update")return;
   const now=Date.now();if(!ws.lastUpdateAt)ws.lastUpdateAt=0;if(now-ws.lastUpdateAt<120){send(ws,{type:"error",error:"update_rate_limited"});return;}ws.lastUpdateAt=now;
   const incoming=message.state;
