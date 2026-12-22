@@ -65,14 +65,8 @@ internal class WiredMixerAudioSource(
                 .setAudioFormat(format).setBufferSizeInBytes(buffer).build().also { mic = it }
             check(input.state == AudioRecord.STATE_INITIALIZED && input.setPreferredDevice(selected)) { CAPTURE_ERROR }
             val playback = projection?.let { token ->
-                check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) { CAPTURE_ERROR }
-                val config = AudioPlaybackCaptureConfiguration.Builder(token)
-                    .addMatchingUsage(AudioAttributes.USAGE_GAME)
-                    .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
-                    .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
-                    .build()
-                AudioRecord.Builder().setAudioPlaybackCaptureConfig(config).setAudioFormat(format)
-                    .setBufferSizeInBytes(buffer).build().also { game = it }
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) throw IllegalStateException(CAPTURE_ERROR)
+                buildPlayback(token, format, buffer).also { game = it }
             }
             input.startRecording()
             check(input.recordingState == AudioRecord.RECORDSTATE_RECORDING) { CAPTURE_ERROR }
@@ -140,6 +134,18 @@ internal class WiredMixerAudioSource(
             stop()
             throw error
         }
+    }
+
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
+    @SuppressLint("MissingPermission")
+    private fun buildPlayback(token: MediaProjection, format: AudioFormat, buffer: Int): AudioRecord {
+        val config = AudioPlaybackCaptureConfiguration.Builder(token)
+            .addMatchingUsage(AudioAttributes.USAGE_GAME)
+            .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+            .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+            .build()
+        return AudioRecord.Builder().setAudioPlaybackCaptureConfig(config).setAudioFormat(format)
+            .setBufferSizeInBytes(buffer).build()
     }
 
     override fun stop() {
