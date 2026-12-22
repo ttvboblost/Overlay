@@ -82,7 +82,7 @@ class BobLivePlugin : Plugin() {
         val id = call.getInt("id") ?: return call.reject("Entrada inválida.", "INVALID")
         main.post {
             val result = AudioInputManager.get(context).select(id)
-            if (result == null) call.reject("A entrada foi desconectada.", "AUDIO_INPUT_REMOVED")
+            if (result == null) call.reject("Somente entradas externas conectadas podem ser selecionadas.", "AUDIO_INPUT_UNAVAILABLE")
             else call.resolve(JSObject.fromJSONObject(result))
         }
     }
@@ -208,6 +208,7 @@ class BobLivePlugin : Plugin() {
             put("wiredMixerDetected", AudioInputManager.get(ctx).selected(true) != null)
             put("audioInputManager", true)
             put("nativeVoiceControls", true)
+            put("externalMicOnly", true)
             put("internalAudio", Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
             put("canDrawOverlays", OverlayLayer.canDrawOverlays(ctx))
         })

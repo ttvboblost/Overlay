@@ -14,7 +14,7 @@
     root.hidden = false;
     const devices = Array.isArray(state.devices) ? state.devices : [];
     // A placeholder is not a selectable device and never triggers a route change.
-    select.replaceChildren(new Option(devices.length ? "Selecione uma entrada" : "Nenhuma entrada disponível", ""));
+    select.replaceChildren(new Option(devices.length ? "Selecione uma entrada externa" : "Nenhuma entrada externa disponível", ""));
     select.options[0].disabled = true;
     for (const item of devices) {
       if (Number.isInteger(item.id)) select.add(new Option(item.displayLabel, String(item.id)));
@@ -87,7 +87,7 @@
     const status = element("p", {className:"small"});
     status.setAttribute("role","status");
     const priority = element("label", {});
-    priority.append(prefer, " Priorizar entrada externa (microfone ou mesa)");
+    priority.append(prefer, " Selecionar automaticamente entrada USB ou P2");
     root.append(element("legend", {textContent:"Entrada do Android • Live e Gravação"}), select, priority, status);
     const view = {root, select, prefer, status};
     views.add(view);

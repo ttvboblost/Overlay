@@ -277,6 +277,19 @@
   async function startStudioMicrophone(){
     const status=document.getElementById("micStatus"),start=document.getElementById("micStart"),mute=document.getElementById("micMute"),stop=document.getElementById("micStop"),select=document.getElementById("micDevice");
     if(micOpening)return;
+    if(window.Capacitor?.getPlatform?.()==="android"&&window.Capacitor?.Plugins?.BobLive){
+      // Re-check at the entry point: visibility of the browser relay is not the safety gate.
+      try{
+        const caps=await window.Capacitor.Plugins.BobLive.getCapabilities();
+        if(caps?.externalMicOnly===true){
+          status.textContent="No APK, use a entrada externa do Mixer nativo. O envio de microfone pelo navegador fica separado.";
+          return;
+        }
+      }catch{
+        status.textContent="Não foi possível confirmar a entrada de áudio do APK.";
+        return;
+      }
+    }
     if(micStream?.active){stopStudioMicrophone("Microfone desativado pelo controle do mixer.");return;}
     if(!navigator.mediaDevices?.getUserMedia){status.textContent="Captura de áudio indisponível. Abra o Studio em HTTPS no Chrome.";return;}
     const chosen=select?.value||"";
@@ -1939,6 +1952,12 @@
       if(!supported)return;
       separateBrowserRelay=true;
       audioWorkspace.append(browserRelay);
+      Promise.resolve(window.Capacitor?.Plugins?.BobLive?.getCapabilities?.()).then(caps=>{
+        if(caps?.externalMicOnly!==true)return;
+        browserRelay.hidden=true;
+        const micStart=document.getElementById("micStart");
+        if(micStart){micStart.disabled=true;micStart.hidden=true;}
+      }).catch(()=>{});
       if(document.getElementById("micInputs").parentNode===audioWorkspace)placeMixer("audio");
     });
     // Keep the live controls outside the scene grid, which is rebuilt on every render.

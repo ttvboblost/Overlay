@@ -38,8 +38,7 @@ internal class AudioInputManager private constructor(context: Context) {
     private var inventory = emptyList<Input>()
     private var candidates = emptyList<AudioInputPolicy.Candidate>()
     private var requested: Input? = null
-    private var waitForExternal = prefs.getBoolean("externalOnly", false)
-    private var preferExternal = prefs.getBoolean("preferExternal", false)
+    private var preferExternal = prefs.getBoolean("preferExternal", true)
 
     data class Input(
         val info: AudioDeviceInfo,
@@ -94,13 +93,11 @@ internal class AudioInputManager private constructor(context: Context) {
 
     @Synchronized
     fun select(id: Int): JSONObject? {
-        val item = inventory.find { it.id == id } ?: return null
+        val item = inventory.find { it.id == id && AudioInputPolicy.isExternal(it.priority) } ?: return null
         requested = item
-        waitForExternal = item.connection != "Interno"
         if (item.priority > 1) preferExternal = false
         prefs.edit {
             putBoolean("preferExternal", preferExternal)
-            putBoolean("externalOnly", waitForExternal)
         }
         publish()
         return snapshot()
@@ -109,11 +106,8 @@ internal class AudioInputManager private constructor(context: Context) {
     @Synchronized
     fun prefer(value: Boolean): JSONObject {
         preferExternal = value
-        if (value) waitForExternal = true
-        else waitForExternal = requested?.let { it.connection != "Interno" } ?: waitForExternal
         prefs.edit {
             putBoolean("preferExternal", value)
-            putBoolean("externalOnly", waitForExternal)
         }
         publish()
         return snapshot()
@@ -121,22 +115,19 @@ internal class AudioInputManager private constructor(context: Context) {
 
     @Synchronized
     fun selected(wiredLegacy: Boolean): Input? {
-        val chosen = AudioInputPolicy.choose(candidates, requested?.id, preferExternal, waitForExternal, wiredLegacy)
+        val chosen = AudioInputPolicy.choose(candidates, requested?.id, preferExternal, wiredLegacy)
         return inventory.firstOrNull { it.id == chosen }
     }
 
     @Synchronized
     fun snapshot(): JSONObject {
         val effective = selected(false)
-        val builtin = effective?.takeIf { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }
-            ?: inventory.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }
-        // Android may expose more than one logical port for the built-in mic.
-        // Keep raw ports for route validation/Logcat, but expose one choice in the Mixer.
-        val choices = inventory.filter { it.type != AudioDeviceInfo.TYPE_BUILTIN_MIC || it.id == builtin?.id }
+        // Keep internal ports in the diagnostic inventory, never in the Mixer.
+        val choices = inventory.filter { AudioInputPolicy.isExternal(it.priority) }
         return JSONObject().put("devices", JSONArray(choices.map { it.json() }))
             .put("selectedId", effective?.id ?: JSONObject.NULL)
-            .put("suggestedId", choices.firstOrNull { !waitForExternal || it.connection != "Interno" }?.id ?: JSONObject.NULL)
-            .put("externalOnly", preferExternal || waitForExternal)
+            .put("suggestedId", choices.firstOrNull()?.id ?: JSONObject.NULL)
+            .put("externalOnly", true)
             .put("preferExternal", preferExternal)
             .put("voice", voiceJson())
             .put("routeState", captureResult)

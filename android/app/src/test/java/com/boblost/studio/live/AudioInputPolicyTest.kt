@@ -25,17 +25,17 @@ class AudioInputPolicyTest {
     private val devices = (0..3).map { AudioInputPolicy.Candidate(it + 10, it) }
 
     @Test fun externalPrioritySelectsUsbThenP2AndNeverInternalOrSco() {
-        fun choose(entries: List<AudioInputPolicy.Candidate>) = AudioInputPolicy.choose(entries, null, true, true, false)
+        fun choose(entries: List<AudioInputPolicy.Candidate>) = AudioInputPolicy.choose(entries, null, true, false)
         assertEquals(10, choose(devices))
         assertEquals(11, choose(devices.drop(1)))
         assertEquals(null, choose(devices.drop(2)))
     }
 
     @Test fun bluetoothRequiresExplicitSelectionAndRemovalDoesNotEnableInternal() {
-        assertEquals(12, AudioInputPolicy.choose(devices, 12, false, true, false))
-        assertEquals(null, AudioInputPolicy.choose(devices.takeLast(1), 12, false, true, false))
-        assertEquals(13, AudioInputPolicy.choose(devices, 13, false, false, false))
-        assertEquals(13, AudioInputPolicy.choose(devices, null, false, false, false))
+        assertEquals(12, AudioInputPolicy.choose(devices, 12, false, false))
+        assertEquals(null, AudioInputPolicy.choose(devices.takeLast(1), 12, false, false))
+        assertEquals(null, AudioInputPolicy.choose(devices, 13, false, false))
+        assertEquals(null, AudioInputPolicy.choose(devices, null, false, false))
     }
 
     @Test fun changedOrUnconfirmedRoutesAreRejected() {
