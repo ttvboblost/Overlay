@@ -2,8 +2,9 @@
 
 // Call only on the authenticated /studio/:key route. Never modify the shared
 // index.html on disk: it is also served to Streamlabs and the audio output.
-function renderStudioDocument(html,{activeLive=false,consoleEnabled=false}={}) {
-  const liveMarkup=activeLive?'<meta name="bls-studio-native-live" content="1">':"";
+function renderStudioDocument(html,{activeLive=false,consoleEnabled=false,recordingFacecam=false}={}) {
+  const liveMarkup=activeLive?'<meta name="bls-studio-native-live" content="1">'+
+    (recordingFacecam?'<meta name="bls-studio-recording-facecam" content="1">':""):"";
   if(!consoleEnabled)return liveMarkup?html.replace("</head>",liveMarkup+"</head>"):html;
   const styles=["studio-carbon.css","studio-console.css","studio-console-deck.css"]
     .map(name=>'<link rel="stylesheet" href="/'+name+'?v=4">').join("");

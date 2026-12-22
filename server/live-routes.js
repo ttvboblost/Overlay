@@ -28,6 +28,7 @@
  */
 const crypto = require("crypto");
 const express = require("express");
+const facecamSignal = require("./recording-facecam");
 
 const PLATFORMS = ["twitch", "kick", "custom"];
 const DUAL = "youtube+twitch";
@@ -638,16 +639,20 @@ function createLiveRouter(deps, options = {}) {
   }
 
   router.post("/recording/start", (req, res) => {
-    const input = recording(req, res, true, { id: recId }); if (!input) return;
+    const input = recording(req, res, true, {
+      id: recId, deck: {type:"boolean"}, facecamSource: {type:"string",enum:["a01"]},
+    }); if (!input) return;
     const { user, body, rec } = input;
     const t = now();
+    if (body.facecamSource && options.recordingFacecam!==true) return fail(res, 404, "facecam_unavailable");
     if (rec && !rec.finished && t - rec.lastSeen < RECORD_WINDOW) {
       if (rec.sid !== user.sid || rec.id !== body.id) return fail(res, 409, "recording_already_active");
       return res.json({ ok: true, nativeToken: rec.token });
     }
     if (!rec && recordings.size >= LIMITS.maxSessions) return fail(res, 503, "server_busy");
     const token = crypto.randomBytes(24).toString("base64url");
-    recordings.set(user.sub, { id: body.id, sid: user.sid, token, lastSeen: t, startedAt: t, frameAt: 0, framesUntil: 0 });
+    recordings.set(user.sub, { id: body.id, sid: user.sid, token, lastSeen: t, startedAt: t, frameAt: 0, framesUntil: 0,
+      deck: body.deck !== false, facecam: body.facecamSource === "a01" ? facecamSignal.createFacecam() : null });
     res.json({ ok: true, nativeToken: token });
   });
 
@@ -676,6 +681,7 @@ function createLiveRouter(deps, options = {}) {
     const input = recording(req, res, true, { id: recId, nativeToken: recId,
       frame: { type: "string", max: FRAME_MAX, pattern: /^\/9j\/[A-Za-z0-9+/]+={0,2}$/ },
       result: { type: "string", enum: ["saved", "failed"] },
+      facecamOff: {type:"boolean"},
     }); if (!input) return;
     const { user, body, rec } = input;
     if (!rec || rec.id !== body.id) return fail(res, 404, "recording_not_found");
@@ -684,23 +690,59 @@ function createLiveRouter(deps, options = {}) {
     const t = now();
     rec.lastSeen = t;
     if (body.result) {
-      rec.finished = body.result; rec.frame = null; rec.framesUntil = 0;
+      rec.finished = body.result; rec.frame = null; rec.framesUntil = 0; rec.facecam = null;
       return res.json({ ok: true });
     }
-    const stop = t < (rec.stopUntil || 0);
-    const viewing = !stop && t < rec.framesUntil;
+    if (body.facecamOff || options.recordingFacecam!==true) rec.facecam=null;
+    const stop = rec.deck !== false && t < (rec.stopUntil || 0);
+    const viewing = rec.deck !== false && !stop && t < rec.framesUntil;
     if (viewing && body.frame && t - rec.frameAt >= FRAME_INTERVAL - 500 && validPreviewJpeg(body.frame)) {
       rec.frame = body.frame; rec.frameAt = t;
     }
     if (!viewing) rec.frame = null;
-    res.json({ ok: true, stop, wantFrame: viewing && t - rec.frameAt >= FRAME_INTERVAL });
+    res.json({ ok: true, stop, wantFrame: viewing && t - rec.frameAt >= FRAME_INTERVAL,
+      ...(rec.facecam && !stop ? {facecam:facecamSignal.receiverStatus(rec,t)} : {}) });
+  });
+
+  router.get("/recording/facecam/publisher", (req,res)=>{
+    const input=recording(req,res,false); if(!input)return;
+    const {rec,user}=input;
+    const t=now();
+    if(options.recordingFacecam!==true || !rec?.facecam || rec.finished || t-rec.lastSeen>=RECORD_WINDOW || t<(rec.stopUntil||0))
+      return res.json({ok:true,enabled:false});
+    return res.json(facecamSignal.publisherStatus(rec,user.sid,req.query.publisherId,t));
+  });
+
+  router.post("/recording/facecam/publisher", (req,res)=>{
+    const input=recording(req,res,false); if(!input)return;
+    const {rec,user}=input;
+    const t=now();
+    if(options.recordingFacecam!==true || !rec?.facecam || rec.finished || t-rec.lastSeen>=RECORD_WINDOW || t<(rec.stopUntil||0))
+      return fail(res,409,"facecam_unavailable");
+    const result=facecamSignal.publish(rec,user.sid,req.body,t);
+    return result.error?fail(res,result.status,result.error):res.status(result.status).json({ok:true});
+  });
+
+  router.post("/recording/facecam/receiver", (req,res)=>{
+    const input=recording(req,res,true); if(!input)return;
+    const {rec,user}=input;
+    const t=now(),body=req.body;
+    if(options.recordingFacecam!==true || !rec?.facecam || rec.finished || t-rec.lastSeen>=RECORD_WINDOW || t<(rec.stopUntil||0))
+      return fail(res,409,"facecam_unavailable");
+    if(!body || typeof body!=="object" || Array.isArray(body) ||
+       Object.keys(body).some(k=>!["id","nativeToken","epoch","publisherId","answer"].includes(k)))
+      return fail(res,400,"invalid_facecam_request");
+    if(rec.id!==body.id || rec.sid!==user.sid || rec.token!==body.nativeToken)
+      return fail(res,403,"recorder_required");
+    const result=facecamSignal.acceptAnswer(rec,body,t);
+    return result.error?fail(res,result.status,result.error):res.status(result.status).json({ok:true});
   });
 
   router.get("/recording/status", (req, res) => {
     const input = recording(req, res, false); if (!input) return;
     const { rec } = input;
     const t = now();
-    if (!rec || t - rec.lastSeen >= RECORD_WINDOW) return res.json({ ok: true, state: "unknown" });
+    if (!rec || rec.deck === false || t - rec.lastSeen >= RECORD_WINDOW) return res.json({ ok: true, state: "unknown" });
     if (rec.finished) return res.json({ ok: true, state: rec.finished });
     const stopping = t < (rec.stopUntil || 0);
     if (!stopping && req.query.preview === "1") rec.framesUntil = t + 6_000;
@@ -714,10 +756,10 @@ function createLiveRouter(deps, options = {}) {
     const input = recording(req, res, false, { id: recId }); if (!input) return;
     const { body, rec } = input;
     const t = now();
-    if (!rec || rec.id !== body.id || rec.finished || t - rec.lastSeen >= RECORD_WINDOW)
+    if (!rec || rec.deck === false || rec.id !== body.id || rec.finished || t - rec.lastSeen >= RECORD_WINDOW)
       return fail(res, 409, "recorder_unavailable", "Gravador não confirmou conexão. Confira o celular.");
     if (!(t < (rec.stopUntil || 0))) rec.stopUntil = t + 10_000;
-    rec.framesUntil = 0; rec.frame = null;
+    rec.framesUntil = 0; rec.frame = null; rec.facecam = null;
     res.status(202).json({ ok: true });
   });
 

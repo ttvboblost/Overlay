@@ -81,16 +81,92 @@ class LiveEngine(
 
     private var stream: StreamBase? = null
     private var localFile: GalleryRecording? = null
-    private class RecordingRemote(val api: LiveApi) {
+    private class RecordingRemote(val api: LiveApi, val deck: Boolean, val facecamA01: Boolean) {
         val id = java.util.UUID.randomUUID().toString()
         @Volatile var token: String? = null
         @Volatile var closed = false
         val frame = java.util.concurrent.atomic.AtomicReference<String?>()
+        @Volatile var facecamOff = false
+        val reply = java.util.concurrent.atomic.AtomicReference<JSONObject?>()
+        var lastFacecamOkAt = 0L // IO thread
+        var answered: String? = null // IO thread
         var lastPhoto = 0L // main thread
     }
     private var recordingRemote: RecordingRemote? = null
     val isLocalRecording get() = cfg?.localRecording == true && state != State.IDLE
     private var overlay: OverlayLayer? = null
+    private var screenFacecam: NativeScreenFacecam? = null
+    private var facecamArmed = false
+    private var facecamForeground = false
+    private var facecamStatus = "off"
+    private var facecamFacing = "front"
+    private var facecamPlacement = FacecamPlacement.DEFAULT
+
+    @MainThread
+    internal fun configureScreenFacecam(enabled: Boolean?, facing: String?, placement: FacecamPlacement?, cameraForeground: Boolean): Boolean {
+        if (enabled == true && (state == State.STOPPING ||
+            (state != State.IDLE && (source != LiveConfig.SOURCE_SCREEN || cfg?.competitive == true || !cameraForeground)))) return false
+        if (placement != null) {
+            facecamPlacement = placement
+            screenFacecam?.place(placement)
+        }
+        when (enabled) {
+            true -> {
+                if (screenFacecam != null && facing != null && facing != facecamFacing) stopScreenFacecam()
+                facecamFacing = facing ?: facecamFacing
+                facecamForeground = cameraForeground
+                facecamArmed = true
+                if (screenFacecam == null) facecamStatus = "armed"
+                if (state != State.IDLE) mountScreenFacecam()
+            }
+            false -> {
+                facecamArmed = false
+                stopScreenFacecam()
+                facecamStatus = "off"
+            }
+            null -> Unit
+        }
+        if (enabled != null && state != State.IDLE) emitState()
+        return true
+    }
+
+    @MainThread
+    fun onCaptureForeground(cameraForeground: Boolean) { facecamForeground = cameraForeground }
+
+    private fun mountScreenFacecam() {
+        val s = stream ?: return
+        if (!facecamArmed || screenFacecam != null) return
+        if (source != LiveConfig.SOURCE_SCREEN || cfg?.competitive == true || !facecamForeground) {
+            suspendScreenFacecam("A facecam local requer gravação ou live de tela com a câmera autorizada.")
+            return
+        }
+        val facecam = NativeScreenFacecam(serviceCtx, facecamFacing) { result ->
+            if (stream !== s || screenFacecam == null) return@NativeScreenFacecam
+            if (result == "unavailable") suspendScreenFacecam("Câmera indisponível; a captura continua sem facecam.")
+            else { facecamStatus = result; emitState() }
+        }
+        screenFacecam = facecam
+        facecamStatus = "opening"
+        facecam.mount(facecamPlacement)
+        try { s.getGlInterface().addFilter(facecam.filter) }
+        catch (_: Exception) { suspendScreenFacecam("Facecam indisponível; a captura continua.") }
+    }
+
+    private fun stopScreenFacecam() {
+        val facecam = screenFacecam ?: return
+        screenFacecam = null
+        facecam.close()
+        stream?.let { runCatching { it.getGlInterface().removeFilter(facecam.filter) } }
+    }
+
+    private fun suspendScreenFacecam(message: String) {
+        if (!facecamArmed && screenFacecam == null) return
+        facecamArmed = false
+        stopScreenFacecam()
+        facecamStatus = "unavailable"
+        warn("native_facecam_unavailable", message)
+        emitState()
+    }
     private var overlayUrl: String? = null
     private var overlaySuspended = false
     private var api: LiveApi? = null
@@ -263,7 +339,10 @@ class LiveEngine(
                                 if (generation == gen && state == State.STARTING) {
                                     startedAtWall = System.currentTimeMillis()
                                     setState(State.RECORDING, null)
-                                    if (c.recordingDeck) startRecordingRemote(c.apiBase, generation)
+                                    mountScreenFacecam()
+                                    if (c.recordingDeck || c.recordingFacecamA01) {
+                                        startRecordingRemote(c.apiBase, generation, c.recordingDeck, c.recordingFacecamA01)
+                                    }
                                 }
                             }
                         }
@@ -317,6 +396,7 @@ class LiveEngine(
             }
         }
 
+        mountScreenFacecam()
         setState(State.STARTING, "Conectando à plataforma…")
         try {
             startTransport(s)
@@ -477,6 +557,7 @@ class LiveEngine(
         val s = stream ?: return false
         if (src == LiveConfig.SOURCE_SCREEN && !canUseScreen) return false
         return try {
+            if (src != LiveConfig.SOURCE_SCREEN) suspendScreenFacecam("A facecam local foi encerrada ao sair da captura de tela.")
             s.changeVideoSource(buildVideo(src, cfg?.cameraFacing ?: "back"))
             source = src
             if (src == LiveConfig.SOURCE_SCREEN) projectionScreenUsed = true
@@ -624,6 +705,7 @@ class LiveEngine(
     private fun softRestart(c: LiveConfig, target: LiveProfile, reason: String): Boolean {
         if (ingestUrls.isEmpty()) return false
         val old = stream ?: return false
+        if (screenFacecam != null) suspendScreenFacecam("O vídeo mudou de resolução; reative a facecam no celular que grava.")
         val myGen = ++gen // callbacks do stream antigo deixam de valer
         setState(State.ADJUSTING, "Ajustando a qualidade para ${target.label}…")
         stopTicker()
@@ -720,6 +802,10 @@ class LiveEngine(
         stopTicker()
         heartbeat?.cancel(true); heartbeat = null
         unregisterThermal()
+        stopScreenFacecam()
+        facecamArmed = false
+        facecamForeground = false
+        facecamStatus = "off"
         stream?.let { s ->
             s.setEncoderErrorCallback(null)
             overlay?.let { runCatching { s.getGlInterface().removeFilter(it.filter) } }
@@ -788,6 +874,12 @@ class LiveEngine(
     private fun tick() {
         val s = stream ?: return
         if (isLocalRecording) {
+            if (screenFacecam != null) overlay?.readRecordingFacecamPlacement { position ->
+                if (position != null && screenFacecam != null && position != facecamPlacement) {
+                    facecamPlacement = position
+                    screenFacecam?.place(position)
+                }
+            }
             if (freeRecordingBytes() < 64L * 1024 * 1024) {
                 stopRecording("Pouco armazenamento. Gravação encerrada para salvar o vídeo.")
             } else {
@@ -869,15 +961,47 @@ class LiveEngine(
 
     // ------------------------------------------------------------------ heartbeat / estado
 
-    private fun startRecordingRemote(base: String, generation: Int) {
-        val remote = RecordingRemote(LiveApi(base))
+    @MainThread
+    fun stopReceivedFacecam() {
+        val remote = recordingRemote
+        if (remote?.facecamA01 != true) return
+        remote.facecamOff = true
+        remote.reply.set(null)
+        overlay?.updateRecordingFacecam(null)
+        emitState()
+    }
+
+    private fun startRecordingRemote(base: String, generation: Int, deck: Boolean, facecamA01: Boolean) {
+        val remote = RecordingRemote(LiveApi(base), deck, facecamA01)
         recordingRemote = remote
         heartbeat = io.scheduleWithFixedDelay({
             if (remote.closed) return@scheduleWithFixedDelay
             runCatching {
-                val token = remote.token ?: remote.api.registerRecording(remote.id).also { remote.token = it }
+                val token = remote.token ?: remote.api.registerRecording(remote.id, remote.deck, remote.facecamA01 && !remote.facecamOff)
+                    .also { remote.token = it }
                 if (remote.closed) return@runCatching
-                val response = remote.api.recordingHeartbeat(remote.id, token, remote.frame.getAndSet(null))
+                val response = remote.api.recordingHeartbeat(remote.id, token, remote.frame.getAndSet(null), facecamOff = remote.facecamOff)
+                if (remote.facecamA01 && !remote.facecamOff) {
+                    remote.lastFacecamOkAt = SystemClock.elapsedRealtime()
+                    val signal = response.optJSONObject("facecam")
+                    val answer = remote.reply.getAndSet(null)
+                    val key = if (signal?.has("offer") == true && signal.has("publisherId"))
+                        signal.optString("epoch") + ":" + signal.optString("publisherId") else null
+                    val replyKey = answer?.let { it.optString("epoch") + ":" + it.optString("publisherId") }
+                    if (key != null && replyKey == key && key != remote.answered && answer != null && !remote.facecamOff) {
+                        if (runCatching { remote.api.answerRecordingFacecam(remote.id, token, answer) }.getOrDefault(false)) remote.answered = key
+                    }
+                    if (key != remote.answered || key == null) {
+                        if (key == null) remote.answered = null
+                        main.post {
+                            if (!remote.closed && !remote.facecamOff && gen == generation && state == State.RECORDING) {
+                                overlay?.updateRecordingFacecam(signal) { reply ->
+                                    if (!remote.closed && !remote.facecamOff) remote.reply.set(reply)
+                                }
+                            }
+                        }
+                    }
+                }
                 if (response.optBoolean("stop")) {
                     main.post {
                         if (!remote.closed && gen == generation && state == State.RECORDING) stop("remote_controller")
@@ -900,6 +1024,17 @@ class LiveEngine(
                                     } finally { photo.recycle() }
                                 }
                             } catch (_: RejectedExecutionException) { photo.recycle() }
+                        }
+                    }
+                }
+            }.onFailure {
+                if (remote.facecamA01 && !remote.facecamOff &&
+                    SystemClock.elapsedRealtime() - remote.lastFacecamOkAt >= 8_000L) {
+                    remote.answered = null
+                    main.post {
+                        if (!remote.closed && gen == generation && !remote.facecamOff) {
+                            overlay?.updateRecordingFacecam(null)
+                            warn("recording_facecam_offline", "Conexão da facecam indisponível; a gravação continua.")
                         }
                     }
                 }
@@ -973,6 +1108,9 @@ class LiveEngine(
         .put("downgradedFrom", downgradedFrom?.key ?: JSONObject.NULL)
         .put("tier", tier.js)
         .put("competitive", cfg?.competitive == true)
+        .put("facecamState", facecamStatus)
+        .put("facecamFacing", facecamFacing)
+        .put("recordingFacecamA01", recordingRemote?.let { it.facecamA01 && !it.facecamOff } == true)
         .put("overlaySuspended", overlaySuspended)
         .put("overlayEnabled", cfg?.overlayUrl != null)
         .put("hasProjection", projection != null)
@@ -1034,6 +1172,7 @@ class LiveEngine(
         if (isLocalRecording || lastBitrate > maxVideo) s.setVideoBitrateOnFly(maxVideo)
         listener.onEvent("liveThermal", JSONObject().put("status", status).put("fps", step.fps).put("maxBitrate", maxVideo))
         if (status >= PowerManager.THERMAL_STATUS_SEVERE) {
+            suspendScreenFacecam("Celular quente. A gravação ou live continua sem a facecam local.")
             warn("thermal", "Celular muito quente: qualidade reduzida. Tire a capinha, evite carregar durante a live e baixe o brilho.")
         }
     }
@@ -1075,6 +1214,7 @@ class LiveEngine(
      */
     @MainThread
     private fun onMemoryPressure(critical: Boolean) {
+        if (!critical) suspendScreenFacecam("Pouca memória. A gravação ou live continua sem a facecam local.")
         if (state == State.RECORDING) {
             lastPressureAt = SystemClock.elapsedRealtime()
             if (critical) stopRecording("Memória crítica. Gravação encerrada para salvar o vídeo.")

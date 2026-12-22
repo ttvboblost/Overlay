@@ -96,6 +96,9 @@ class LiveService : Service() {
      * Android 14+: o tipo mediaProjection só pode entrar DEPOIS do consentimento de captura
      * e ANTES de getMediaProjection(); por isso [attachProjection] chama de novo.
      */
+    var cameraForeground = false
+        private set
+
     fun promote(camera: Boolean, withProjection: Boolean): Boolean {
         var type = 0
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -115,6 +118,7 @@ class LiveService : Service() {
             return false
         }
         foreground = true
+        cameraForeground = (type and ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA) != 0
         acquireLocks()
         return true
     }
@@ -164,6 +168,7 @@ class LiveService : Service() {
 
     fun startLive(cfg: LiveConfig) {
         localCapture = cfg.localRecording
+        engine.onCaptureForeground(cameraForeground)
         engine.start(cfg, projection)
     }
 
@@ -194,6 +199,7 @@ class LiveService : Service() {
         if (foreground) {
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
             foreground = false
+            cameraForeground = false
         }
     }
 

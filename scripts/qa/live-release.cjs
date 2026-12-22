@@ -19,7 +19,8 @@ const jpeg="/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8U
 const session={ok:true,sessionId:"fixture_session",state:"live",live:true,muted:false,audioPeak:37};
 const app=express();app.use(express.json());
 app.get("/studio/:room",(req,res)=>res.type("html").send(req.params.room==="pilot_room"?
-  html.replace("</head>",'<meta name="bls-studio-native-live" content="1"></head>'):html));
+  html.replace("</head>",'<meta name="bls-studio-native-live" content="1">'+
+    (req.query.facecam==='1'?'<meta name="bls-studio-recording-facecam" content="1">':'')+'</head>'):html));
 app.get("/output/:room",(_,res)=>res.type("html").send(html.replace("</head>",'<script>window.__BOB_LOST_OUTPUT_BOOT__='+JSON.stringify(state)+'</script></head>')));
 const testProfileId="11111111-1111-4111-8111-111111111111";
 app.get("/api/live/destinations",(_,res)=>{destinationReads++;res.json({
@@ -119,12 +120,16 @@ wss.on("connection", ws=>ws.send(JSON.stringify({type:"state",state})));
       window.nativeStarts=[];
       window.recordStarts=[];
       window.keepWebCamera=[];
+      window.facecamCalls=[];
+      Object.defineProperty(document,"hasFocus",{value:()=>true});
       let listeners=new Map();
       const idle={state:"idle",source:"screen"};
       window.Capacitor={
         isNativePlatform:()=>true, getPlatform:()=>"android",
         Plugins:{BobLive:{
-          getCapabilities:async()=>({localRecording:location.hash!=="#old-native",recordingDeck:location.hash==="#recording",multistream:location.hash==="#dual",savedRtmpProfiles:location.hash!=="#old-native",competitiveMode:location.hash!=="#old-native",tier:"mid",ramMb:3800,freeRamMb:600,hardware1080p30:true,recommended:"720p30",internalAudio:true,canDrawOverlays:location.hash==="#recording"}),
+          getCapabilities:async()=>({nativeScreenFacecam:true,recordingFacecamA01:true,localRecording:location.hash!=="#old-native",recordingDeck:location.hash==="#recording",multistream:location.hash==="#dual",savedRtmpProfiles:location.hash!=="#old-native",competitiveMode:location.hash!=="#old-native",tier:"mid",ramMb:3800,freeRamMb:600,hardware1080p30:true,recommended:"720p30",internalAudio:true,canDrawOverlays:location.hash==="#recording"}),
+          requestFacecamPermission:async()=>({granted:!new URLSearchParams(location.search).has("deny")}),
+          setFacecamConfig:async(options)=>{window.facecamCalls.push(options.enabled);return idle;},
           getStatus:async()=>idle,
           addListener:async(type,cb)=>{listeners.set(type,cb);return {remove:async()=>listeners.delete(type)};},
           start:async opts=>{
@@ -230,6 +235,29 @@ wss.on("connection", ws=>ws.send(JSON.stringify({type:"state",state})));
     assert.equal(Object.hasOwn(recorded.record[0],"destination"),false);
     await recorder.getByRole("button",{name:"PARAR GRAVAÇÃO",exact:true}).tap();
     await recorder.getByText("Gravação salva em Vídeos › Bob Lost Studio.",{exact:true}).waitFor();
+
+    for(const source of ["g42","a01","g42-denied"]){
+      await native.goto(origin+"/studio/pilot_room?facecam=1&case="+source+(source.endsWith("denied")?"&deny=1":"")+"#recording");
+      await native.locator("#studioHamburgerButton").click();
+      await native.locator('#studioMenuDrawer [data-page="live"]').click();
+      await native.locator("#blsRecordFab").click();
+      const capture=native.getByRole("dialog",{name:"Gravar no celular"});
+      await capture.getByLabel("Facecam da gravação").selectOption(source==="a01"?"a01":"g42");
+      await capture.getByRole("button",{name:"INICIAR GRAVAÇÃO",exact:true}).tap();
+      if(source.endsWith("denied")){
+        await capture.getByText(/Permita a câmera neste aparelho/).waitFor();
+        assert.deepEqual(await native.evaluate(()=>[window.recordStarts.length,window.facecamCalls.length]),[0,0]);
+        continue;
+      }
+      await capture.getByRole("button",{name:"PARAR GRAVAÇÃO",exact:true}).waitFor();
+      const offer=await native.evaluate(()=>({options:window.recordStarts[0],facecam:window.facecamCalls,web:window.keepWebCamera}));
+      assert.deepEqual(offer.facecam,[source==="g42"]);
+      assert.equal(offer.options.recordingFacecamA01,source==="a01"?true:undefined);
+      assert.equal(offer.options.recordingDeck,false);
+      assert.equal(offer.web[0],false);
+      assert.equal(new URL(offer.options.overlayUrl).searchParams.get("facecam"),source);
+      assert.equal(new URL(offer.options.overlayUrl).searchParams.get("hideCamera"),source==="g42"?"1":null);
+    }
     await native.close();
     assert.deepEqual(errors,[]);
     console.log("PASS mobile Studio: off parity; pilot home, silent preview, mute acknowledgement; competitive 480p without overlay; remote recording preview and save acknowledgement; unchanged normal live and Web Source");

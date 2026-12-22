@@ -792,6 +792,13 @@
     const status=document.getElementById("nativeCameraStatus");
     if(status)status.textContent="Câmera desligada.";
   }
+  if(nativeLiveEnabled)window.addEventListener("bls-native-facecam-release-web",()=>{
+    intentionalCamera=null;
+    cameraBlockedByNative=true;
+    nativeCameraStream?.getTracks().forEach(t=>t.stop());
+    nativeCameraStream=null;
+    if(cameraPeer){cameraPeer.close();cameraPeer=null;cameraPendingCandidates=[];}
+  });
   // BOB LIVE: a live nativa assume câmera e microfone; ao terminar, a câmera da cena volta.
   if(nativeLiveEnabled){window.addEventListener("bls-live-release-media",event=>{const detail=event.detail||{};detail.hasCameraLayer=Array.isArray(state?.layers)&&state.layers.some(l=>l.type==="camera"&&l.sceneId===state.currentScene);stopStudioMicrophone("Microfone em uso pela live do app.");cameraBlockedByNative=!detail.keepCamera;cameraResumeAttempt="";if(cameraBlockedByNative&&nativeCameraStream){nativeCameraStream.getTracks().forEach(t=>t.stop());nativeCameraStream=null;const s=document.getElementById("nativeCameraStatus");if(s)s.textContent="Câmera em uso pela live do app.";}});
   window.addEventListener("bls-live-restore-media",()=>{cameraBlockedByNative=false;cameraResumeAttempt="";scheduleIntentionalSceneCamera();const s=document.getElementById("micStatus");if(s)s.textContent="Live encerrada. Ative o microfone de novo quando quiser.";});}
@@ -1083,6 +1090,42 @@
 
   const outputCameraStreams=new Map();
   let outputCameraBindings=[];
+  const outputParams=new URLSearchParams(location.search);
+  const a01CameraOutput=mode==="output"&&outputParams.get("native")==="1"&&outputParams.get("facecam")==="a01";
+  let remoteRecordingCam=null, remoteFacecamKey="", remoteFacecamReceiver=null, remoteFacecamAnswer=null;
+  if(a01CameraOutput){
+    const clear=()=>{
+      remoteFacecamKey="";remoteFacecamAnswer=null;
+      remoteFacecamReceiver?.dispose();remoteFacecamReceiver=null;remoteRecordingCam=null;
+      lastOutputSignature="";renderOutput();
+    };
+    window.BobNativeRecordingFacecam=Object.freeze({
+      state(signal) {
+        if(!signal?.offer||signal.offer.type!=="offer"||typeof signal.offer.sdp!=="string"||signal.offer.sdp.length>12000 ||
+           !/^[A-Za-z0-9_-]{8,64}$/.test(signal.epoch||"")||!/^[A-Za-z0-9_-]{8,64}$/.test(signal.publisherId||"")){
+          if(remoteFacecamKey)clear();
+          return null;
+        }
+        const key=signal.epoch+":"+signal.publisherId;
+        if(key===remoteFacecamKey)return remoteFacecamAnswer;
+        if(!window.BobLiveFacecam)return null;
+        if(remoteFacecamKey)clear();
+        remoteFacecamKey=key;
+        const receiver=window.BobLiveFacecam.createReceiver({onStream:stream=>{
+          if(remoteFacecamKey!==key)return;
+          remoteRecordingCam=stream; lastOutputSignature="";renderOutput();
+        }});
+        remoteFacecamReceiver=receiver;
+        void receiver.applyOffer(signal.offer).then(answer=>{
+          if(remoteFacecamReceiver===receiver&&remoteFacecamKey===key){
+            remoteFacecamAnswer={epoch:signal.epoch,publisherId:signal.publisherId,answer};
+          }
+        }).catch(()=>{if(remoteFacecamReceiver===receiver)clear();});
+        return null;
+      },
+    });
+    window.addEventListener("pagehide",clear);
+  }
   function prepareOutputCamera(video,stream,suppress=false){
     // The Android WebView draws its own Play glyph on a video with no frames.
     // It is an overlay layer, not a player; keep it transparent until it is playing.
@@ -1250,7 +1293,16 @@
     preloadOutputAssets(state);
     const scene=state.scenes.find(item=>String(item.id)===String(state.currentScene))||null;
     const sceneId=scene?String(scene.id):"";
-    const sceneLayers=sceneId?state.layers.filter(layer=>String(layer.sceneId)===sceneId&&layer.visible!==false):[];
+    let sceneLayers=sceneId?state.layers.filter(layer=>String(layer.sceneId)===sceneId&&layer.visible!==false):[];
+    if(a01CameraOutput){
+      const firstCamera=sceneLayers.findIndex(layer=>layer.type==="camera");
+      if(firstCamera<0)sceneLayers=[...sceneLayers,{type:"camera",x:82,y:80,width:24,height:30,mirror:true}];
+      else sceneLayers=sceneLayers.filter((layer,index)=>layer.type!=="camera"||index===firstCamera);
+    }
+    if(mode==="output"&&outputParams.get("native")==="1"&&outputParams.get("facecam")==="g42"){
+      const camera=sceneLayers.find(layer=>layer.type==="camera");
+      window.BobNativeFacecamPlacement=camera?{x:Number(camera.x),y:Number(camera.y),width:Number(camera.width),height:Number(camera.height)}:null;
+    }
     const portrait=scene?.orientation==="portrait";
     outputCanvas.style.width=(portrait?1080:1920)+"px";
     outputCanvas.style.height=(portrait?1920:1080)+"px";
@@ -1286,7 +1338,7 @@
       if(layer.type==="countdown"){el.className="layer-out native-countdown";el.dataset.status=layer.timerStatus||"idle";el.dataset.endsAt=layer.endsAt||"";el.dataset.remaining=layer.remainingSeconds??(Number(layer.durationMinutes||5)*60);el.dataset.finishedAt=layer.finishedAt||"";el.dataset.fontSize=layer.fontSize||110;el.style.display="grid";el.style.placeItems="center";el.style.overflow="hidden";el.style.boxSizing="border-box";el.style.background="transparent";el.style.color=layer.color||"#ffffff";el.style.fontWeight="900";el.style.fontSize=Math.max(12,Number(layer.fontSize)||110)+"px";el.style.border="0";el.style.borderRadius="0";el.style.textShadow="0 3px 12px #000";el.textContent=layer.timerStatus==="finished"?"PREPARANDO TRANSMISSÃO...":"05:00";}
       else if(layer.type==="text")el.textContent=layer.text||"";
       else if(layer.type==="camera"){
-        outputCameraBindings.push(prepareOutputCamera(el,outputCameraStreams.get(layer.cameraStreamId||"camera"),hideOutputCamera));
+        outputCameraBindings.push(prepareOutputCamera(el,a01CameraOutput?remoteRecordingCam:outputCameraStreams.get(layer.cameraStreamId||"camera"),hideOutputCamera));
         el.style.objectFit="cover";
         if(layer.mirror)el.style.transform="translate(-50%,-50%) scaleX(-1)";
       }

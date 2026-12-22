@@ -10,7 +10,7 @@ const live = require("../server/live-routes.js");
  * Monta o router como o server.js monta: express.json global de 1 MB, depois mount().
  * Supabase (callSyncFunction) e YouTube são falsos e controláveis.
  */
-function harness({ youtube = false, youtubeFails = null, syncFails = false, slowSave = 0, secureIngestOnly = false, persistentRows, isolateOwner = false, multiEnabled = false, twitchScopes = [], twitchDenied = false, bindFails = false, waitOnStreams } = {}) {
+function harness({ youtube = false, youtubeFails = null, syncFails = false, slowSave = 0, secureIngestOnly = false, persistentRows, isolateOwner = false, multiEnabled = false, recordingFacecam = false, twitchScopes = [], twitchDenied = false, bindFails = false, waitOnStreams } = {}) {
   const rows = persistentRows || [];
   const logs = [], events = [], upstream = [];
   if (youtube) rows.push({ id: "yt", kind: "youtube", label: "YouTube", secret_ciphertext: "v1.x" });
@@ -22,7 +22,7 @@ function harness({ youtube = false, youtubeFails = null, syncFails = false, slow
   app.use(express.json({ limit: "1mb" }));
   app.get("/auth/me", (req, res) => res.json({ owner: "server.js" })); // rota alheia: não pode ser tocada
   const router = live.mount(app, {
-    readStudioSession: (req) => req.get("x-test-user") ? { sub: req.get("x-test-user"), sid: isolateOwner ? req.get("x-test-user") : "s", email: "a@b.c" } : null,
+    readStudioSession: (req) => req.get("x-test-user") ? { sub: req.get("x-test-user"), sid: req.get("x-test-sid") || (isolateOwner ? req.get("x-test-user") : "s"), email: "a@b.c" } : null,
     encryptConnectionSecret: enc, decryptConnectionSecret: dec,
     callSyncFunction: async (p, sid) => {
       if (syncFails) throw new Error("supabase down token=abc123 rtmps://x/live_1_secret");
@@ -59,7 +59,7 @@ function harness({ youtube = false, youtubeFails = null, syncFails = false, slow
     },
     recordNativeEvent: async (...event) => { events.push(event); },
     log: (level, msg) => logs.push(level + " " + msg),
-  }, { now: () => clock, secureIngestOnly, multiEnabled });
+  }, { now: () => clock, secureIngestOnly, multiEnabled, recordingFacecam });
   const server = app.listen(0);
   const base = "http://127.0.0.1:" + server.address().port;
   const call = (path, { method = "GET", body, raw, user = "u1", native = false, origin, headers = {} } = {}) => fetch(base + path, {
@@ -586,4 +586,75 @@ test("nível da saída nativa aparece só na conta proprietária e expira", asyn
     h.tick(6600);
     assert.equal((await h.call("/api/live/status")).json.audioPeak,undefined);
   } finally { h.close(); }
+});
+
+const fcStart="/api/live/recording/start";
+const fcBeat="/api/live/recording/heartbeat";
+const fcSource="/api/live/recording/facecam/publisher";
+const fcReceiver="/api/live/recording/facecam/receiver";
+const desc=type=>({type,sdp:"v=0\r\no=- 10 10 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\na="+(type==="offer"?"sendonly":"recvonly")+"\r\n"});
+const g42={native:true,headers:{"x-test-sid":"g42_session"}};
+const a01={headers:{"x-test-sid":"a01_session"}};
+test("facecam is off unless opted in and never turns on Deck screenshots as a side effect",async()=>{
+  const disabled=harness(), h=harness({recordingFacecam:true});
+  try{
+    const id="record_111",body={id,deck:false,facecamSource:"a01"};
+    assert.equal((await disabled.call(fcStart,{...g42,method:"POST",body})).status,404);
+    const started=await h.call(fcStart,{...g42,method:"POST",body});
+    assert.equal(started.status,200);
+    assert.equal((await h.call("/api/live/recording/status?preview=1",a01)).json.state,"unknown");
+    assert.equal((await h.call("/api/live/recording/stop",{...a01,method:"POST",body:{id}})).status,409);
+    const beat=(await h.call(fcBeat,{...g42,method:"POST",body:{id,nativeToken:started.json.nativeToken}})).json;
+    assert.equal(beat.wantFrame,false);
+    assert.equal(beat.stop,false);
+    assert.equal(typeof beat.facecam.epoch,"string");
+    assert.equal((await h.call(fcSource,{...a01,user:"not-owner"})).json.enabled,false);
+    assert.equal((await h.call(fcSource,{...a01,origin:"https://foreign.invalid"})).status,403);
+  }finally{disabled.close();h.close();}
+});
+
+test("one explicit A01 publisher, selected G42-only receiver, no extra tracks or stray answer",async()=>{
+  const h=harness({recordingFacecam:true});
+  try{
+    const id="record_222";
+    const token=(await h.call(fcStart,{...g42,method:"POST",body:{id,facecamSource:"a01"}})).json.nativeToken;
+    const {epoch}=(await h.call(fcSource,a01)).json;
+    const publisherId="a01_facing_123";
+    const body={id,epoch,publisherId,kind:"offer",payload:desc("offer")};
+    const audio={...desc("offer"),sdp:desc("offer").sdp+"m=audio 9 UDP/TLS/RTP/SAVPF 96\r\n"};
+    assert.equal((await h.call(fcSource,{...a01,method:"POST",body:{...body,payload:audio}})).status,400);
+    assert.equal((await h.call(fcSource,{...a01,user:"other",method:"POST",body})).status,409);
+    assert.equal((await h.call(fcSource,{...a01,method:"POST",body})).status,200);
+    assert.equal((await h.call(fcSource,{method:"POST",body:{...body,publisherId:"stale_source"}})).status,409);
+    const beat=(await h.call(fcBeat,{...g42,method:"POST",body:{id,nativeToken:token}})).json;
+    assert.deepEqual(beat.facecam.offer,body.payload);
+    assert.equal(beat.facecam.publisherId,publisherId);
+    const response={id,epoch,publisherId,nativeToken:token,answer:desc("answer")};
+    assert.equal((await h.call(fcReceiver,{...a01,native:true,method:"POST",body:response})).status,403);
+    assert.equal((await h.call(fcReceiver,{...g42,method:"POST",body:{...response,nativeToken:"wrong_token"}})).status,403);
+    assert.equal((await h.call(fcReceiver,{...g42,method:"POST",body:response})).status,200);
+    assert.deepEqual((await h.call(fcSource+"?publisherId="+publisherId,a01)).json.answer,response.answer);
+    assert.equal((await h.call(fcSource+"?publisherId="+publisherId,{headers:{"x-test-sid":"another_same_account"}})).json.answer,undefined);
+    assert.equal((await h.call(fcSource,{...a01,method:"POST",body:{id,epoch,publisherId,kind:"stop"}})).status,200);
+    assert.equal((await h.call(fcSource,{...a01,method:"POST",body})).status,409);
+    assert.equal((await h.call(fcBeat,{...g42,method:"POST",body:{id,nativeToken:token}})).json.facecam.offer,undefined);
+    assert.equal(h.logs.length,0);
+  }finally{h.close();}
+});
+
+test("facecam leases expire even when the G42 recording stays active",async()=>{
+  const h=harness({recordingFacecam:true});
+  try{
+    const id="record_333",publisherId="a01_facing_123";
+    const token=(await h.call(fcStart,{...g42,method:"POST",body:{id,facecamSource:"a01"}})).json.nativeToken;
+    const {epoch}=(await h.call(fcSource,a01)).json;
+    assert.equal((await h.call(fcSource,{...a01,method:"POST",body:{id,epoch,publisherId,kind:"offer",payload:desc("offer")}})).status,200);
+    const beat=()=>h.call(fcBeat,{...g42,method:"POST",body:{id,nativeToken:token}});
+    h.tick(8000);assert.ok((await beat()).json.facecam.offer);
+    h.tick(4500);const after=(await beat()).json.facecam;
+    assert.notEqual(after.epoch,epoch);
+    assert.equal(after.offer,undefined);
+    assert.equal((await h.call(fcBeat,{...g42,method:"POST",body:{id,nativeToken:token,result:"saved"}})).status,200);
+    assert.equal((await h.call(fcSource,a01)).json.enabled,false);
+  }finally{h.close();}
 });

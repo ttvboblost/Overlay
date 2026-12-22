@@ -138,7 +138,9 @@ class BobLivePlugin : Plugin() {
             put("hardware1080p30", DeviceProfile.hardwareAvcSupports(1920, 1080, 30))
             put("competitiveMode", true)
             put("localRecording", Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+            put("nativeScreenFacecam", Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
             put("recordingDeck", Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+            put("recordingFacecamA01", Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
             put("manualRtmp", true)
             put("multistream", true)
             put("savedRtmpProfiles", true)
@@ -347,6 +349,59 @@ class BobLivePlugin : Plugin() {
     @PluginMethod
     fun switchCamera(call: PluginCall) {
         withService(call) { it.engine.switchCamera(); call.resolve() }
+    }
+
+    @PluginMethod
+    fun requestFacecamPermission(call: PluginCall) {
+        main.post {
+            if (activity?.hasWindowFocus() != true) {
+                call.reject("Abra o Studio neste aparelho para permitir a câmera.", "FACE_CAMERA_PERMISSION")
+                return@post
+            }
+            if (getPermissionState("camera") == PermissionState.GRANTED) {
+                call.resolve(JSObject().put("granted", true))
+                return@post
+            }
+            requestPermissionForAlias("camera", call, "onFacecamPermission")
+        }
+    }
+
+    @PermissionCallback
+    private fun onFacecamPermission(call: PluginCall) {
+        call.resolve(JSObject().put("granted", getPermissionState("camera") == PermissionState.GRANTED))
+    }
+
+    @PluginMethod
+    fun setFacecamConfig(call: PluginCall) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return call.reject("Facecam indisponível.", "UNSUPPORTED")
+        val enabled = call.data.opt("enabled")
+        if (call.data.has("enabled") && enabled !is Boolean) return call.reject("Estado de facecam inválido.", "INVALID")
+        val placement = if (call.data.has("placement")) {
+            val values = call.data.optJSONObject("placement")
+                ?: return call.reject("Posição de facecam inválida.", "INVALID")
+            FacecamPlacement.from(values) ?: return call.reject("Posição de facecam inválida.", "INVALID")
+        } else null
+        val facing = call.getString("facing")
+        if (facing != null && facing !in setOf("front", "back")) return call.reject("Câmera inválida.", "INVALID")
+        if (facing != null && enabled != true) return call.reject("Escolha a câmera ao ativar a facecam.", "INVALID")
+        withService(call) { service ->
+            if (enabled == true && (activity?.hasWindowFocus() != true ||
+                getPermissionState("camera") != PermissionState.GRANTED)) {
+                return@withService call.reject("Abra o Studio no celular que grava e permita a câmera.", "FACE_CAMERA_PERMISSION")
+            }
+            if (!service.engine.configureScreenFacecam(enabled as? Boolean, facing, placement, service.cameraForeground)) {
+                return@withService call.reject("A facecam local precisa da captura de tela com câmera autorizada.", "FACE_CAMERA_UNAVAILABLE")
+            }
+            call.resolve(JSObject.fromJSONObject(service.engine.status()))
+        }
+    }
+
+    @PluginMethod
+    fun stopRecordingFacecam(call: PluginCall) {
+        withService(call) {
+            it.engine.stopReceivedFacecam()
+            call.resolve(JSObject.fromJSONObject(it.engine.status()))
+        }
     }
 
     @PluginMethod

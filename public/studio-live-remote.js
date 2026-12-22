@@ -107,6 +107,17 @@
       return data;
     } finally { clearTimeout(timeout); requests.delete(ctrl); }
   }
+  const recordingFacecam=window.BobLiveFacecam &&
+    document.querySelector('meta[name="bls-studio-recording-facecam"][content="1"]')
+    ? window.BobLiveFacecam.mount({host:deck,api:(path,options={})=>{
+      const {signal,...init}=options;
+      if(!path.startsWith("/api/live/recording/facecam/publisher"))throw new Error("facecam_endpoint_invalid");
+      const ctrl=new AbortController();
+      if(signal?.aborted)ctrl.abort();
+      const abort=()=>ctrl.abort();
+      signal?.addEventListener("abort",abort,{once:true});
+      return api(path.slice("/api/live/".length),init,ctrl).finally(()=>signal?.removeEventListener("abort",abort));
+    }}) : null;
   function renderMeter(peak) {
     window.dispatchEvent(new CustomEvent("bls-deck-transmitter-peak",{detail:deckOpen() && Number.isInteger(peak) ? peak : null}));
   }
@@ -148,7 +159,7 @@
   document.addEventListener("visibilitychange", wake);
   window.addEventListener("pagehide", suspend);
   window.addEventListener("pageshow", resume);
-  window.BobLiveRemote = { destroy() { disposed = true; suspend(); document.removeEventListener("visibilitychange", wake);
+  window.BobLiveRemote = { destroy() { disposed = true; recordingFacecam?.destroy(); suspend(); document.removeEventListener("visibilitychange", wake);
     window.removeEventListener("pagehide", suspend); window.removeEventListener("pageshow", resume); window.removeEventListener("bls-live-panel-changed",wake);
     window.removeEventListener("bls-deck-recording-preview-choice", selectRecordingPreview); } };
   resume();

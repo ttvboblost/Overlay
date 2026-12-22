@@ -62,6 +62,7 @@ data class LiveConfig(
     val competitive: Boolean,
     val localRecording: Boolean = false,
     val recordingDeck: Boolean = false,
+    val recordingFacecamA01: Boolean = false,
     val allowPlainRtmp: Boolean = false,
     val presetId: String? = null,
 ) {
@@ -104,6 +105,9 @@ data class LiveConfig(
             val facing = if (call.getString("cameraFacing", "back") == "front") "front" else "back"
             val competitive = !record && call.getBoolean("competitive", false) == true
             require(!record || overlay != null) { "Carregue a cena do Studio antes de gravar." }
+            val recordingFacecamA01 = record && call.getBoolean("recordingFacecamA01", false) == true
+            require(!recordingFacecamA01 || (source == SOURCE_SCREEN &&
+                android.net.Uri.parse(overlay).getQueryParameter("facecam") == "a01")) { "Facecam do outro celular requer gravar a tela." }
             require(!competitive || source == SOURCE_SCREEN) { "Modo competitivo transmite apenas a tela." }
             return LiveConfig(
                 apiBase = apiBase.trimEnd('/'),
@@ -121,6 +125,7 @@ data class LiveConfig(
                 competitive = competitive,
                 localRecording = record,
                 recordingDeck = record && call.getBoolean("recordingDeck", false) == true,
+                recordingFacecamA01 = recordingFacecamA01,
                 allowPlainRtmp = destination in setOf("custom", "kick") && call.getBoolean("allowPlainRtmp", false) == true,
                 presetId = presetId,
             )
