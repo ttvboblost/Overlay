@@ -16,6 +16,10 @@ internal object AudioInputPolicy {
         }
     }
 
+    /** A clip can keep recording silence until hot-plug. A live must not start silently by surprise. */
+    fun blockStart(recording: Boolean, usesMic: Boolean, available: Boolean): Boolean =
+        !recording && usesMic && !available
+
     fun routeMatches(expected: Int?, before: Int?, after: Int?, current: Int?): Boolean =
         expected != null && before == expected && after == expected && current == expected
 

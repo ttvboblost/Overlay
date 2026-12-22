@@ -28,6 +28,8 @@
       state.routeState === "unavailable" ? "Android não confirmou a rota. Microfone em silêncio." :
       state.routeState === "starting" || state.routeState === "waiting" ?
         "Aguardando a entrada selecionada. Microfone em silêncio." :
+      state.selectedId == null && state.externalOnly === true && !suggested
+        ? "O Android ainda não detectou entrada externa. Você pode gravar com o microfone em silêncio." :
       state.selectedId == null && suggested ? "Escolha outra entrada. Disponível: " + suggested.displayLabel :
         "Rota ainda não aberta. Inicie a gravação ou a live para confirmar.";
     const voice = state.voice;
@@ -85,7 +87,7 @@
     const status = element("p", {className:"small"});
     status.setAttribute("role","status");
     const priority = element("label", {});
-    priority.append(prefer, " Priorizar mesa externa (V8)");
+    priority.append(prefer, " Priorizar entrada externa (microfone ou mesa)");
     root.append(element("legend", {textContent:"Entrada do Android • Live e Gravação"}), select, priority, status);
     const view = {root, select, prefer, status};
     views.add(view);

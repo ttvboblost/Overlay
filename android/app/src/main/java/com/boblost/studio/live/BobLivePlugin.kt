@@ -257,8 +257,11 @@ class BobLivePlugin : Plugin() {
         }
         val cfg = try { LiveConfig.from(call, recording) } catch (e: IllegalArgumentException) { call.reject(e.message, "INVALID"); return }
 
-        if (cfg.audio != LiveConfig.AUDIO_INTERNAL &&
-            AudioInputManager.get(context).selected(LiveConfig.isWiredMixer(cfg.audio)) == null) {
+        if (AudioInputPolicy.blockStart(
+                recording = recording,
+                usesMic = cfg.audio != LiveConfig.AUDIO_INTERNAL,
+                available = AudioInputManager.get(context).selected(LiveConfig.isWiredMixer(cfg.audio)) != null,
+            )) {
             call.reject("Escolha uma entrada disponível no Mixer. O microfone interno não será usado automaticamente.", "AUDIO_INPUT_REQUIRED")
             return
         }

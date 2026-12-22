@@ -45,4 +45,10 @@ class AudioInputPolicyTest {
         assertFalse(AudioInputPolicy.routeMatches(1, 1, 1, 2))
         assertFalse(AudioInputPolicy.routeMatches(null, null, null, null))
     }
+    @Test fun missingExternalDoesNotBlockRecordingButIsExplicitBeforeLive() {
+        assertFalse(AudioInputPolicy.blockStart(recording = true, usesMic = true, available = false))
+        assertTrue(AudioInputPolicy.blockStart(recording = false, usesMic = true, available = false))
+        assertFalse(AudioInputPolicy.blockStart(recording = false, usesMic = true, available = true))
+        assertFalse(AudioInputPolicy.blockStart(recording = false, usesMic = false, available = false))
+    }
 }

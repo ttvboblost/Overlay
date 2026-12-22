@@ -19,12 +19,15 @@ Faça o teste no G42 com o BM800 ligado à V8:
 1. Sem V8, abra **Áudio**. Confira que só aparecem entradas ativas, sem alto-falante
    ou auricular. O log `GET_DEVICES_INPUTS` lista ID, tipo, nome, endereço e rótulo.
 2. Plugue o USB ou TRRS sem fechar a tela. Observe a lista e
-   `onAudioDevicesAdded`. Ligue **Priorizar mesa externa (V8)** e confira USB
+   `onAudioDevicesAdded`. Ligue **Priorizar entrada externa (microfone ou mesa)** e confira USB
    antes de P2. Em Bluetooth, selecione a entrada manualmente.
 3. Grave 15 segundos em **Só microfone**. Fale e mexa só no ganho da V8:
    a voz gravada deve acompanhar a mesa. Compare `preferredDevice.id` e
    `routedDevice.id` no log `recording` após a rota estabilizar.
-4. Retire a V8 no meio da gravação. O log deve informar a remoção. Sem outra
+4. Com a entrada externa indisponível, teste iniciar a gravação sem selecionar
+   o interno: o vídeo deve gravar, mas o microfone fica silencioso até conectar
+   uma entrada confirmada. Uma live sem uma entrada pedida disponível não inicia
+   automaticamente sem microfone. Retire a V8 no meio da gravação. O log deve informar a remoção. Sem outra
    entrada cabeada, o microfone fica em silêncio até reconectar ou você escolher
    outra entrada. Selecionar o microfone interno é uma escolha explícita.
 5. Repita a troca em uma live de teste e confirme os mesmos IDs em `live`.

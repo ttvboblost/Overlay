@@ -128,9 +128,15 @@ internal class AudioInputManager private constructor(context: Context) {
     @Synchronized
     fun snapshot(): JSONObject {
         val effective = selected(false)
-        return JSONObject().put("devices", JSONArray(inventory.map { it.json() }))
+        val builtin = effective?.takeIf { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }
+            ?: inventory.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }
+        // Android may expose more than one logical port for the built-in mic.
+        // Keep raw ports for route validation/Logcat, but expose one choice in the Mixer.
+        val choices = inventory.filter { it.type != AudioDeviceInfo.TYPE_BUILTIN_MIC || it.id == builtin?.id }
+        return JSONObject().put("devices", JSONArray(choices.map { it.json() }))
             .put("selectedId", effective?.id ?: JSONObject.NULL)
-            .put("suggestedId", inventory.firstOrNull()?.id ?: JSONObject.NULL)
+            .put("suggestedId", choices.firstOrNull { !waitForExternal || it.connection != "Interno" }?.id ?: JSONObject.NULL)
+            .put("externalOnly", preferExternal || waitForExternal)
             .put("preferExternal", preferExternal)
             .put("voice", voiceJson())
             .put("routeState", captureResult)
