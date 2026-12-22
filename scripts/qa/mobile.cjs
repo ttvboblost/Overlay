@@ -22,7 +22,14 @@ app.post("/api/mod-center/deck",express.json(),(req,res)=>{
   res.json({saved:true,deck:savedDeck});
 });
 app.get("/api/mod-center/channels",(_,res)=>res.json({channels:[...owned,{id:"third",platform:"youtube",provider_id:"third",display_name:"Moderado"}]}));
-app.get("/api/mod-center/live",(_,res)=>res.json({status:"live",videoId:"test_video"}));
+app.get("/api/mod-center/live",(req,res)=>res.json({
+  status:"live",videoId:"test_video",privacy:"public",
+  imageUrl:req.query.channelId==="yt"?"https://i.ytimg.com/vi/test_video/hqdefault.jpg":
+    "https://static-cdn.jtvnw.net/previews-ttv/live_user_test-640x360.jpg"
+}));
+const deckImageSvg='<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><path fill="#23b" d="M0 0h640v360H0z"/></svg>';
+const mockYoutubePreview=page=>page.route("https://i.ytimg.com/**",r=>r.fulfill({contentType:"image/svg+xml",body:deckImageSvg}));
+
 app.get("/api/mod-center/chat/messages",(req,res)=>res.json({messages:[{
   emotes:req.query.channelId==="tw"?"25:12-16":"",provider_message_id:"1",content:"Mensagem "+req.query.channelId+" Kappa",received_at:"2026-01-01T10:00:00Z"
 }]}));
@@ -40,6 +47,7 @@ const server=app.listen(0,"127.0.0.1",async()=>{
     page.on("framenavigated",f=>{if(f===page.mainFrame())console.log("Navigation",f.url());});
     await page.route("https://**/*",r=>r.abort());
     await require("./deck-twitch.cjs").fixture(page);
+    await mockYoutubePreview(page);
     await page.route("https://static-cdn.jtvnw.net/**",r=>r.fulfill({contentType:"image/svg+xml",body:'<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"></svg>'}));
     // Redirect only Twitch to a local IRC fixture. Keep native WebSocket lifecycle for Studio.
     const installTwitchFixture=async target=>target.addInitScript(({endpoint})=>{
@@ -113,7 +121,7 @@ const server=app.listen(0,"127.0.0.1",async()=>{
     assert.equal(response.status(),200);
     assert.equal(savedDeck.options.preview,"yt");
     try{
-      await page.waitForFunction(()=>document.querySelector("#studioModCenterPreviewHost iframe")?.src.includes("youtube.com/embed/test_video"));
+      await page.waitForFunction(()=>document.querySelector("#studioModCenterPreviewHost img")?.src.includes("i.ytimg.com/vi/test_video") && !document.querySelector("#studioModCenterPreviewHost iframe"));
     }catch(error){
       console.error("Deck preview diagnostics",await page.locator("#studioModCenterPreviewHost").innerHTML(),JSON.stringify(savedDeck));
       await page.screenshot({path:"mobile-deck-failure.png"});
@@ -145,9 +153,10 @@ const server=app.listen(0,"127.0.0.1",async()=>{
     const other=await browser.newPage({viewport:{width:800,height:360},isMobile:true,hasTouch:true});
     other.on("pageerror",error=>{errors.push(error.message);console.error("[secondary browser page]",error.stack||error.message);});
     await other.route("https://**/*",r=>r.abort());
+    await mockYoutubePreview(other);
     await installTwitchFixture(other);
     await other.goto(origin+room,{waitUntil:"domcontentloaded"});
-    await other.waitForFunction(()=>document.querySelector("#studioModCenterPreviewHost iframe")?.src.includes("youtube.com/embed/test_video"));
+    await other.waitForFunction(()=>document.querySelector("#studioModCenterPreviewHost img")?.src.includes("i.ytimg.com/vi/test_video") && !document.querySelector("#studioModCenterPreviewHost iframe"));
     assert.equal(await other.locator('[data-scope="deck"] article').count(),1);
     assert.match(await other.locator('[data-scope="deck"] article').textContent(),/Mensagem tw/);
     for(const [width,height] of [[800,360],[360,800],[320,568],[568,320],[412,915],[915,412]]){
@@ -173,7 +182,7 @@ const server=app.listen(0,"127.0.0.1",async()=>{
       assert.ok(await control.evaluate(el=>Array.from(el.labels||[]).some(l=>l.textContent.trim())),id);
     }
     await other.evaluate(()=>window.dispatchEvent(new Event("pageshow")));
-    await other.waitForFunction(()=>document.querySelector("#studioModCenterPreviewHost iframe")?.src.includes("youtube.com/embed/test_video"));
+    await other.waitForFunction(()=>document.querySelector("#studioModCenterPreviewHost img")?.src.includes("i.ytimg.com/vi/test_video") && !document.querySelector("#studioModCenterPreviewHost iframe"));
     await other.locator('#studioMenuDrawer [data-page="scenes"]').evaluate(el=>el.click());
     for(const id of ["layerValue","layerX","layerY","layerW","layerH"]){
       const field=other.locator("#"+id);
@@ -238,8 +247,17 @@ const server=app.listen(0,"127.0.0.1",async()=>{
     await page.locator("#chatDeckView").waitFor();
     assert.equal(await page.locator("#chatDeckView #micMute").innerText(),"DESMUTAR");
     await page.locator("#micMute").click();
-    await switchLive("#studioModCenterPreviewHost","#studioModCenterPreviewHost","twitch");
+    const deckPreview=page.locator("#studioModCenterPreviewHost");
+    await deckPreview.locator('button[data-platform="twitch"]').click();
+    await page.waitForFunction(()=>document.querySelector("#studioModCenterPreviewHost img")?.naturalWidth>0 &&
+      document.querySelector("#studioModCenterPreviewHost img").src.includes("static-cdn.jtvnw.net") &&
+      !document.querySelector("#studioModCenterPreviewHost iframe"));
+    await deckPreview.getByRole("button",{name:"Abrir player",exact:true}).click();
+    await deckPreview.locator("iframe").waitFor();
     await require("./deck-twitch.cjs").check(page);
+    await deckPreview.getByRole("button",{name:"Voltar à imagem",exact:true}).click();
+    await page.waitForFunction(()=>document.querySelector("#studioModCenterPreviewHost img")?.naturalWidth>0 &&
+      !document.querySelector("#studioModCenterPreviewHost iframe"));
     assert.equal(await deckMessages.count(),1);
     assert.match(await deckMessages.first().textContent(),/Mensagem tw/);
     await page.waitForFunction(()=>!document.getElementById("micMute").disabled);

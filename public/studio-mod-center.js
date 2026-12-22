@@ -349,8 +349,8 @@ function packageLabel(group){
         if(!width||!height)return;
         // Give the warning room to wrap and scale both axes together. No cropping.
         const scale=Math.min(1,width/480,height/420);
-        frame.style.setProperty("width",Math.floor(width/scale)+"px","important");
-        frame.style.setProperty("height",Math.floor(height/scale)+"px","important");
+        frame.style.setProperty("width",Math.max(480,Math.ceil(width/scale))+"px","important");
+        frame.style.setProperty("height",Math.max(420,Math.ceil(height/scale))+"px","important");
         frame.style.transformOrigin="top left";
         frame.style.transform="scale("+scale+")";
       };
@@ -540,6 +540,43 @@ function packageLabel(group){
       }catch{release();return null;}
     }
 
+    function deckPreviewImageURL(platform, data) {
+      if (platform === "youtube" && data.privacy === "private") return null;
+      if (typeof data.imageUrl !== "string" || data.imageUrl.length > 2048) return null;
+      try {
+        const url = new URL(data.imageUrl);
+        const allowed = platform === "twitch" ? ["static-cdn.jtvnw.net"] :
+          platform === "youtube" ? ["i.ytimg.com","img.youtube.com"] : [];
+        if (url.protocol !== "https:" || !allowed.includes(url.hostname) || url.username ||
+            url.password || url.port || url.hash) return null;
+        if (platform === "twitch") url.searchParams.set("bls_frame",String(Math.floor(Date.now()/30000)));
+        return url.href;
+      } catch { return null; }
+    }
+
+    function showDeckImage(item, channel, data) {
+      const url=deckPreviewImageURL(channel.platform,data);
+      if (item.displayingImage && item.imageSource===url) return;
+      item.release?.();item.release=null;item.source=null;item.playbackProblem=null;item.nativeAudio=false;
+      item.displayingImage=true;item.imageSource=url;
+      const {stage}=item;
+      const caption=document.createElement("span");
+      caption.style.cssText="position:relative;align-self:flex-start;margin:auto 6px 6px;padding:3px 6px;background:#050b0de8;color:#fff;border-radius:5px;pointer-events:none";
+      caption.textContent=url?(channel.platform==="twitch"?"Miniatura da live":"Capa da live no YouTube"):
+        (data.privacy==="private"?"Live privada · sem imagem no Deck":"Ao vivo · sem imagem da plataforma");
+      if (!url) { stage.replaceChildren(caption);return; }
+      const img=document.createElement("img");
+      img.alt="Imagem fornecida pelo canal ao vivo";
+      img.decoding="async";img.referrerPolicy="no-referrer";
+      img.style.cssText="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none";
+      img.onerror=()=>{
+        if (img.parentNode!==stage) return;
+        img.remove();caption.textContent="Ao vivo · imagem indisponível";
+      };
+      stage.replaceChildren(img,caption);
+      img.src=url;
+    }
+
     async function updatePreview(host, channels, deck, choices=channels) {
       if (!host) return;
       const key = JSON.stringify([channels.map(c => [c.id, c.platform, c.provider_id]),deck?choices.map(c=>c.id):null]);
@@ -616,13 +653,36 @@ function packageLabel(group){
           const data = await verifyLive(channel);
           if (!current()) return;
           if (data.status === "offline") {
+            item.playRequested=null;item.displayingImage=false;item.playControl?.remove();item.playControl=null;
             item.release?.();item.release=null;item.source=null;item.playbackProblem=null;
             label.textContent = name + " • OFFLINE";
             stage.textContent = "OFFLINE • ausência confirmada pela API.";
             return "offline";
           }
+          const restricted=channel.platform==="youtube" && (data.embeddable===false || data.privacy==="private");
+          if(deck){
+            const watch=restricted?"":watchSource(channel,data);
+            if(!watch || item.playRequested!==watch)item.playRequested=null;
+            if(watch && !item.playControl){
+              const button=document.createElement("button");
+              button.type="button";button.className="deck-twitch-size";
+              item.playControl=button;card.appendChild(button);
+            } else if(!watch && item.playControl){
+              item.playControl.remove();item.playControl=null;
+            }
+            if(item.playControl){
+              item.playControl.textContent=item.playRequested?"Voltar à imagem":"Abrir player";
+              item.playControl.onclick=()=>{item.playRequested=item.playRequested?null:watch;void renderDeckPreview();};
+            }
+            if(!item.playRequested){
+              label.textContent=name+" • AO VIVO";
+              showDeckImage(item,channel,data);
+              return "live";
+            }
+          }
+          item.displayingImage=false;
           const src = previewSource(channel, data);
-          if(channel.platform==="youtube" && (data.embeddable===false || data.privacy==="private")){
+          if(restricted){
             item.release?.();item.release=null;item.source=null;item.nativeAudio=false;
             label.textContent=name+" • AO VIVO";
             const message=data.embeddable===false?"O YouTube não permite incorporar esta live."
@@ -658,7 +718,7 @@ function packageLabel(group){
         } catch (error) {
           if (!current()) return;
           label.textContent = name + " • ERRO DE VERIFICAÇÃO";
-          if (!stage.querySelector("iframe"))
+          if (!stage.querySelector("iframe") && !item.displayingImage)
             showVerificationError(stage, channel, error.message, deck ? renderDeckPreview : refreshLive);
           return "error";
         }
