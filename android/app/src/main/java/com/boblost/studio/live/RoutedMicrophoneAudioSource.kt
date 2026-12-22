@@ -96,6 +96,7 @@ internal class RoutedMicrophoneAudioSource(
             var receivedAt = SystemClock.elapsedRealtime()
             var reportedInitial = false
             val voice = NativeVoiceProcessor(sampleRate, bytesPerFrame / 2)
+            val voicePriority = projection?.let { VoicePriorityMixer(sampleRate, bytesPerFrame / 2) }
             var effectConfig = false to false
             var echo: AcousticEchoCanceler? = null
             var noise: NoiseSuppressor? = null
@@ -212,15 +213,7 @@ internal class RoutedMicrophoneAudioSource(
                         meterAt = started + 125L
                         meterPeak = 0
                     }
-                    var i = 0
-                    while (i + 1 < gameCount) {
-                        val a = (frame[i].toInt() and 255) or (frame[i + 1].toInt() shl 8)
-                        val b = (gamePcm[i].toInt() and 255) or (gamePcm[i + 1].toInt() shl 8)
-                        val mixed = AudioInputPolicy.mix(a, b)
-                        frame[i] = mixed.toByte()
-                        frame[i + 1] = (mixed shr 8).toByte()
-                        i += 2
-                    }
+                    voicePriority?.mixInto(frame, gamePcm, gameCount)
                     if (token !== owner) break
                     getMicrophoneData.inputPCMData(Frame(frame, 0, frame.size, stamp))
                     if (!trusted) {
