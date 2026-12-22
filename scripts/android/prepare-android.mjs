@@ -1,7 +1,6 @@
 import {normalizePermissions} from "./permissions.mjs";
 import fs from "node:fs";
 import path from "node:path";
-import sharp from "sharp";
 import {configureVersion} from "./release-version.mjs";
 
 const root = process.cwd();
@@ -19,11 +18,4 @@ if (!manifest.includes('android:scheme="com.boblost.studio"')) {
 }
 fs.writeFileSync(manifestPath, manifest);
 
-const iconPath = path.join(root, "public/icon.svg");
-if (!fs.existsSync(iconPath)) throw new Error("Ícone público public/icon.svg não encontrado.");
-const icon = await sharp(fs.readFileSync(iconPath)).resize(512, 512, { fit: "contain", background: "#090d16" }).png().toBuffer();
-const drawableDir = path.join(root, "android/app/src/main/res/drawable-nodpi");
-fs.mkdirSync(drawableDir, { recursive: true });
-fs.writeFileSync(path.join(drawableDir, "bls_launcher_icon.png"), icon);
-console.log("Manifesto, deep link, identidade e ícone Bob Lost Studio configurados.");
-
+console.log("Manifesto, deep link e versão do Bob Lost Studio configurados.");
