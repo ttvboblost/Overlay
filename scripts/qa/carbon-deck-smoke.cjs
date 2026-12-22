@@ -87,12 +87,35 @@ wss.on("connection", ws=>{
       assert.equal(await home.locator("> .carbon-home-actions button").count(),pilot?3:2);
       assert.equal(await home.locator(".carbon-home-link-grid button").count(),8);
       if(pilot){
-        await home.getByRole("button",{name:"Preparar live"}).click();
+        await home.getByRole("button",{name:"Live Stream",exact:true}).click();
         await page.locator("#page-live").waitFor();
       }
     }
     await page.locator("#studioHamburgerButton").click();
-    if(!legacy)assert.deepEqual(await page.locator("#studioMenuDrawer .carbon-nav-group").allTextContents(),["Ao vivo","Produção","Preferências"]);
+    const drawer=page.locator("#studioMenuDrawer");
+    await drawer.waitFor();
+    const dismiss=drawer.getByRole("button",{name:"Fechar menu do Studio",exact:true});
+    await dismiss.waitFor();
+    assert.equal(await page.locator("#studioHamburgerButton").evaluate(el=>getComputedStyle(el).visibility),"hidden");
+    await page.waitForFunction(()=>document.activeElement?.classList.contains("studio-menu-close"));
+    assert.equal(await drawer.locator(".carbon-nav-group").count(),0);
+    assert.deepEqual(await drawer.locator(".dashboard-nav > section:first-child > button").evaluateAll(bs=>bs.map(b=>b.dataset.page)),
+      pilot ? ["overview","live"] : ["overview"]);
+    if(pilot)assert.equal(await drawer.locator('[data-page="live"] .production-nav-icon').evaluate(icon=>getComputedStyle(icon,"::before").display),"none");
+    assert.deepEqual(await drawer.locator(".production-nav-label").allTextContents(),["PRODUÇÃO","PLATAFORMAS","PREFERÊNCIAS"]);
+    const geometry=await drawer.evaluate(el=>{
+      const title=el.querySelector(".studio-menu-heading-copy").getBoundingClientRect();
+      const close=el.querySelector(".studio-menu-close").getBoundingClientRect();
+      const start=el.querySelector('[data-page="overview"]').getBoundingClientRect();
+      const drawer=el.getBoundingClientRect();
+      return [title.right<=close.left,Math.max(title.bottom,close.bottom)<start.top,close.right<=drawer.right+1];
+    });
+    assert.deepEqual(geometry,[true,true,true]);
+    if(process.env.CARBON_DECK_SCREENSHOTS==="1") await page.screenshot({path:"/tmp/studio-menu-"+width+".png"});
+    await dismiss.click();
+    await drawer.waitFor({state:"hidden"});
+    assert.equal(await page.locator("#studioHamburgerButton").evaluate(el=>document.activeElement===el),true);
+    await page.locator("#studioHamburgerButton").click();
     await page.locator('#studioMenuDrawer [data-page="deck"]').click();
     const deck=page.locator("#chatDeckView");
     await deck.waitFor();

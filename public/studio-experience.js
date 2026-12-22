@@ -35,23 +35,30 @@
   sidebarBrand.innerHTML='<span class="production-brand-mark">BL</span><span><b>BOB LOST</b><small>TRANSMISSION STUDIO</small></span>';
   makeBrandHome(sidebarBrand);
   const navGroups=[
-   {title:"PRODUÇÃO",ids:["overview","scenes","overlays","audio","deck"]},
+   {title:null,ids:["overview","live"]},
+   {title:"PRODUÇÃO",ids:["scenes","overlays","audio","deck"]},
    {title:"PLATAFORMAS",ids:["clips","modcenter","links"]},
-   {title:"SISTEMA",ids:["settings","tutorials","report-bugs"]}
+   {title:"PREFERÊNCIAS",ids:["settings","tutorials","report-bugs","about"]}
   ];
-  const labels={tutorials:"Tutoriais","overview":"Visão geral","scenes":"Cenas","overlays":"Overlays","audio":"Áudio / Mixer","deck":"Deck + Chat","clips":"CLIPS","modcenter":"MOD CENTER","links":"Conexões","settings":"Configurações","report-bugs":"Reportar bugs"};
-  const icons={tutorials:"?","overview":"▦","scenes":"▣","overlays":"◫","audio":"≋","deck":"▤","clips":"✂","modcenter":"◉","links":"⌁","settings":"⚙","report-bugs":"⚑"};
+  const labels={live:"Live Stream",about:"Sobre",tutorials:"Tutoriais","overview":"Visão geral","scenes":"Cenas","overlays":"Overlays","audio":"Áudio / Mixer","deck":"Deck + Chat","clips":"CLIPS","modcenter":"MOD CENTER","links":"Conexões","settings":"Configurações","report-bugs":"Reportar bugs"};
+  const icons={about:"ⓘ",tutorials:"?","overview":"▦","scenes":"▣","overlays":"◫","audio":"≋","deck":"▤","clips":"✂","modcenter":"◉","links":"⌁","settings":"⚙","report-bugs":"⚑"};
   const groupedButtons=new Set();
   navGroups.forEach(group=>{
    const section=document.createElement("section");section.className="production-nav-group";
-   const heading=document.createElement("div");heading.className="production-nav-label";heading.textContent=group.title;section.appendChild(heading);
+   if(group.title){
+    const heading=document.createElement("div");heading.className="production-nav-label";heading.textContent=group.title;section.appendChild(heading);
+    section.setAttribute("aria-label",group.title);
+   }else section.classList.add("production-nav-start");
    group.ids.forEach(id=>{
     let button=nav.querySelector('[data-page="'+id+'"]');
     if(id==="report-bugs")button=Array.from(nav.querySelectorAll("button")).find(b=>/Reportar Bugs/i.test(b.textContent));
     if(!button||groupedButtons.has(button))return;
     groupedButtons.add(button);
     button.classList.add("production-nav-item");
-    button.innerHTML='<span class="production-nav-icon" aria-hidden="true">'+(icons[id]||"•")+'</span><span>'+labels[id]+'</span><span class="production-nav-arrow">›</span>';
+    button.innerHTML='<span class="production-nav-icon" aria-hidden="true">'+(icons[id]||"•")+'</span><span>'+labels[id]+'</span><span class="production-nav-arrow" aria-hidden="true">›</span>';
+    if(id==="live"){
+     button.innerHTML='<span class="production-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="2"/><path d="M7 7a7 7 0 0 0 0 10m10-10a7 7 0 0 1 0 10M4 4a11 11 0 0 0 0 16M20 4a11 11 0 0 1 0 16"/></svg></span><span class="studio-nav-live-copy"><b>Live Stream</b><small>Transmitir e gravar</small></span><span class="production-nav-arrow" aria-hidden="true">›</span>';
+    }
     section.appendChild(button);
     if(id==="modcenter"){
      const sections=document.getElementById("studioModSections");
@@ -167,7 +174,7 @@
    nav.addEventListener("click",()=>requestAnimationFrame(syncWorkspace));
    syncWorkspace();
   }
-  const titleMap={live:["Live Stream","Prepare e acompanhe a transmissão nativa."],about:["Sobre","Informações do Studio."],tutorials:["Tutoriais","Abra um tópico para ver o passo a passo."],overview:[carbon?"Estúdio":"Visão geral","Status da operação e atalhos da sua central."],scenes:["Cenas","Prepare a composição e controle o que aparece na transmissão."],overlays:["Overlays","Fontes, mídia, widgets e camadas da sua produção."],audio:["Mixer de áudio","Entradas, ganho e monitoramento do microfone."],clips:["CLIPS","Gerencie a captura e os atalhos de clipes."],modcenter:["MOD CENTER","Chat, canais e moderação em um só lugar."],links:["Conexões","Integrações e endereços de saída."],deck:["Deck + Chat","Comandos rápidos e chat ao vivo."],settings:["Preferências","Transições e configurações do ambiente."]};
+  const titleMap={live:["Live Stream","Transmissão, gravação e controle pelo Deck."],about:["Sobre","Informações do Studio."],tutorials:["Tutoriais","Abra um tópico para ver o passo a passo."],overview:[carbon?"Estúdio":"Visão geral","Status da operação e atalhos da sua central."],scenes:["Cenas","Prepare a composição e controle o que aparece na transmissão."],overlays:["Overlays","Fontes, mídia, widgets e camadas da sua produção."],audio:["Mixer de áudio","Entradas, ganho e monitoramento do microfone."],clips:["CLIPS","Gerencie a captura e os atalhos de clipes."],modcenter:["MOD CENTER","Chat, canais e moderação em um só lugar."],links:["Conexões","Integrações e endereços de saída."],deck:["Deck + Chat","Comandos rápidos e chat ao vivo."],settings:["Preferências","Transições e configurações do ambiente."]};
   const updateTitle=()=>{
    const active=nav.querySelector("[data-page].active")?.dataset.page||"overview",data=titleMap[active]||titleMap.overview;
    const t=document.getElementById("productionPageTitle"),sub=document.getElementById("productionPageSubtitle");
