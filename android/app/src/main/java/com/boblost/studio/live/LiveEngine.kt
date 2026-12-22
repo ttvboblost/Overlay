@@ -269,9 +269,17 @@ class LiveEngine(
         if (free < LiveLimits.MIN_FREE_MB_START) {
             warn("memory_before_start", "Só $free MB de memória livre. Feche outros apps antes da live para ela não cair.")
         }
-        if (c.audio != LiveConfig.AUDIO_MIC && (mp == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)) {
+        if (LiveConfig.needsPlayback(c.audio) && (mp == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)) {
+            if (LiveConfig.isWiredMixer(c.audio)) {
+                fail("Permita a captura do áudio do jogo para usar a mesa V8 com o jogo.")
+                return
+            }
             audioMode = LiveConfig.AUDIO_MIC
             warn("internal_audio_unavailable", "Som do celular exige Android 10+ e permissão de captura. Usando só o microfone.")
+        }
+        if (LiveConfig.isWiredMixer(c.audio) && WiredMixerAudioSource.device(app) == null) {
+            fail(WiredMixerAudioSource.NOT_FOUND)
+            return
         }
         if (c.localRecording) {
             beginRecording(c)
@@ -358,7 +366,8 @@ class LiveEngine(
                         if (generation == gen && state == State.STARTING) fail("Nenhum quadro ficou pronto para gravar.")
                     }, 8_000)
                 } catch (_: Exception) {
-                    fail("Não foi possível iniciar a gravação local.")
+                    fail(if (LiveConfig.isWiredMixer(c.audio)) "A gravação não conseguiu abrir a entrada da mesa V8. O microfone interno não foi usado."
+                        else "Não foi possível iniciar a gravação local.")
                 }
             } ?: fail("Não foi possível montar as overlays.")
         } catch (_: Exception) {
@@ -402,7 +411,7 @@ class LiveEngine(
             startTransport(s)
             if (source == LiveConfig.SOURCE_SCREEN) projectionScreenUsed = true
         } catch (e: Exception) {
-            fail("Falha ao abrir câmera/microfone.")
+            fail(if (LiveConfig.isWiredMixer(c.audio)) "Não foi possível iniciar com a mesa V8. O microfone interno não foi usado." else "Falha ao abrir câmera/microfone.")
             return
         }
         applyMute()
@@ -515,6 +524,18 @@ class LiveEngine(
 
     private fun buildAudioInput(mode: String): AudioSource {
         val mp = projection
+        if (LiveConfig.isWiredMixer(mode)) {
+            lateinit var wired: WiredMixerAudioSource
+            wired = WiredMixerAudioSource(app, if (mode == LiveConfig.AUDIO_V8_MIX) requireNotNull(mp) else null) { message ->
+                main.post {
+                    val active = stream?.audioSource
+                    if (((active as? MeteredAudioSource)?.input ?: active) === wired &&
+                        state != State.IDLE && state != State.STOPPING) fail(message)
+                }
+            }
+            wired.micMuted = muted
+            return wired
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && mp != null) {
             when (mode) {
                 // CAMCORDER: microfone afinado para vídeo e bloqueia outros apps de abrir o mic.
@@ -547,7 +568,7 @@ class LiveEngine(
         val replaced = projection != null && mp != null && projection !== mp
         projection = mp
         projectionScreenUsed = false
-        if (replaced && stream != null && audioMode != LiveConfig.AUDIO_MIC) setAudio(audioMode)
+        if (replaced && stream != null && LiveConfig.needsPlayback(audioMode)) setAudio(audioMode)
     }
 
     /** Troca câmera ⇄ tela sem reconectar. Retorna false se faltar a permissão de captura. */
@@ -577,7 +598,11 @@ class LiveEngine(
     @MainThread
     fun setAudio(mode: String): Boolean {
         val s = stream ?: return false
-        if (mode != LiveConfig.AUDIO_MIC && (projection == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)) return false
+        if (LiveConfig.needsPlayback(mode) && (projection == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)) return false
+        if (LiveConfig.isWiredMixer(mode) && WiredMixerAudioSource.device(app) == null) {
+            warn("wired_mixer_missing", WiredMixerAudioSource.NOT_FOUND)
+            return false
+        }
         return try {
             s.changeAudioSource(buildAudio(mode))
             audioMode = mode
@@ -597,6 +622,7 @@ class LiveEngine(
         val input = stream?.audioSource ?: return
         val a = (input as? MeteredAudioSource)?.input ?: input
         when {
+            a is WiredMixerAudioSource -> a.micMuted = muted
             a is MicrophoneSource -> if (muted) a.mute() else a.unMute()
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && a is MixAudioSource -> a.microphoneVolume = if (muted) 0f else 1f
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && a is InternalAudioSource -> Unit // mic mute never changes game-only audio
@@ -831,7 +857,7 @@ class LiveEngine(
     }
 
     private fun fail(message: String) {
-        if (isLocalRecording) { stopRecording(message); return }
+        if (isLocalRecording && state != State.IDLE) { stopRecording(message); return }
         gen++
         val id = sessionId
         val client = api

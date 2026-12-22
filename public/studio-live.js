@@ -180,7 +180,16 @@
     const privSel = el("select", {}, el("option", { value: "public" }, "Pública"), el("option", { value: "unlisted" }, "Não listada"), el("option", { value: "private" }, "Privada"));
     const ytBox = el("div", { style: "display:grid;gap:8px" }, el("label", {}, "Título", titleIn), el("label", {}, "Privacidade", privSel));
     const srcSel = el("select", {}, el("option", { value: "camera" }, "Câmera"), el("option", { value: "screen" }, "Tela (jogos, apps)"));
-    const audSel = el("select", {}, el("option", { value: "mic" }, "Só microfone"), el("option", { value: "mic+internal" }, "Microfone + som do celular"), el("option", { value: "internal" }, "Só som do celular"));
+    const v8Mode = value => value === "v8" || value === "v8+internal";
+    const audSel = el("select", {}, el("option", { value: "mic" }, "Só microfone"), el("option", { value: "mic+internal" }, "Microfone + som do celular"), el("option", { value: "internal" }, "Só som do celular"),
+      el("option", { value: "v8", hidden: true, disabled: true }, "Mesa V8 (P2)"),
+      el("option", { value: "v8+internal", hidden: true, disabled: true }, "Mesa V8 (P2) + som do jogo"));
+    const wiredMixerHint = el("p", { class:"note hidden", role:"status" });
+    function requireWiredMixer() {
+      if (!v8Mode(audSel.value)) return;
+      if (caps?.wiredMixerAudio !== true) throw new Error("Atualize o Studio para captar a mesa V8.");
+      if (audSel.value === "v8+internal" && !caps.internalAudio) throw new Error("Mesa V8 + som do jogo exige Android 10 ou mais novo.");
+    }
     const qualSel = el("select", {}, el("option", { value: "auto" }, "Automática"), el("option", { value: "1080p" }, "1080p30"), el("option", { value: "720p" }, "720p30"), el("option", { value: "480p" }, "480p30 (leve)"));
     const qualLabel = el("label", {}, "Qualidade", qualSel);
     const competitiveInput = el("input", { type: "checkbox" });
@@ -212,7 +221,7 @@
     const options = el("details",{class:"picker-options"},optionsSummary,
       ytBox,el("div", {class:"row"},el("label",{},"Vídeo",srcSel),camLabel),
       el("div", {class:"row"},el("label",{},"Áudio",audSel),qualLabel),
-      competitiveLabel,capsInfo,overlayBtn);
+      wiredMixerHint,competitiveLabel,capsInfo,overlayBtn);
     const isRecordMode = () => mode === "record" && caps?.localRecording === true;
     const goBtn = el("button", { type: "button", class: "primary", onclick: () => isRecordMode() ? recordLocally() : goLive() }, "INICIAR LIVE");
     const setup = el("div", { style: "display:grid;gap:12px" },
@@ -324,8 +333,20 @@
         (caps.hardware1080p30 ? "" : " (sem encoder 1080p por hardware)") +
         (weak ? " · modo leve: feche outros apps antes de começar." : "") +
         (caps.freeRamMb < 350 ? " Memória livre agora: " + caps.freeRamMb + " MB." : "");
-      [...audSel.options].filter((o) => o.value !== "mic").forEach((o) => { o.disabled = !caps.internalAudio; });
-      if (!caps.internalAudio && audSel.value !== "mic") { audSel.value = "mic"; prefs.audio = "mic"; savePrefs(); }
+      for (const option of audSel.options) {
+        const external = v8Mode(option.value);
+        if (external) option.hidden = caps.wiredMixerAudio !== true;
+        option.disabled = (external && caps.wiredMixerAudio !== true) ||
+          (option.value.includes("internal") && !caps.internalAudio);
+      }
+      // Never change a saved V8 selection to the built-in microphone.
+      if (!caps.internalAudio && !v8Mode(audSel.value) && audSel.value !== "mic") {
+        audSel.value = "mic"; prefs.audio = "mic"; savePrefs();
+      }
+      wiredMixerHint.classList.toggle("hidden",!v8Mode(audSel.value));
+      wiredMixerHint.textContent = caps.wiredMixerDetected === true
+        ? "Entrada P2 detectada. O Studio confirma a captura ao iniciar."
+        : "Conecte a V8 no P2. O Studio não usa o microfone interno nesse modo.";
       overlayBtn.classList.toggle("hidden", caps.canDrawOverlays || srcSel.value !== "screen" || competitiveInput.checked || (!recording && !overlayToggle.checked));
     }
     async function loadDestinations() {
@@ -474,6 +495,7 @@
         const competitive = caps?.competitiveMode === true && source === "screen" && competitiveInput.checked;
         say("Preparando…");
         activeOverlay = !competitive && overlayToggle.checked;
+        requireWiredMixer();
         await releaseWebMedia(source, activeOverlay);
         try {
           // Sem prazo curto: o Android pode mostrar pedidos de permissão e de captura de tela.
@@ -506,6 +528,7 @@
         const mode=chosen==="g42"&&caps?.nativeScreenFacecam===true ? "g42" :
           chosen==="a01"&&caps?.recordingFacecamA01===true ? "a01" : "off";
         if(mode!==chosen)throw new Error("Atualize o Studio para usar essa facecam.");
+        requireWiredMixer();
         let armed=false;
         try {
           if(mode==="g42"){
@@ -658,7 +681,7 @@
 
     async function openPanel(next) {
       if (!dialog.open) dialog.showModal();
-      if (!caps) await loadCaps();
+      await loadCaps();
       if (!alive || !dialog.open) return;
       if (state === "idle") selectMode(next);
     }

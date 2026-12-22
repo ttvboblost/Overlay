@@ -127,7 +127,7 @@ wss.on("connection", ws=>ws.send(JSON.stringify({type:"state",state})));
       window.Capacitor={
         isNativePlatform:()=>true, getPlatform:()=>"android",
         Plugins:{BobLive:{
-          getCapabilities:async()=>({nativeScreenFacecam:true,recordingFacecamA01:true,localRecording:location.hash!=="#old-native",recordingDeck:location.hash==="#recording",multistream:location.hash==="#dual",savedRtmpProfiles:location.hash!=="#old-native",competitiveMode:location.hash!=="#old-native",tier:"mid",ramMb:3800,freeRamMb:600,hardware1080p30:true,recommended:"720p30",internalAudio:true,canDrawOverlays:location.hash==="#recording"}),
+          getCapabilities:async()=>({wiredMixerAudio:location.hash!=="#old-native",wiredMixerDetected:true,nativeScreenFacecam:true,recordingFacecamA01:true,localRecording:location.hash!=="#old-native",recordingDeck:location.hash==="#recording",multistream:location.hash==="#dual",savedRtmpProfiles:location.hash!=="#old-native",competitiveMode:location.hash!=="#old-native",tier:"mid",ramMb:3800,freeRamMb:600,hardware1080p30:true,recommended:"720p30",internalAudio:true,canDrawOverlays:location.hash==="#recording"}),
           requestFacecamPermission:async()=>({granted:!new URLSearchParams(location.search).has("deny")}),
           setFacecamConfig:async(options)=>{window.facecamCalls.push(options.enabled);return idle;},
           getStatus:async()=>idle,
@@ -221,7 +221,8 @@ wss.on("connection", ws=>ws.send(JSON.stringify({type:"state",state})));
     const recorder=native.getByRole("dialog",{name:"Gravar no celular"});
     await recorder.getByRole("button",{name:"Gravar",pressed:true,exact:true}).waitFor();
     assert.equal(await recorder.getByLabel("Destino",{exact:true}).isVisible(),false);
-    await recorder.getByLabel("Áudio").selectOption("mic+internal");
+    await recorder.getByLabel("Áudio").selectOption("v8+internal");
+    await recorder.getByText("Entrada P2 detectada.",{exact:false}).waitFor();
     await recorder.getByRole("checkbox",{name:/Permitir prévia e controle pelo Deck/}).check();
     await recorder.getByRole("button",{name:"INICIAR GRAVAÇÃO",exact:true}).tap();
     await recorder.getByRole("button",{name:"PARAR GRAVAÇÃO",exact:true}).waitFor();
@@ -230,7 +231,7 @@ wss.on("connection", ws=>ws.send(JSON.stringify({type:"state",state})));
     assert.equal(recorded.streams.length,0);
     assert.equal(recorded.record.length,1);
     assert.match(recorded.record[0].overlayUrl,/\/output\/pilot_room\?native=1$/);
-    assert.equal(recorded.record[0].audio,"mic+internal");
+    assert.equal(recorded.record[0].audio,"v8+internal");
     assert.equal(recorded.record[0].recordingDeck,true);
     assert.equal(Object.hasOwn(recorded.record[0],"destination"),false);
     await recorder.getByRole("button",{name:"PARAR GRAVAÇÃO",exact:true}).tap();

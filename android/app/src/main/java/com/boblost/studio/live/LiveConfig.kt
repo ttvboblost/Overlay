@@ -67,7 +67,7 @@ data class LiveConfig(
     val allowPlainRtmp: Boolean = false,
     val presetId: String? = null,
 ) {
-    val needsProjection: Boolean get() = source == SOURCE_SCREEN || audio != AUDIO_MIC
+    val needsProjection: Boolean get() = source == SOURCE_SCREEN || needsPlayback(audio)
 
     companion object {
         const val SOURCE_CAMERA = "camera"
@@ -75,11 +75,16 @@ data class LiveConfig(
         const val AUDIO_MIC = "mic"
         const val AUDIO_MIX = "mic+internal"
         const val AUDIO_INTERNAL = "internal"
+        const val AUDIO_V8 = "v8"
+        const val AUDIO_V8_MIX = "v8+internal"
+
+        fun isWiredMixer(mode: String): Boolean = mode == AUDIO_V8 || mode == AUDIO_V8_MIX
+        fun needsPlayback(mode: String): Boolean = mode == AUDIO_MIX || mode == AUDIO_INTERNAL || mode == AUDIO_V8_MIX
 
         const val MULTISTREAM_DESTINATION = "youtube+twitch"
         val DESTINATIONS = setOf("twitch", "youtube", "kick", "custom", MULTISTREAM_DESTINATION)
         val SOURCES = setOf(SOURCE_CAMERA, SOURCE_SCREEN)
-        val AUDIOS = setOf(AUDIO_MIC, AUDIO_MIX, AUDIO_INTERNAL)
+        val AUDIOS = setOf(AUDIO_MIC, AUDIO_MIX, AUDIO_INTERNAL, AUDIO_V8, AUDIO_V8_MIX)
         val QUALITIES = setOf("auto", "1080p", "720p", "480p")
         val PRIVACY = setOf("public", "unlisted", "private")
 
