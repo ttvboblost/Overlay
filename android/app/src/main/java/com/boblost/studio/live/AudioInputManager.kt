@@ -1,3 +1,6 @@
+Traceback (most recent call last):
+  File "<stdin>", line 5, in <module>
+AssertionError
 package com.boblost.studio.live
 
 import android.content.Context
