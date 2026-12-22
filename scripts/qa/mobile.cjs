@@ -153,6 +153,7 @@ const server=app.listen(0,"127.0.0.1",async()=>{
     const other=await browser.newPage({viewport:{width:800,height:360},isMobile:true,hasTouch:true});
     other.on("pageerror",error=>{errors.push(error.message);console.error("[secondary browser page]",error.stack||error.message);});
     await other.route("https://**/*",r=>r.abort());
+    await mockYoutubePreview(other);
     await installTwitchFixture(other);
     await other.goto(origin+room,{waitUntil:"domcontentloaded"});
     await other.waitForFunction(()=>document.querySelector("#studioModCenterPreviewHost img")?.src.includes("i.ytimg.com/vi/test_video") && !document.querySelector("#studioModCenterPreviewHost iframe"));
