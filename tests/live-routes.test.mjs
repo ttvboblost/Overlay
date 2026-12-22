@@ -658,3 +658,34 @@ test("facecam leases expire even when the G42 recording stays active",async()=>{
     assert.equal((await h.call(fcSource,a01)).json.enabled,false);
   }finally{h.close();}
 });
+
+test("Deck cuts only the supported Twitch music bus with authenticated acknowledgement", async () => {
+  const h = harness({ twitchScopes:["channel:read:stream_key"] });
+  try {
+    const post = (route, body, extra={}) => h.call("/api/live/"+route,{method:"POST",body,...extra});
+    const start = await post("start",{destination:"twitch"},{native:true});
+    assert.equal(start.status,200);
+    const sessionId = start.json.sessionId;
+    const cmd = {sessionId, id:"cut_music_command_1",kind:"music-cut"};
+    const beat = (data={},extra={}) => post("heartbeat",{sessionId,state:"live",...data},{native:true,...extra});
+    const status = async () => (await h.call("/api/live/status")).json;
+    await beat();
+    assert.equal((await post("command",cmd)).json.error,"independent_music_bus_unavailable");
+    assert.equal((await beat({musicState:"active",callP2Active:true},{headers:{"x-test-sid":"other-session"}})).status,403);
+    await beat({musicState:"active",callP2Active:true,muted:false});
+    assert.equal((await status()).musicState,"active");
+    assert.equal((await post("command",{...cmd,muted:true})).status,400);
+    assert.equal((await post("command",cmd,{user:"u2"})).status,404);
+    assert.equal((await post("command",cmd)).status,202);
+    assert.equal((await beat({musicState:"active",callP2Active:true,ackId:cmd.id})).json.command.kind,"music-cut");
+    await beat({musicState:"cut",callP2Active:true,ackId:cmd.id});
+    const done = await status();
+    assert.equal(done.musicState,"cut");
+    assert.equal(done.callP2Active,true);
+    assert.equal(done.muted,false);
+    assert.equal(done.command.status,"executed");
+    h.tick(6500);
+    assert.equal((await status()).musicState,undefined);
+    assert.equal((await post("command",{...cmd,id:"cut_music_command_2"})).json.error,"independent_music_bus_unavailable");
+  } finally { h.close(); }
+});

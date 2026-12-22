@@ -209,6 +209,7 @@ class BobLivePlugin : Plugin() {
             put("audioInputManager", true)
             put("nativeVoiceControls", true)
             put("externalMicOnly", true)
+            put("destinationAudio", Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
             put("internalAudio", Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
             put("canDrawOverlays", OverlayLayer.canDrawOverlays(ctx))
         })
@@ -217,6 +218,52 @@ class BobLivePlugin : Plugin() {
     @PluginMethod
     fun getStatus(call: PluginCall) {
         withService(call) { call.resolve(JSObject.fromJSONObject(it.engine.status())) }
+    }
+
+    @PluginMethod
+    fun configureDestinationAudio(call: PluginCall) = withService(call) {
+        if(it.engine.state!=LiveEngine.State.IDLE) return@withService call.reject("Configure fora da live.", "LIVE_ACTIVE")
+        call.getBoolean("isolatedAnalog")?.let { isolated ->
+            DestinationAudioSettings.isolatedAnalog=isolated
+            if(!isolated) DestinationAudioSettings.mode="legacy"
+        }
+        val enabled=call.getBoolean("enabled")
+        if (enabled!=null) {
+            if (!DestinationAudioSettings.isolatedAnalog) return@withService call.reject(
+                "Confirme que o sinal USB da V8 não recebe música do Spotify ou do Discord.", "MIXED_ANALOG")
+            DestinationAudioSettings.mode=if(enabled) "split" else "clean"
+        }
+        call.resolve(JSObject.fromJSONObject(it.engine.status()))
+    }
+
+    @PluginMethod
+    fun chooseDestinationMusic(call: PluginCall) = withService(call) {
+        if(it.engine.state!=LiveEngine.State.IDLE) return@withService call.reject("Configure fora da live.", "LIVE_ACTIVE")
+        startActivityForResult(call, Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            type="audio/*"
+            addCategory(Intent.CATEGORY_OPENABLE)
+            putExtra(Intent.EXTRA_LOCAL_ONLY,true)
+        }, "onChooseDestinationMusic")
+    }
+
+    @ActivityCallback
+    private fun onChooseDestinationMusic(call:PluginCall?, result:ActivityResult) {
+        if(call==null) return
+        if(result.resultCode!=Activity.RESULT_OK) return call.reject("Seleção cancelada.", "CANCELLED")
+        val uri=result.data?.data?.takeIf { it.scheme=="content" }
+            ?: return call.reject("Escolha um arquivo WAV local.", "INVALID")
+        withService(call) {
+            if(it.engine.state!=LiveEngine.State.IDLE) return@withService call.reject("Configure fora da live.", "LIVE_ACTIVE")
+            DestinationAudioSettings.music=uri
+            call.resolve(JSObject.fromJSONObject(it.engine.status()))
+        }
+    }
+
+    @PluginMethod
+    fun setDestinationMusicCut(call:PluginCall) = withService(call) {
+        if (call.getBoolean("cut")!=true || !it.engine.cutDestinationMusic())
+            return@withService call.reject("Música independente indisponível.", "UNAVAILABLE")
+        call.resolve(JSObject.fromJSONObject(it.engine.status()))
     }
 
     @PluginMethod

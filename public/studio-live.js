@@ -161,7 +161,8 @@
     const recordFab = el("button", {id:"blsRecordFab",class:"hidden",type:"button",onclick:()=>openPanel("record")},
       el("span", {class:"entry-icon","aria-hidden":"true"}, "●"),
       el("span", {class:"entry-copy"}, recText, el("small",{}, "Salve um MP4 na galeria, sem transmitir")));
-    const entry = el("div",{class:"bls-live-entry"},fab,recordFab);
+    const entryAudioStatus = el("p", {class:"note hidden", role:"status"});
+    const entry = el("div",{class:"bls-live-entry"},fab,recordFab,entryAudioStatus);
     const msg = el("p", { class: "note", role: "status", "aria-live": "polite" });
     const netNote = el("p", { class: "note warn hidden" }, "Sem internet no celular. A live tenta reconectar sozinha.");
     const destSel = el("select", { "aria-label": "Destino", onchange: () => { prefs.destination = destSel.value; savePrefs(); renderKeyForm(); } });
@@ -187,6 +188,65 @@
     const nativeInputHost = el("div", {});
     window.mountStudioAudioInputs?.(nativeInputHost);
     const wiredMixerHint = el("p", { class:"note hidden", role:"status" });
+    const destinationAudioEnabled = el("input", {type:"checkbox", disabled:true});
+    const destinationAudioChoose = el("button", {type:"button", disabled:true}, "Escolher WAV autorizado para a Twitch ao vivo");
+    const isolatedAnalog = el("input", {type:"checkbox", disabled:true});
+    const destinationAudioSetupStatus = el("p", {class:"note", role:"status"});
+    const destinationAudioConfig = el("fieldset", {class:"hidden"},
+      el("legend",{},"Áudio por destino"),
+      el("label",{},isolatedAnalog," Confirme: não entra música pelo USB da V8"),
+      el("label",{},destinationAudioEnabled," Faixa VOD separada na Twitch (desligado = faixa única sem música do Studio)"),
+      destinationAudioChoose,destinationAudioSetupStatus,
+      el("p",{class:"note"},"Se a call do outro celular entra na V8, ela segue junto ao microfone. Cortar a música não altera essa rota. Configure antes de transmitir."));
+    let destinationAudio = null, destinationAudioBusy = false;
+    const eligibleDestinationAudio = () => ["twitch","youtube","youtube+twitch"].includes(destSel.value);
+    const includesTwitchForAudio = () => ["twitch","youtube+twitch"].includes(destSel.value);
+    const canConfigureDestinationAudio = () => state === "idle" && mode === "live" &&
+      eligibleDestinationAudio() && destinationAudio?.canConfigure === true;
+    function renderDestinationAudio() {
+      const supported = caps?.destinationAudio === true;
+      destinationAudioConfig.classList.toggle("hidden",!supported || mode !== "live");
+      const configurable = supported && canConfigureDestinationAudio() && !destinationAudioBusy;
+      isolatedAnalog.disabled = !configurable;
+      isolatedAnalog.checked = destinationAudio?.isolatedAnalog===true;
+      destinationAudioEnabled.disabled = !configurable || !isolatedAnalog.checked || !includesTwitchForAudio();
+      destinationAudioChoose.disabled = !configurable || !isolatedAnalog.checked || !includesTwitchForAudio();
+      destinationAudioEnabled.checked = destinationAudio?.enabled===true;
+      destinationAudioSetupStatus.textContent = !eligibleDestinationAudio() ? "Disponível para Twitch, YouTube ou ambos." :
+        !destinationAudio ? "Aguardando confirmação do transmissor." :
+        destinationAudio.musicSelected===true ? "Música WAV selecionada." : "Nenhuma música selecionada.";
+      // Show only confirmed native routes, not the settings selected before start.
+      const outputActive = supported && ["starting","live","reconnecting","adjusting"].includes(state) &&
+        destinationAudio?.enabled===true && !recordingActive;
+      const outputSummary = !outputActive ? "" : destinationAudio.fallbackReason ?
+         destinationAudio.fallbackReason :
+        "Música: "+(destinationAudio.musicState==="active"?"ativa":destinationAudio.musicState==="cut"?"cortada":"não confirmada")+
+        (destinationAudio.callViaV8===true?" · Call/P2: via V8 (não medida separadamente)":"");
+      for(const note of [destinationAudioLiveStatus,entryAudioStatus]){
+        note.classList.toggle("hidden",!outputActive);
+        if(note.textContent!==outputSummary)note.textContent=outputSummary;
+      }
+      destinationAudioCut.classList.toggle("hidden",!outputActive || Boolean(destinationAudio?.fallbackReason));
+      destinationAudioCut.disabled = destinationAudioBusy || state!=="live" || destinationAudio?.musicState!=="active";
+    }
+    async function destinationAudioAction(name,args,picking=false) {
+      if(caps?.destinationAudio!==true || destinationAudioBusy)return;
+      if(name==="setDestinationMusicCut"){
+        if(state!=="live" || recordingActive || destinationAudio?.enabled!==true ||
+            destinationAudio?.fallbackReason || destinationAudio.musicState!=="active")return;
+      } else if(!canConfigureDestinationAudio())return;
+      destinationAudioBusy=true;renderDestinationAudio();
+      try{
+        await plugin(name,args,picking?120_000:PLUGIN_TIMEOUT_MS);
+        if(alive)applyState(await plugin("getStatus"));
+      }catch(error){say(error?.message||"Não foi possível ajustar o áudio por destino.","err");}
+      finally{destinationAudioBusy=false;if(alive)renderDestinationAudio();}
+    }
+    on(isolatedAnalog,"change",()=>void destinationAudioAction("configureDestinationAudio",{
+      isolatedAnalog:isolatedAnalog.checked, ...(isolatedAnalog.checked?{enabled:false}:{})
+    }));
+    on(destinationAudioEnabled,"change",()=>void destinationAudioAction("configureDestinationAudio",{enabled:destinationAudioEnabled.checked}));
+    on(destinationAudioChoose,"click",()=>void destinationAudioAction("chooseDestinationMusic",undefined,true));
     async function requireWiredMixer() {
       if (externalAudioMigration) await externalAudioMigration;
       if (!v8Mode(audSel.value)) return;
@@ -224,7 +284,7 @@
     const options = el("details",{class:"picker-options"},optionsSummary,
       ytBox,el("div", {class:"row"},el("label",{},"Vídeo",srcSel),camLabel),
       el("div", {class:"row"},el("label",{},"Áudio",audSel),qualLabel),
-      nativeInputHost,wiredMixerHint,competitiveLabel,capsInfo,overlayBtn);
+      nativeInputHost,wiredMixerHint,destinationAudioConfig,competitiveLabel,capsInfo,overlayBtn);
     const isRecordMode = () => mode === "record" && caps?.localRecording === true;
     const goBtn = el("button", { type: "button", class: "primary", onclick: () => isRecordMode() ? recordLocally() : goLive() }, "INICIAR LIVE");
     const setup = el("div", { style: "display:grid;gap:12px" },
@@ -234,6 +294,9 @@
     const timeTxt = el("span", {}, "00:00"), rateTxt = el("span", {}, "— kbps"), qTxt = el("span", {}, "");
     const stats = el("div", { class: "stats" }, timeTxt, rateTxt, qTxt);
     const dualStatus = el("p", { class: "note hidden", role: "status", "aria-live": "polite" });
+    const destinationAudioLiveStatus = el("p",{class:"note hidden",role:"status"});
+    const destinationAudioCut = el("button",{type:"button",class:"hidden",disabled:true,
+      onclick:()=>void destinationAudioAction("setDestinationMusicCut",{cut:true})},"Sem música (manter call)");
     const muteBtn = el("button", { type: "button", onclick: () => guarded(muteBtn, () => plugin("setMuted", { muted: muteBtn.dataset.muted !== "1" }).then(render)) }, "MUTAR MIC DESTE APARELHO");
     const stopFacecamBtn = el("button",{type:"button",class:"hidden",onclick:()=>guarded(stopFacecamBtn,async()=>{
       const off=await plugin("setFacecamConfig",{enabled:false});
@@ -251,7 +314,7 @@
       restorable = null; restoreBtn.classList.add("hidden");
     }) }, "VOLTAR A QUALIDADE");
     const watch = el("a", { class: "note hidden", target: "_blank", rel: "noopener" }, "Abrir a live no YouTube");
-    const liveBox = el("div", { class: "hidden", style: "display:grid;gap:10px" }, stats, dualStatus,
+    const liveBox = el("div", { class: "hidden", style: "display:grid;gap:10px" }, stats, dualStatus,destinationAudioLiveStatus,destinationAudioCut,
       el("div", { class: "row" }, muteBtn, swapBtn), el("div", { class: "row" }, flipBtn, stopBtn), stopFacecamBtn, overlayBackBtn, restoreBtn, watch,
       el("p", { class: "note" }, "Assistir à própria live dentro do app pesa no celular. Use outro aparelho para conferir."));
 
@@ -302,6 +365,7 @@
     }
     function renderCaps() {
       if (!alive) return;
+      renderDestinationAudio();
       camLabel.classList.toggle("hidden", srcSel.value !== "camera");
       if (!caps) return;
       const recording = isRecordMode();
@@ -411,6 +475,7 @@
       if (restoreFocus) Array.from(cards.children).find(c => c.dataset.destination === restoreFocus)?.focus();
     }
     function renderKeyForm() {
+      renderDestinationAudio();
       if (isRecordMode()) { keyBox.classList.add("hidden"); ytBox.classList.add("hidden"); return; }
       const d = destinations.find((x) => x.id === destSel.value);
       ytBox.classList.toggle("hidden", !["youtube", "youtube+twitch"].includes(destSel.value));
@@ -595,6 +660,8 @@
       renderTitle(live ? recordingActive : isRecordMode());
       setup.classList.toggle("hidden", live);
       liveBox.classList.toggle("hidden", !live);
+      if(s)destinationAudio = s.destinationAudio || null;
+      renderDestinationAudio();
       if (!s) return;
       if (typeof s.overlayEnabled === "boolean") activeOverlay = s.overlayEnabled;
       const outputLabels = { connecting: "conectando", live: "envio ativo", reconnecting: "reconectando", failed: "sem conexão" };
