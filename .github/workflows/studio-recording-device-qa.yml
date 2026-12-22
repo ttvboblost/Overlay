@@ -9,7 +9,8 @@ jobs:
     if: >-
       github.repository == 'ttvboblost/Overlay' &&
       github.event_name == 'pull_request' &&
-      github.event.pull_request.head.ref == 'fix/studio-android-recording-followup' &&
+      (github.event.pull_request.head.ref == 'fix/studio-android-recording-followup' ||
+       github.event.pull_request.head.ref == 'feat/studio-camera-v8-release') &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 35
