@@ -11,7 +11,7 @@ exports.fixture=async page=>{
     <button onclick="document.body.innerHTML='<article><div>VÍDEO DE TESTE</div></article>'">Aceitar</button></main>`}));
 };
 exports.check=async page=>{
-  const toggle=page.locator(host+" .deck-twitch-size");
+  const toggle=page.locator(host).getByRole("button",{name:/^(Expandir prévia|Voltar ao Deck)$/});
   const iframe=page.locator(host+" iframe");
   const player=page.frameLocator(host+" iframe");
   const deck=page.locator("#chatDeckButtons");

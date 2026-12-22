@@ -39,40 +39,44 @@ class Element {
   set textContent(value){ this.children=[]; this.text=value; }
   get textContent(){ return this.text; }
   contains(child){ return this.children.includes(child); }
-  append(...children){ this.children.push(...children); }
+  append(...children){ children.forEach(x=>x.parentNode=this);this.children.push(...children); }
   appendChild(child){ this.append(child); }
-  replaceChildren(...children){ this.children=children; }
+  replaceChildren(...children){this.children=[];this.append(...children);}
   querySelector(tag){ return this.children.find(child=>child.tag===tag); }
+  remove(){ if(this.parentNode)this.parentNode.children=this.parentNode.children.filter(child=>child!==this); }
   addEventListener(){}
   setAttribute(){}
 }
 function renderer(api) {
   const code=ui.slice(ui.indexOf("function showVerificationError"),ui.indexOf("function renderDeckPreview()"));
   return vm.runInNewContext(code+"\nupdatePreview",{
-    api, state:{}, URLSearchParams, location:{hostname:"example.com"}, setLiveStatus(){},
+    api, state:{}, URLSearchParams, URL, location:{hostname:"example.com"}, setLiveStatus(){},
     document:{createElement:tag=>new Element(tag)}
   });
 }
 const youtube={id:"a",platform:"youtube",display_name:"A"};
 const stage=host=>host.children.at(-1).children[1];
-test("Deck and MOD share requests, retain the player on refresh and transient errors, and remove it offline",async()=>{
-  let calls=0, result={status:"live",videoId:"one"};
+test("Deck and MOD share requests; Deck retains its image on transient errors and removes it offline",async()=>{
+  let calls=0, result={status:"live",videoId:"one",privacy:"public",imageUrl:"https://i.ytimg.com/vi/one/hqdefault.jpg"};
   const render=renderer(async()=>{calls++;return result;});
   const mod=new Element(),deck=new Element();
   const refresh=()=>Promise.all([render(mod,[youtube],false),render(deck,[youtube],true)]);
   await refresh();
   assert.equal(calls,1);
   const frame=stage(deck).firstChild;
-  assert.match(frame.src,/embed\/one/);
+  assert.match(frame.src,/vi\/one/);
+  assert.equal(frame.tag,"img");
+  assert.equal(stage(deck).querySelector("iframe"),undefined);
+  assert.match(stage(mod).firstChild.src,/embed\/one/);
   await refresh();
   assert.equal(stage(deck).firstChild,frame);
   result={};
   await refresh();
   assert.equal(stage(deck).firstChild,frame);
   assert.match(deck.children.at(-1).firstChild.textContent,/ERRO/);
-  result={status:"live",videoId:"two"};
+  result={status:"live",videoId:"two",privacy:"public",imageUrl:"https://i.ytimg.com/vi/two/hqdefault.jpg"};
   await refresh();
-  assert.match(stage(deck).firstChild.src,/embed\/two/);
+  assert.match(stage(deck).firstChild.src,/vi\/two/);
   result={status:"offline"};
   await refresh();
   assert.equal(stage(deck).children.length,0);
@@ -130,4 +134,26 @@ test("An expired YouTube connection preserves Twitch and the user's saved YouTub
   assert.equal(result.find(c=>c.platform==="youtube").id,"own-youtube");
   assert.equal(result.find(c=>c.platform==="twitch").login,"canonical");
   assert.ok(result.every(c=>c.is_owner===true));
+});
+
+test("Deck does not render embeds or private images automatically",async()=>{
+  const render=renderer(async()=>({status:"live",videoId:"private",privacy:"private",imageUrl:"https://i.ytimg.com/vi/private/hqdefault.jpg"}));
+  const host=new Element();
+  await render(host,[youtube],true);
+  assert.equal(stage(host).querySelector("iframe"),undefined);
+  assert.equal(stage(host).querySelector("img"),undefined);
+  assert.match(stage(host).firstChild.textContent,/Live privada/);
+});
+test("Twitch Deck uses only the official thumbnail host and never substitutes an iframe when no image is usable",async()=>{
+  const channel={id:"tw",platform:"twitch",login:"fixture"};
+  let data={status:"live",login:"fixture",imageUrl:"https://static-cdn.jtvnw.net/previews-ttv/live_user_fixture-640x360.jpg"};
+  const render=renderer(async()=>data);
+  const host=new Element();
+  await render(host,[channel],true);
+  assert.match(stage(host).querySelector("img").src,/bls_frame=/);
+  assert.equal(stage(host).querySelector("iframe"),undefined);
+  data={...data,imageUrl:"https://static-cdn.jtvnw.net.invalid/preview.jpg"};
+  await render(host,[channel],true);
+  assert.equal(stage(host).querySelector("img"),undefined);
+  assert.equal(stage(host).querySelector("iframe"),undefined);
 });
