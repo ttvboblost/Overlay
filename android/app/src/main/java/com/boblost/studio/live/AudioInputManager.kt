@@ -1,6 +1,3 @@
-Traceback (most recent call last):
-  File "<stdin>", line 5, in <module>
-AssertionError
 package com.boblost.studio.live
 
 import android.content.Context
@@ -11,6 +8,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import androidx.core.content.edit
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -86,7 +84,10 @@ internal class AudioInputManager private constructor(context: Context) {
         requested = item
         waitForExternal = item.connection != "Interno"
         if (item.priority > 1) preferExternal = false
-        prefs.edit().putBoolean("preferExternal", preferExternal).putBoolean("externalOnly", waitForExternal).apply()
+        prefs.edit {
+            putBoolean("preferExternal", preferExternal)
+            putBoolean("externalOnly", waitForExternal)
+        }
         publish()
         return snapshot()
     }
@@ -96,7 +97,10 @@ internal class AudioInputManager private constructor(context: Context) {
         preferExternal = value
         if (value) waitForExternal = true
         else waitForExternal = requested?.let { it.connection != "Interno" } ?: waitForExternal
-        prefs.edit().putBoolean("preferExternal", value).putBoolean("externalOnly", waitForExternal).apply()
+        prefs.edit {
+            putBoolean("preferExternal", value)
+            putBoolean("externalOnly", waitForExternal)
+        }
         publish()
         return snapshot()
     }
