@@ -526,7 +526,7 @@ const clipRate=new Map(),clipInFlight=new Set();
 app.get("/health",(_req,res)=>res.json({ok:true,service:"bob-lost-studio",audioRelay:"one-way-studio-to-audio-pcm16-24000"}));
 if(liveRollout){
  const access=createLiveAccess(liveRollout,readStudioSession,sid=>callSyncFunction({action:"validate-session"},sid));
- require("./server/live-routes").mount(app,{readStudioSession,callSyncFunction,encryptConnectionSecret,decryptConnectionSecret,getNativePlatform,nativeFetch,recordNativeEvent},{secureIngestOnly:true,multiEnabled:process.env.BLS_STUDIO_MULTISTREAM_PILOT==="1",access,nativePlatformLabel});
+ require("./server/live-routes").mount(app,{readStudioSession,callSyncFunction,encryptConnectionSecret,decryptConnectionSecret,getNativePlatform,nativeFetch,recordNativeEvent},{secureIngestOnly:true,multiEnabled:process.env.BLS_STUDIO_MULTISTREAM_PILOT==="1",recordingFacecam:process.env.BLS_STUDIO_RECORDING_FACECAM_PILOT==="1",access,nativePlatformLabel});
 }
 const CLIP_API_BASE="https://bob-lost-clip.onrender.com/api/clips/streamelements";
 async function getClipApiCredential(user){
@@ -724,7 +724,7 @@ app.get("/studio/:key",async(req,res)=>{const user=readStudioSession(req);if(!us
  if(!activeLive&&!consoleEnabled)return res.sendFile(path.join(PUBLIC_DIR,"index.html"));
  const html=await require("fs/promises").readFile(path.join(PUBLIC_DIR,"index.html"),"utf8").catch(()=>null);
  if(!html)return res.sendStatus(503);
- return res.type("html").send(renderStudioDocument(html,{activeLive,consoleEnabled}));
+ return res.type("html").send(renderStudioDocument(html,{activeLive,consoleEnabled,recordingFacecam:process.env.BLS_STUDIO_RECORDING_FACECAM_PILOT==='1'}));
 });
 
 app.get("/output/:key",async(req,res)=>{

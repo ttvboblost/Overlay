@@ -19,6 +19,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.annotation.MainThread
+import androidx.core.net.toUri
 import com.pedro.encoder.input.gl.render.filters.ViewFilterRender
 import java.lang.ref.WeakReference
 import java.net.URL
@@ -89,6 +90,42 @@ class OverlayLayer(
         lastUrl = url
         val wv = webView ?: create() ?: return
         wv.loadUrl(url)
+    }
+
+    /** Pass only SDP, never native session credentials, to the pinned Studio main document. */
+    @MainThread
+    fun updateRecordingFacecam(signal: org.json.JSONObject?, onReply: (org.json.JSONObject) -> Unit = {}) {
+        val view = webView ?: return
+        val url = view.url ?: return
+        if (released || runCatching { requireAllowed(url) }.isFailure ||
+            url.toUri().getQueryParameter("facecam") != "a01") return
+        val json = signal?.toString() ?: "null"
+        if (json.length > 16_000) return
+        val argument = org.json.JSONObject.quote(json)
+        view.evaluateJavascript("JSON.stringify(window.BobNativeRecordingFacecam?.state(JSON.parse($argument)) || null)") { encoded ->
+            if (released || view !== webView || url != view.url || encoded == null || encoded.length > 16_000) return@evaluateJavascript
+            val reply = runCatching {
+                val text = org.json.JSONTokener(encoded).nextValue() as? String ?: return@runCatching null
+                org.json.JSONObject(text)
+            }.getOrNull() ?: return@evaluateJavascript
+            onReply(reply)
+        }
+    }
+
+    @MainThread
+    internal fun readRecordingFacecamPlacement(onPlacement: (FacecamPlacement?) -> Unit) {
+        val view = webView ?: return
+        val url = view.url ?: return
+        if (released || runCatching { requireAllowed(url) }.isFailure ||
+            url.toUri().getQueryParameter("facecam") != "g42") return
+        view.evaluateJavascript("JSON.stringify(window.BobNativeFacecamPlacement || null)") { encoded ->
+            if (released || view !== webView || url != view.url || encoded == null || encoded.length > 512) return@evaluateJavascript
+            val placement = runCatching {
+                val value = org.json.JSONTokener(encoded).nextValue() as? String ?: return@runCatching null
+                FacecamPlacement.from(org.json.JSONObject(value))
+            }.getOrNull()
+            onPlacement(placement)
+        }
     }
 
     /** Wait for real Studio scene data and the visible image assets before starting local capture. */

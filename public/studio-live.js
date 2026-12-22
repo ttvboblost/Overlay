@@ -68,7 +68,8 @@
     const plugin = (name, args, ms = PLUGIN_TIMEOUT_MS) => withTimeout(Promise.resolve().then(() => BobLive[name](args)), ms);
 
     // Modo Câmera: a câmera nativa é o fundo, então a camada de câmera do /output fica oculta.
-    const overlayUrl = (source) => location.origin + "/output/" + encodeURIComponent(roomKey) + "?native=1" + (source === "camera" ? "&hideCamera=1" : "");
+    const overlayUrl = (source,facecam="off") => location.origin + "/output/" + encodeURIComponent(roomKey) + "?native=1" +
+      (source === "camera" || facecam==="g42" ? "&hideCamera=1" : "") + (facecam!=="off" ? "&facecam="+facecam : "");
 
     async function api(path, options = {}) {
       const ctrl = new AbortController();
@@ -179,7 +180,16 @@
     const privSel = el("select", {}, el("option", { value: "public" }, "Pública"), el("option", { value: "unlisted" }, "Não listada"), el("option", { value: "private" }, "Privada"));
     const ytBox = el("div", { style: "display:grid;gap:8px" }, el("label", {}, "Título", titleIn), el("label", {}, "Privacidade", privSel));
     const srcSel = el("select", {}, el("option", { value: "camera" }, "Câmera"), el("option", { value: "screen" }, "Tela (jogos, apps)"));
-    const audSel = el("select", {}, el("option", { value: "mic" }, "Só microfone"), el("option", { value: "mic+internal" }, "Microfone + som do celular"), el("option", { value: "internal" }, "Só som do celular"));
+    const v8Mode = value => value === "v8" || value === "v8+internal";
+    const audSel = el("select", {}, el("option", { value: "mic" }, "Só microfone"), el("option", { value: "mic+internal" }, "Microfone + som do celular"), el("option", { value: "internal" }, "Só som do celular"),
+      el("option", { value: "v8", hidden: true, disabled: true }, "Mesa V8 (P2)"),
+      el("option", { value: "v8+internal", hidden: true, disabled: true }, "Mesa V8 (P2) + som do jogo"));
+    const wiredMixerHint = el("p", { class:"note hidden", role:"status" });
+    function requireWiredMixer() {
+      if (!v8Mode(audSel.value)) return;
+      if (caps?.wiredMixerAudio !== true) throw new Error("Atualize o Studio para captar a mesa V8.");
+      if (audSel.value === "v8+internal" && !caps.internalAudio) throw new Error("Mesa V8 + som do jogo exige Android 10 ou mais novo.");
+    }
     const qualSel = el("select", {}, el("option", { value: "auto" }, "Automática"), el("option", { value: "1080p" }, "1080p30"), el("option", { value: "720p" }, "720p30"), el("option", { value: "480p" }, "480p30 (leve)"));
     const qualLabel = el("label", {}, "Qualidade", qualSel);
     const competitiveInput = el("input", { type: "checkbox" });
@@ -194,6 +204,13 @@
     const recordTab=el("button",{type:"button","aria-pressed":"false",onclick:()=>selectMode("record")},"Gravar");
     const recordingModeLabel=el("div",{class:"bls-mode-switch hidden",role:"group","aria-label":"Modo"},liveTab,recordTab);
     const localExplain=el("p",{class:"note bls-local-explain hidden"},"O MP4 fica na galeria. Escolha tela ou câmera, áudio e qualidade, sem selecionar um destino.");
+    const facecamSource = el("select", {},
+      el("option",{value:"off"},"Só as câmeras das cenas"),
+      el("option",{value:"g42"},"Câmera deste celular"),
+      el("option",{value:"a01"},"Câmera do outro celular"));
+    const facecamLabel=el("label",{class:"hidden"},"Facecam da gravação",facecamSource);
+    const facecamHint=el("p",{class:"note hidden"},"A facecam escolhida permanece na gravação ao trocar de cena.");
+    const facecamPilot=Boolean(document.querySelector('meta[name="bls-studio-recording-facecam"][content="1"]'));
     const recordingDeckInput = el("input",{type:"checkbox"});
     const recordingDeckLabel = el("label",{class:"check hidden"},recordingDeckInput,
       "Permitir prévia e controle pelo Deck da minha conta (envia só imagens enquanto você estiver vendo)");
@@ -204,17 +221,21 @@
     const options = el("details",{class:"picker-options"},optionsSummary,
       ytBox,el("div", {class:"row"},el("label",{},"Vídeo",srcSel),camLabel),
       el("div", {class:"row"},el("label",{},"Áudio",audSel),qualLabel),
-      competitiveLabel,capsInfo,overlayBtn);
+      wiredMixerHint,competitiveLabel,capsInfo,overlayBtn);
     const isRecordMode = () => mode === "record" && caps?.localRecording === true;
     const goBtn = el("button", { type: "button", class: "primary", onclick: () => isRecordMode() ? recordLocally() : goLive() }, "INICIAR LIVE");
     const setup = el("div", { style: "display:grid;gap:12px" },
-      recordingModeLabel, localExplain, recordingDeckLabel, pickerHeading,
+      recordingModeLabel, localExplain, facecamLabel, facecamHint, recordingDeckLabel, pickerHeading,
       el("div",{class:"hidden"},destSel),cards,keyBox,pickerHint,overlayChoice,options,goBtn);
 
     const timeTxt = el("span", {}, "00:00"), rateTxt = el("span", {}, "— kbps"), qTxt = el("span", {}, "");
     const stats = el("div", { class: "stats" }, timeTxt, rateTxt, qTxt);
     const dualStatus = el("p", { class: "note hidden", role: "status", "aria-live": "polite" });
     const muteBtn = el("button", { type: "button", onclick: () => guarded(muteBtn, () => plugin("setMuted", { muted: muteBtn.dataset.muted !== "1" }).then(render)) }, "MUTAR MIC DESTE APARELHO");
+    const stopFacecamBtn = el("button",{type:"button",class:"hidden",onclick:()=>guarded(stopFacecamBtn,async()=>{
+      const off=await plugin("setFacecamConfig",{enabled:false});
+      render(off?.recordingFacecamA01===true?await plugin("stopRecordingFacecam"):off);
+    })},"Desligar facecam");
     const swapBtn = el("button", { type: "button", onclick: () => switchSource() }, "TROCAR PARA TELA");
     const flipBtn = el("button", { type: "button", onclick: () => guarded(flipBtn, () => plugin("switchCamera")) }, "VIRAR CÂMERA");
     const stopBtn = el("button", { type: "button", class: "primary", onclick: () => stopLive() }, "ENCERRAR LIVE");
@@ -228,7 +249,7 @@
     }) }, "VOLTAR A QUALIDADE");
     const watch = el("a", { class: "note hidden", target: "_blank", rel: "noopener" }, "Abrir a live no YouTube");
     const liveBox = el("div", { class: "hidden", style: "display:grid;gap:10px" }, stats, dualStatus,
-      el("div", { class: "row" }, muteBtn, swapBtn), el("div", { class: "row" }, flipBtn, stopBtn), overlayBackBtn, restoreBtn, watch,
+      el("div", { class: "row" }, muteBtn, swapBtn), el("div", { class: "row" }, flipBtn, stopBtn), stopFacecamBtn, overlayBackBtn, restoreBtn, watch,
       el("p", { class: "note" }, "Assistir à própria live dentro do app pesa no celular. Use outro aparelho para conferir."));
 
     const panelTitle=el("h2",{},"Transmissão ao vivo");
@@ -289,6 +310,11 @@
       recordTab.setAttribute("aria-pressed",String(recording));
       localExplain.classList.toggle("hidden", !recording);
       recordingDeckLabel.classList.toggle("hidden", !recording || caps?.recordingDeck !== true);
+      const showFacecam=recording && srcSel.value==="screen" && state==="idle" && facecamPilot;
+      facecamLabel.classList.toggle("hidden",!showFacecam);
+      facecamHint.classList.toggle("hidden",!showFacecam);
+      facecamSource.querySelector('[value="g42"]').disabled=caps.nativeScreenFacecam!==true;
+      facecamSource.querySelector('[value="a01"]').disabled=caps.recordingFacecamA01!==true;
       if (!active) renderTitle(recording);
       netNote.textContent=recording ? "Sem internet para carregar as overlays da cena." : "Sem internet no celular. A live tenta reconectar sozinha.";
       for (const el of [pickerHeading,cards,pickerHint,overlayChoice]) el.classList.toggle("hidden",recording);
@@ -307,8 +333,20 @@
         (caps.hardware1080p30 ? "" : " (sem encoder 1080p por hardware)") +
         (weak ? " · modo leve: feche outros apps antes de começar." : "") +
         (caps.freeRamMb < 350 ? " Memória livre agora: " + caps.freeRamMb + " MB." : "");
-      [...audSel.options].filter((o) => o.value !== "mic").forEach((o) => { o.disabled = !caps.internalAudio; });
-      if (!caps.internalAudio && audSel.value !== "mic") { audSel.value = "mic"; prefs.audio = "mic"; savePrefs(); }
+      for (const option of audSel.options) {
+        const external = v8Mode(option.value);
+        if (external) option.hidden = caps.wiredMixerAudio !== true;
+        option.disabled = (external && caps.wiredMixerAudio !== true) ||
+          (option.value.includes("internal") && !caps.internalAudio);
+      }
+      // Never change a saved V8 selection to the built-in microphone.
+      if (!caps.internalAudio && !v8Mode(audSel.value) && audSel.value !== "mic") {
+        audSel.value = "mic"; prefs.audio = "mic"; savePrefs();
+      }
+      wiredMixerHint.classList.toggle("hidden",!v8Mode(audSel.value));
+      wiredMixerHint.textContent = caps.wiredMixerDetected === true
+        ? "Entrada P2 detectada. O Studio confirma a captura ao iniciar."
+        : "Conecte a V8 no P2. O Studio não usa o microfone interno nesse modo.";
       overlayBtn.classList.toggle("hidden", caps.canDrawOverlays || srcSel.value !== "screen" || competitiveInput.checked || (!recording && !overlayToggle.checked));
     }
     async function loadDestinations() {
@@ -457,6 +495,7 @@
         const competitive = caps?.competitiveMode === true && source === "screen" && competitiveInput.checked;
         say("Preparando…");
         activeOverlay = !competitive && overlayToggle.checked;
+        requireWiredMixer();
         await releaseWebMedia(source, activeOverlay);
         try {
           // Sem prazo curto: o Android pode mostrar pedidos de permissão e de captura de tela.
@@ -485,14 +524,33 @@
       await guarded(goBtn, async () => {
         const source = srcSel.value;
         say("Preparando a gravação…");
-        await releaseWebMedia(source, true);
+        const chosen=facecamPilot && source==="screen" ? facecamSource.value : "off";
+        const mode=chosen==="g42"&&caps?.nativeScreenFacecam===true ? "g42" :
+          chosen==="a01"&&caps?.recordingFacecamA01===true ? "a01" : "off";
+        if(mode!==chosen)throw new Error("Atualize o Studio para usar essa facecam.");
+        requireWiredMixer();
+        let armed=false;
         try {
+          if(mode==="g42"){
+            const permission=await plugin("requestFacecamPermission",undefined,120_000);
+            if(permission?.granted!==true)throw new Error("Permita a câmera neste aparelho ou selecione outra fonte.");
+            for(let i=0; !document.hasFocus()&&i<12; i++)await new Promise(resolve=>later(resolve,150));
+            window.dispatchEvent(new Event("bls-native-facecam-release-web"));
+            await plugin("setFacecamConfig",{enabled:true,facing:"front"});
+            armed=true;
+          }else if(caps?.nativeScreenFacecam===true){
+            await plugin("setFacecamConfig",{enabled:false});
+          }
+          await releaseWebMedia(source, mode==="off");
           await plugin("startRecording", {
             recordingDeck: caps?.recordingDeck === true && recordingDeckInput.checked,
-            apiBase: location.origin, overlayUrl: overlayUrl(source), source, audio: audSel.value,
-            cameraFacing: camSel.value, quality: qualSel.value, overlayFps: source === "screen" && hasCameraLayer ? 24 : 15,
+            ...(mode==="a01"?{recordingFacecamA01:true}:{}),
+            apiBase: location.origin, overlayUrl: overlayUrl(source,mode), source, audio: audSel.value,
+            cameraFacing: camSel.value, quality: qualSel.value, overlayFps: source === "screen" && (hasCameraLayer||mode==="a01") ? 24 : 15,
           }, 180_000);
+          if(mode==="a01")say("No outro celular, deixe o Deck aberto e ative a câmera de lá.");
         } catch (e) {
+          if(armed)try{await plugin("setFacecamConfig",{enabled:false});}catch{}
           restoreWebMedia(); throw e;
         }
       });
@@ -514,6 +572,8 @@
       const live = LIVE_STATES.includes(state);
       fab.classList.toggle("live", live);
       recordingActive=live && (s?.recording===true || state==="recording" || (s?.recording==null && recordingActive));
+      if(s || !recordingActive)stopFacecamBtn.classList.toggle("hidden",!recordingActive||
+        !(s?.recordingFacecamA01===true||["armed","opening","active"].includes(s?.facecamState)));
       fabText.textContent = live && !recordingActive ? (FAB_TEXT[state] || "Ao vivo") : "Transmitir ao vivo";
       recText.textContent = recordingActive ? (state==="stopping" ? "Salvando gravação…" : "Gravação em andamento") : "Gravar no celular";
       fab.classList.toggle("hidden",recordingActive);
@@ -621,7 +681,7 @@
 
     async function openPanel(next) {
       if (!dialog.open) dialog.showModal();
-      if (!caps) await loadCaps();
+      await loadCaps();
       if (!alive || !dialog.open) return;
       if (state === "idle") selectMode(next);
     }

@@ -23,7 +23,7 @@ function createLiveAccess(rollout, readSession, checkSession, now=Date.now) {
     if(!user?.sid)return {status:401};
     if(!rollout.permits(user))return {status:404};
     const providedOrigin=req.get("origin");
-    const android=["/start","/heartbeat","/stop","/recording/start","/recording/heartbeat"].includes(req.path)&&req.get("x-bls-native")==="1";
+    const android=["/start","/heartbeat","/stop","/recording/start","/recording/heartbeat","/recording/facecam/receiver"].includes(req.path)&&req.get("x-bls-native")==="1";
     if((providedOrigin&&providedOrigin!==rollout.origin)||
        (req.method!=="GET" && req.method!=="HEAD" && !providedOrigin && !android))return {status:403};
     // At most one Edge session validation every five seconds for each signed

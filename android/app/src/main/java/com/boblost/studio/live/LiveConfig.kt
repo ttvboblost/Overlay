@@ -1,5 +1,6 @@
 package com.boblost.studio.live
 
+import androidx.core.net.toUri
 import com.getcapacitor.PluginCall
 
 /**
@@ -62,10 +63,11 @@ data class LiveConfig(
     val competitive: Boolean,
     val localRecording: Boolean = false,
     val recordingDeck: Boolean = false,
+    val recordingFacecamA01: Boolean = false,
     val allowPlainRtmp: Boolean = false,
     val presetId: String? = null,
 ) {
-    val needsProjection: Boolean get() = source == SOURCE_SCREEN || audio != AUDIO_MIC
+    val needsProjection: Boolean get() = source == SOURCE_SCREEN || needsPlayback(audio)
 
     companion object {
         const val SOURCE_CAMERA = "camera"
@@ -73,11 +75,16 @@ data class LiveConfig(
         const val AUDIO_MIC = "mic"
         const val AUDIO_MIX = "mic+internal"
         const val AUDIO_INTERNAL = "internal"
+        const val AUDIO_V8 = "v8"
+        const val AUDIO_V8_MIX = "v8+internal"
+
+        fun isWiredMixer(mode: String): Boolean = mode == AUDIO_V8 || mode == AUDIO_V8_MIX
+        fun needsPlayback(mode: String): Boolean = mode == AUDIO_MIX || mode == AUDIO_INTERNAL || mode == AUDIO_V8_MIX
 
         const val MULTISTREAM_DESTINATION = "youtube+twitch"
         val DESTINATIONS = setOf("twitch", "youtube", "kick", "custom", MULTISTREAM_DESTINATION)
         val SOURCES = setOf(SOURCE_CAMERA, SOURCE_SCREEN)
-        val AUDIOS = setOf(AUDIO_MIC, AUDIO_MIX, AUDIO_INTERNAL)
+        val AUDIOS = setOf(AUDIO_MIC, AUDIO_MIX, AUDIO_INTERNAL, AUDIO_V8, AUDIO_V8_MIX)
         val QUALITIES = setOf("auto", "1080p", "720p", "480p")
         val PRIVACY = setOf("public", "unlisted", "private")
 
@@ -104,6 +111,9 @@ data class LiveConfig(
             val facing = if (call.getString("cameraFacing", "back") == "front") "front" else "back"
             val competitive = !record && call.getBoolean("competitive", false) == true
             require(!record || overlay != null) { "Carregue a cena do Studio antes de gravar." }
+            val recordingFacecamA01 = record && call.getBoolean("recordingFacecamA01", false) == true
+            require(!recordingFacecamA01 || (source == SOURCE_SCREEN &&
+                overlay?.toUri()?.getQueryParameter("facecam") == "a01")) { "Facecam do outro celular requer gravar a tela." }
             require(!competitive || source == SOURCE_SCREEN) { "Modo competitivo transmite apenas a tela." }
             return LiveConfig(
                 apiBase = apiBase.trimEnd('/'),
@@ -121,6 +131,7 @@ data class LiveConfig(
                 competitive = competitive,
                 localRecording = record,
                 recordingDeck = record && call.getBoolean("recordingDeck", false) == true,
+                recordingFacecamA01 = recordingFacecamA01,
                 allowPlainRtmp = destination in setOf("custom", "kick") && call.getBoolean("allowPlainRtmp", false) == true,
                 presetId = presetId,
             )

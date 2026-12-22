@@ -95,18 +95,27 @@ class LiveApi(baseUrl: String) {
         }
     }
 
-    fun registerRecording(id: String): String {
-        val token = post("/api/live/recording/start", JSONObject().put("id", id), 2_000, 2_500)
-            .optString("nativeToken")
+    fun registerRecording(id: String, deck: Boolean = true, a01: Boolean = false): String {
+        val body = JSONObject().put("id", id).put("deck", deck)
+        if (a01) body.put("facecamSource", "a01")
+        val token = post("/api/live/recording/start", body, 2_000, 2_500).optString("nativeToken")
         require(SESSION_ID.matches(token)) { "Credencial do gravador ausente" }
         return token
     }
 
-    fun recordingHeartbeat(id: String, token: String, frame: String? = null, result: String? = null): JSONObject {
+    fun recordingHeartbeat(id: String, token: String, frame: String? = null, result: String? = null, facecamOff: Boolean = false): JSONObject {
         val payload = JSONObject().put("id", id).put("nativeToken", token)
         if (frame != null) payload.put("frame", frame)
         if (result != null) payload.put("result", result)
+        if (facecamOff) payload.put("facecamOff", true)
         return post("/api/live/recording/heartbeat", payload, 2_000, 2_500)
+    }
+
+    fun answerRecordingFacecam(id: String, token: String, reply: JSONObject): Boolean {
+        val body = JSONObject().put("id", id).put("nativeToken", token)
+            .put("epoch", reply.getString("epoch")).put("publisherId", reply.getString("publisherId"))
+            .put("answer", reply.getJSONObject("answer"))
+        return post("/api/live/recording/facecam/receiver", body, 2_000, 2_500).optBoolean("ok")
     }
 
     fun finishRecording(id: String, token: String, saved: Boolean): Boolean =
