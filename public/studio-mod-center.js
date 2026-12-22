@@ -349,8 +349,8 @@ function packageLabel(group){
         if(!width||!height)return;
         // Give the warning room to wrap and scale both axes together. No cropping.
         const scale=Math.min(1,width/480,height/420);
-        frame.style.setProperty("width",Math.floor(width/scale)+"px","important");
-        frame.style.setProperty("height",Math.floor(height/scale)+"px","important");
+        frame.style.setProperty("width",Math.max(480,Math.ceil(width/scale))+"px","important");
+        frame.style.setProperty("height",Math.max(420,Math.ceil(height/scale))+"px","important");
         frame.style.transformOrigin="top left";
         frame.style.transform="scale("+scale+")";
       };
