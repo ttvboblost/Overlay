@@ -25,16 +25,18 @@ internal class StudioDualRtmpStream(
     private val ingests: Map<String, String>,
     checkerFor: (String) -> ConnectChecker,
 ) : StreamBase(context, video, audio) {
-    init { require(ingests.keys == setOf("youtube", "twitch") || ingests.keys == setOf("twitch")) }
+    init { require(ingests.size in 1..MAX_LIVE_OUTPUTS) }
+    private val twitchTargets = ingests.filterValues(::isDirectTwitchVodIngest).keys
+    private val disconnected = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     @Volatile var destinationAudio: ParallelTwitchAudio? = null
         private set
-    @Volatile private var twitchAcceptsAudio = true
+
 
     fun configureDestinationAudio(secondary: ParallelTwitchAudio, stereo: Boolean) {
         check(!isStreaming && destinationAudio == null)
-        check(ingests.getValue("twitch").startsWith("rtmps://",ignoreCase=true))
+        check(twitchTargets.isNotEmpty())
         // MPEG-4 AAC-LC at 48 kHz; same sample rate/layout used by StreamBase.
-        sockets.getValue("twitch").configureSecondaryAac(byteArrayOf(0x11,if (stereo) 0x90.toByte() else 0x88.toByte()))
+        twitchTargets.forEach { sockets.getValue(it).configureSecondaryAac(byteArrayOf(0x11,if (stereo) 0x90.toByte() else 0x88.toByte())) }
         destinationAudio=secondary
     }
 
@@ -44,25 +46,28 @@ internal class StudioDualRtmpStream(
         destinationAudio=null
     }
 
-    fun canIncludeTwitchMusic(): Boolean = twitchAcceptsAudio &&
-        sockets.getValue("twitch").let { it.hasRecentSecondaryAac() && !it.hasCongestion(20f) }
+    fun canIncludeTwitchMusic(): Boolean = (twitchTargets - disconnected).let { active ->
+        active.isNotEmpty() && active.all { sockets.getValue(it).let { socket ->
+            socket.hasRecentSecondaryAac() && !socket.hasCongestion(20f)
+        } }
+    }
 
     fun sendTwitchLiveAac(buffer: ByteBuffer, info: MediaCodec.BufferInfo) {
-        if(destinationAudio!=null && twitchAcceptsAudio && info.size>0) sockets.getValue("twitch").sendAudio(buffer.duplicate(),info)
+        if (destinationAudio != null && info.size > 0)
+            twitchTargets.forEach { if (it !in disconnected) sockets.getValue(it).sendAudio(buffer.duplicate(),info) }
     }
 
     private val sockets = ingests.keys.associateWith { RtmpClient(checkerFor(it)) }
     private val listener = object : StreamClientListener {
         override fun onRequestKeyframe() { requestKeyframe() }
     }
-    private val stopped = mutableSetOf<String>() // UI thread; each client is closed once.
     val outputs = sockets.mapValues { (_, socket) -> RtmpStreamClient(socket, listener) }
 
     override fun getStreamClient(): RtmpStreamClient =
         error("Multistream clients are selected by destination")
 
     override fun startStreamImp(endPoint: String) {
-        // Only the RTMPS URLs explicitly resolved for this authenticated live are used.
+        // Only URLs explicitly resolved for this authenticated live are used.
         val size = getVideoResolution()
         sockets.forEach { (name, socket) ->
             socket.setVideoResolution(size.width, size.height)
@@ -78,8 +83,7 @@ internal class StudioDualRtmpStream(
 
     fun disconnectOutput(name: String) {
         val socket = sockets[name] ?: return
-        if (name == "twitch") twitchAcceptsAudio=false
-        if (stopped.add(name)) socket.disconnect()
+        if (disconnected.add(name)) socket.disconnect()
     }
 
     override fun onAudioInfoImp(sampleRate: Int, isStereo: Boolean) {
@@ -109,7 +113,11 @@ internal class StudioDualRtmpStream(
             return
         }
         advanced.noteCleanAac(info.presentationTimeUs)
-        sockets["youtube"]?.sendAudio(audioBuffer.duplicate(), info)
-        if (twitchAcceptsAudio) sockets.getValue("twitch").sendSecondaryAac(audioBuffer.duplicate(), info)
+        sockets.forEach { (name,socket) ->
+            if (name !in disconnected) {
+                if (name in twitchTargets) socket.sendSecondaryAac(audioBuffer.duplicate(), info)
+                else socket.sendAudio(audioBuffer.duplicate(), info)
+            }
+        }
     }
 }

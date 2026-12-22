@@ -10,7 +10,7 @@ const live = require("../server/live-routes.js");
  * Monta o router como o server.js monta: express.json global de 1 MB, depois mount().
  * Supabase (callSyncFunction) e YouTube são falsos e controláveis.
  */
-function harness({ youtube = false, youtubeFails = null, syncFails = false, slowSave = 0, secureIngestOnly = false, persistentRows, isolateOwner = false, multiEnabled = false, recordingFacecam = false, twitchScopes = [], twitchDenied = false, bindFails = false, waitOnStreams } = {}) {
+function harness({ youtube = false, youtubeFails = null, syncFails = false, slowSave = 0, secureIngestOnly = false, persistentRows, isolateOwner = false, multiEnabled = false, multiTargets = false, recordingFacecam = false, twitchScopes = [], twitchDenied = false, bindFails = false, waitOnStreams } = {}) {
   const rows = persistentRows || [];
   const logs = [], events = [], upstream = [];
   if (youtube) rows.push({ id: "yt", kind: "youtube", label: "YouTube", secret_ciphertext: "v1.x" });
@@ -59,7 +59,7 @@ function harness({ youtube = false, youtubeFails = null, syncFails = false, slow
     },
     recordNativeEvent: async (...event) => { events.push(event); },
     log: (level, msg) => logs.push(level + " " + msg),
-  }, { now: () => clock, secureIngestOnly, multiEnabled, recordingFacecam });
+  }, { now: () => clock, secureIngestOnly, multiEnabled, multiTargets, recordingFacecam });
   const server = app.listen(0);
   const base = "http://127.0.0.1:" + server.address().port;
   const call = (path, { method = "GET", body, raw, user = "u1", native = false, origin, headers = {} } = {}) => fetch(base + path, {
@@ -687,5 +687,58 @@ test("Deck cuts only the supported Twitch music bus with authenticated acknowled
     h.tick(6500);
     assert.equal((await status()).musicState,undefined);
     assert.equal((await post("command",{...cmd,id:"cut_music_command_2"})).json.error,"independent_music_bus_unavailable");
+  } finally { h.close(); }
+});
+
+test("multistream nativo combina Twitch, YouTube e vários RTMPs do dono sem depender do seletor antigo", async () => {
+  const h = harness({youtube: true, twitchScopes:["channel:read:stream_key"], multiTargets: true});
+  try {
+    const add = (name, ingestUrl, streamKey) => h.call("/api/live/rtmp-profiles", {
+      method:"POST", body:{name, ingestUrl, streamKey}
+    });
+    const a = await add("Relay conjunto", "rtmps://relay.example/live", "my-key-relay");
+    const b = await add("Destino alternativo", "rtmp://second.example/live", "my-key-second");
+    assert.equal(a.status, 200);
+    assert.equal(b.status, 200);
+    const targets = ["youtube","twitch","rtmp:"+a.json.id,"rtmp:"+b.json.id];
+    const start = (body = {}, other = {}) => h.call("/api/live/start", {
+      method:"POST", native:true, body:{destination:"multi",targets,...body},...other
+    });
+    assert.equal((await h.call("/api/live/destinations")).json.multiTargets,20);
+    assert.equal((await start({}, {native:false})).status,403);
+    assert.equal((await start({targets:["twitch","twitch"]})).status,400);
+    assert.equal((await start({targets:["youtube","rtmps://example.com/live/secret"]})).status,400);
+    assert.equal((await start()).json.error,"plain_rtmp_confirmation_required");
+    assert.equal(h.upstream.length,0);
+    h.tick(10_001);
+    const liveResult = await start({allowPlainRtmp:true});
+    assert.equal(liveResult.status,200);
+    assert.deepEqual(Object.keys(liveResult.json.ingests).sort(), targets.slice().sort());
+    assert.match(liveResult.json.ingests.twitch,/^rtmps:/);
+    assert.match(liveResult.json.ingests.youtube,/^rtmps:/);
+    assert.equal(liveResult.json.ingests[targets[2]],"rtmps://relay.example/live/my-key-relay");
+    assert.equal(liveResult.json.ingests[targets[3]],"rtmp://second.example/live/my-key-second");
+    const status = await h.call("/api/live/status");
+    assert.deepEqual(status.json.targets, targets);
+    assert.doesNotMatch(JSON.stringify([status.json, h.logs]),/my-key|live_1234_fixture|abcd-efgh/);
+    assert.equal((await h.call("/api/live/stop",{method:"POST",native:true,body:{sessionId:liveResult.json.sessionId}})).status,200);
+    assert.equal(h.upstream.filter(c=>c.path.startsWith("liveBroadcasts/transition")).length,1);
+  } finally { h.close(); }
+});
+
+test("multistream não prepara YouTube com perfil alheio ou dois destinos iguais", async () => {
+  const h = harness({youtube: true, multiTargets: true, isolateOwner:true});
+  try {
+    const save = (name) => h.call("/api/live/rtmp-profiles",{
+      method:"POST",body:{name,ingestUrl:"rtmps://same.example/app",streamKey:"shared-secret"}
+    });
+    const a = "rtmp:"+(await save("A")).json.id;
+    const b = "rtmp:"+(await save("B")).json.id;
+    const start = (targets,user) => h.call("/api/live/start",{
+      method:"POST",native:true,user,body:{destination:"multi",targets}
+    });
+    assert.equal((await start(["youtube",a],"other")).json.error,"key_missing");
+    assert.equal((await start(["youtube",a,b],"u1")).json.error,"duplicate_output");
+    assert.equal(h.upstream.length,0);
   } finally { h.close(); }
 });

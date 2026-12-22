@@ -2147,15 +2147,12 @@
   }
 })().catch(error=>{
   console.error("[STUDIO STARTUP]");
-  const studio=document.getElementById("studio");
-  if(studio)studio.classList.remove("hidden");
-  let panel=document.getElementById("studioStartupError");
-  if(!panel){
-    panel=document.createElement("section");
-    panel.id="studioStartupError";
-    panel.style.cssText="position:fixed;z-index:2147483647;inset:12px 12px auto;padding:16px;background:#35151b;color:#fff;border:2px solid #ff6578;border-radius:12px;font:14px/1.5 system-ui;white-space:pre-wrap;overflow-wrap:anywhere;max-height:45vh;overflow:auto";
-    document.body.appendChild(panel);
+  const startupScreen=document.getElementById("studioStartupScreen");
+  const status=document.getElementById("studioStartupStatus");
+  const retry=document.getElementById("studioStartupRetry");
+  if (startupScreen && status && retry) {
+    startupScreen.classList.remove("hidden");
+    status.textContent="Não foi possível carregar agora.";
+    retry.style.display="inline-flex";
   }
-  panel.textContent="BOB LOST STUDIO — ERRO DE INICIALIZAÇÃO\\n"+String(error?.stack||error?.message||error);
 });
-

@@ -38,6 +38,7 @@ internal class AudioInputManager private constructor(context: Context) {
     private var inventory = emptyList<Input>()
     private var candidates = emptyList<AudioInputPolicy.Candidate>()
     private var requested: Input? = null
+    private var confirmedInternal: Input? = null // Memory only; never restored from prefs.
     private var preferExternal = prefs.getBoolean("preferExternal", true)
 
     data class Input(
@@ -84,6 +85,8 @@ internal class AudioInputManager private constructor(context: Context) {
         // Device IDs belong to the current attachment, not the accessory or the user.
         requested = requested?.let { old -> inventory.find { it.id == old.id && it.type == old.type &&
             it.address == old.address } }
+        confirmedInternal = confirmedInternal?.let { old -> inventory.find { it.id == old.id &&
+            it.type == old.type && it.address == old.address } }
         if (routed?.id?.let { id -> inventory.none { it.id == id } } == true) {
             routed = null
             captureResult = "waiting"
@@ -94,6 +97,7 @@ internal class AudioInputManager private constructor(context: Context) {
     @Synchronized
     fun select(id: Int): JSONObject? {
         val item = inventory.find { it.id == id && AudioInputPolicy.isExternal(it.priority) } ?: return null
+        confirmedInternal = null
         requested = item
         if (item.priority > 1) preferExternal = false
         prefs.edit {
@@ -104,7 +108,28 @@ internal class AudioInputManager private constructor(context: Context) {
     }
 
     @Synchronized
+    fun internalChoice(id: Int): Input? =
+        inventory.find { it.id == id && it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }
+
+    /** Called only after the positive action of the in-app Android confirmation dialog. */
+    @Synchronized
+    fun confirmInternal(choice: Input): JSONObject? {
+        val item = internalChoice(choice.id)?.takeIf { it.address == choice.address } ?: return null
+        confirmedInternal = item
+        publish()
+        return snapshot()
+    }
+
+    @Synchronized
+    fun clearInternalSelection() {
+        if (confirmedInternal == null) return
+        confirmedInternal = null
+        publish()
+    }
+
+    @Synchronized
     fun prefer(value: Boolean): JSONObject {
+        if (value) confirmedInternal = null
         preferExternal = value
         prefs.edit {
             putBoolean("preferExternal", value)
@@ -115,20 +140,22 @@ internal class AudioInputManager private constructor(context: Context) {
 
     @Synchronized
     fun selected(wiredLegacy: Boolean): Input? {
-        val chosen = AudioInputPolicy.choose(candidates, requested?.id, preferExternal, wiredLegacy)
+        val chosen = AudioInputPolicy.choose(candidates, requested?.id, preferExternal, wiredLegacy, confirmedInternal?.id)
         return inventory.firstOrNull { it.id == chosen }
     }
 
     @Synchronized
     fun snapshot(): JSONObject {
         val effective = selected(false)
-        // Keep internal ports in the diagnostic inventory, never in the Mixer.
+        // Keep internal choices separate so older WebViews cannot offer them without the new flow.
         val choices = inventory.filter { AudioInputPolicy.isExternal(it.priority) }
         return JSONObject().put("devices", JSONArray(choices.map { it.json() }))
             .put("selectedId", effective?.id ?: JSONObject.NULL)
             .put("suggestedId", choices.firstOrNull()?.id ?: JSONObject.NULL)
-            .put("externalOnly", true)
-            .put("preferExternal", preferExternal)
+            .put("internalDevices", JSONArray(inventory.filter { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }.map { it.json() }))
+            .put("internalSelected", effective?.priority == AudioInputPolicy.INTERNAL)
+            .put("externalOnly", effective?.priority != AudioInputPolicy.INTERNAL)
+            .put("preferExternal", preferExternal && effective?.priority != AudioInputPolicy.INTERNAL)
             .put("voice", voiceJson())
             .put("routeState", captureResult)
             .put("routedDevice", routed?.json() ?: JSONObject.NULL)
@@ -232,7 +259,7 @@ internal class AudioInputManager private constructor(context: Context) {
                 Triple("P2", 1, if (v8) "Mesa V8 (P2)" else if (usable) "$name (P2)" else "Mesa V8 / Headset (P2)")
             AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLUETOOTH_SCO ->
                 Triple("Bluetooth", 2, if (usable) "$name (Bluetooth)" else "Headset (Bluetooth)")
-            AudioDeviceInfo.TYPE_BUILTIN_MIC -> Triple("Interno", 3, "Microfone interno")
+            AudioDeviceInfo.TYPE_BUILTIN_MIC -> Triple("Interno", AudioInputPolicy.INTERNAL, "Microfone interno")
             else -> return null // Excludes outputs, playback loopback, tuner/telephony and virtual endpoints.
         }
         val address = if (Build.VERSION.SDK_INT >= 28) device.address else ""

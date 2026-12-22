@@ -2,6 +2,7 @@ package com.boblost.studio.live
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -56,6 +57,7 @@ class BobLivePlugin : Plugin() {
     private var bound = false
     private val waiting = mutableListOf<Pair<PluginCall?, (LiveService) -> Unit>>()
     private var pendingConfig: LiveConfig? = null
+    private var internalMicDialog: AlertDialog? = null
     private var pendingSourceUrl: String? = null
 
     private val audioObserver: (org.json.JSONObject) -> Unit = {
@@ -84,6 +86,38 @@ class BobLivePlugin : Plugin() {
             val result = AudioInputManager.get(context).select(id)
             if (result == null) call.reject("Somente entradas externas conectadas podem ser selecionadas.", "AUDIO_INPUT_UNAVAILABLE")
             else call.resolve(JSObject.fromJSONObject(result))
+        }
+    }
+
+    @PluginMethod
+    fun confirmInternalAudioInput(call: PluginCall) {
+        val id = call.getInt("id") ?: return call.reject("Entrada inválida.", "INVALID")
+        withService(call) { s ->
+            if (s.engine.state != LiveEngine.State.IDLE || pendingConfig != null || internalMicDialog != null)
+                return@withService call.reject("Encerre a live ou gravação para selecionar o microfone interno.", "AUDIO_INPUT_BUSY")
+            val host = activity?.takeUnless { it.isFinishing || it.isDestroyed }
+                ?: return@withService call.reject("Abra o Studio para confirmar.", "AUDIO_INPUT_UNAVAILABLE")
+            val manager = AudioInputManager.get(context)
+            val choice = manager.internalChoice(id)
+                ?: return@withService call.reject("Microfone interno indisponível.", "AUDIO_INPUT_UNAVAILABLE")
+            val dialog = AlertDialog.Builder(host)
+                .setTitle("Usar o microfone interno?")
+                .setMessage("O microfone do celular pode captar o ambiente na próxima live ou gravação. Ele não substitui uma entrada externa desconectada.")
+                .setNegativeButton("Cancelar") { _, _ -> call.reject("Seleção cancelada.", "CANCELLED") }
+                .setPositiveButton("Confirmar seleção") { _, _ ->
+                    if (s.engine.state != LiveEngine.State.IDLE || pendingConfig != null) {
+                        call.reject("A sessão já começou. A entrada não foi alterada.", "AUDIO_INPUT_BUSY")
+                    } else {
+                        val result = manager.confirmInternal(choice)
+                        if (result == null) call.reject("Microfone interno indisponível.", "AUDIO_INPUT_UNAVAILABLE")
+                        else call.resolve(JSObject.fromJSONObject(result))
+                    }
+                }
+                .setOnCancelListener { call.reject("Seleção cancelada.", "CANCELLED") }
+                .create()
+            internalMicDialog = dialog
+            dialog.setOnDismissListener { if (internalMicDialog === dialog) internalMicDialog = null }
+            dialog.show()
         }
     }
 
@@ -167,6 +201,7 @@ class BobLivePlugin : Plugin() {
         AudioInputManager.get(context).unobserve(audioObserver)
         AudioInputManager.get(context).unobserveMeter(audioMeterObserver)
         main.post {
+            internalMicDialog?.cancel()
             service?.eventSink = null
             service?.setActivity(null) // overlay solta a Activity; a live continua no serviço
             if (bound) runCatching { context.unbindService(connection) }
@@ -197,6 +232,7 @@ class BobLivePlugin : Plugin() {
             put("recordingFacecamA01", Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
             put("manualRtmp", true)
             put("multistream", true)
+            put("multiTargets", MAX_LIVE_OUTPUTS)
             put("savedRtmpProfiles", true)
             put("recommended", DeviceProfile.choose(ctx, "auto").label)
             put("recommendedKey", DeviceProfile.choose(ctx, "auto").key)
@@ -208,7 +244,8 @@ class BobLivePlugin : Plugin() {
             put("wiredMixerDetected", AudioInputManager.get(ctx).selected(true) != null)
             put("audioInputManager", true)
             put("nativeVoiceControls", true)
-            put("externalMicOnly", true)
+            put("externalMicOnly", true) // legacy capability: no automatic internal fallback
+            put("manualInternalMic", true)
             put("destinationAudio", Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
             put("internalAudio", Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
             put("canDrawOverlays", OverlayLayer.canDrawOverlays(ctx))

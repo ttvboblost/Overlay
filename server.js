@@ -526,7 +526,7 @@ const clipRate=new Map(),clipInFlight=new Set();
 app.get("/health",(_req,res)=>res.json({ok:true,service:"bob-lost-studio",audioRelay:"one-way-studio-to-audio-pcm16-24000"}));
 if(liveRollout){
  const access=createLiveAccess(liveRollout,readStudioSession,sid=>callSyncFunction({action:"validate-session"},sid));
- require("./server/live-routes").mount(app,{readStudioSession,callSyncFunction,encryptConnectionSecret,decryptConnectionSecret,getNativePlatform,nativeFetch,recordNativeEvent},{secureIngestOnly:true,multiEnabled:process.env.BLS_STUDIO_MULTISTREAM_PILOT==="1",recordingFacecam:process.env.BLS_STUDIO_RECORDING_FACECAM_PILOT==="1",access,nativePlatformLabel});
+ require("./server/live-routes").mount(app,{readStudioSession,callSyncFunction,encryptConnectionSecret,decryptConnectionSecret,getNativePlatform,nativeFetch,recordNativeEvent},{secureIngestOnly:true,multiEnabled:process.env.BLS_STUDIO_MULTISTREAM_PILOT==="1",multiTargets:process.env.BLS_STUDIO_MULTISTREAM_TARGETS!=="0",recordingFacecam:process.env.BLS_STUDIO_RECORDING_FACECAM_PILOT==="1",access,nativePlatformLabel});
 }
 const CLIP_API_BASE="https://bob-lost-clip.onrender.com/api/clips/streamelements";
 async function getClipApiCredential(user){

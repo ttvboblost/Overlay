@@ -32,7 +32,8 @@ const facecamSignal = require("./recording-facecam");
 
 const PLATFORMS = ["twitch", "kick", "custom"];
 const DUAL = "youtube+twitch";
-const DESTINATIONS = ["youtube", ...PLATFORMS, DUAL];
+const MULTI = "multi";
+const DESTINATIONS = ["youtube", ...PLATFORMS, DUAL, MULTI];
 const PRIVACY = ["public", "unlisted", "private"];
 const LIVE_STATES = ["starting", "live", "reconnecting", "adjusting"];
 const SOURCES = ["camera", "screen"];
@@ -57,6 +58,9 @@ const LIMITS = Object.freeze({
 const PROFILE_LABEL = "BOB LIVE RTMP PROFILE";
 const PROFILE_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const PROFILE_LIMIT = 16;
+const MAX_OUTPUTS = PROFILE_LIMIT + 4;
+const validTarget = (id) => typeof id === "string" &&
+  (id === "youtube" || PLATFORMS.includes(id) || (id.startsWith("rtmp:") && PROFILE_ID.test(id.slice(5))));
 const SESSION_ID = /^[A-Za-z0-9_-]{8,64}$/;
 
 // ---------------------------------------------------------------- utilidades puras (exportadas para teste)
@@ -106,6 +110,10 @@ function validate(body, spec) {
       if (typeof v !== "number" || !Number.isFinite(v)) return { ok: false, field: k, reason: "precisa ser número" };
       if (rule.int && !Number.isInteger(v)) return { ok: false, field: k, reason: "precisa ser inteiro" };
       if ((rule.min !== undefined && v < rule.min) || (rule.maxNum !== undefined && v > rule.maxNum)) return { ok: false, field: k, reason: "fora do intervalo" };
+    } else if (rule.type === "targets") {
+      if (!Array.isArray(v) || v.length < 2 || v.length > MAX_OUTPUTS ||
+          !v.every(validTarget) || new Set(v).size !== v.length)
+        return { ok: false, field: k, reason: "selecione destinos diferentes e válidos" };
     } else if (rule.type === "boolean") {
       if (typeof v !== "boolean") return { ok: false, field: k, reason: "precisa ser true/false" };
     } else {
@@ -133,6 +141,7 @@ const SCHEMAS = {
     privacy: { type: "string", enum: PRIVACY, default: "public" },
     allowPlainRtmp: { type: "boolean" },
     presetId: { type:"string", pattern: PROFILE_ID },
+    targets: { type: "targets" },
   },
   heartbeat: {
     sessionId: { type: "string", required: true, pattern: SESSION_ID },
@@ -269,8 +278,8 @@ function createLiveRouter(deps, options = {}) {
     try { return hasTwitchStreamScope(JSON.parse(decryptConnectionSecret(row.secret_ciphertext))); }
     catch { return false; }
   }
-  async function twitchIngest(user, { automaticOnly = false, providerOnly = false } = {}) {
-    const all = await rows(user);
+  async function twitchIngest(user, { automaticOnly = false, providerOnly = false, all: existingRows } = {}) {
+    const all = existingRows || await rows(user);
     if (twitchAutomaticAvailable(all)) {
       try {
         const account = await getNativePlatform(user, "twitch");
@@ -337,7 +346,7 @@ function createLiveRouter(deps, options = {}) {
       id: row.id, name: row.public_value, ingestUrl: row.endpoint,
       keyMasked: mask(readKey(row)), ready: Boolean(validIngest(row.endpoint) && readKey(row)),
     }));
-    res.json({ ok: true, destinations: list, savedRtmpProfiles: true, presets });
+    res.json({ ok: true, destinations: list, savedRtmpProfiles: true, presets, ...(options.multiTargets === true ? {multiTargets: MAX_OUTPUTS} : {}) });
   }));
 
   router.post("/destinations", wrap("destination-save", async (req, res) => {
@@ -416,7 +425,7 @@ function createLiveRouter(deps, options = {}) {
 
   // ---------------------------------------------------------------- YouTube automático
 
-  async function youtubeIngest(user, title, privacy, forceSecure = false) {
+  async function youtubeIngest(user, title, privacy, forceSecure = false, otherIngests = new Set()) {
     const account = await getNativePlatform(user, "youtube");
     const yt = (path, opts) => nativeFetch("youtube", account.tokens, path, opts);
 
@@ -433,6 +442,7 @@ function createLiveRouter(deps, options = {}) {
     const info = stream.cdn?.ingestionInfo || {};
     const base = normalizeIngest(info.rtmpsIngestionAddress || info.ingestionAddress);
     if (!base || (forceSecure && !base.startsWith("rtmps://")) || !isProviderStreamKey(info.streamName)) throw new Error("O YouTube não devolveu um endereço de transmissão compatível.");
+    if (otherIngests.has(base + "/" + info.streamName)) throw new Error("Esse endereço e chave do YouTube já estão selecionados.");
     const broadcast = await yt("liveBroadcasts?part=id,snippet,status,contentDetails", { method: "POST", body: JSON.stringify({
       snippet: { title: title || "Ao vivo pelo BOB LOST STUDIO", scheduledStartTime: new Date(now()).toISOString() },
       status: { privacyStatus: privacy, selfDeclaredMadeForKids: false },
@@ -478,6 +488,10 @@ function createLiveRouter(deps, options = {}) {
         !DESTINATIONS.includes(req.body.destination)) return fail(res, 400, "invalid_destination", "Destino inválido.");
     const body = parse(req, res, SCHEMAS.start); if (!body) return;
     if (body.presetId && body.destination !== "custom") return fail(res, 400, "invalid_destination", "Selecione um destino personalizado.");
+    if ((body.destination === MULTI) !== Boolean(body.targets))
+      return fail(res, 400, "invalid_destination", "Selecione os destinos da transmissão.");
+    if (body.destination === MULTI && options.multiTargets !== true)
+      return fail(res, 404, "multistream_unavailable", "Multistream ainda não está liberado.");
     if (body.destination === DUAL && options.multiEnabled !== true)
       return fail(res, 404, "multistream_unavailable", "Multistream ainda não está liberado.");
     const t = now();
@@ -497,7 +511,43 @@ function createLiveRouter(deps, options = {}) {
     preparing.add(user.sub);
     try {
       let rtmpUrl, broadcastId = null, watchUrl = null, ingests;
-      if (body.destination === "youtube" || body.destination === DUAL) {
+      if (body.destination === MULTI) {
+        const all = await rows(user);
+        const profiles = new Map(profileRows(all).map(row => [row.id, row]));
+        ingests = {};
+        const used = new Set();
+        // Resolve saved targets before starting any upstream YouTube broadcast.
+        for (const id of body.targets) {
+          if (id === "youtube" || id === "twitch") continue;
+          const preset = id.startsWith("rtmp:");
+          const platform = preset ? "custom" : id;
+          const row = preset ? profiles.get(id.slice(5)) : keyRow(all, platform);
+          const key = readKey(row);
+          if (!key || !row?.endpoint) return fail(res, 400, "key_missing", "Um destino selecionado está sem chave ou não existe mais.");
+          const base = manualIngest(platform, row.endpoint);
+          if (!base) return fail(res, 400, "invalid_ingest", ingestError(platform));
+          if (base.startsWith("rtmp://") && body.allowPlainRtmp !== true)
+            return fail(res, 409, "plain_rtmp_confirmation_required", "Confirme os destinos RTMP sem criptografia antes de iniciar.");
+          const url = base + "/" + key;
+          if (used.has(url)) return fail(res, 400, "duplicate_output", "Dois destinos selecionados usam o mesmo endereço e chave.");
+          used.add(url);
+          ingests[id] = url;
+        }
+        if (body.targets.includes("twitch")) {
+          try { ({ rtmpUrl: ingests.twitch, watchUrl } = await twitchIngest(user, { providerOnly: true, all })); }
+          catch { return fail(res, 400, "twitch_not_ready", "Autorize a transmissão da Twitch ou salve uma chave válida."); }
+          if (used.has(ingests.twitch)) return fail(res, 400, "duplicate_output", "Dois destinos selecionados usam o mesmo endereço e chave.");
+          used.add(ingests.twitch);
+        }
+        if (body.targets.includes("youtube")) {
+          try {
+            ({ rtmpUrl: ingests.youtube, broadcastId, watchUrl } = await youtubeIngest(user, body.title, body.privacy, true, used));
+          } catch (error) {
+            log("warn", "YouTube recusou: " + error?.message);
+            return fail(res, 400, "youtube_failed", youtubeMessage(error));
+          }
+        }
+      } else if (body.destination === "youtube" || body.destination === DUAL) {
         let twitchUrl;
         if (body.destination === DUAL) {
           // Resolve Twitch first: without a ready Twitch destination, never create a YouTube broadcast.
@@ -529,7 +579,7 @@ function createLiveRouter(deps, options = {}) {
       }
       const sessionId = crypto.randomBytes(16).toString("base64url");
       const nativeToken = crypto.randomBytes(24).toString("base64url");
-      sessions.set(sessionId, { sub: user.sub, sid: user.sid, email: user.email, destination: body.destination, broadcastId,
+      sessions.set(sessionId, { sub: user.sub, sid: user.sid, email: user.email, destination: body.destination, targets: body.targets, broadcastId,
         state: "starting", startedAt: t, lastSeen: t, nativeToken, commands: [], muted: false });
       recordNativeEvent(user, body.destination, "live", "Live iniciada pelo app Android.").catch(() => {});
       log("info", "start " + body.destination + " sessão " + sessionId.slice(0, 6));
@@ -554,7 +604,7 @@ function createLiveRouter(deps, options = {}) {
     if (body.muted !== undefined) s.muted = body.muted;
     s.audioPeak = body.audioPeak;
     // A native session must keep confirming that its independent music bus exists.
-    s.musicState = ["twitch", DUAL].includes(s.destination) ? body.musicState : undefined;
+    s.musicState = ["twitch", DUAL, MULTI, "custom"].includes(s.destination) ? body.musicState : undefined;
     s.callP2Active = s.musicState ? body.callP2Active === true : undefined;
     s.callViaV8 = s.musicState ? body.callViaV8 === true : undefined;
     if (body.ackId) {
@@ -630,7 +680,7 @@ function createLiveRouter(deps, options = {}) {
     for (const c of s.commands) if (c.status === "pending" && c.expiresAt <= now()) c.status = "expired";
     res.json({ ok: true, sessionId, live: s.state === "stopped" ? false : fresh ? true : null,
       state: s.state === "stopped" ? "stopped" : fresh ? s.state : "unknown",
-      destination: s.destination, bitrate: s.bitrate || 0, source: s.source || "camera",
+      destination: s.destination, ...(s.targets ? {targets: s.targets} : {}), bitrate: s.bitrate || 0, source: s.source || "camera",
       startedAt: s.startedAt, muted: s.muted,
       ...(s.state !== "stopped" && now() - s.lastSeen < 6500 && s.musicState ?
         { musicState: s.musicState, callP2Active: s.callP2Active === true, callViaV8: s.callViaV8 === true } : {}),

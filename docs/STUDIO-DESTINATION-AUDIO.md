@@ -1,29 +1,36 @@
-# Faixas de áudio por destino — integração em preparação
+# Áudio e multistream no Studio Android
 
-Os seguintes componentes já têm testes isolados: mixagem PCM em duas saídas, formatação do corpo Enhanced RTMP para AAC na faixa secundária, e comando autenticado do Deck que corta só música. Nenhum deles habilita entrega multifaixa sozinho. A interface só mostra o controle remoto quando o transmissor confirma o barramento durante o heartbeat. A captura e publicação atuais continuam sendo o caminho legado.
+O seletor do APK compatível permite combinar YouTube, Twitch, Kick e todos os perfis RTMP
+disponíveis. Com mais de um destino, o Android compartilha vídeo H.264 e áudio AAC limpo
+entre conexões com estado, fila e reconexão independentes. Cada conexão aumenta o upload
+total aproximadamente pelo bitrate da transmissão, além da sobrecarga da rede. Não há
+um limite de dois destinos; continua valendo o limite de cadastro de 16 perfis
+personalizados. RTMP sem TLS exige consentimento no início da live.
 
-| Saída | Mix |
+A configuração de áudio não depende do destino escolhido. Habilite o modo limpo apenas
+depois de confirmar que o USB da V8 não traz música já misturada. A call do A01 chega
+pelo P2 da V8 e segue no mesmo sinal USB que o microfone; não existe uma segunda rota
+P2 para conferir no G42.
+
+| Destino | Em modo limpo ou faixa VOD separada |
 | --- | --- |
-| Twitch ao vivo (faixa principal) | Voz externa + jogo + call P2 + fonte dedicada de música, se habilitada |
-| Twitch VOD (faixa secundária) | Voz externa + jogo + call P2 |
-| YouTube ao vivo e gravação limpa | Mesmo PCM da faixa VOD, sem música |
+| Twitch direta compatível | Faixa primária com jogo, USB e WAV dedicado quando ativado, mais AAC secundário sem WAV no modo VOD |
+| YouTube | Uma faixa de áudio sem o WAV |
+| RTMP personalizado de retransmissão | Uma faixa de áudio sem o WAV, mesmo quando o serviço distribui para Twitch e YouTube |
 
-## Requisitos antes de habilitar
+Um perfil personalizado que aponta para um endpoint Twitch direto conhecido via RTMPS
+pode usar o mesmo tratamento da Twitch. Para um retransmissor genérico, o Studio não
+presume como o serviço usa faixas adicionais. A saída fica sem o WAV do Studio. Com
+um WAV dedicado, **Sem música (manter call)** afeta só o WAV das faixas principais
+compatíveis, não a call, o microfone nem o headset. A faixa VOD não substitui licença.
 
-- O app não pode remover música que já chegou misturada na entrada P2 ou no áudio do jogo. A fonte dedicada deve alimentar só o barramento musical, sem retornar pelo P2, pelo mic ou pela captura do Android. O modo legado captura, entre outros, `USAGE_MEDIA`; um modo com garantia de áudio limpo deve isolar a captura do jogo por fonte/aplicativo ou não anunciar essa garantia. Se uma música estiver dentro do próprio jogo, desligue-a nas configurações do jogo.
-- Confirmar USB e P2 como duas rotas simultâneas independentes no G42. P2 só pode indicar ATIVA com entrada de call selecionada e encaminhada de fato. Não tentar capturar a saída interna do Discord como se fosse uma entrada P2, nem mudar o modo de comunicação. Mantenha a checagem da rota USB em cada bloco; se a entrada call cair, não use o mic interno, e se USB cair a voz não pode migrar para o P2 reservado à call.
-- Preservar o vídeo único e duas codificações AAC sincronizadas: limpa para YouTube/VOD/gravação, completa para Twitch. O cliente RTMP do RootEncoder 2.8.2 expõe só `sendAudio(ByteBuffer, BufferInfo)` e usa um único packetizador AAC por conexão. Ele não aceita bytes FLV já muxados, não tem ID de faixa público e não pode receber uma segunda publicação para a mesma chave em substituição. Não usar reflexão ou relaxar a validação TLS. Uma adaptação de transporte precisa despachar as faixas em uma única conexão Twitch, reemitir configurações AAC após reconectar e manter a fila limitada.
-- Validar captura, mux e reconexão com sinais de teste distintos em voz/call/música, sem expor chaves. Provar que a música aparece só na live autorizada da Twitch, não no VOD, YouTube nem gravação limpa; testar os clipes separadamente. Cortar só a música no Deck não altera áudio que já saiu nem clipes já gerados. A faixa VOD não substitui licença de transmissão da música.
-- Validar retirada da V8 e do P2 separadamente, sem mudança na voz, jogo, chamada ou retorno local que não corresponda ao dispositivo retirado. Conferir live + jogo no G42, comando pelo A01, falha isolada de um destino e reenvio dos cabeçalhos ao reconectar.
+## Validação em aparelhos e plataformas
 
-## Ligação confirmada para a próxima verificação
-
-O A01 envia Discord e Spotify pelo mesmo P2 para a V8, e o G42 recebe a mistura física por um único
-USB. Não verificar duas entradas simultâneas no G42 neste setup. O log `BobLostAudio` confirma USB,
-mas não confirma presença de uma call independente nem ausência de música analógica. A interface
-exige declaração explícita de que esse sinal não traz música antes de habilitar o modo limpo.
-Música local de monitoramento e o WAV autorizado do Studio são diferentes: o botão corta só o WAV
-no público, não o Spotify do usuário nem qualquer áudio que já esteja no P2. Um app de Android não
-consegue redirecionar arbitrariamente o áudio de outros aplicativos, e a captura do sistema não
-capta voz de chamadas. Para a primeira verificação em aparelho use voz/call sem Spotify no USB e
-uma fonte musical de teste separada; depois confirme que o botão não mexe na call.
+- No G42, conferir `adb logcat -v time -s BobLostAudio`, rota USB solicitada/real e
+  `usbVoiceConfirmed=true`. O log não comprova call separada nem ausência de
+  música já misturada pela V8.
+- Comparar ao vivo na Twitch, VOD, clipe e YouTube usando voz/call e WAV distinguíveis.
+  Pausar música que entra pelo P2 antes do teste. Escutar a call após cortar o WAV.
+- Confirmar RTMP de retransmissão sem WAV em ambas as plataformas; derrubar um
+  destino de teste e conferir que os outros continuam enviando, sem trocar captura
+  ou rota. Testar também o upload agregado durante a partida.

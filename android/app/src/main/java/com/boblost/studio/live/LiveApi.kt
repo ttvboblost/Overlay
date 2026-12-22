@@ -2,6 +2,7 @@ package com.boblost.studio.live
 
 import android.webkit.CookieManager
 import org.json.JSONObject
+import org.json.JSONArray
 import java.io.InputStream
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -34,11 +35,12 @@ class LiveApi(baseUrl: String) {
         override fun toString() = "StartResult(sessionId=$sessionId, ingests=<ocultos>)"
     }
 
-    fun start(destination: String, title: String, privacy: String, allowPlainRtmp: Boolean, presetId: String? = null): StartResult {
-        val permitPlain = allowPlainRtmp && destination in setOf("kick", "custom")
+    fun start(destination: String, title: String, privacy: String, allowPlainRtmp: Boolean, presetId: String? = null, targets: List<String> = emptyList()): StartResult {
+        val permitPlain = allowPlainRtmp && destination in setOf("kick", "custom", LiveConfig.FLEXIBLE_MULTISTREAM)
         val body = JSONObject().put("destination", destination).put("title", title).put("privacy", privacy)
         if (permitPlain) body.put("allowPlainRtmp", true)
         if (presetId != null) body.put("presetId", presetId)
+        if (targets.isNotEmpty()) body.put("targets", JSONArray(targets))
         val o = post("/api/live/start", body, readMs = 90_000)
         val id = o.optString("sessionId")
         if (!SESSION_ID.matches(id)) throw ApiException(502, "bad_response", "Resposta inválida do servidor")
@@ -51,8 +53,13 @@ class LiveApi(baseUrl: String) {
             if (pair != null && pair.keys().asSequence().toSet() == setOf("youtube", "twitch")) {
                 mapOf("youtube" to pair.optString("youtube"), "twitch" to pair.optString("twitch"))
             } else emptyMap()
+        } else if (destination == LiveConfig.FLEXIBLE_MULTISTREAM) {
+            val result = o.optJSONObject("ingests")
+            if (result != null && result.keys().asSequence().toSet() == targets.toSet())
+                targets.associateWith { result.optString(it) } else emptyMap()
         } else mapOf(destination to o.optString("rtmpUrl"))
         val validIngest = if (destination == LiveConfig.MULTISTREAM_DESTINATION) isValidDualLiveIngests(ingests)
+            else if (destination == LiveConfig.FLEXIBLE_MULTISTREAM) isValidSelectedIngests(targets, ingests, permitPlain)
             else ingests.values.singleOrNull()?.let { isValidLiveIngest(it, permitPlain) } == true
         if (!validIngest) {
             runCatching { stop(id, "error") }

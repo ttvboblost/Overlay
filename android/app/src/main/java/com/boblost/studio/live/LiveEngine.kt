@@ -303,7 +303,7 @@ class LiveEngine(
         val client = LiveApi(c.apiBase).also { api = it }
         submitIo {
             try {
-                val res = client.start(c.destination, c.title, c.privacy, c.allowPlainRtmp, c.presetId)
+                val res = client.start(c.destination, c.title, c.privacy, c.allowPlainRtmp, c.presetId, c.targets)
                 main.post {
                     if (gen == myGen && state == State.STARTING) begin(res)
                     else submitIo { runCatching { client.stop(res.sessionId, "cancelled") } }
@@ -467,7 +467,7 @@ class LiveEngine(
         setTlsHostVerification(true)
         setLogs(false)
         setReTries(LiveLimits.RECONNECT_TRIES)
-        resizeCache(if (dual) minOf(profile.cacheSize, 120) else profile.cacheSize)
+        resizeCache(if (dual) minOf(profile.cacheSize, (240 / ingestUrls.size).coerceAtLeast(24),120) else profile.cacheSize)
         if (dual) shouldFailOnRead(true)
     }
 
@@ -517,14 +517,17 @@ class LiveEngine(
         for ((p, codec) in attempts) {
             val s = runCatching {
                 val video = buildVideo(source, c.cameraFacing)
+                val twitchTargets = ingestUrls.filterValues(::isDirectTwitchVodIngest).keys
                 val allowSeparate = streamAudioMode == "split" && !c.localRecording &&
-                    "twitch" in ingestUrls && p.sampleRate == 48_000 &&
+                    twitchTargets.isNotEmpty() && p.sampleRate == 48_000 &&
                     AudioInputManager.get(app).selected(LiveConfig.isWiredMixer(audioMode))?.priority == 0
-                if (streamAudioMode=="split" && !c.localRecording && "twitch" in ingestUrls && !allowSeparate) {
-                    destinationFallback = "A V8 USB não está selecionada. Faixa única sem a música do Studio."
+                if (streamAudioMode=="split" && !c.localRecording && !allowSeparate) {
+                    destinationFallback = if (twitchTargets.isEmpty())
+                        "Este destino recebe uma faixa única sem a música do Studio."
+                    else "A faixa VOD precisa de V8 USB e áudio de 48 kHz. Enviando sem a música do Studio."
                 }
                 val audio = buildAudio(audioMode, cleanGameOnly) { currentDestinationAudio }
-                if (ingestUrls.size == 2 || allowSeparate) {
+                if (ingestUrls.size > 1 || allowSeparate) {
                     val generation = gen
                     StudioDualRtmpStream(app, video, audio, ingestUrls) { dualChecker(it, generation) }.also { output ->
                         if (allowSeparate) {
@@ -532,8 +535,10 @@ class LiveEngine(
                                 if (p.stereo) 2 else 1, output::canIncludeTwitchMusic, output::sendTwitchLiveAac) {
                                 main.post {
                                     if (gen==generation && stream===output) {
-                                        outputs["twitch"]?.takeIf { it.state!=OutputState.FAILED }?.let {
-                                            failDualOutput(output,"twitch",it,"parou de codificar a faixa principal.")
+                                        twitchTargets.forEach { name ->
+                                            outputs[name]?.takeIf { stream===output && it.state!=OutputState.FAILED }?.let {
+                                                failDualOutput(output,name,it,"parou de codificar a faixa principal.")
+                                            }
                                         }
                                     }
                                 }
@@ -912,6 +917,7 @@ class LiveEngine(
             runCatching { s.release() }
         }
         stream = null
+        AudioInputManager.get(app).clearInternalSelection()
         overlay?.release(); overlay = null
         overlayUrl = null
         overlaySuspended = false
@@ -1339,7 +1345,12 @@ class LiveEngine(
 
     // ------------------------------------------------------------------ multistream: transporte por destino
 
-    private fun outputName(name: String) = if (name == "youtube") "YouTube" else "Twitch"
+    private fun outputName(name: String) = when (name) {
+        "youtube" -> "YouTube"
+        "twitch" -> "Twitch"
+        "kick" -> "Kick"
+        else -> "RTMP ${ingestUrls.keys.indexOf(name) + 1}"
+    }
 
     private fun aggregateDualState() {
         when {
