@@ -274,12 +274,17 @@ class LiveEngine(
             audioMode = LiveConfig.AUDIO_MIC
             warn("internal_audio_unavailable", "Som do celular exige Android 10+ e permissão de captura. Usando só o microfone.")
         }
-        if (audioMode != LiveConfig.AUDIO_INTERNAL &&
-            AudioInputManager.get(app).selected(LiveConfig.isWiredMixer(audioMode)) == null) {
+        val usesMic = audioMode != LiveConfig.AUDIO_INTERNAL
+        val micAvailable = AudioInputManager.get(app).selected(LiveConfig.isWiredMixer(audioMode)) != null
+        if (AudioInputPolicy.blockStart(c.localRecording, usesMic, micAvailable)) {
             fail("Selecione uma entrada no Mixer. O microfone interno não será usado automaticamente.")
             return
         }
         if (c.localRecording) {
+            if (usesMic && !micAvailable) warn(
+                "recording_waiting_for_mic",
+                "Gravando sem microfone até o Android reconhecer a entrada externa.",
+            )
             beginRecording(c)
             return
         }

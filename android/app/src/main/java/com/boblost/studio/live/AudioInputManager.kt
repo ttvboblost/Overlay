@@ -4,6 +4,8 @@ import android.content.Context
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.NoiseSuppressor
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -18,14 +20,25 @@ internal class AudioInputManager private constructor(context: Context) {
     private val prefs = context.getSharedPreferences("studio_audio_routing", Context.MODE_PRIVATE)
     private val main = Handler(Looper.getMainLooper())
     private val listeners = mutableSetOf<(JSONObject) -> Unit>()
+    @Volatile var voice: NativeVoiceSettings = NativeVoiceSettings(
+        prefs.getInt("voiceGain", 100), prefs.getBoolean("voiceLowCut", false),
+        prefs.getBoolean("voiceCompressor", false), prefs.getBoolean("voiceLimiter", false),
+        prefs.getBoolean("voiceEchoCancellation", false), prefs.getBoolean("voiceNoiseSuppression", false),
+    )
+        private set
+    private val supportsEcho by lazy { runCatching { AcousticEchoCanceler.isAvailable() }.getOrDefault(false) }
+    private val supportsNoise by lazy { runCatching { NoiseSuppressor.isAvailable() }.getOrDefault(false) }
+    private var activeEcho = false
+    private var activeNoise = false
+    private var peak = 0
+    private val meterListeners = mutableSetOf<(Int) -> Unit>()
     private var captureOwner: Any? = null
     private var captureResult = "idle"
     private var routed: Input? = null
     private var inventory = emptyList<Input>()
     private var candidates = emptyList<AudioInputPolicy.Candidate>()
     private var requested: Input? = null
-    private var waitForExternal = prefs.getBoolean("externalOnly", false)
-    private var preferExternal = prefs.getBoolean("preferExternal", false)
+    private var preferExternal = prefs.getBoolean("preferExternal", true)
 
     data class Input(
         val info: AudioDeviceInfo,
@@ -80,13 +93,11 @@ internal class AudioInputManager private constructor(context: Context) {
 
     @Synchronized
     fun select(id: Int): JSONObject? {
-        val item = inventory.find { it.id == id } ?: return null
+        val item = inventory.find { it.id == id && AudioInputPolicy.isExternal(it.priority) } ?: return null
         requested = item
-        waitForExternal = item.connection != "Interno"
         if (item.priority > 1) preferExternal = false
         prefs.edit {
             putBoolean("preferExternal", preferExternal)
-            putBoolean("externalOnly", waitForExternal)
         }
         publish()
         return snapshot()
@@ -95,11 +106,8 @@ internal class AudioInputManager private constructor(context: Context) {
     @Synchronized
     fun prefer(value: Boolean): JSONObject {
         preferExternal = value
-        if (value) waitForExternal = true
-        else waitForExternal = requested?.let { it.connection != "Interno" } ?: waitForExternal
         prefs.edit {
             putBoolean("preferExternal", value)
-            putBoolean("externalOnly", waitForExternal)
         }
         publish()
         return snapshot()
@@ -107,20 +115,64 @@ internal class AudioInputManager private constructor(context: Context) {
 
     @Synchronized
     fun selected(wiredLegacy: Boolean): Input? {
-        val chosen = AudioInputPolicy.choose(candidates, requested?.id, preferExternal, waitForExternal, wiredLegacy)
+        val chosen = AudioInputPolicy.choose(candidates, requested?.id, preferExternal, wiredLegacy)
         return inventory.firstOrNull { it.id == chosen }
     }
 
     @Synchronized
     fun snapshot(): JSONObject {
         val effective = selected(false)
-        return JSONObject().put("devices", JSONArray(inventory.map { it.json() }))
+        // Keep internal ports in the diagnostic inventory, never in the Mixer.
+        val choices = inventory.filter { AudioInputPolicy.isExternal(it.priority) }
+        return JSONObject().put("devices", JSONArray(choices.map { it.json() }))
             .put("selectedId", effective?.id ?: JSONObject.NULL)
-            .put("suggestedId", inventory.firstOrNull()?.id ?: JSONObject.NULL)
+            .put("suggestedId", choices.firstOrNull()?.id ?: JSONObject.NULL)
+            .put("externalOnly", true)
             .put("preferExternal", preferExternal)
+            .put("voice", voiceJson())
             .put("routeState", captureResult)
             .put("routedDevice", routed?.json() ?: JSONObject.NULL)
     }
+
+    @Synchronized
+    fun setVoice(settings: NativeVoiceSettings): JSONObject {
+        voice = settings
+        prefs.edit {
+            putInt("voiceGain", settings.gainPercent)
+            putBoolean("voiceLowCut", settings.lowCut)
+            putBoolean("voiceCompressor", settings.compressor)
+            putBoolean("voiceLimiter", settings.limiter)
+            putBoolean("voiceEchoCancellation", settings.echoCancellation)
+            putBoolean("voiceNoiseSuppression", settings.noiseSuppression)
+        }
+        publish()
+        return snapshot()
+    }
+
+    private fun voiceJson(): JSONObject = JSONObject()
+        .put("gainPercent", voice.gainPercent)
+        .put("lowCut", voice.lowCut).put("compressor", voice.compressor).put("limiter", voice.limiter)
+        .put("echoCancellation", voice.echoCancellation).put("noiseSuppression", voice.noiseSuppression)
+        .put("supportsEcho", supportsEcho).put("supportsNoise", supportsNoise)
+        .put("activeEcho", activeEcho).put("activeNoise", activeNoise).put("level", peak)
+
+    @Synchronized
+    fun effects(owner: Any, echo: Boolean, noise: Boolean) {
+        if (captureOwner !== owner || (activeEcho == echo && activeNoise == noise)) return
+        activeEcho = echo
+        activeNoise = noise
+        publish()
+    }
+
+    @Synchronized
+    fun meter(owner: Any, value: Int) {
+        if (captureOwner !== owner || peak == value) return
+        peak = value
+        main.post { meterListeners.toList().forEach { it(value) } }
+    }
+
+    fun observeMeter(listener: (Int) -> Unit) { main.post { meterListeners.add(listener) } }
+    fun unobserveMeter(listener: (Int) -> Unit) { main.post { meterListeners.remove(listener) } }
 
     @Synchronized
     fun capture(owner: Any, state: String, device: AudioDeviceInfo? = null) {
@@ -130,7 +182,12 @@ internal class AudioInputManager private constructor(context: Context) {
         if (captureResult == state && routed?.id == next?.id) return
         captureResult = state
         routed = next
-        if (state == "idle") captureOwner = null
+        if (state != "routed") meter(owner, 0)
+        if (state == "idle") {
+            activeEcho = false
+            activeNoise = false
+            captureOwner = null
+        }
         publish()
     }
 
