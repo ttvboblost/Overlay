@@ -33,7 +33,9 @@
           !/^\d+\.\d+\.\d+$/.test(release.version||"") || release.version.length>24)return;
       const play="https://play.google.com/store/apps/details?id="+packageId;
       const apk="https://github.com/ttvboblost/Overlay/releases/download/studio-v"+release.version+"/BOB-LOST-STUDIO.apk";
-      if(release.url!==play&&release.url!==apk)return;
+      const privateLanding="https://bob-lost-studio.onrender.com/android-update";
+      const isPrivate=release.private===true;
+      if(isPrivate ? (onLogin || release.url!==privateLanding) : (release.url!==play&&release.url!==apk))return;
       const home=document.getElementById(onLogin?"androidUpdateLoginHost":"page-overview");
       if(!home)return;
       checked=true;
@@ -48,8 +50,17 @@
       const link=document.createElement("a");
       link.href=release.url;
       link.rel="noopener noreferrer";
-      link.textContent=onLogin?"Baixar correção de login":"Ver atualização";
-      link.addEventListener("click",event=>{if(busy)event.preventDefault();});
+      link.textContent=onLogin?"Baixar correção de login":isPrivate?"Abrir atualização privada":"Ver atualização";
+      if(isPrivate)link.target="_blank";
+      link.addEventListener("click",event=>{
+        if(busy){event.preventDefault();return;}
+        if(isPrivate&&cap.Plugins?.Browser?.open){
+          event.preventDefault();
+          cap.Plugins.Browser.open({url:privateLanding}).catch(()=>{
+            details.textContent="Não foi possível abrir. Use Abrir atualização privada novamente.";
+          });
+        }
+      });
       panel.append(details,link);
       home.append(panel);
     } catch {

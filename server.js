@@ -23,10 +23,14 @@ app.use(express.json({limit:"1mb"}));
 app.use((req,res,next)=>{res.setHeader("X-Content-Type-Options","nosniff");res.setHeader("Referrer-Policy","strict-origin-when-cross-origin");res.setHeader("Permissions-Policy","camera=(self), microphone=(self), geolocation=()");next();});
 app.get(["/health","/healthz"],(_req,res)=>res.status(200).type("text").send("ok"));
 const {getVerifiedAndroidUpdate}=require("./server/android-update");
+const {mountPrivateUpdate}=require("./server/android-private-update");
 const {renderStudioDocument}=require("./server/studio-console");
 const {updateDeckFacecam}=require("./server/deck-facecam");
 const androidUpdate=getVerifiedAndroidUpdate(process.env);
-app.get("/api/android-update",(req,res)=>{
+const privateAndroidUpdate=mountPrivateUpdate(app,{env:process.env,readSession:readStudioSession,
+ validateSession:sid=>callSyncFunction({action:"validate-session"},sid)});
+app.get("/api/android-update",async(req,res)=>{
+ if(privateAndroidUpdate.enabled&&await privateAndroidUpdate.offer(req,res))return;
  res.set("Cache-Control","no-store");
  if(!req.secure||req.get("host")!=="bob-lost-studio.onrender.com")return res.sendStatus(404);
  if(!androidUpdate||!readStudioSession(req))return res.status(204).end();
