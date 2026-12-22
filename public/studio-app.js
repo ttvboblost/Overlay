@@ -8,7 +8,6 @@
   if (!studioCore) throw new Error("Módulo central do Studio não foi carregado.");
   const { safeStorageSet, esc, validHttps, validImageSource, isAnimatedGifSource, formatNativeCountdown, calculateOutputCanvasGeometry, startLayerResize, preserveStreamlabsChatTransparency, resetChatPreviewFrames, fitChatPreviewFrame } = studioCore;
   const nativeLiveEnabled=Boolean(document.querySelector('meta[name="bls-studio-native-live"][content="1"]'));
-  let adminToken="";
   const studio = document.getElementById("studio");
   const output = document.getElementById("output");
   const outputCanvas = document.createElement("div");
@@ -449,25 +448,59 @@
   });
   document.getElementById("testStinger")?.addEventListener("click",()=>runStinger(state.currentScene,false));
   function isStreamlabsChatUrl(value){try{const host=new URL(value,location.href).hostname.toLowerCase();return host==="streamlabs.com"||host.endsWith(".streamlabs.com");}catch{return false;}}
+  const studioPreviewWidgetObservers=new WeakMap();
   function renderStudioPreview(stage=document.getElementById("studioLivePreview"),label=document.getElementById("studioPreviewLabel"),compositionOnly=false){
     if(!stage||!state)return;
     const scene=state.scenes.find(item=>String(item.id)===String(state.currentScene));
+    studioPreviewWidgetObservers.get(stage)?.disconnect();
+    studioPreviewWidgetObservers.delete(stage);
     stage.replaceChildren();
     if(!scene){if(label)label.textContent="Crie ou selecione uma cena para visualizar.";return;}
     if(label)label.textContent="PRÉVIA • "+scene.name+" • "+(scene.orientation==="portrait"?"VERTICAL":"HORIZONTAL");
     stage.classList.toggle("portrait",scene.orientation==="portrait");
     const layers=state.layers.filter(layer=>String(layer.sceneId)===String(scene.id)&&layer.visible!==false);
     if(!layers.length){const empty=document.createElement("div");empty.className="studio-preview-empty";empty.textContent="Esta cena ainda não tem elementos.";stage.append(empty);return;}
-    layers.forEach(layer=>{
-      const item=document.createElement("div");item.className="studio-preview-layer";item.style.left=Number(layer.x||0)+"%";item.style.top=Number(layer.y||0)+"%";item.style.width=Number(layer.width||30)+"%";item.style.height=Number(layer.height||20)+"%";
-      if(layer.type==="image"&&validImageSource(layer.src)){const img=document.createElement("img");img.alt="";img.loading="lazy";img.decoding="async";prepareSceneImage(img,layer);item.append(img);}
+    const visuals=window.BobLostSceneOutput;
+    const portrait=scene.orientation==="portrait";
+    const resizeHandlers=new Map();
+    const observer=typeof ResizeObserver==="function"?new ResizeObserver(entries=>{
+      for(const entry of entries)resizeHandlers.get(entry.target)?.(entry.contentRect.width,entry.contentRect.height);
+    }):null;
+    layers.forEach((layer,index)=>{
+      const item=document.createElement("div");item.className="studio-preview-layer";
+      const t=visuals.applyFrame(item,layer,index);
+      if(layer.type==="image"&&validImageSource(layer.src)){
+        const img=document.createElement("img");img.alt="";img.loading="lazy";img.decoding="async";
+        if(t.edited)img.src=layer.src;
+        else prepareSceneImage(img,layer);
+        visuals.applyMediaFit(img,layer,t);
+        item.append(img);
+      }
       else if(compositionOnly&&(layer.type==="iframe"||layer.type==="camera")){const placeholder=document.createElement("span");placeholder.className="studio-preview-empty";placeholder.textContent=layer.type==="camera"?"Câmera (não capturada)":"Widget (não carregado)";item.append(placeholder);}
-      else if(layer.type==="iframe"&&validHttps(layer.src)){const frame=document.createElement("iframe");frame.src=layer.src;frame.title="Prévia do widget";frame.loading="eager";frame.referrerPolicy=isStreamlabsChatUrl(layer.src)?"no-referrer":"strict-origin-when-cross-origin";if(!isStreamlabsChatUrl(layer.src))frame.sandbox="allow-scripts allow-same-origin allow-forms allow-popups";item.append(frame);}
-      else if(layer.type==="text"){const text=document.createElement("span");text.textContent=layer.text||"";text.style.color="#fff";text.style.fontSize=Math.max(8,Math.min(72,stage.clientWidth*56/(scene.orientation==="portrait"?1080:1920)))+"px";text.style.textShadow="0 2px 8px #000";item.append(text);}
+      else if(layer.type==="iframe"&&validHttps(layer.src)){
+        const widget=window.BobLostSceneSources;
+        const frame=document.createElement("iframe");
+        const url=widget.configureWidgetFrame(frame,layer.src);
+        if(!url)return;
+        frame.title="Prévia do widget";frame.loading="eager";
+        const {width,height}=widget.widgetViewport(layer,portrait);
+        Object.assign(frame.style,{position:"absolute",left:"0",top:"0",width:width+"px",height:height+"px",transformOrigin:"0 0"});
+        const resize=(w,h)=>{if(w>0&&h>0)frame.style.transform="scale("+w/width+","+h/height+")";};
+        resizeHandlers.set(item,resize);
+        frame.addEventListener("load",()=>widget.applyOwnedTransparency(frame,url));
+        frame.src=url.href;
+        item.append(frame);
+      }
+      else if(layer.type==="text"){const text=document.createElement("span");text.textContent=layer.text||"";text.style.color=layer.color||"#fff";text.style.fontSize=Math.max(4,stage.clientWidth*Math.max(8,Math.min(240,Number(layer.fontSize)||56))/(portrait?1080:1920))+"px";text.style.textShadow="0 2px 8px #000";item.append(text);}
       else if(layer.type==="countdown"){const timer=document.createElement("div");timer.className="native-countdown";timer.dataset.status=layer.timerStatus||"idle";timer.dataset.endsAt=layer.endsAt||"";timer.dataset.remaining=layer.remainingSeconds??(Number(layer.durationMinutes||5)*60);timer.dataset.finishedAt=layer.finishedAt||"";timer.dataset.fontSize=layer.fontSize||110;timer.textContent=layer.timerStatus==="finished"?"PREPARANDO TRANSMISSÃO...":"05:00";timer.style.cssText="width:100%;height:100%;display:grid;place-items:center;overflow:hidden;box-sizing:border-box;background:transparent;color:"+(layer.color||"#ffffff")+";font-weight:900;font-size:"+Math.max(12,Number(layer.fontSize)||110)*Math.max(.08,stage.clientWidth/1920)+"px;border:0;border-radius:0;text-shadow:0 2px 8px #000";item.append(timer);}
-      else if(layer.type==="camera"){const camera=document.createElement("video");camera.className="studio-preview-camera";camera.autoplay=true;camera.muted=true;camera.playsInline=true;camera.style.width="100%";camera.style.height="100%";camera.style.objectFit="cover";camera.srcObject=nativeCameraStream||null;if(layer.mirror)camera.style.transform="scaleX(-1)";item.append(camera);}
+      else if(layer.type==="camera"){const camera=document.createElement("video");camera.className="studio-preview-camera";camera.autoplay=true;camera.muted=true;camera.playsInline=true;camera.style.width="100%";camera.style.height="100%";camera.srcObject=nativeCameraStream||null;visuals.applyMediaFit(camera,layer,t);item.append(camera);}
       stage.append(item);
+      if(resizeHandlers.has(item)){
+        resizeHandlers.get(item)(item.clientWidth,item.clientHeight);
+        observer?.observe(item);
+      }
     });
+    if(observer&&resizeHandlers.size)studioPreviewWidgetObservers.set(stage,observer);
   }
 
   let localLiveMonitor=null;
@@ -1312,6 +1345,18 @@
   }
   setInterval(updateNativeCountdowns,250);
 
+  let outputWidgetNodes=new Map();
+  function layoutOutputWidget(frame,layer,t,portrait){
+    const {width,height}=window.BobLostSceneSources.widgetViewport(layer,portrait);
+    const baseWidth=(portrait?1080:1920)*t.width/100;
+    const baseHeight=(portrait?1920:1080)*t.height/100;
+    Object.assign(frame.style,{
+      position:"absolute",left:"0",top:"0",
+      width:width+"px",height:height+"px",
+      transformOrigin:"0 0",
+      transform:"scale("+baseWidth/width+","+baseHeight/height+")"
+    });
+  }
   function renderOutput() {
     output.classList.remove("hidden");
     if(mode==="audio"){renderAudioOutput();return;}
@@ -1325,9 +1370,10 @@
       if(firstCamera<0)sceneLayers=[...sceneLayers,{type:"camera",x:82,y:80,width:24,height:30,mirror:true}];
       else sceneLayers=sceneLayers.filter((layer,index)=>layer.type!=="camera"||index===firstCamera);
     }
+    const visuals=window.BobLostSceneOutput;
     if(mode==="output"&&outputParams.get("native")==="1"&&outputParams.get("facecam")==="g42"){
       const camera=sceneLayers.find(layer=>layer.type==="camera");
-      window.BobNativeFacecamPlacement=camera?{x:Number(camera.x),y:Number(camera.y),width:Number(camera.width),height:Number(camera.height)}:null;
+      window.BobNativeFacecamPlacement=visuals.compatibleNativeFacecamPlacement(camera);
     }
     const portrait=scene?.orientation==="portrait";
     outputCanvas.style.width=(portrait?1080:1920)+"px";
@@ -1338,35 +1384,49 @@
     lastOutputSignature=signature;
     for(const dispose of outputCameraBindings)dispose();
     outputCameraBindings=[];
-    outputCanvas.replaceChildren();
+    // Keep a widget document alive while its geometry, order, or a different layer changes.
+    // A removed/hidden widget is destroyed so it stops executing and playing audio.
+    const previousWidgets=outputWidgetNodes;
+    outputWidgetNodes=new Map();
+    const widgetIdentity=item=>JSON.stringify([sceneId,item.id,item.src]);
+    const visibleWidgetKeys=new Set(sceneLayers.filter(item=>item.type==="iframe").map(widgetIdentity));
+    const retainedWidgetNodes=new Set();
+    for(const [key,item] of previousWidgets){
+      if(visibleWidgetKeys.has(key))retainedWidgetNodes.add(item.frame);
+      else item.cancel();
+    }
+    for(const child of [...outputCanvas.children])if(!retainedWidgetNodes.has(child))child.remove();
     const query=new URLSearchParams(location.search);
     const hideOutputCamera=query.get("native")==="1"&&query.get("hideCamera")==="1";
     sceneLayers.forEach((layer,layerIndex)=>{
+      const widgetKey=layer.type==="iframe" ? widgetIdentity(layer) : "";
+      const retained=widgetKey&&previousWidgets.get(widgetKey);
+      if(retained){
+        const t=visuals.applyFrame(retained.frame,layer,layerIndex);
+        layoutOutputWidget(retained.media,layer,t,portrait);
+        outputWidgetNodes.set(widgetKey,retained);
+        return;
+      }
       let el;
-      if(layer.type==="countdown")el=document.createElement("div");
-      else if(layer.type==="text")el=document.createElement("div");
+      if(layer.type==="countdown"||layer.type==="text")el=document.createElement("div");
       else if(layer.type==="camera")el=document.createElement("video");
       else if(layer.type==="iframe")el=document.createElement("iframe");
       else if(layer.type==="image")el=document.createElement("img");
       else return;
-      const layerX=Number(layer.x??0),layerY=Number(layer.y??0);
-      const layerW=Number(layer.width||0),layerH=Number(layer.height||0);
-      const animated=layer.type==="image"&&isAnimatedGifSource(layer.src);
-      const fullFrameImage=layer.type==="image"&&layerW>=95&&layerH>=95&&Math.abs(layerX-50)<=2&&Math.abs(layerY-50)<=2;
-      // A imagem já reconhecida como tela cheia deve alcançar os quatro limites.
-      // Pequenos deslocamentos do editor não podem deixar bordas descobertas.
-      el.className="layer-out"+(layer.type==="text"?" text-out":"")+(layer.type==="camera"?" camera-out":"")+(animated?" gif-out":"");
-      el.style.zIndex=String(layerIndex+1);
-      el.style.left=(fullFrameImage?50:layerX)+"%";
-      el.style.top=(fullFrameImage?50:layerY)+"%";
-      el.style.width=(fullFrameImage?Math.max(100,layerW):layerW)+"%";
-      el.style.height=(fullFrameImage?Math.max(100,layerH):layerH)+"%";
-      if(layer.type==="countdown"){el.className="layer-out native-countdown";el.dataset.status=layer.timerStatus||"idle";el.dataset.endsAt=layer.endsAt||"";el.dataset.remaining=layer.remainingSeconds??(Number(layer.durationMinutes||5)*60);el.dataset.finishedAt=layer.finishedAt||"";el.dataset.fontSize=layer.fontSize||110;el.style.display="grid";el.style.placeItems="center";el.style.overflow="hidden";el.style.boxSizing="border-box";el.style.background="transparent";el.style.color=layer.color||"#ffffff";el.style.fontWeight="900";el.style.fontSize=Math.max(12,Number(layer.fontSize)||110)+"px";el.style.border="0";el.style.borderRadius="0";el.style.textShadow="0 3px 12px #000";el.textContent=layer.timerStatus==="finished"?"PREPARANDO TRANSMISSÃO...":"05:00";}
-      else if(layer.type==="text")el.textContent=layer.text||"";
+      const frame=document.createElement("div");
+      frame.className="layer-out";
+      const t=visuals.applyFrame(frame,layer,layerIndex);
+      el.className="layer-media"+(layer.type==="text"?" text-out":"")+(layer.type==="camera"?" camera-out":"");
+      Object.assign(el.style,{display:"block",width:"100%",height:"100%",backgroundColor:"transparent"});
+      if(layer.type==="countdown"){el.className="layer-media native-countdown";el.dataset.status=layer.timerStatus||"idle";el.dataset.endsAt=layer.endsAt||"";el.dataset.remaining=layer.remainingSeconds??(Number(layer.durationMinutes||5)*60);el.dataset.finishedAt=layer.finishedAt||"";el.dataset.fontSize=layer.fontSize||110;el.style.display="grid";el.style.placeItems="center";el.style.overflow="hidden";el.style.boxSizing="border-box";el.style.background="transparent";el.style.color=layer.color||"#ffffff";el.style.fontWeight="900";el.style.fontSize=Math.max(12,Number(layer.fontSize)||110)+"px";el.style.border="0";el.style.borderRadius="0";el.style.textShadow="0 3px 12px #000";el.textContent=layer.timerStatus==="finished"?"PREPARANDO TRANSMISSÃO...":"05:00";}
+      else if(layer.type==="text"){
+        el.textContent=layer.text||"";
+        Object.assign(el.style,{display:"grid",placeItems:"center",whiteSpace:"pre-wrap",overflowWrap:"anywhere",textAlign:"center",
+          color:layer.color||"#ffffff",fontSize:Math.max(8,Math.min(240,Number(layer.fontSize)||56))+"px"});
+      }
       else if(layer.type==="camera"){
         outputCameraBindings.push(prepareOutputCamera(el,a01CameraOutput?remoteRecordingCam:outputCameraStreams.get(layer.cameraStreamId||"camera"),hideOutputCamera));
-        el.style.objectFit="cover";
-        if(layer.mirror)el.style.transform="translate(-50%,-50%) scaleX(-1)";
+        visuals.applyMediaFit(el,layer,t);
       }
       else if(layer.type==="image"&&validImageSource(layer.src)){
         el.alt=layer.name||"Imagem/GIF";
@@ -1375,16 +1435,36 @@
         el.fetchPriority="high";
         el.draggable=false;
         el.style.imageRendering="auto";
-        el.style.objectFit=fullFrameImage?"fill":"contain";
         el.addEventListener("error",()=>console.warn("Falha ao carregar camada de imagem/GIF na saída"),{once:true});
-        prepareSceneImage(el,layer);
+        // Legacy output preserves auto-trim. Explicit editor transforms are literal.
+        if(t.edited)el.src=layer.src;
+        else prepareSceneImage(el,layer);
+        visuals.applyMediaFit(el,layer,t);
       }else if(layer.type==="iframe"&&validHttps(layer.src)){
-        el.title="Widget externo";el.loading="eager";
+        let url;try{url=new URL(layer.src);if(url.username||url.password)return;}catch{return;}
+        el.title=layer.name||"Widget externo";el.loading="eager";el.tabIndex=-1;
         el.referrerPolicy=isStreamlabsChatUrl(layer.src)?"no-referrer":"strict-origin-when-cross-origin";
-        el.allow="autoplay; fullscreen; picture-in-picture; clipboard-read; clipboard-write";
-        el.allowFullscreen=true;preserveStreamlabsChatTransparency?.(el,layer.src);el.src=layer.src;
+        el.allow="autoplay; camera 'none'; microphone 'none'; geolocation 'none'";
+        el.setAttribute("allowtransparency","true");
+        Object.assign(el.style,{visibility:"hidden",colorScheme:"light",border:"0",pointerEvents:"none"});
+        let closed=false;
+        const cancel=()=>{closed=true;clearTimeout(timer);};
+        const fail=()=>{cancel();el.remove();};
+        const timer=setTimeout(fail,12000);
+        el.addEventListener("error",fail,{once:true});
+        el.addEventListener("load",()=>{
+          if(closed)return;
+          clearTimeout(timer);
+          // Same-origin roots only: never inspect or transform foreign content.
+          window.BobLostSceneSources.applyOwnedTransparency(el,url);
+          el.style.visibility="visible";
+        });
+        layoutOutputWidget(el,layer,t,portrait);
+        outputWidgetNodes.set(widgetKey,{frame,media:el,cancel});
+        el.src=url.href;
       }else return;
-      outputCanvas.appendChild(el);
+      frame.append(el);
+      outputCanvas.append(frame);
     });
     output.setAttribute("aria-label",scene?.name||"Overlay");
   }
@@ -2038,7 +2118,7 @@
     document.getElementById("refreshAssets").onclick = refreshAssets;
     const previewPanel=document.getElementById("previewPanel");
     const exitEditorView=()=>{previewPanel.classList.remove("editor-workspace-active");document.body.style.overflow="";document.getElementById("focusEditor").textContent="⛶ Visualizar";};
-    document.getElementById("focusEditor").onclick=()=>{location.href="/scene-editor.html?room="+encodeURIComponent(key)+"&admin="+encodeURIComponent(adminToken);};
+    document.getElementById("focusEditor").onclick=()=>{location.href="/scene-editor.html?room="+encodeURIComponent(key);};
     
     function cloneEditorState(){return JSON.parse(JSON.stringify(state));}
     function openSceneEditor(){if(!state?.currentScene)return alert("Crie ou selecione uma cena.");const scene=state.scenes.find(x=>x.id===state.currentScene);if(scene&&!Array.isArray(scene.defaultLayers)){scene.defaultLayers=state.layers.filter(x=>x.sceneId===scene.id).map(x=>({...x}));send();}if(!editorEntrySnapshot)editorEntrySnapshot=cloneEditorState();previewPanel.classList.add("editor-workspace-active");document.body.style.overflow="hidden";document.getElementById("focusEditor").textContent="✕ Sair";renderStudio();}

@@ -1,3 +1,5 @@
+import { projectSceneLayerFields } from "../_shared/scene-layer-fields.mjs";
+
 const clamp = (value, min, max, fallback) => {
   const number = Number(value);
   return Number.isFinite(number) ? Math.max(min, Math.min(max, number)) : fallback;
@@ -49,6 +51,7 @@ const projectLayer = (layer, index, sceneIds) => {
     mirror: type === "camera" && layer?.mirror === true,
     visible: layer?.visible !== false,
     locked: layer?.locked === true,
+    ...projectSceneLayerFields(layer, type),
     x: clamp(layer?.x, 0, 100, 0),
     y: clamp(layer?.y, 0, 100, 0),
     width: clamp(layer?.width, 1, 100, 30),

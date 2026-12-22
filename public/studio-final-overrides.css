@@ -59,7 +59,7 @@ body.deck-chat-fullscreen #chatDeckView .studio-main-chat-pane [data-mod-chat-se
 #page-overview .studio-live-preview{position:relative!important;display:block!important;width:100%!important;max-width:100%!important;min-width:0!important;min-height:180px!important;aspect-ratio:16/9!important;overflow:hidden!important;background:#050912!important;border-radius:9px!important}
 #page-overview .studio-live-preview.portrait{width:min(34.875vh,360px)!important;height:min(62vh,620px)!important;max-height:62vh!important;max-width:100%!important;min-height:0!important;aspect-ratio:9/16!important;align-self:center!important}
 #page-overview .studio-preview-layer{position:absolute!important;overflow:hidden!important}
-#page-overview .studio-preview-layer img,#page-overview .studio-preview-layer video,#page-overview .studio-preview-layer iframe{width:100%!important;height:100%!important;object-fit:cover!important;border:0!important}
+#page-overview .studio-preview-layer img,#page-overview .studio-preview-layer video{width:100%;height:100%;border:0}
 #page-overview .studio-preview-empty{display:grid;place-items:center;width:100%;height:100%;min-height:160px;color:#91a2aa;text-align:center}
 
 

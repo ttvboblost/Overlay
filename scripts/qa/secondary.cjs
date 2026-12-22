@@ -12,6 +12,22 @@ module.exports=async function secondary(browser,origin){
   await page.route("**/api/auth/me",r=>r.fulfill({status:401,json:{}}));
   await page.route("**/api/support",r=>r.fulfill({json:{tickets}}));
   await page.route("**/api/admin/users",r=>r.fulfill({json:{users:[{role:"user",email,is_active:true}]}}));
+  let editorState={currentScene:"qa",scenes:[{id:"qa",name:"Cena QA",orientation:"landscape"}],layers:[]};
+  let editorRevision=1;
+  await page.routeWebSocket(origin.replace(/^http/,"ws")+"/ws/room_123?type=studio&editor=scene",socket=>{
+    const snapshot=()=>({state:editorState,sceneVersions:{qa:String(editorRevision)}});
+    socket.send(JSON.stringify({type:"state",...snapshot()}));
+    socket.onMessage(raw=>{
+      const change=JSON.parse(String(raw));
+      assert.equal(change.type,"scene-edit");
+      assert.equal(change.baseVersion,String(editorRevision));
+      assert.equal(change.sceneId,"qa");
+      assert.ok(change.layers.every(layer=>layer.sceneId==="qa"));
+      editorState={...editorState,scenes:[change.scene],layers:change.layers};
+      editorRevision++;
+      socket.send(JSON.stringify({type:"scene-edit-result",requestId:change.requestId,ok:true,...snapshot()}));
+    });
+  });
   for(const [name,ready] of [["support",".ticket button"],["admin-support",".ticket button"],["admin",".user"],["login","#googleLogin"],["scene-editor","#preview"]]){
     await page.goto(origin+"/"+name+".html"+(name==="scene-editor"?"?room=room_123":""));
     await page.locator(ready).first().waitFor();
@@ -42,24 +58,25 @@ module.exports=async function secondary(browser,origin){
       }
     }
     if(name==="scene-editor"){
-      await page.waitForFunction(()=>document.getElementById("connection").textContent==="Conectado");
+      await page.getByRole("heading",{name:"Cena QA",exact:true}).waitFor();
       await page.setViewportSize({width:915,height:412});
-      await page.locator('[data-tab="sources"]').click();
-      await page.locator('[data-source="camera"]').click();
-      await page.locator('#confirmAdd').click();
+      await page.locator('[data-panel="add"]').click();
+      await page.getByRole("button",{name:"Câmera",exact:true}).click();
+      await page.waitForFunction(()=>document.querySelector("#connection")?.dataset.state==="saved");
+      assert.equal(await page.locator("#stage video").count(),0,"Mounting a camera layer must not open the hardware.");
+      await page.getByRole("button",{name:"Abrir prévia da câmera"}).click();
       await page.waitForFunction(()=>document.querySelector("#stage video")?.srcObject?.getVideoTracks()[0]?.readyState==="live");
       const track=await page.evaluateHandle(()=>document.querySelector("#stage video").srcObject.getVideoTracks()[0]);
-      await page.locator('[data-tab="layers"]').click();
+      await page.locator("#closeDrawer").click();
       for(const accept of [false,true]){
-        const prompt=page.waitForEvent("dialog").then(async dialog=>{
-          const message=dialog.message();
-          if(accept && message==="Excluir este item da cena?")await dialog.accept();
-          else await dialog.dismiss();
-          assert.equal(message,"Excluir este item da cena?");
-        });
-        await Promise.all([prompt,page.locator('[data-del]').click()]);
+        await page.locator('#quick [data-act="delete"]').click();
+        await page.getByRole("dialog").getByRole("heading",{name:"Excluir fonte"}).waitFor();
+        await page.getByRole("dialog").getByRole("button",{name:accept?"Excluir":"Voltar",exact:true}).click();
         if(!accept)assert.equal(await track.evaluate(t=>t.readyState),"live");
       }
+      await page.locator("#stage video").waitFor({state:"detached"});
+      await page.waitForFunction(()=>document.querySelector("#connection")?.dataset.state==="saved");
+      assert.deepEqual(editorState.layers,[]);
       assert.equal(await track.evaluate(t=>t.readyState),"ended");
       await track.dispose();
       await page.locator("#preview").tap();
@@ -69,12 +86,12 @@ module.exports=async function secondary(browser,origin){
     for(const [width,height] of [[320,568],[568,320],[360,800],[800,360],[412,915],[915,412]]){
       await page.setViewportSize({width,height});
       if(name==="scene-editor"){
-        if(width<=760)await page.locator("#mobileLayers").evaluate(el=>el.click());
-        await page.waitForFunction(()=>["back","save","preview","closePanel","savePanel"].every(id=>{
+        if(!(await page.locator("#closeDrawer").isVisible()))await page.locator('[data-panel="layers"]').tap();
+        await page.waitForFunction(()=>["back","save","preview","closeDrawer","connection"].every(id=>{
           const el=document.getElementById(id),r=el.getBoundingClientRect();
           return r.width>0&&r.height>0&&r.left>=-1&&r.right<=innerWidth+1&&r.top>=-1&&r.bottom<=innerHeight+1;
         }));
-        assert.ok(await page.locator(".bottom-tools button").evaluateAll(items=>items.every(b=>b.scrollWidth<=b.clientWidth+1)));
+        await page.locator("#closeDrawer").tap();
       }
       const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
       if(overflow>1)errors.push({name,width,overflow});
