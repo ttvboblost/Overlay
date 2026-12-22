@@ -31,3 +31,13 @@ Faça o teste no G42 com o BM800 ligado à V8:
    Se escolher **Microfone + som do celular**, desligar a entrada externa não
    deve interromper o áudio de jogo já autorizado. Compare sempre a gravação
    ou a saída da live, não apenas o retorno no headset.
+
+### Controles nativos do microfone
+
+No Mixer, abra **Controles do microfone • Live e Gravação** para ganho, corte
+de graves de 80 Hz, compressor e limitador. O medidor indica o microfone antes
+do compressor e limitador, não o jogo. Os controles não precisam do Streamlabs.
+Os filtros são opcionais e aplicados somente ao PCM da entrada confirmada,
+antes da mixagem com o jogo. Cancelamento de eco e supressão de ruído só
+ficam ativos se o Android os habilitar para a sessão de áudio; o painel informa
+quando não há suporte ou quando a sessão não os ativou.

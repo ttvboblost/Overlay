@@ -62,9 +62,14 @@ class BobLivePlugin : Plugin() {
         notifyListeners("audioInputsChanged", JSObject.fromJSONObject(it))
     }
 
+    private val audioMeterObserver: (Int) -> Unit = {
+        notifyListeners("nativeMicLevel", JSObject().put("level", it))
+    }
+
     override fun load() {
         super.load()
         AudioInputManager.get(context).observe(audioObserver)
+        AudioInputManager.get(context).observeMeter(audioMeterObserver)
     }
 
     @PluginMethod
@@ -86,6 +91,23 @@ class BobLivePlugin : Plugin() {
     fun setPreferExternalAudioInput(call: PluginCall) {
         val enabled = call.getBoolean("enabled") ?: return call.reject("Preferência inválida.", "INVALID")
         main.post { call.resolve(JSObject.fromJSONObject(AudioInputManager.get(context).prefer(enabled))) }
+    }
+
+    @PluginMethod
+    fun setNativeVoiceSettings(call: PluginCall) {
+        main.post {
+            val manager = AudioInputManager.get(context)
+            val current = manager.voice
+            val settings = current.copy(
+                gainPercent = (call.getInt("gainPercent") ?: current.gainPercent).coerceIn(50, 400),
+                lowCut = call.getBoolean("lowCut") ?: current.lowCut,
+                compressor = call.getBoolean("compressor") ?: current.compressor,
+                limiter = call.getBoolean("limiter") ?: current.limiter,
+                echoCancellation = call.getBoolean("echoCancellation") ?: current.echoCancellation,
+                noiseSuppression = call.getBoolean("noiseSuppression") ?: current.noiseSuppression,
+            )
+            call.resolve(JSObject.fromJSONObject(manager.setVoice(settings)))
+        }
     }
 
     private val connection = object : ServiceConnection {
@@ -143,6 +165,7 @@ class BobLivePlugin : Plugin() {
 
     override fun handleOnDestroy() {
         AudioInputManager.get(context).unobserve(audioObserver)
+        AudioInputManager.get(context).unobserveMeter(audioMeterObserver)
         main.post {
             service?.eventSink = null
             service?.setActivity(null) // overlay solta a Activity; a live continua no serviço
@@ -184,6 +207,7 @@ class BobLivePlugin : Plugin() {
             put("wiredMixerAudio", true)
             put("wiredMixerDetected", AudioInputManager.get(ctx).selected(true) != null)
             put("audioInputManager", true)
+            put("nativeVoiceControls", true)
             put("internalAudio", Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
             put("canDrawOverlays", OverlayLayer.canDrawOverlays(ctx))
         })

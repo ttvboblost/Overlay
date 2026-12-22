@@ -8,6 +8,9 @@ import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.media.projection.MediaProjection
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.AudioEffect
+import android.media.audiofx.NoiseSuppressor
 import android.os.Build
 import android.os.Process
 import android.os.SystemClock
@@ -37,9 +40,9 @@ internal class RoutedMicrophoneAudioSource(
         if (stereo) AudioFormat.CHANNEL_IN_STEREO else AudioFormat.CHANNEL_IN_MONO
 
     @SuppressLint("MissingPermission")
-    private fun openMic(target: AudioInputManager.Input, format: AudioFormat, buffer: Int): AudioRecord {
+    private fun openMic(target: AudioInputManager.Input, format: AudioFormat, buffer: Int, systemEffects: Boolean): AudioRecord {
         val sources = buildList {
-            if (inputs.supportsRaw()) add(MediaRecorder.AudioSource.UNPROCESSED)
+            if (!systemEffects && inputs.supportsRaw()) add(MediaRecorder.AudioSource.UNPROCESSED)
             add(MediaRecorder.AudioSource.MIC)
             add(MediaRecorder.AudioSource.CAMCORDER)
         }
@@ -92,6 +95,24 @@ internal class RoutedMicrophoneAudioSource(
             var confirmed = false
             var receivedAt = SystemClock.elapsedRealtime()
             var reportedInitial = false
+            val voice = NativeVoiceProcessor(sampleRate, bytesPerFrame / 2)
+            var effectConfig = false to false
+            var echo: AcousticEchoCanceler? = null
+            var noise: NoiseSuppressor? = null
+            var meterAt = 0L
+            var meterPeak = 0
+
+            fun releaseEffects() {
+                runCatching { echo?.release() }
+                runCatching { noise?.release() }
+                echo = null
+                noise = null
+                inputs.effects(owner, echo = false, noise = false)
+            }
+            fun enable(effect: AudioEffect?): Boolean = effect != null && runCatching {
+                effect.setEnabled(true) == AudioEffect.SUCCESS && effect.enabled
+            }.getOrDefault(false)
+
             try {
                 if (projection != null && Build.VERSION.SDK_INT >= 29) {
                     val record = buildPlayback(projection, format, buffer)
@@ -102,7 +123,12 @@ internal class RoutedMicrophoneAudioSource(
                 while (token === owner) {
                     val started = SystemClock.elapsedRealtime()
                     val selection = inputs.selected(wiredLegacy)
-                    if (target?.id != selection?.id) {
+                    val settings = inputs.voice
+                    val requestedEffects = settings.echoCancellation to settings.noiseSuppression
+                    if (target?.id != selection?.id || effectConfig != requestedEffects) {
+                        effectConfig = requestedEffects
+                        releaseEffects()
+                        voice.reset()
                         close(mic); mic = null
                         runCatching { sco?.close() }; sco = null
                         target = selection
@@ -120,8 +146,12 @@ internal class RoutedMicrophoneAudioSource(
                     if (selection != null && mic == null && started >= retryAt) {
                         try {
                             sco = inputs.openSco(selection)
-                            mic = openMic(selection, format, buffer)
-                            val actual = mic.routedDevice
+                            val opened = openMic(selection, format, buffer, effectConfig.first || effectConfig.second)
+                            mic = opened
+                            if (effectConfig.first) echo = runCatching { AcousticEchoCanceler.create(opened.audioSessionId) }.getOrNull()
+                            if (effectConfig.second) noise = runCatching { NoiseSuppressor.create(opened.audioSessionId) }.getOrNull()
+                            inputs.effects(owner, enable(echo), enable(noise))
+                            val actual = opened.routedDevice
                             Log.i(AudioInputManager.TAG, "$purpose preferredDevice.id=${selection.id} routedDevice.id=${actual?.id} type=${actual?.type}")
                             timeWithoutRoute = started
                             receivedAt = started
@@ -145,6 +175,8 @@ internal class RoutedMicrophoneAudioSource(
                     if (count >= bytesPerFrame) receivedAt = started
                     if (matches) timeWithoutRoute = started
                     if (current != null && (count < 0 || started - receivedAt > 1500L || started - timeWithoutRoute > 2600L)) {
+                        releaseEffects()
+                        voice.reset()
                         close(current); mic = null
                         runCatching { sco?.close() }; sco = null
                         retryAt = started + 1500L
@@ -165,12 +197,20 @@ internal class RoutedMicrophoneAudioSource(
                     // Game sound is a distinct recorder and only enters the final stream mix when requested.
                     val gameCount = playback?.read(gamePcm, 0, length, AudioRecord.READ_NON_BLOCKING) ?: 0
                     if (gameCount < 0) error("O Android interrompeu a captura do som do jogo.")
-                    // Drop even already read samples if a newer selection or route arrived before submission.
+                    // DSP never sees game audio. Recheck the microphone route after processing.
+                    val processedPeak = if (trusted && !micMuted) voice.process(frame, settings) else 0
                     if (trusted && (inputs.selected(wiredLegacy)?.id != selection?.id ||
                             current?.routedDevice?.id != selection?.id)) {
                         frame.fill(0)
                         confirmed = false
                         inputs.capture(owner, "waiting")
+                    }
+                    if (confirmed && trusted && !micMuted) meterPeak = maxOf(meterPeak, processedPeak)
+                    else { voice.reset(); meterPeak = 0 }
+                    if (started >= meterAt) {
+                        inputs.meter(owner, meterPeak)
+                        meterAt = started + 125L
+                        meterPeak = 0
                     }
                     var i = 0
                     while (i + 1 < gameCount) {
@@ -192,6 +232,7 @@ internal class RoutedMicrophoneAudioSource(
             } catch (e: Exception) {
                 if (token === owner) onFault(e.message ?: "A captura de áudio foi interrompida.")
             } finally {
+                releaseEffects()
                 close(mic); close(playback)
                 runCatching { sco?.close() }
                 inputs.capture(owner, "idle")
