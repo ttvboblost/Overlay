@@ -286,13 +286,50 @@ function packageLabel(group){
     }
 
     function previewSource(channel, data) {
-      if (channel.platform === "youtube" && data.videoId)
-        return "https://www.youtube.com/embed/" + encodeURIComponent(data.videoId) + "?autoplay=0&mute=1";
-      if (channel.platform === "twitch" && (data.login || channel.login))
+      if (channel.platform === "youtube" && /^[\w-]{1,80}$/.test(data.videoId || ""))
+        return "https://www.youtube.com/embed/" + encodeURIComponent(data.videoId) + "?autoplay=0&mute=1&playsinline=1";
+      const login = data.login || channel.login;
+      if (channel.platform === "twitch" && /^[a-z0-9_]{1,25}$/i.test(login || ""))
         return "https://player.twitch.tv/?" + new URLSearchParams({
-          channel:data.login || channel.login, parent:location.hostname, autoplay:"false", muted:"true"
+          channel:login, parent:location.hostname, autoplay:"false", muted:"true"
         });
       throw new Error("Canal ao vivo sem identificador para reprodução.");
+    }
+
+    function watchSource(channel, data) {
+      if (channel.platform === "youtube" && /^[\w-]{1,80}$/.test(data.videoId || ""))
+        return "https://www.youtube.com/watch?" + new URLSearchParams({v:data.videoId});
+      const login = data.login || channel.login;
+      if (channel.platform === "twitch" && /^[a-z0-9_]{1,25}$/i.test(login || ""))
+        return "https://www.twitch.tv/" + encodeURIComponent(login);
+      return "";
+    }
+
+    function youtubePlaybackError(code) {
+      if ([101,150].includes(code)) return "O YouTube não permite reproduzir esta live incorporada.";
+      if (code === 100) return "O YouTube não disponibilizou esta live neste player.";
+      if (code === 153) return "O YouTube não aceitou a identificação deste player.";
+      return "O YouTube não conseguiu reproduzir esta live aqui.";
+    }
+
+    function showPlaybackProblem(item,channel,data,message,keepPlayer=false) {
+      const {stage}=item;
+      if(item.playbackProblem?.parentNode===stage)item.playbackProblem.remove();
+      const note=document.createElement("div");
+      note.setAttribute("role","status");
+      note.style.cssText="padding:5px 8px;background:#101921;color:#fff;border-radius:6px;font-size:12px;text-align:center";
+      if(keepPlayer)note.style.cssText+=";position:absolute;inset:auto 4px 4px;z-index:2";
+      note.textContent=message;
+      const watch=watchSource(channel,data);
+      if(watch){
+        const link=document.createElement("a");
+        link.href=watch;link.target="_blank";link.rel="noopener noreferrer";
+        link.style.cssText="display:block;color:inherit;text-decoration:underline";
+        link.textContent=channel.platform==="twitch"?"Abrir na Twitch":"Abrir no YouTube";
+        note.appendChild(link);
+      }
+      if(keepPlayer)stage.appendChild(note);else stage.replaceChildren(note);
+      item.playbackProblem=note;
     }
 
     // Keep the same cross-origin player mounted. The Twitch notice belongs to Twitch.
@@ -356,7 +393,22 @@ function packageLabel(group){
       };
     }
 
-    // Load the official API only for a verified live Deck channel.
+    function fitPlayerViewport(stage, frame, minWidth, minHeight) {
+      if(typeof ResizeObserver!=="function")return null;
+      const fit=()=>{
+        const width=stage.clientWidth,height=stage.clientHeight;
+        if(!width||!height)return;
+        const scale=Math.min(1,width/minWidth,height/minHeight);
+        frame.style.setProperty("width",Math.ceil(width/scale)+"px","important");
+        frame.style.setProperty("height",Math.ceil(height/scale)+"px","important");
+        frame.style.transformOrigin="top left";
+        frame.style.transform="scale("+scale+")";
+      };
+      const observer=new ResizeObserver(fit);observer.observe(stage);fit();
+      return ()=>observer.disconnect();
+    }
+
+    // Load the official API only for a verified live channel.
     const playerScripts=new Map();
     let playerSerial=0;
     function deckPlayerAPI(platform){
@@ -409,7 +461,7 @@ function packageLabel(group){
       dispose.sync=sync;
       return dispose;
     }
-    function mountDeckPlayer(Player,channel,data,item,frame){
+    function mountDeckPlayer(Player,channel,data,item,frame,deck=true){
       const {card,label,stage}=item;
       const twitch=channel.platform==="twitch";
       const button=document.createElement("button");
@@ -419,9 +471,9 @@ function packageLabel(group){
       button.textContent="…";
       button.title="Aguardando o player da prévia";
       button.setAttribute("aria-label",button.title);
-      let player,unlock,unfit,disposed=false,deadline;
+      let player,unlock,unfit,disposed=false,loaded=false,deadline;
       const fallback=()=>{
-        if(disposed||unlock)return;
+        if(disposed||loaded)return;
         // Keep the official dialog mounted when video works but control is unavailable.
         item.nativeAudio=true;
         button.textContent="⚠";
@@ -437,10 +489,12 @@ function packageLabel(group){
       };
       const ready=()=>{
         if(disposed)return;
+        loaded=true;
         clearTimeout(deadline);
+        item.playbackProblem?.remove();item.playbackProblem=null;
         item.nativeAudio=false;
         unlock?.();
-        unlock=previewLock(player,twitch,button);
+        if(deck)unlock=previewLock(player,twitch,button);
       };
       const release=()=>{
         disposed=true;
@@ -459,16 +513,29 @@ function packageLabel(group){
           player=new Player(slot.id,{channel:data.login||channel.login,parent:[location.hostname],width:"100%",height:"100%",autoplay:false,muted:true});
           player.addEventListener(Player.READY,ready);
           player.addEventListener(Player.PLAY,()=>unlock?.sync());
-          player.addEventListener(Player.PLAYING,()=>unlock?.sync());
-          unfit=fitDeckTwitch(card,label,stage,slot);
-          label.after(button);
+          player.addEventListener(Player.PLAYING,()=>{
+            if(disposed)return;
+            item.playbackProblem?.remove();item.playbackProblem=null;
+            unlock?.sync();
+          });
+          if(Player.PLAYBACK_BLOCKED)player.addEventListener(Player.PLAYBACK_BLOCKED,()=>{
+            if(!disposed)showPlaybackProblem(item,channel,data,"Toque em reproduzir para abrir a prévia da Twitch.",true);
+          });
+          if(deck){unfit=fitDeckTwitch(card,label,stage,slot);label.after(button);}
         }else{
           frame.src+="&enablejsapi=1&origin="+encodeURIComponent(location.origin);
           stage.replaceChildren(frame);
-          player=new Player(frame,{events:{onReady:ready,onStateChange:()=>unlock?.sync()}});
-          card.parentNode.querySelector(".live-switch").appendChild(button);
+          unfit=fitPlayerViewport(stage,frame,200,200);
+          player=new Player(frame,{events:{onReady:ready,onStateChange:event=>{
+            if(disposed)return;
+            if(event.data===1){item.playbackProblem?.remove();item.playbackProblem=null;}
+            unlock?.sync();
+          },onError:event=>{
+            if(!disposed)showPlaybackProblem(item,channel,data,youtubePlaybackError(Number(event.data)),true);
+          }}});
+          if(deck)card.parentNode.querySelector(".live-switch").appendChild(button);
         }
-        if(!unlock)deadline=setTimeout(fallback,10000);
+        if(!loaded)deadline=setTimeout(fallback,10000);
         return release;
       }catch{release();return null;}
     }
@@ -549,14 +616,22 @@ function packageLabel(group){
           const data = await verifyLive(channel);
           if (!current()) return;
           if (data.status === "offline") {
-            item.release?.();item.release=null;item.source=null;
+            item.release?.();item.release=null;item.source=null;item.playbackProblem=null;
             label.textContent = name + " • OFFLINE";
             stage.textContent = "OFFLINE • ausência confirmada pela API.";
             return "offline";
           }
           const src = previewSource(channel, data);
+          if(channel.platform==="youtube" && (data.embeddable===false || data.privacy==="private")){
+            item.release?.();item.release=null;item.source=null;item.nativeAudio=false;
+            label.textContent=name+" • AO VIVO";
+            const message=data.embeddable===false?"O YouTube não permite incorporar esta live."
+              :"Live privada: abra no YouTube com a conta autorizada.";
+            showPlaybackProblem(item,channel,data,message);
+            return "live";
+          }
           if (item.source !== src || !stage.firstChild) {
-            const Player=deck?await deckPlayerAPI(channel.platform):null;
+            const Player=(deck || channel.platform==="youtube")?await deckPlayerAPI(channel.platform):null;
             if(!current())return;
             const frame = document.createElement("iframe");
             frame.src = src;
@@ -565,13 +640,16 @@ function packageLabel(group){
             frame.allowFullscreen = true;
             frame.referrerPolicy = "strict-origin-when-cross-origin";
             frame.style.cssText = "position:absolute;inset:0;display:block;width:100%;height:100%;min-width:100%;min-height:100%;max-width:none;max-height:none;border:0;margin:0;padding:0";
-            item.release?.();
-            item.release=Player?mountDeckPlayer(Player,channel,data,item,frame):null;
+            item.release?.();item.playbackProblem=null;
+            // Maintain a valid provider viewport in compact layouts; CSS scales the player without cropping controls.
+            item.release=Player?mountDeckPlayer(Player,channel,data,item,frame,deck):null;
             item.nativeAudio=deck&&!item.release;
             if(!item.release){
               if(frame.src!==src)frame.src=src;
               stage.replaceChildren(frame);
-              if(deck&&channel.platform==="twitch")item.release=fitDeckTwitch(card,label,stage,frame);
+              const twitch=channel.platform==="twitch";
+              if(twitch&&deck&&typeof ResizeObserver==="function")item.release=fitDeckTwitch(card,label,stage,frame);
+              else item.release=fitPlayerViewport(stage,frame,twitch?400:200,twitch?300:200);
             }
             item.source=src;
           }
@@ -752,6 +830,7 @@ function packageLabel(group){
       // Returning from the Twitch iframe triggers focus and a channel refresh.
       // Keep consent on the same player until updatePreview checks the channel and URL.
       const deck=previews.get(state.deckPreviewHost);
+      for(const [host,view] of previews)if(host!==state.deckPreviewHost)view.cards.forEach(item=>item.release?.());
       previews.clear(); pendingLive.clear();
       if(deck?.recording || deck?.cards.some(item=>item.release)){
         deck.version++;

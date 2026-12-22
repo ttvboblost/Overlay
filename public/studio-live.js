@@ -278,6 +278,13 @@
       el("option",{value:"a01"},"Câmera do outro celular"));
     const facecamLabel=el("label",{class:"hidden"},"Facecam da gravação",facecamSource);
     const facecamHint=el("p",{class:"note hidden"},"A facecam escolhida permanece na gravação ao trocar de cena.");
+    const liveFacecamSource=el("select", {"aria-label":"Facecam da live"},
+      el("option",{value:"off"},"Só as câmeras das cenas"),
+      el("option",{value:"front"},"Deste celular · frontal"),
+      el("option",{value:"back"},"Deste celular · traseira"));
+    const liveFacecamLabel=el("label",{class:"hidden"},"Facecam da live",liveFacecamSource);
+    const liveFacecamHint=el("p",{class:"note hidden"},"Escolha Tela e uma câmera deste celular antes de iniciar. A facecam acompanha a live ao trocar de cena.");
+    let liveFacecamFacing=null;
     const facecamPilot=Boolean(document.querySelector('meta[name="bls-studio-recording-facecam"][content="1"]'));
     const recordingDeckInput = el("input",{type:"checkbox"});
     const recordingDeckLabel = el("label",{class:"check hidden"},recordingDeckInput,
@@ -293,7 +300,7 @@
     const isRecordMode = () => mode === "record" && caps?.localRecording === true;
     const goBtn = el("button", { type: "button", class: "primary", onclick: () => isRecordMode() ? recordLocally() : goLive() }, "INICIAR LIVE");
     const setup = el("div", { style: "display:grid;gap:12px" },
-      recordingModeLabel, localExplain, facecamLabel, facecamHint, recordingDeckLabel, pickerHeading,
+      recordingModeLabel, localExplain, facecamLabel, facecamHint, liveFacecamLabel, liveFacecamHint, recordingDeckLabel, pickerHeading,
       el("div",{class:"hidden"},destSel),cards,keyBox,multiConsent,pickerHint,overlayChoice,options,goBtn);
 
     const timeTxt = el("span", {}, "00:00"), rateTxt = el("span", {}, "— kbps"), qTxt = el("span", {}, "");
@@ -303,6 +310,18 @@
     const destinationAudioCut = el("button",{type:"button",class:"hidden",disabled:true,
       onclick:()=>void destinationAudioAction("setDestinationMusicCut",{cut:true})},"Sem música (manter call)");
     const muteBtn = el("button", { type: "button", onclick: () => guarded(muteBtn, () => plugin("setMuted", { muted: muteBtn.dataset.muted !== "1" }).then(render)) }, "MUTAR MIC DESTE APARELHO");
+    const liveFacecamStatus=el("span",{class:"note",role:"status"});
+    const changeLiveFacecam=el("button",{type:"button",class:"secondary",
+      onclick:()=>guarded(changeLiveFacecam,async()=>{
+        if(!liveFacecamFacing)return;
+        const on=changeLiveFacecam.dataset.active==="1";
+        if(!on){
+          await requireLocalFacecamPermission();
+          await releaseWebMedia("screen",false);
+        }
+        render(await plugin("setFacecamConfig",on?{enabled:false}:{enabled:true,facing:liveFacecamFacing}));
+      })},"Desligar facecam");
+    const liveFacecamControl=el("div",{class:"row hidden"},liveFacecamStatus,changeLiveFacecam);
     const stopFacecamBtn = el("button",{type:"button",class:"hidden",onclick:()=>guarded(stopFacecamBtn,async()=>{
       const off=await plugin("setFacecamConfig",{enabled:false});
       render(off?.recordingFacecamA01===true?await plugin("stopRecordingFacecam"):off);
@@ -320,7 +339,7 @@
     }) }, "VOLTAR A QUALIDADE");
     const watch = el("a", { class: "note hidden", target: "_blank", rel: "noopener" }, "Abrir a live no YouTube");
     const liveBox = el("div", { class: "hidden", style: "display:grid;gap:10px" }, stats, dualStatus,destinationAudioLiveStatus,destinationAudioCut,
-      el("div", { class: "row" }, muteBtn, swapBtn), el("div", { class: "row" }, flipBtn, stopBtn), stopFacecamBtn, overlayBackBtn, restoreBtn, watch,
+      el("div", { class: "row" }, muteBtn, swapBtn), el("div", { class: "row" }, flipBtn, stopBtn), stopFacecamBtn, liveFacecamControl, overlayBackBtn, restoreBtn, watch,
       el("p", { class: "note" }, "Assistir à própria live dentro do app pesa no celular. Use outro aparelho para conferir."));
 
     const panelTitle=el("h2",{},"Transmissão ao vivo");
@@ -387,6 +406,15 @@
       facecamHint.classList.toggle("hidden",!showFacecam);
       facecamSource.querySelector('[value="g42"]').disabled=caps.nativeScreenFacecam!==true;
       facecamSource.querySelector('[value="a01"]').disabled=caps.recordingFacecamA01!==true;
+      const showLiveFacecam=!recording && srcSel.value==="screen" && state==="idle" &&
+        caps.nativeScreenFacecam===true && typeof BobLive.requestFacecamPermission==="function" &&
+        typeof BobLive.setFacecamConfig==="function";
+      liveFacecamLabel.classList.toggle("hidden",!showLiveFacecam);
+      liveFacecamHint.classList.toggle("hidden",!showLiveFacecam);
+      liveFacecamSource.disabled=competitiveInput.checked;
+      if(showLiveFacecam)liveFacecamHint.textContent=competitiveInput.checked
+        ?"Desative o modo competitivo para usar a câmera deste celular."
+        :"Ative a facecam antes de iniciar. Ela continua na live ao trocar de cena.";
       if (!active) renderTitle(recording);
       netNote.textContent=recording ? "Sem internet para carregar as overlays da cena." : "Sem internet no celular. A live tenta reconectar sozinha.";
       for (const el of [pickerHeading,cards,pickerHint,overlayChoice]) el.classList.toggle("hidden",recording);
@@ -603,6 +631,13 @@
       window.dispatchEvent(new CustomEvent("bls-live-restore-media"));
     }
 
+    async function requireLocalFacecamPermission() {
+      const permission=await plugin("requestFacecamPermission",undefined,120_000);
+      if(permission?.granted!==true)throw new Error("Permita a câmera deste celular ou inicie sem a facecam.");
+      for(let i=0; !document.hasFocus()&&i<12; i++)await new Promise(resolve=>later(resolve,150));
+      if(!document.hasFocus())throw new Error("Volte para o Studio neste celular para ativar a facecam.");
+    }
+
     async function goLive() {
       const chosen = maxTargets ? selectedRows() : destinations.filter(x => x.id === destSel.value);
       const d = chosen[0];
@@ -626,11 +661,22 @@
         say("Preparando…");
         activeOverlay = !competitive && overlayToggle.checked;
         await requireWiredMixer();
-        await releaseWebMedia(source, activeOverlay);
+        const facecamFacing=!competitive && source==="screen" && caps?.nativeScreenFacecam===true &&
+          ["front","back"].includes(liveFacecamSource.value) ? liveFacecamSource.value : null;
+        let facecamRequested=false, mediaReleased=false;
+        liveFacecamFacing=null;
         try {
+          if(facecamFacing)await requireLocalFacecamPermission();
+          mediaReleased=true;
+          await releaseWebMedia(source,activeOverlay&&!facecamFacing);
+          if(facecamFacing){
+            facecamRequested=true;
+            await plugin("setFacecamConfig",{enabled:true,facing:facecamFacing});
+            liveFacecamFacing=facecamFacing;
+          }
           // Sem prazo curto: o Android pode mostrar pedidos de permissão e de captura de tela.
           const res = await plugin("start", {
-            apiBase: location.origin, ...(activeOverlay ? {overlayUrl:overlayUrl(source)} : {}),
+            apiBase: location.origin, ...(activeOverlay ? {overlayUrl:overlayUrl(source,facecamFacing?"g42":"off")} : {}),
             ...route,
             title: titleIn.value.trim(), privacy: privSel.value, quality: competitive ? "480p" : qualSel.value,
             source, audio: audSel.value, cameraFacing: camSel.value, competitive,
@@ -640,7 +686,9 @@
           }, 180_000);
           if (res?.audio === "mic" && audSel.value !== "mic") say("Sem permissão de captura: seguindo só com o microfone.", "warn");
         } catch (e) {
-          restoreWebMedia();
+          liveFacecamFacing=null;
+          if(facecamRequested)try{await plugin("setFacecamConfig",{enabled:false});}catch{}
+          if(mediaReleased)restoreWebMedia();
           throw e;
         }
       });
@@ -690,7 +738,8 @@
       return guarded(swapBtn, async () => {
         const next = swapBtn.dataset.source === "screen" ? "camera" : "screen";
         if (next === "camera") await releaseWebMedia("camera", activeOverlay);
-        render(await plugin("setSource", {source:next, ...(activeOverlay ? {overlayUrl:overlayUrl(next)} : {})},120_000));
+        render(await plugin("setSource", {source:next,
+          ...(activeOverlay ? {overlayUrl:overlayUrl(next,next==="screen"&&liveFacecamFacing?"g42":"off")} : {})},120_000));
       });
     }
 
@@ -715,6 +764,17 @@
       renderDestinationAudio();
       if (!s) return;
       if (typeof s.overlayEnabled === "boolean") activeOverlay = s.overlayEnabled;
+      if(!recordingActive&&live&&s.source==="screen"&&["front","back"].includes(s.facecamFacing) &&
+        ["armed","opening","active","unavailable"].includes(s.facecamState))liveFacecamFacing=s.facecamFacing;
+      const facecamVisible=live&&!recordingActive&&s.source==="screen"&&s.competitive!==true&&Boolean(liveFacecamFacing);
+      liveFacecamControl.classList.toggle("hidden",!facecamVisible);
+      if(facecamVisible){
+        const enabled=["armed","opening","active"].includes(s.facecamState);
+        changeLiveFacecam.dataset.active=enabled?"1":"0";
+        changeLiveFacecam.textContent=enabled?"Desligar facecam":"Ligar facecam";
+        liveFacecamStatus.textContent=s.facecamState==="active"?"Facecam ativa":
+          enabled?"Abrindo a facecam…":s.facecamState==="unavailable"?"Facecam indisponível":"Facecam desligada";
+      }
       const outputLabels = { connecting: "conectando", live: "envio ativo", reconnecting: "reconectando", failed: "sem conexão" };
       const defaults = { youtube:"YouTube", twitch:"Twitch", kick:"Kick", custom:"RTMP personalizado" };
       const outputs = Object.entries(s.outputs || {}).flatMap(([id, output], i) => {
@@ -765,7 +825,7 @@
       if (state === "recording") { startClock(s.startedAt); say(""); }
       if (state === "live") { startClock(s.startedAt); if (was !== "live" && was !== "adjusting") say(""); }
       if (state === "idle" && was !== "idle") {
-        stopClock(); restoreWebMedia(); restorable = null;
+        stopClock(); restoreWebMedia(); restorable = null; liveFacecamFacing=null;
         if (!s.message && !isRecordMode() && LIVE_STATES.includes(was) && was !== "starting" && was !== "recording") say("Live encerrada.");
       }
       render(s);

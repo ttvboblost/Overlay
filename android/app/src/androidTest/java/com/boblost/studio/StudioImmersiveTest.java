@@ -18,6 +18,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 @RunWith(AndroidJUnit4.class)
 public class StudioImmersiveTest {
@@ -38,13 +39,18 @@ public class StudioImmersiveTest {
 
     private void awaitImmersive(ActivityScenario<MainActivity> scenario, int orientation) {
         AtomicBoolean ready = new AtomicBoolean();
+        AtomicReference<String> observed = new AtomicReference<>("no Activity sample");
         long deadline = SystemClock.elapsedRealtime() + 10_000;
         do {
             scenario.onActivity(a -> {
-                if (a.getResources().getConfiguration().orientation != orientation ||
-                    !a.hasWindowFocus()) return;
+                int currentOrientation = a.getResources().getConfiguration().orientation;
+                boolean focused = a.hasWindowFocus();
                 WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(a.getWindow().getDecorView());
-                if (insets == null) return;
+                observed.set("orientation=" + currentOrientation + ", focused=" + focused +
+                    (insets == null ? ", insets=none" :
+                        ", status=" + insets.isVisible(WindowInsetsCompat.Type.statusBars()) +
+                        ", navigation=" + insets.isVisible(WindowInsetsCompat.Type.navigationBars())));
+                if (currentOrientation != orientation || !focused || insets == null) return;
                 int behavior = WindowCompat.getInsetsController(a.getWindow(), a.getWindow().getDecorView())
                     .getSystemBarsBehavior();
                 ready.set(!insets.isVisible(WindowInsetsCompat.Type.statusBars()) &&
@@ -55,6 +61,6 @@ public class StudioImmersiveTest {
             if (ready.get()) return;
             SystemClock.sleep(120);
         } while (SystemClock.elapsedRealtime() < deadline);
-        fail("Studio system bars remained visible in orientation " + orientation);
+        fail("Studio did not reach immersive mode in orientation " + orientation + "; last sample: " + observed.get());
     }
 }

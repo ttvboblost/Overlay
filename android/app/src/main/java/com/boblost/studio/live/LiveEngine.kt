@@ -1162,6 +1162,63 @@ class LiveEngine(
         } finally { if (small !== photo) small.recycle() }
     }
 
+    private var livePreviewBusy = false
+    private var lastLivePreviewAt = -4_000L
+
+    /** A single sampled frame of the encoder composition. Never stored or sent to a server. */
+    @MainThread
+    internal fun sampleLivePreview(callback: (String, String?) -> Unit) {
+        val s = stream
+        if (state != State.LIVE || s == null || released) {
+            callback("idle", null)
+            return
+        }
+        val now = SystemClock.elapsedRealtime()
+        if (thermalStatus >= PowerManager.THERMAL_STATUS_MODERATE ||
+            (lastPressureAt > 0 && now - lastPressureAt < 30_000) ||
+            DeviceProfile.systemLowMemory(app) ||
+            DeviceProfile.availRamMb(app) < LiveLimits.MIN_FREE_MB_START) {
+            callback("pressure", null)
+            return
+        }
+        if (livePreviewBusy || now - lastLivePreviewAt < 3_000) {
+            callback("waiting", null)
+            return
+        }
+        lastLivePreviewAt = now
+        livePreviewBusy = true
+        val generation = gen
+        var finished = false
+        lateinit var timeout: Runnable
+        fun finish(result: String, jpeg: String?) {
+            if (finished) return
+            finished = true
+            main.removeCallbacks(timeout)
+            livePreviewBusy = false
+            val current = gen == generation && state == State.LIVE && stream === s && !released
+            callback(if (current) result else "idle", if (current) jpeg else null)
+        }
+        timeout = Runnable { finish("waiting", null) }
+        main.postDelayed(timeout, 2_500)
+        try {
+            s.getGlInterface().takePhoto { photo ->
+                // Do not JPEG-encode on the GL thread or hold the full-sized bitmap.
+                try {
+                    io.execute {
+                        val jpeg = try { runCatching { encodeRecordingPreview(photo) }.getOrNull() }
+                            finally { photo.recycle() }
+                        main.post { finish(if (jpeg != null) "ready" else "waiting", jpeg) }
+                    }
+                } catch (_: RejectedExecutionException) {
+                    photo.recycle()
+                    main.post { finish("idle", null) }
+                }
+            }
+        } catch (_: RuntimeException) {
+            finish("waiting", null)
+        }
+    }
+
     private fun startHeartbeat() {
         if (heartbeat != null || io.isShutdown) return
         heartbeat = runCatching {
