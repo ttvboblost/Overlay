@@ -55,6 +55,7 @@ internal class RoutedMicrophoneAudioSource(
                     .setBufferSizeInBytes(buffer).build()
                 record = candidate
                 check(candidate.state == AudioRecord.STATE_INITIALIZED && candidate.setPreferredDevice(target.info))
+                check(inputs.selected(wiredLegacy)?.id == target.id)
                 candidate.startRecording()
                 check(candidate.recordingState == AudioRecord.RECORDSTATE_RECORDING)
                 return candidate
@@ -167,14 +168,17 @@ internal class RoutedMicrophoneAudioSource(
                     }
                     val current = mic
                     val before = current?.routedDevice
+                    // Do not pull PCM from a route that Android already switched away from.
+                    val selectedRoute = selection != null && before?.id == selection.id && before.type == selection.type
                     val stamp = TimeUtils.getCurrentTimeMicro()
-                    val count = current?.read(pcm, 0, pcm.size, AudioRecord.READ_NON_BLOCKING) ?: 0
+                    val count = if (selectedRoute) current.read(pcm, 0, pcm.size, AudioRecord.READ_NON_BLOCKING) else 0
                     val actual = current?.routedDevice
                     if (actual?.id != lastRouteId) {
                         Log.i(AudioInputManager.TAG, "$purpose preferredDevice.id=${selection?.id} routedDevice.id=${actual?.id} type=${actual?.type}")
                         lastRouteId = actual?.id
                     }
-                    val matches = AudioInputPolicy.routeMatches(selection?.id, before?.id, actual?.id, inputs.selected(wiredLegacy)?.id)
+                    val matches = selectedRoute && actual?.type == selection.type &&
+                        AudioInputPolicy.routeMatches(selection.id, before.id, actual.id, inputs.selected(wiredLegacy)?.id)
                     if (count >= bytesPerFrame) receivedAt = started
                     if (matches) timeWithoutRoute = started
                     if (current != null && (count < 0 || started - receivedAt > 1500L || started - timeWithoutRoute > 2600L)) {
@@ -202,8 +206,8 @@ internal class RoutedMicrophoneAudioSource(
                     if (gameCount < 0) error("O Android interrompeu a captura do som do jogo.")
                     // DSP never sees game audio. Recheck the microphone route after processing.
                     val processedPeak = if (trusted && !micMuted) voice.process(frame, settings) else 0
-                    if (trusted && (inputs.selected(wiredLegacy)?.id != selection?.id ||
-                            current?.routedDevice?.id != selection?.id)) {
+                    if (trusted && (inputs.selected(wiredLegacy)?.id != selection.id ||
+                            current.routedDevice?.let { it.id == selection.id && it.type == selection.type } != true)) {
                         frame.fill(0)
                         confirmed = false
                         inputs.capture(owner, "waiting")
@@ -219,7 +223,7 @@ internal class RoutedMicrophoneAudioSource(
                     val multi=destinationAudio?.invoke()
                     if (multi!=null && !multi.pcmAllowed) { Thread.sleep(4); continue }
                     val clean = multi?.consume(frame,
-                        gamePcm.takeIf { playback!=null },gameCount,trusted && confirmed && selection?.priority==0,stamp,isStereo)
+                        gamePcm.takeIf { playback!=null },gameCount,trusted && confirmed && selection.priority==0,stamp,isStereo)
                     if (clean == null) voicePriority?.mixInto(frame, gamePcm, gameCount)
                     val output=clean ?: frame
                     getMicrophoneData.inputPCMData(Frame(output, 0, output.size, stamp))

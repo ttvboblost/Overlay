@@ -15,13 +15,13 @@
   },
   "plugins": {
     "SplashScreen": {
-      "launchShowDuration": 1500,
-      "backgroundColor": "#090d16",
+      "launchShowDuration": 0,
+      "backgroundColor": "#101113",
       "showSpinner": false
     },
     "StatusBar": {
       "style": "DARK",
-      "backgroundColor": "#090d16"
+      "backgroundColor": "#101113"
     }
   }
 }

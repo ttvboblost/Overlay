@@ -1,10 +1,14 @@
-<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#080e19"><title>BOB LOST STUDIO — Inicializando</title><style>
- *{box-sizing:border-box}html,body{margin:0;min-height:100%;background:#090d16;color:#f3f6fc;font:14px/1.5 system-ui,sans-serif}
- body{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:24px}
- main{text-align:center;max-width:320px}.spinner{width:34px;height:34px;margin:0 auto;border:3px solid #26364e;border-top-color:#46d7e8;border-radius:50%;animation:spin 1s linear infinite}
- p{margin:12px 0 0;color:#c4cfdf}button,a{display:none;margin:12px auto 0;color:inherit;font:inherit}button{padding:8px 14px;border:1px solid #52667f;border-radius:8px;background:#172b45;cursor:pointer}
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#101113"><title>BOB LOST STUDIO — Inicializando</title><style>
+ *{box-sizing:border-box}html,body{margin:0;min-height:100%;background:#101113;color:#f2f2f2;color-scheme:dark;font:500 14px/1.45 system-ui,sans-serif}
+ body{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:20px}
+ main{text-align:center;max-width:320px}.spinner{width:27px;height:27px;margin:0 auto;border:2px solid #303133;border-top-color:#c6f809;border-radius:50%;animation:spin 1s linear infinite}
+ p{margin:12px 0 0;color:#acadaf}button,a{display:none;margin:12px auto 0;color:inherit;font:inherit}
+ button,a.retry{min-height:44px;padding:10px 14px;box-sizing:border-box;border:1px solid #303133;border-radius:8px;background:#18191b;cursor:pointer;text-decoration:none}
+ a:focus-visible,button:focus-visible{outline:2px solid #c6f809;outline-offset:3px}
  @keyframes spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.spinner{animation:none}}
- </style></head><body><main><div class="spinner" aria-hidden="true"></div><p id="message" role="status" aria-live="polite">Carregando…</p><button id="retry" type="button">Tentar novamente</button><a id="login" href="/login">Entrar</a></main>
+.studio-loading-logo{display:block;width:clamp(164px,30vmin,224px);height:auto;max-width:100%;margin:0 auto 12px;-webkit-mask-image:radial-gradient(ellipse closest-side,#000 78%,transparent 100%);mask-image:radial-gradient(ellipse closest-side,#000 78%,transparent 100%)}
+@media(max-height:460px){.studio-loading-logo{width:clamp(132px,33vh,160px);margin-bottom:8px}}
+</style></head><body><main><img class="studio-loading-logo" src="/studio-loading-logo.webp" width="416" height="416" alt="Bob Lost Studio" fetchpriority="high"><div class="spinner" aria-hidden="true"></div><p id="message" role="status" aria-live="polite">Carregando…</p><button id="retry" type="button">Tentar novamente</button><a id="login" href="/login">Entrar</a></main>
 <script>
 (() => {
   const current=new URL(location.href);

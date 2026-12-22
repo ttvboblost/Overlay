@@ -83,7 +83,7 @@ test("Studio core storage module guards unavailable browser storage", async () =
 test("PWA service worker version is explicit and cache contains only static assets", async () => {
   const sw = await readFile(new URL("sw.js", root), "utf8");
   assert.match(sw, /const CACHE_NAME = "bob-lost-studio-pwa-v\d+"/);
-  assert.match(sw, /const APP_SHELL = \["\/manifest\.webmanifest", "\/icon\.svg", "\/scene-editor\.html", "\/startup\.html", "\/pwa-update\.js"\]/);
+  assert.match(sw, /const APP_SHELL = \["\/manifest\.webmanifest", "\/icon\.svg", "\/scene-editor\.html", "\/startup\.html", "\/pwa-update\.js", "\/studio-loading-logo\.webp"\]/);
   assert.match(sw, /if \(request\.mode === "navigate"\)/);
   assert.match(sw, /return await cache\.match\("\/startup\.html"\)/);
   assert.match(sw, /response\.status >= 500/);

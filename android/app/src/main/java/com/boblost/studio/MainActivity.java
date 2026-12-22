@@ -3,6 +3,7 @@ package com.boblost.studio;
 import android.content.res.Configuration;
 import android.os.Bundle;
 import android.view.View;
+import androidx.core.content.ContextCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
@@ -36,6 +37,9 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(BobLivePlugin.class); // BOB LIVE
         registerPlugin(StudioGoogleSignInPlugin.class);
         super.onCreate(savedInstanceState);
+        if (getBridge() != null && getBridge().getWebView() != null) {
+            getBridge().getWebView().setBackgroundColor(ContextCompat.getColor(this, R.color.studio_launch_background));
+        }
         applyImmersiveMode();
     }
 

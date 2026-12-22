@@ -917,6 +917,7 @@ class LiveEngine(
             runCatching { s.release() }
         }
         stream = null
+        AudioInputManager.get(app).clearInternalSelection()
         overlay?.release(); overlay = null
         overlayUrl = null
         overlaySuspended = false

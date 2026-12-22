@@ -22,7 +22,7 @@ test("OAuth callbacks bypass navigation fallback and are never cached", () => {
 });
 
 test("service worker caches only the explicit static app shell", () => {
-  assert.ok(sw.includes('const APP_SHELL = ["/manifest.webmanifest", "/icon.svg", "/scene-editor.html", "/startup.html", "/pwa-update.js"]'));
+  assert.ok(sw.includes('const APP_SHELL = ["/manifest.webmanifest", "/icon.svg", "/scene-editor.html", "/startup.html", "/pwa-update.js", "/studio-loading-logo.webp"]'));
   assert.ok(sw.includes("if (APP_SHELL.includes(url.pathname)"));
   assert.doesNotMatch(sw, /caches\.match\(request\)[\s\S]{0,200}request\.mode === "navigate"/);
 });

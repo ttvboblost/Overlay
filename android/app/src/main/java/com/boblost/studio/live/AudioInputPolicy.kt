@@ -6,8 +6,13 @@ internal object AudioInputPolicy {
     /** Candidates are sorted USB, P2, Bluetooth, internal by the Android inventory. */
     fun isExternal(priority: Int): Boolean = priority in 0..2
 
-    fun choose(candidates: List<Candidate>, requested: Int?, prefer: Boolean, legacy: Boolean): Int? {
-        // Internal is never usable as an explicit selection or fallback.
+    const val INTERNAL = 3
+
+    fun choose(candidates: List<Candidate>, requested: Int?, prefer: Boolean, legacy: Boolean, confirmedInternal: Int? = null): Int? {
+        // Only a native, explicit confirmation can select a detected internal mic.
+        if (!legacy && confirmedInternal != null && candidates.any { it.id == confirmedInternal && it.priority == INTERNAL })
+            return confirmedInternal
+        // External auto selection and hot-plug must never select the internal microphone.
         val explicit = candidates.firstOrNull { it.id == requested && isExternal(it.priority) }
         val wired = candidates.firstOrNull { it.priority in 0..1 }
         return when {

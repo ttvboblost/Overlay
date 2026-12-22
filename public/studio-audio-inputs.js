@@ -4,7 +4,7 @@
   if (!bridge || window.Capacitor.getPlatform?.() !== "android") return;
 
   const views = new Set();
-  let state, connection, eventRevision = 0, voiceSupported = false, level = 0;
+  let state, connection, eventRevision = 0, voiceSupported = false, internalSupported = false, level = 0;
   function drawLevel(view) {
     if (view.meter) view.meter.value = level;
   }
@@ -13,18 +13,26 @@
     if (!state) return;
     root.hidden = false;
     const devices = Array.isArray(state.devices) ? state.devices : [];
+    const internal = internalSupported && Array.isArray(state.internalDevices) ? state.internalDevices : [];
     // A placeholder is not a selectable device and never triggers a route change.
-    select.replaceChildren(new Option(devices.length ? "Selecione uma entrada externa" : "Nenhuma entrada externa disponível", ""));
+    select.replaceChildren(new Option(devices.length ? "Selecione uma entrada de áudio" : internal.length ? "Nenhuma entrada externa • escolha manualmente" : "Nenhuma entrada externa disponível", ""));
     select.options[0].disabled = true;
     for (const item of devices) {
       if (Number.isInteger(item.id)) select.add(new Option(item.displayLabel, String(item.id)));
     }
+    for (const item of internal) {
+      if (!Number.isInteger(item.id)) continue;
+      const option = new Option("Microfone interno (exige confirmação)", String(item.id));
+      option.dataset.internal = "true";
+      select.add(option);
+    }
     select.value = state.selectedId == null ? "" : String(state.selectedId);
-    select.disabled = !devices.length;
+    select.disabled = !devices.length && !internal.length;
     prefer.checked = state.preferExternal === true;
     const real = state.routedDevice;
     const suggested = devices.find(item => item.id === state.suggestedId);
     status.textContent = real ? "Capturando • " + real.connection + " • " + real.displayLabel :
+      state.internalSelected === true && state.routeState === "idle" ? "Microfone interno confirmado para a próxima live ou gravação." :
       state.routeState === "unavailable" ? "Android não confirmou a rota. Microfone em silêncio." :
       state.routeState === "starting" || state.routeState === "waiting" ?
         "Aguardando a entrada selecionada. Microfone em silêncio." :
@@ -65,6 +73,7 @@
       const caps = await bridge.getCapabilities();
       if (caps?.audioInputManager !== true) return false;
       voiceSupported = caps.nativeVoiceControls === true;
+      internalSupported = caps.manualInternalMic === true;
       if (voiceSupported) await bridge.addListener("nativeMicLevel", value => {
         level = Math.max(0, Math.min(100, Number(value?.level) || 0));
         for (const view of views) drawLevel(view);
@@ -97,7 +106,7 @@
       try { update(await action()); }
       catch (error) {
         draw(view);
-        status.textContent = error?.message || "Não foi possível selecionar a entrada.";
+        if (error?.code !== "CANCELLED") status.textContent = error?.message || "Não foi possível selecionar a entrada.";
       }
     };
     if (voiceSupported) {
@@ -128,7 +137,14 @@
       draw(view);
     }
     select.addEventListener("change", () => {
-      if (select.value !== "") change(() => bridge.selectAudioInput({id:Number(select.value)}));
+      if (select.value === "") return;
+      const id = Number(select.value);
+      if (select.selectedOptions[0]?.dataset.internal === "true") {
+        draw(view); // Do not show internal as selected until Android confirms it.
+        change(() => bridge.confirmInternalAudioInput({id}));
+      } else {
+        change(() => bridge.selectAudioInput({id}));
+      }
     });
     prefer.addEventListener("change", () => change(() => bridge.setPreferExternalAudioInput({enabled:prefer.checked})));
     return true;

@@ -38,6 +38,15 @@ class AudioInputPolicyTest {
         assertEquals(null, AudioInputPolicy.choose(devices, null, false, false))
     }
 
+    @Test fun onlyNativeConfirmationMaySelectInternalAndLegacyP2IsUnaffected() {
+        assertEquals(13, AudioInputPolicy.choose(devices, null, true, false, confirmedInternal = 13))
+        assertEquals(11, AudioInputPolicy.choose(devices.drop(1), null, true, true, confirmedInternal = 13))
+        assertEquals(10, AudioInputPolicy.choose(devices.dropLast(1), null, true, false, confirmedInternal = 13))
+        assertEquals(null, AudioInputPolicy.choose(devices.takeLast(1), 13, true, false))
+        assertEquals(null, AudioInputPolicy.choose(devices.takeLast(1), null, false, false))
+        assertEquals(10, AudioInputPolicy.choose(devices, null, true, false, confirmedInternal = 10))
+    }
+
     @Test fun changedOrUnconfirmedRoutesAreRejected() {
         assertTrue(AudioInputPolicy.routeMatches(1, 1, 1, 1))
         assertFalse(AudioInputPolicy.routeMatches(1, null, 1, 1))
