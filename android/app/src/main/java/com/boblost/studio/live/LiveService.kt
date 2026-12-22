@@ -118,6 +118,7 @@ class LiveService : Service() {
             return false
         }
         foreground = true
+        com.boblost.studio.StudioUpdateGate.setCapture(true)
         cameraForeground = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
             (type and ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA) != 0
         acquireLocks()
@@ -194,6 +195,7 @@ class LiveService : Service() {
     }
 
     private fun goIdle() {
+        com.boblost.studio.StudioUpdateGate.setCapture(false)
         releaseProjection()
         if (!destroyed) engine.setProjection(null)
         releaseLocks()

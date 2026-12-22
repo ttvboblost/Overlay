@@ -330,6 +330,10 @@ class BobLivePlugin : Plugin() {
     }
 
     private fun startCapture(call: PluginCall, recording: Boolean) {
+        if (com.boblost.studio.StudioUpdateGate.installerBusy()) {
+            call.reject("Feche o instalador Android antes de iniciar a captura.", "UPDATE_INSTALLER_BUSY")
+            return
+        }
         val source = call.getString("source", LiveConfig.SOURCE_CAMERA)
         val needed = buildList {
             if (getPermissionState("microphone") != PermissionState.GRANTED) add("microphone")
@@ -356,11 +360,16 @@ class BobLivePlugin : Plugin() {
         }
 
         // Entra em primeiro plano já (Android exige que isso aconteça com o app visível).
+        if (!com.boblost.studio.StudioUpdateGate.reserveCapture()) {
+            call.reject("Feche o instalador Android antes de iniciar a captura.", "UPDATE_INSTALLER_BUSY")
+            return
+        }
         try {
             ContextCompat.startForegroundService(context,
                 Intent(context, LiveService::class.java).putExtra(LiveService.EXTRA_CAMERA, cfg.source == LiveConfig.SOURCE_CAMERA)
                     .putExtra(LiveService.EXTRA_RECORDING, recording))
         } catch (e: Exception) {
+            com.boblost.studio.StudioUpdateGate.releaseCaptureReservation()
             call.reject("O Android não deixou iniciar a live agora. Abra o Studio e tente de novo.", "FOREGROUND_NOT_ALLOWED"); return
         }
 

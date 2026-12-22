@@ -766,6 +766,10 @@
     }catch{status.textContent="Não foi possível listar as câmeras.";}
   }
   let cameraOpening=false,cameraRefresh=0,cameraPickerUsed=false;
+  // Read-only guard for an intentional update; never stop tracks to install an APK.
+  if(mode==="studio")window.blsAndroidUpdateMediaActive=()=>Boolean(
+    micOpening||cameraOpening||micStream?.active||nativeCameraStream?.active
+  );
   // The current page is a camera publisher only after an explicit action succeeds.
   // Persisted room layers alone must not turn either phone into a camera.
   let intentionalCamera=null,cameraBlockedByNative=false,cameraResumeAttempt="";
