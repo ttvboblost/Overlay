@@ -26,6 +26,8 @@ internal class RoutedMicrophoneAudioSource(
     private val projection: MediaProjection?,
     private val wiredLegacy: Boolean,
     private val purpose: String,
+    private val gameOnly: Boolean = false,
+    private val destinationAudio: (() -> ParallelTwitchAudio?)? = null,
     private val onFault: (String) -> Unit,
 ) : AudioSource() {
     @Volatile var micMuted = false
@@ -213,9 +215,14 @@ internal class RoutedMicrophoneAudioSource(
                         meterAt = started + 125L
                         meterPeak = 0
                     }
-                    voicePriority?.mixInto(frame, gamePcm, gameCount)
                     if (token !== owner) break
-                    getMicrophoneData.inputPCMData(Frame(frame, 0, frame.size, stamp))
+                    val multi=destinationAudio?.invoke()
+                    if (multi!=null && !multi.pcmAllowed) { Thread.sleep(4); continue }
+                    val clean = multi?.consume(frame,
+                        gamePcm.takeIf { playback!=null },gameCount,trusted && confirmed && selection?.priority==0,stamp,isStereo)
+                    if (clean == null) voicePriority?.mixInto(frame, gamePcm, gameCount)
+                    val output=clean ?: frame
+                    getMicrophoneData.inputPCMData(Frame(output, 0, output.size, stamp))
                     if (!trusted) {
                         val sleep = (length / bytesPerFrame * 1000L / sampleRate) -
                             (SystemClock.elapsedRealtime() - started)
@@ -238,9 +245,12 @@ internal class RoutedMicrophoneAudioSource(
     private fun buildPlayback(token: MediaProjection, format: AudioFormat, buffer: Int): AudioRecord {
         val config = AudioPlaybackCaptureConfiguration.Builder(token)
             .addMatchingUsage(AudioAttributes.USAGE_GAME)
-            .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
-            .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
-            .build()
+            .apply {
+                if (!gameOnly) {
+                    addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                    addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+                }
+            }.build()
         return AudioRecord.Builder().setAudioPlaybackCaptureConfig(config).setAudioFormat(format)
             .setBufferSizeInBytes(buffer).build()
     }

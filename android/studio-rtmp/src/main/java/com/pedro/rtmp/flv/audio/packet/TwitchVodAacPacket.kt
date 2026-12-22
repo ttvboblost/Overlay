@@ -1,7 +1,7 @@
-package com.boblost.studio.live
+package com.pedro.rtmp.flv.audio.packet
 
 /** Enhanced RTMP v2 audio body for Twitch's secondary AAC track. Not a transport by itself. */
-internal object TwitchVodAacPacket {
+object TwitchVodAacPacket {
     fun sequenceStart(audioSpecificConfig: ByteArray): ByteArray = payload(0, audioSpecificConfig)
     fun accessUnit(aac: ByteArray): ByteArray = payload(1, aac)
 

@@ -63,13 +63,14 @@ class LiveApi(baseUrl: String) {
     }
 
     fun heartbeat(sessionId: String, state: String, bitrate: Long, thermal: Int, source: String,
-                  muted: Boolean, ackId: String?, audioPeak: Int? = null): JSONObject {
+                  muted: Boolean, ackId: String?, audioPeak: Int? = null, musicState:String? = null, callViaV8:Boolean = false): JSONObject {
         val body = JSONObject().put("sessionId", sessionId).put("state", state)
             .put("nativeToken", nativeTokens[sessionId])
             .put("bitrate", bitrate.coerceIn(0, 100_000_000)).put("thermal", thermal.coerceIn(0, 6))
             .put("source", source).put("muted", muted)
         if (audioPeak != null) body.put("audioPeak", audioPeak.coerceIn(0, 100))
         if (ackId != null) body.put("ackId", ackId)
+        musicState?.let { body.put("musicState", it).put("callViaV8",callViaV8) }
         return post("/api/live/heartbeat", body)
     }
 

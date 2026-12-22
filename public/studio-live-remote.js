@@ -143,7 +143,7 @@
       panel.music.disabled = !available || musicState !== "active";
       panel.audioBuses.textContent = panel.audioBuses.hidden ? "" :
         "Música: "+(musicState === "active" ? "ATIVA" : "CORTADA")+
-        " · Call/P2: "+(snapshot.callP2Active === true ? "ATIVA" : "SEM ROTA");
+        " · Call/P2: "+(snapshot.callP2Active === true ? "ATIVA" : snapshot.callViaV8 === true ? "VIA V8 (não medida separadamente)" : "SEM ROTA");
       panel.mute.disabled = !available;
       panel.stop.disabled = !available;
       panel.mute.textContent = snapshot?.muted ? "Desmutar mic do transmissor" : "Mutar mic do transmissor";

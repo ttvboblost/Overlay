@@ -41,9 +41,11 @@ dependencies {
     implementation "androidx.credentials:credentials-play-services-auth:1.6.0"
     implementation "com.google.android.libraries.identity.googleid:googleid:1.2.1"
     // BOB LIVE
+    implementation project(':studio-rtmp')
     implementation('com.github.pedroSG94.RootEncoder:library:2.8.2') {
         // We use RtmpStream exclusively, not the optional WHIP transport and its TLS provider.
         exclude group: 'com.github.pedroSG94.RootEncoder', module: 'whip'
+        exclude group: 'com.github.pedroSG94.RootEncoder', module: 'rtmp'
     }
     implementation "androidx.activity:activity:$androidxActivityVersion"
     testImplementation "junit:junit:$junitVersion"

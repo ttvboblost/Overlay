@@ -168,6 +168,10 @@ class LiveEngine(
     private var overlaySuspended = false
     private var api: LiveApi? = null
     private var cfg: LiveConfig? = null
+    @Volatile private var currentDestinationAudio: ParallelTwitchAudio? = null
+    private var cleanGameOnly = false
+    private var streamAudioMode = "legacy"
+    private var destinationFallback: String? = null
     private var tier: DeviceTier = DeviceTier.MID
     private var profile: LiveProfile = DeviceProfile.P720
     /** Perfil de onde a live desceu (para poder voltar). null = está no perfil escolhido. */
@@ -241,6 +245,9 @@ class LiveEngine(
         if (state != State.IDLE) { warn("already_live", "Já existe uma live em andamento."); return }
         val myGen = ++gen
         cfg = c
+        streamAudioMode = if (DestinationAudioSettings.isolatedAnalog) DestinationAudioSettings.mode else "legacy"
+        cleanGameOnly = streamAudioMode != "legacy"
+        destinationFallback = null
         projection = mp
         source = c.source
         audioMode = c.audio
@@ -267,12 +274,16 @@ class LiveEngine(
             warn("memory_before_start", "Só $free MB de memória livre. Feche outros apps antes da live para ela não cair.")
         }
         if (LiveConfig.needsPlayback(c.audio) && (mp == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)) {
-            if (LiveConfig.isWiredMixer(c.audio)) {
-                fail("Permita a captura do áudio do jogo para usar a mesa V8 com o jogo.")
+            if (LiveConfig.isWiredMixer(c.audio) || cleanGameOnly) {
+                fail("Permita a captura do jogo para usar o modo de áudio escolhido.")
                 return
             }
             audioMode = LiveConfig.AUDIO_MIC
             warn("internal_audio_unavailable", "Som do celular exige Android 10+ e permissão de captura. Usando só o microfone.")
+        }
+        if (cleanGameOnly && audioMode == LiveConfig.AUDIO_INTERNAL) {
+            fail("Áudio limpo requer Mic ou Mic + Jogo para usar a captura filtrada.")
+            return
         }
         val usesMic = audioMode != LiveConfig.AUDIO_INTERNAL
         val micAvailable = AudioInputManager.get(app).selected(LiveConfig.isWiredMixer(audioMode)) != null
@@ -461,7 +472,23 @@ class LiveEngine(
     }
 
     private fun startTransport(s: StreamBase) {
-        s.startStream(if (s is StudioDualRtmpStream) "" else ingestUrls.values.single())
+        val routed = s as? StudioDualRtmpStream
+        val pendingAudio = routed?.destinationAudio
+        if (pendingAudio!=null) {
+            if (runCatching { pendingAudio.start() }.isSuccess) currentDestinationAudio=pendingAudio
+            else {
+                routed.clearDestinationAudio()
+                destinationFallback="Falha ao abrir a segunda faixa. Faixa única sem a música do Studio."
+            }
+        }
+        try {
+            s.startStream(if (s is StudioDualRtmpStream) "" else ingestUrls.values.single())
+            currentDestinationAudio?.pcmAllowed=true
+        } catch(e:Exception) {
+            currentDestinationAudio=null
+            pendingAudio?.close()
+            throw e
+        }
     }
 
     /**
@@ -490,10 +517,35 @@ class LiveEngine(
         for ((p, codec) in attempts) {
             val s = runCatching {
                 val video = buildVideo(source, c.cameraFacing)
-                val audio = buildAudio(audioMode)
-                if (ingestUrls.size == 2) {
+                val allowSeparate = streamAudioMode == "split" && !c.localRecording &&
+                    "twitch" in ingestUrls && p.sampleRate == 48_000 &&
+                    AudioInputManager.get(app).selected(LiveConfig.isWiredMixer(audioMode))?.priority == 0
+                if (streamAudioMode=="split" && !c.localRecording && "twitch" in ingestUrls && !allowSeparate) {
+                    destinationFallback = "A V8 USB não está selecionada. Faixa única sem a música do Studio."
+                }
+                val audio = buildAudio(audioMode, cleanGameOnly) { currentDestinationAudio }
+                if (ingestUrls.size == 2 || allowSeparate) {
                     val generation = gen
-                    StudioDualRtmpStream(app, video, audio, ingestUrls) { dualChecker(it, generation) }
+                    StudioDualRtmpStream(app, video, audio, ingestUrls) { dualChecker(it, generation) }.also { output ->
+                        if (allowSeparate) {
+                            val auxiliary = ParallelTwitchAudio(app, DestinationAudioSettings.music,
+                                if (p.stereo) 2 else 1, output::canIncludeTwitchMusic, output::sendTwitchLiveAac) {
+                                main.post {
+                                    if (gen==generation && stream===output) {
+                                        outputs["twitch"]?.takeIf { it.state!=OutputState.FAILED }?.let {
+                                            failDualOutput(output,"twitch",it,"parou de codificar a faixa principal.")
+                                        }
+                                    }
+                                }
+                            }
+                            if (auxiliary.prepare(p.audioBitrate,p.stereo)) {
+                                output.configureDestinationAudio(auxiliary,p.stereo)
+                            } else {
+                                auxiliary.close()
+                                destinationFallback = "O encoder AAC extra não abriu. Faixa única sem música."
+                            }
+                        }
+                    }
                 } else RtmpStream(app, this, video, audio)
             }.getOrNull() ?: continue
             s.forceCodecType(codec, CodecUtil.CodecType.FIRST_COMPATIBLE_FOUND)
@@ -506,6 +558,7 @@ class LiveEngine(
                 profile = p
                 return s
             }
+            (s as? StudioDualRtmpStream)?.destinationAudio?.close()
             runCatching { s.release() }
         }
         return null
@@ -517,15 +570,16 @@ class LiveEngine(
         else Camera2Source(app).also { if (facing == "front") it.switchCamera() }
     }
 
-    private fun buildAudio(mode: String): AudioSource {
-        val input = buildAudioInput(mode)
+    private fun buildAudio(mode: String, gameOnly:Boolean = cleanGameOnly,
+        buses:(() -> ParallelTwitchAudio?)? = null): AudioSource {
+        val input = buildAudioInput(mode,gameOnly,buses)
         return if (cfg?.localRecording == true) input else MeteredAudioSource(input) { level ->
             var old = audioPeak.get()
             while (level > old && !audioPeak.compareAndSet(old, level)) old = audioPeak.get()
         }
     }
 
-    private fun buildAudioInput(mode: String): AudioSource {
+    private fun buildAudioInput(mode: String, gameOnly:Boolean, buses:(() -> ParallelTwitchAudio?)?): AudioSource {
         val mp = projection
         if (mode == LiveConfig.AUDIO_INTERNAL && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && mp != null) {
             return InternalAudioSource(mp, null)
@@ -536,6 +590,8 @@ class LiveEngine(
             if (LiveConfig.needsPlayback(mode)) requireNotNull(mp) else null,
             LiveConfig.isWiredMixer(mode),
             if (cfg?.localRecording == true) "recording" else "live",
+            gameOnly = gameOnly,
+            destinationAudio = buses,
         ) { message ->
             main.post {
                 val active = stream?.audioSource
@@ -599,6 +655,7 @@ class LiveEngine(
     @MainThread
     fun setAudio(mode: String): Boolean {
         val s = stream ?: return false
+        if (currentDestinationAudio != null || (cleanGameOnly && mode==LiveConfig.AUDIO_INTERNAL)) return false
         if (LiveConfig.needsPlayback(mode) && (projection == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)) return false
         return try {
             s.changeAudioSource(buildAudio(mode))
@@ -614,6 +671,23 @@ class LiveEngine(
 
     @MainThread
     fun setMuted(value: Boolean) { muted = value; applyMute(); emitState() }
+
+    @MainThread
+    fun cutDestinationMusic(): Boolean {
+        currentDestinationAudio?.cut() ?: return false
+        emitState()
+        return true
+    }
+
+    private fun destinationStatus(): JSONObject = JSONObject()
+        .put("enabled", if(state==State.IDLE) DestinationAudioSettings.mode=="split" else streamAudioMode=="split")
+        .put("isolatedAnalog",DestinationAudioSettings.isolatedAnalog)
+        .put("mode",if(state==State.IDLE) DestinationAudioSettings.mode else streamAudioMode)
+        .put("musicSelected",DestinationAudioSettings.music!=null)
+        .put("canConfigure",state==State.IDLE)
+        .put("callViaV8",currentDestinationAudio?.voiceViaUsb==true)
+        .put("musicState",if(currentDestinationAudio?.musicOnWire==true) "active" else "cut")
+        .apply { destinationFallback?.let { put("fallbackReason",it) } }
 
     private fun applyMute() {
         val input = stream?.audioSource ?: return
@@ -823,6 +897,9 @@ class LiveEngine(
         stopTicker()
         heartbeat?.cancel(true); heartbeat = null
         unregisterThermal()
+        val oldAudio=currentDestinationAudio
+        currentDestinationAudio=null
+        oldAudio?.close()
         stopScreenFacecam()
         facecamArmed = false
         facecamForeground = false
@@ -1086,7 +1163,9 @@ class LiveEngine(
                 val id = sessionId ?: return@scheduleWithFixedDelay
                 val sentAt = SystemClock.elapsedRealtime()
                 runCatching {
-                    val response = api?.heartbeat(id, state.js, lastBitrate, thermalStatus, source, muted, acknowledgedCommand, audioPeak.getAndSet(-1).takeIf { it >= 0 })
+                    val response = api?.heartbeat(id, state.js, lastBitrate, thermalStatus, source, muted, acknowledgedCommand, audioPeak.getAndSet(-1).takeIf { it >= 0 },
+                        currentDestinationAudio?.let { if (it.musicOnWire) "active" else "cut" },
+                        currentDestinationAudio?.voiceViaUsb == true)
                     val command = response?.optJSONObject("command") ?: return@runCatching
                     val commandId = command.optString("id")
                     val ttl = command.optLong("ttlMs", 0).coerceIn(0, 15_000)
@@ -1096,6 +1175,7 @@ class LiveEngine(
                             acknowledgedCommand == commandId) return@post
                         when (command.optString("kind")) {
                             "stop" -> stop("remote_controller")
+                            "music-cut" -> if(cutDestinationMusic()) acknowledgedCommand=commandId
                             "mute" -> {
                                 setMuted(command.optBoolean("muted"))
                                 acknowledgedCommand = commandId
@@ -1124,6 +1204,7 @@ class LiveEngine(
         .put("source", source)
         .put("audio", audioMode)
         .put("muted", muted)
+        .put("destinationAudio",destinationStatus())
         .put("quality", displayedQuality())
         .put("qualityKey", effective.key)
         .put("downgradedFrom", downgradedFrom?.key ?: JSONObject.NULL)
@@ -1138,7 +1219,8 @@ class LiveEngine(
         .put("outputs", if (outputs.isEmpty()) JSONObject.NULL else JSONObject().apply {
             outputs.forEach { (name, output) -> put(name, output.state.js) }
         })
-        .put("watchUrl", watchUrl.takeIf { outputs.isEmpty() || outputs["youtube"]?.state == OutputState.LIVE } ?: JSONObject.NULL)
+        .put("watchUrl", watchUrl.takeIf { outputs.isEmpty() || outputs["youtube"]?.state == OutputState.LIVE ||
+            (outputs.size==1 && outputs["twitch"]?.state==OutputState.LIVE) } ?: JSONObject.NULL)
         .put("startedAt", if (startedAtWall > 0) startedAtWall else JSONObject.NULL)
 
     /** Avisos repetidos dentro de 10 s são descartados (a ponte JS não enche de eventos). */

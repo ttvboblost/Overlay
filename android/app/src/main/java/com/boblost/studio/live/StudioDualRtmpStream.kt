@@ -25,7 +25,31 @@ internal class StudioDualRtmpStream(
     private val ingests: Map<String, String>,
     checkerFor: (String) -> ConnectChecker,
 ) : StreamBase(context, video, audio) {
-    init { require(ingests.keys == setOf("youtube", "twitch")) }
+    init { require(ingests.keys == setOf("youtube", "twitch") || ingests.keys == setOf("twitch")) }
+    @Volatile var destinationAudio: ParallelTwitchAudio? = null
+        private set
+    @Volatile private var twitchAcceptsAudio = true
+
+    fun configureDestinationAudio(secondary: ParallelTwitchAudio, stereo: Boolean) {
+        check(!isStreaming && destinationAudio == null)
+        check(ingests.getValue("twitch").startsWith("rtmps://",ignoreCase=true))
+        // MPEG-4 AAC-LC at 48 kHz; same sample rate/layout used by StreamBase.
+        sockets.getValue("twitch").configureSecondaryAac(byteArrayOf(0x11,if (stereo) 0x90.toByte() else 0x88.toByte()))
+        destinationAudio=secondary
+    }
+
+    fun clearDestinationAudio() {
+        check(!isStreaming)
+        destinationAudio?.close()
+        destinationAudio=null
+    }
+
+    fun canIncludeTwitchMusic(): Boolean = twitchAcceptsAudio &&
+        sockets.getValue("twitch").let { it.hasRecentSecondaryAac() && !it.hasCongestion(20f) }
+
+    fun sendTwitchLiveAac(buffer: ByteBuffer, info: MediaCodec.BufferInfo) {
+        if(destinationAudio!=null && twitchAcceptsAudio && info.size>0) sockets.getValue("twitch").sendAudio(buffer.duplicate(),info)
+    }
 
     private val sockets = ingests.keys.associateWith { RtmpClient(checkerFor(it)) }
     private val listener = object : StreamClientListener {
@@ -49,10 +73,12 @@ internal class StudioDualRtmpStream(
 
     override fun stopStreamImp() {
         sockets.keys.forEach { name -> runCatching { disconnectOutput(name) } }
+        destinationAudio?.close()
     }
 
     fun disconnectOutput(name: String) {
         val socket = sockets[name] ?: return
+        if (name == "twitch") twitchAcceptsAudio=false
         if (stopped.add(name)) socket.disconnect()
     }
 
@@ -77,6 +103,13 @@ internal class StudioDualRtmpStream(
     }
 
     override fun getAudioDataImp(audioBuffer: ByteBuffer, info: MediaCodec.BufferInfo) {
-        sockets.values.forEach { it.sendAudio(audioBuffer.duplicate(), info) }
+        val advanced = destinationAudio
+        if (advanced == null) {
+            sockets.values.forEach { it.sendAudio(audioBuffer.duplicate(), info) }
+            return
+        }
+        advanced.noteCleanAac(info.presentationTimeUs)
+        sockets["youtube"]?.sendAudio(audioBuffer.duplicate(), info)
+        if (twitchAcceptsAudio) sockets.getValue("twitch").sendSecondaryAac(audioBuffer.duplicate(), info)
     }
 }

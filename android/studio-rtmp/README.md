@@ -1,0 +1,1 @@
+Source: Apache-2.0 RootEncoder 2.8.2 (dffd9570d20233a84170b9a3e0baee4525b71752). Local edits add secondary AAC support to the existing bounded sender. Existing connection, primary AAC and TLS are unchanged.

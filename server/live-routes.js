@@ -144,6 +144,7 @@ const SCHEMAS = {
     audioPeak: { type: "number", int:true, min:0, maxNum:100 },
     musicState: { type: "string", enum: ["active", "cut"] },
     callP2Active: { type: "boolean" },
+    callViaV8: { type: "boolean" },
     nativeToken: { type: "string", required: true, pattern: SESSION_ID },
     ackId: { type: "string", pattern: SESSION_ID },
   },
@@ -555,6 +556,7 @@ function createLiveRouter(deps, options = {}) {
     // A native session must keep confirming that its independent music bus exists.
     s.musicState = ["twitch", DUAL].includes(s.destination) ? body.musicState : undefined;
     s.callP2Active = s.musicState ? body.callP2Active === true : undefined;
+    s.callViaV8 = s.musicState ? body.callViaV8 === true : undefined;
     if (body.ackId) {
       const c = s.commands.find(x => x.id === body.ackId);
       if (c && c.status === "pending" && c.kind !== "stop" &&
@@ -631,7 +633,7 @@ function createLiveRouter(deps, options = {}) {
       destination: s.destination, bitrate: s.bitrate || 0, source: s.source || "camera",
       startedAt: s.startedAt, muted: s.muted,
       ...(s.state !== "stopped" && now() - s.lastSeen < 6500 && s.musicState ?
-        { musicState: s.musicState, callP2Active: s.callP2Active === true } : {}),
+        { musicState: s.musicState, callP2Active: s.callP2Active === true, callViaV8: s.callViaV8 === true } : {}),
       ...(fresh && s.state !== "stopped" && now() - s.lastSeen < 6500 && Number.isInteger(s.audioPeak) ? {audioPeak:s.audioPeak} : {}),
       command: s.commands.at(-1) || null });
   });

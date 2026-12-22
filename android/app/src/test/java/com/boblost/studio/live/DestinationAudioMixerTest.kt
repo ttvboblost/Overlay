@@ -68,4 +68,12 @@ class DestinationAudioMixerTest {
             if (index == 2) assertArrayEquals(result.clean, result.live)
         }
     }
+    @Test fun physicalMixAlreadyInsideVoiceCannotBeSeparatedByTheMusicSwitch() {
+        val mixer = DestinationAudioMixer(48000,1)
+        val physicalUsb = pcm(400, -500)
+        val dedicatedMusic = pcm(1000,-1200)
+        val cut=mixer.mix(physicalUsb,music=dedicatedMusic,musicEnabled=false)
+        assertArrayEquals(physicalUsb,cut.live)
+        assertArrayEquals(physicalUsb,cut.vod)
+    }
 }
