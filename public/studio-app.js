@@ -1592,10 +1592,9 @@
     if(nativeLiveEnabled){
     const homeLive=document.createElement("section");homeLive.className="panel studio-audio-summary";
     const hint=document.createElement("p");hint.textContent=window.Capacitor?.isNativePlatform?.()&&window.Capacitor.getPlatform?.()==="android"?"Prepare uma transmissão nativa ou controle o outro aparelho.":"Acompanhe e controle a transmissão que roda no Android.";
-    const open=document.createElement("button");open.type="button";open.id="openNativeLive";open.textContent="● Live Stream";
+    const open=document.createElement("button");open.type="button";open.id="openNativeLive";open.textContent="Live Stream";
     open.addEventListener("click",()=>{navigateDashboard("live");document.getElementById("liveCompositionLabel")?.focus();});
     if(consoleActions){
-      open.textContent="Preparar live";
       open.className="carbon-primary";
       consoleActions.prepend(open);
     }else{
@@ -1609,6 +1608,11 @@
     preview.append(previewLabel,previewHint,previewStage);pages.live.appendChild(preview);
     const liveRemoteControls=document.createElement("section");liveRemoteControls.id="liveRemoteControls";pages.live.appendChild(liveRemoteControls);
     const nativeLiveSetup=document.createElement("section");nativeLiveSetup.id="nativeLiveSetup";pages.live.insertBefore(nativeLiveSetup,preview);
+    const liveHead=document.createElement("section");liveHead.className="studio-live-page-intro";
+    liveHead.innerHTML='<div><span>ESTÚDIO DE TRANSMISSÃO</span><h2>Transmita ou grave</h2><p>Entre ao vivo ou salve seu vídeo na galeria sem transmitir.</p></div><span aria-hidden="true" class="studio-live-page-badge">LIVE</span>';
+    if(window.Capacitor?.isNativePlatform?.()&&window.Capacitor.getPlatform?.()==="android"){
+      pages.live.insertBefore(liveHead,nativeLiveSetup);
+    }
     const deckLiveControls=document.createElement("section");deckLiveControls.id="deckLiveControls";document.getElementById("chatDeckButtons").after(deckLiveControls);
     }
     const navGroups=[
@@ -1627,12 +1631,6 @@
       navigateDashboard(id);
     });dashboardNav.appendChild(b);});
     if(carbonLayout){
-      for(const [group,items] of navGroups){
-        const heading=document.createElement("span");
-        heading.className="carbon-nav-group";
-        heading.textContent=group;
-        dashboardNav.querySelector('[data-page="'+items[0][0]+'"]')?.before(heading);
-      }
       const collections=document.createElement("div");
       collections.className="carbon-home-collections";
       for(const [group,items] of navGroups.slice(1)){
@@ -1720,8 +1718,9 @@
     // Navegação global em menu hambúrguer, acessível inclusive no Deck + Chat.
     const menuButton=document.createElement("button");menuButton.type="button";menuButton.id="studioHamburgerButton";menuButton.className="studio-hamburger-button";menuButton.setAttribute("aria-label","Abrir menu do Studio");menuButton.setAttribute("aria-controls","studioMenuDrawer");menuButton.setAttribute("aria-expanded","false");menuButton.title="Menu principal";menuButton.innerHTML='<span></span><span></span><span></span>';
     const menuBackdrop=document.createElement("button");menuBackdrop.type="button";menuBackdrop.className="studio-menu-backdrop";menuBackdrop.setAttribute("aria-label","Fechar menu");
-    const menuDrawer=document.createElement("aside");menuDrawer.id="studioMenuDrawer";menuDrawer.className="studio-menu-drawer";menuDrawer.setAttribute("aria-label","Todas as áreas do Studio");
-    const menuHeading=document.createElement("div");menuHeading.className="studio-menu-heading";menuHeading.innerHTML='<strong>BOB LOST STUDIO</strong><span>MENU PRINCIPAL</span>';
+    const menuDrawer=document.createElement("aside");menuDrawer.id="studioMenuDrawer";menuDrawer.className="studio-menu-drawer";menuDrawer.setAttribute("aria-label","Todas as áreas do Studio");menuDrawer.inert=true;
+    const menuHeading=document.createElement("div");menuHeading.className="studio-menu-heading";menuHeading.innerHTML='<div class="studio-menu-heading-copy"><strong>BOB LOST STUDIO</strong><span>MENU PRINCIPAL</span></div>';
+    const menuClose=document.createElement("button");menuClose.type="button";menuClose.className="studio-menu-close";menuClose.setAttribute("aria-label","Fechar menu do Studio");menuClose.textContent="×";menuHeading.appendChild(menuClose);
     const modCenterNav=modCenterWorkspace.page?.querySelector(".module-sidebar-nav");
     const modButton=dashboardNav.querySelector('[data-page="modcenter"]');
     function setModMenuOpen(open){
@@ -1740,8 +1739,18 @@
     }
     studio.append(menuBackdrop,menuDrawer,menuButton);
     studioLayout.appendChild(pageRoot);
-    const closeStudioMenu=()=>{setModMenuOpen(false);document.body.classList.remove("studio-menu-open");menuButton.setAttribute("aria-expanded","false");menuButton.setAttribute("aria-label","Abrir menu do Studio");};
-    menuButton.addEventListener("click",()=>{setModMenuOpen(false);const open=!document.body.classList.contains("studio-menu-open");document.body.classList.toggle("studio-menu-open",open);menuButton.setAttribute("aria-expanded",String(open));menuButton.setAttribute("aria-label",open?"Fechar menu do Studio":"Abrir menu do Studio");});
+    const closeStudioMenu=()=>{
+      const wasOpen=document.body.classList.contains("studio-menu-open");
+      setModMenuOpen(false);document.body.classList.remove("studio-menu-open");menuDrawer.inert=true;
+      menuButton.setAttribute("aria-expanded","false");
+      if(wasOpen)menuButton.focus({preventScroll:true});
+    };
+    menuButton.addEventListener("click",()=>{
+      setModMenuOpen(false);menuDrawer.inert=false;menuDrawer.scrollTop=0;
+      document.body.classList.add("studio-menu-open");menuButton.setAttribute("aria-expanded","true");
+      requestAnimationFrame(()=>{if(!menuDrawer.inert)menuClose.focus({preventScroll:true});});
+    });
+    menuClose.addEventListener("click",closeStudioMenu);
     menuBackdrop.addEventListener("click",closeStudioMenu);
     dashboardNav.addEventListener("click",event=>{const button=event.target.closest("button");if(button)closeStudioMenu();});
     if(modCenterNav)modCenterNav.addEventListener("click",event=>{if(event.target.closest("[data-mod-view]"))closeStudioMenu();},true);

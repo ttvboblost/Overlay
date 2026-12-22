@@ -122,7 +122,7 @@ test("menu hambúrguer do Studio permanece acessível em todas as orientações 
   assert.match(app, /id="studioHamburgerButton"/);
   assert.match(app, /id="studioMenuDrawer"/);
   assert.match(app, /aria-controls/);
-  assert.match(app, /document\.body\.classList\.toggle\("studio-menu-open",open\)/);
+  assert.match(app, /document\.body\.classList\.add\("studio-menu-open"\)/);
   assert.match(css, /z-index:2147483647!important/);
   assert.match(css, /body\.deck-chat-fullscreen #studio>#studioHamburgerButton:not\(#chatDeckView\)\{display:flex!important\}/);
   assert.match(css, /body\.deck-chat-fullscreen\.studio-menu-open #studio>\.studio-menu-backdrop:not\(#chatDeckView\)\{display:block!important\}/);
