@@ -19,6 +19,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.annotation.MainThread
+import androidx.core.net.toUri
 import com.pedro.encoder.input.gl.render.filters.ViewFilterRender
 import java.lang.ref.WeakReference
 import java.net.URL
@@ -97,7 +98,7 @@ class OverlayLayer(
         val view = webView ?: return
         val url = view.url ?: return
         if (released || runCatching { requireAllowed(url) }.isFailure ||
-            android.net.Uri.parse(url).getQueryParameter("facecam") != "a01") return
+            url.toUri().getQueryParameter("facecam") != "a01") return
         val json = signal?.toString() ?: "null"
         if (json.length > 16_000) return
         val argument = org.json.JSONObject.quote(json)
@@ -116,7 +117,7 @@ class OverlayLayer(
         val view = webView ?: return
         val url = view.url ?: return
         if (released || runCatching { requireAllowed(url) }.isFailure ||
-            android.net.Uri.parse(url).getQueryParameter("facecam") != "g42") return
+            url.toUri().getQueryParameter("facecam") != "g42") return
         view.evaluateJavascript("JSON.stringify(window.BobNativeFacecamPlacement || null)") { encoded ->
             if (released || view !== webView || url != view.url || encoded == null || encoded.length > 512) return@evaluateJavascript
             val placement = runCatching {

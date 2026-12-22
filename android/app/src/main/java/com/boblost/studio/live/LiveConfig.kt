@@ -1,5 +1,6 @@
 package com.boblost.studio.live
 
+import androidx.core.net.toUri
 import com.getcapacitor.PluginCall
 
 /**
@@ -107,7 +108,7 @@ data class LiveConfig(
             require(!record || overlay != null) { "Carregue a cena do Studio antes de gravar." }
             val recordingFacecamA01 = record && call.getBoolean("recordingFacecamA01", false) == true
             require(!recordingFacecamA01 || (source == SOURCE_SCREEN &&
-                android.net.Uri.parse(overlay).getQueryParameter("facecam") == "a01")) { "Facecam do outro celular requer gravar a tela." }
+                overlay?.toUri()?.getQueryParameter("facecam") == "a01")) { "Facecam do outro celular requer gravar a tela." }
             require(!competitive || source == SOURCE_SCREEN) { "Modo competitivo transmite apenas a tela." }
             return LiveConfig(
                 apiBase = apiBase.trimEnd('/'),

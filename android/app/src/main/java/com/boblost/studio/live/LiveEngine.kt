@@ -988,7 +988,7 @@ class LiveEngine(
                     val key = if (signal?.has("offer") == true && signal.has("publisherId"))
                         signal.optString("epoch") + ":" + signal.optString("publisherId") else null
                     val replyKey = answer?.let { it.optString("epoch") + ":" + it.optString("publisherId") }
-                    if (key != null && replyKey == key && key != remote.answered && answer != null && !remote.facecamOff) {
+                    if (answer != null && key != null && replyKey == key && key != remote.answered && !remote.facecamOff) {
                         if (runCatching { remote.api.answerRecordingFacecam(remote.id, token, answer) }.getOrDefault(false)) remote.answered = key
                     }
                     if (key != remote.answered || key == null) {

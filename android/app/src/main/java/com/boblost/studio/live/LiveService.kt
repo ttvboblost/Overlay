@@ -118,7 +118,8 @@ class LiveService : Service() {
             return false
         }
         foreground = true
-        cameraForeground = (type and ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA) != 0
+        cameraForeground = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+            (type and ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA) != 0
         acquireLocks()
         return true
     }
