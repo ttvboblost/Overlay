@@ -11,11 +11,18 @@
     const status = document.createElement("p"); status.setAttribute("role", "status");
     const mute = document.createElement("button"); mute.type = "button"; mute.textContent = "Mutar mic do transmissor";
     const stop = document.createElement("button"); stop.type = "button"; stop.textContent = "Encerrar live";
+    const music = document.createElement("button"); music.type = "button";
+    music.textContent = "Sem Música (Manter Call)";
+    music.hidden = music.disabled = true;
+    const audioBuses = document.createElement("p");
+    audioBuses.setAttribute("role", "status");
+    audioBuses.hidden = true;
+    music.onclick = () => send("music-cut");
     mute.disabled = stop.disabled = true;
     mute.onclick = () => send("mute", !snapshot?.muted);
     stop.onclick = () => { if (window.confirm("Encerrar a transmissão no celular transmissor? O jogo continuará aberto.")) send("stop"); };
-    host.append(status, mute, stop);
-    return { status, mute, stop };
+    host.append(status, mute, stop, music, audioBuses);
+    return { status, mute, stop, music, audioBuses };
   });
   const recording = document.createElement("div");
   recording.setAttribute("aria-label","Gravação no outro celular");
@@ -131,6 +138,12 @@
         snapshot?.live === true ? "Transmissor: " + ({live:"ao vivo",starting:"conectando",reconnecting:"reconectando",adjusting:"ajustando"}[snapshot.state] || snapshot.state) :
         "Sem confirmação do transmissor. Confira o aparelho antes de iniciar outra live.");
       if (!message && snapshot?.command?.status === "expired") panel.status.textContent += " · Comando expirou sem confirmação.";
+      const musicState = snapshot?.live === true ? snapshot.musicState : null;
+      panel.music.hidden = panel.audioBuses.hidden = !["active","cut"].includes(musicState);
+      panel.music.disabled = !available || musicState !== "active";
+      panel.audioBuses.textContent = panel.audioBuses.hidden ? "" :
+        "Música: "+(musicState === "active" ? "ATIVA" : "CORTADA")+
+        " · Call/P2: "+(snapshot.callP2Active === true ? "ATIVA" : "SEM ROTA");
       panel.mute.disabled = !available;
       panel.stop.disabled = !available;
       panel.mute.textContent = snapshot?.muted ? "Desmutar mic do transmissor" : "Mutar mic do transmissor";
@@ -145,6 +158,7 @@
   }
   async function send(kind, muted) {
     if (disposed || busy || snapshot?.live !== true || snapshot?.command?.status === "pending") return;
+    if (kind === "music-cut" && snapshot.musicState !== "active") return;
     busy = true; render("Enviando comando…");
     const body = { sessionId: snapshot.sessionId, id: crypto.randomUUID(), kind };
     if (kind === "mute") body.muted = muted;

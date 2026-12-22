@@ -142,6 +142,8 @@ const SCHEMAS = {
     source: { type: "string", enum: SOURCES },
     muted: { type: "boolean" },
     audioPeak: { type: "number", int:true, min:0, maxNum:100 },
+    musicState: { type: "string", enum: ["active", "cut"] },
+    callP2Active: { type: "boolean" },
     nativeToken: { type: "string", required: true, pattern: SESSION_ID },
     ackId: { type: "string", pattern: SESSION_ID },
   },
@@ -550,15 +552,20 @@ function createLiveRouter(deps, options = {}) {
     s.lastSeen = now();
     if (body.muted !== undefined) s.muted = body.muted;
     s.audioPeak = body.audioPeak;
+    // A native session must keep confirming that its independent music bus exists.
+    s.musicState = ["twitch", DUAL].includes(s.destination) ? body.musicState : undefined;
+    s.callP2Active = s.musicState ? body.callP2Active === true : undefined;
     if (body.ackId) {
       const c = s.commands.find(x => x.id === body.ackId);
-      if (c && c.status === "pending" && c.kind !== "stop") c.status = "executed";
+      if (c && c.status === "pending" && c.kind !== "stop" &&
+          (c.kind !== "music-cut" || s.musicState === "cut")) c.status = "executed";
     }
     if (body.state) s.state = body.state;
     if (body.bitrate !== undefined) s.bitrate = Math.round(body.bitrate);
     if (body.thermal !== undefined) s.thermal = body.thermal;
     if (body.source) s.source = body.source;
-    const command = s.commands.find(c => c.status === "pending" && c.expiresAt > now());
+    const command = s.commands.find(c => c.status === "pending" && c.expiresAt > now() &&
+      (c.kind !== "music-cut" || s.musicState));
     res.json({ ok: true, command: command ? { id: command.id, kind: command.kind, muted: command.muted, ttlMs: command.expiresAt - now() } : null });
   }));
 
@@ -590,17 +597,20 @@ function createLiveRouter(deps, options = {}) {
     const body = parse(req, res, {
       sessionId: { type: "string", required: true, pattern: SESSION_ID },
       id: { type: "string", required: true, pattern: SESSION_ID },
-      kind: { type: "string", required: true, enum: ["stop", "mute"] },
+      kind: { type: "string", required: true, enum: ["stop", "mute", "music-cut"] },
       muted: { type: "boolean" },
     }); if (!body) return;
     const s = ownSession(res, user, body.sessionId); if (!s) return;
     if (body.kind === "mute" && typeof body.muted !== "boolean") return fail(res, 400, "muted_required");
+    if (body.kind === "music-cut" && body.muted !== undefined) return fail(res, 400, "music_cut_takes_no_mic_parameter");
     const duplicate = s.commands.find(c => c.id === body.id);
     if (duplicate) {
       if (duplicate.kind !== body.kind || duplicate.muted !== body.muted) return fail(res, 409, "command_conflict");
       return res.json({ ok: true, command: duplicate });
     }
     if (s.state === "stopped" || now() - s.lastSeen >= LIMITS.activeWindowMs) return fail(res, 409, "transmitter_unavailable");
+    if (body.kind === "music-cut" && (!s.musicState || now() - s.lastSeen >= 6500))
+      return fail(res, 409, "independent_music_bus_unavailable");
     for (const c of s.commands) if (c.status === "pending" && c.expiresAt <= now()) c.status = "expired";
     if (s.commands.some(c => c.status === "pending")) return fail(res, 409, "command_pending");
     const command = { id: body.id, kind: body.kind, muted: body.muted, status: "pending", expiresAt: now() + 15_000 };
@@ -620,6 +630,8 @@ function createLiveRouter(deps, options = {}) {
       state: s.state === "stopped" ? "stopped" : fresh ? s.state : "unknown",
       destination: s.destination, bitrate: s.bitrate || 0, source: s.source || "camera",
       startedAt: s.startedAt, muted: s.muted,
+      ...(s.state !== "stopped" && now() - s.lastSeen < 6500 && s.musicState ?
+        { musicState: s.musicState, callP2Active: s.callP2Active === true } : {}),
       ...(fresh && s.state !== "stopped" && now() - s.lastSeen < 6500 && Number.isInteger(s.audioPeak) ? {audioPeak:s.audioPeak} : {}),
       command: s.commands.at(-1) || null });
   });
