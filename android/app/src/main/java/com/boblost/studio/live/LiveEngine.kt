@@ -6,7 +6,6 @@ import android.content.ComponentCallbacks2
 import android.content.Context
 import android.graphics.Bitmap
 import android.media.MediaCodec
-import android.media.MediaRecorder
 import android.media.projection.MediaProjection
 import android.os.Build
 import android.os.Handler
@@ -20,8 +19,6 @@ import com.pedro.common.socket.base.SocketType
 import com.pedro.encoder.CodecErrorCallback
 import com.pedro.encoder.input.sources.audio.AudioSource
 import com.pedro.encoder.input.sources.audio.InternalAudioSource
-import com.pedro.encoder.input.sources.audio.MicrophoneSource
-import com.pedro.encoder.input.sources.audio.MixAudioSource
 import com.pedro.encoder.input.sources.video.Camera2Source
 import com.pedro.encoder.input.sources.video.ScreenSource
 import com.pedro.encoder.input.sources.video.VideoSource
@@ -277,8 +274,9 @@ class LiveEngine(
             audioMode = LiveConfig.AUDIO_MIC
             warn("internal_audio_unavailable", "Som do celular exige Android 10+ e permissão de captura. Usando só o microfone.")
         }
-        if (LiveConfig.isWiredMixer(c.audio) && WiredMixerAudioSource.device(app) == null) {
-            fail(WiredMixerAudioSource.NOT_FOUND)
+        if (audioMode != LiveConfig.AUDIO_INTERNAL &&
+            AudioInputManager.get(app).selected(LiveConfig.isWiredMixer(audioMode)) == null) {
+            fail("Selecione uma entrada no Mixer. O microfone interno não será usado automaticamente.")
             return
         }
         if (c.localRecording) {
@@ -524,26 +522,24 @@ class LiveEngine(
 
     private fun buildAudioInput(mode: String): AudioSource {
         val mp = projection
-        if (LiveConfig.isWiredMixer(mode)) {
-            lateinit var wired: WiredMixerAudioSource
-            wired = WiredMixerAudioSource(app, if (mode == LiveConfig.AUDIO_V8_MIX) requireNotNull(mp) else null) { message ->
-                main.post {
-                    val active = stream?.audioSource
-                    if (((active as? MeteredAudioSource)?.input ?: active) === wired &&
-                        state != State.IDLE && state != State.STOPPING) fail(message)
-                }
-            }
-            wired.micMuted = muted
-            return wired
+        if (mode == LiveConfig.AUDIO_INTERNAL && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && mp != null) {
+            return InternalAudioSource(mp, null)
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && mp != null) {
-            when (mode) {
-                // CAMCORDER: microfone afinado para vídeo e bloqueia outros apps de abrir o mic.
-                LiveConfig.AUDIO_MIX -> return MixAudioSource(mp, null, MediaRecorder.AudioSource.CAMCORDER)
-                LiveConfig.AUDIO_INTERNAL -> return InternalAudioSource(mp, null)
+        lateinit var input: RoutedMicrophoneAudioSource
+        input = RoutedMicrophoneAudioSource(
+            AudioInputManager.get(app),
+            if (LiveConfig.needsPlayback(mode)) requireNotNull(mp) else null,
+            LiveConfig.isWiredMixer(mode),
+            if (cfg?.localRecording == true) "recording" else "live",
+        ) { message ->
+            main.post {
+                val active = stream?.audioSource
+                if (((active as? MeteredAudioSource)?.input ?: active) === input &&
+                    state != State.IDLE && state != State.STOPPING) fail(message)
             }
         }
-        return MicrophoneSource(MediaRecorder.AudioSource.CAMCORDER)
+        input.micMuted = muted
+        return input
     }
 
     @MainThread
@@ -599,10 +595,6 @@ class LiveEngine(
     fun setAudio(mode: String): Boolean {
         val s = stream ?: return false
         if (LiveConfig.needsPlayback(mode) && (projection == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)) return false
-        if (LiveConfig.isWiredMixer(mode) && WiredMixerAudioSource.device(app) == null) {
-            warn("wired_mixer_missing", WiredMixerAudioSource.NOT_FOUND)
-            return false
-        }
         return try {
             s.changeAudioSource(buildAudio(mode))
             audioMode = mode
@@ -622,9 +614,7 @@ class LiveEngine(
         val input = stream?.audioSource ?: return
         val a = (input as? MeteredAudioSource)?.input ?: input
         when {
-            a is WiredMixerAudioSource -> a.micMuted = muted
-            a is MicrophoneSource -> if (muted) a.mute() else a.unMute()
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && a is MixAudioSource -> a.microphoneVolume = if (muted) 0f else 1f
+            a is RoutedMicrophoneAudioSource -> a.micMuted = muted
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && a is InternalAudioSource -> Unit // mic mute never changes game-only audio
         }
     }

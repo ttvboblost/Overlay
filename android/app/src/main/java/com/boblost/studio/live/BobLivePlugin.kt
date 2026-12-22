@@ -58,6 +58,36 @@ class BobLivePlugin : Plugin() {
     private var pendingConfig: LiveConfig? = null
     private var pendingSourceUrl: String? = null
 
+    private val audioObserver: (org.json.JSONObject) -> Unit = {
+        notifyListeners("audioInputsChanged", JSObject.fromJSONObject(it))
+    }
+
+    override fun load() {
+        super.load()
+        AudioInputManager.get(context).observe(audioObserver)
+    }
+
+    @PluginMethod
+    fun getAudioInputs(call: PluginCall) {
+        main.post { call.resolve(JSObject.fromJSONObject(AudioInputManager.get(context).snapshot())) }
+    }
+
+    @PluginMethod
+    fun selectAudioInput(call: PluginCall) {
+        val id = call.getInt("id") ?: return call.reject("Entrada inválida.", "INVALID")
+        main.post {
+            val result = AudioInputManager.get(context).select(id)
+            if (result == null) call.reject("A entrada foi desconectada.", "AUDIO_INPUT_REMOVED")
+            else call.resolve(JSObject.fromJSONObject(result))
+        }
+    }
+
+    @PluginMethod
+    fun setPreferExternalAudioInput(call: PluginCall) {
+        val enabled = call.getBoolean("enabled") ?: return call.reject("Preferência inválida.", "INVALID")
+        main.post { call.resolve(JSObject.fromJSONObject(AudioInputManager.get(context).prefer(enabled))) }
+    }
+
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
             val s = (binder as LiveService.LocalBinder).service
@@ -112,6 +142,7 @@ class BobLivePlugin : Plugin() {
     }
 
     override fun handleOnDestroy() {
+        AudioInputManager.get(context).unobserve(audioObserver)
         main.post {
             service?.eventSink = null
             service?.setActivity(null) // overlay solta a Activity; a live continua no serviço
@@ -151,7 +182,8 @@ class BobLivePlugin : Plugin() {
             put("cores", Runtime.getRuntime().availableProcessors())
             put("android", Build.VERSION.SDK_INT)
             put("wiredMixerAudio", true)
-            put("wiredMixerDetected", WiredMixerAudioSource.device(ctx) != null)
+            put("wiredMixerDetected", AudioInputManager.get(ctx).selected(true) != null)
+            put("audioInputManager", true)
             put("internalAudio", Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
             put("canDrawOverlays", OverlayLayer.canDrawOverlays(ctx))
         })
@@ -201,8 +233,9 @@ class BobLivePlugin : Plugin() {
         }
         val cfg = try { LiveConfig.from(call, recording) } catch (e: IllegalArgumentException) { call.reject(e.message, "INVALID"); return }
 
-        if (LiveConfig.isWiredMixer(cfg.audio) && WiredMixerAudioSource.device(context) == null) {
-            call.reject(WiredMixerAudioSource.NOT_FOUND, "EXTERNAL_AUDIO_MISSING")
+        if (cfg.audio != LiveConfig.AUDIO_INTERNAL &&
+            AudioInputManager.get(context).selected(LiveConfig.isWiredMixer(cfg.audio)) == null) {
+            call.reject("Escolha uma entrada disponível no Mixer. O microfone interno não será usado automaticamente.", "AUDIO_INPUT_REQUIRED")
             return
         }
         if (cfg.audio == LiveConfig.AUDIO_V8_MIX && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {

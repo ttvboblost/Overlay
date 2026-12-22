@@ -184,8 +184,11 @@
     const audSel = el("select", {}, el("option", { value: "mic" }, "Só microfone"), el("option", { value: "mic+internal" }, "Microfone + som do celular"), el("option", { value: "internal" }, "Só som do celular"),
       el("option", { value: "v8", hidden: true, disabled: true }, "Mesa V8 (P2)"),
       el("option", { value: "v8+internal", hidden: true, disabled: true }, "Mesa V8 (P2) + som do jogo"));
+    const nativeInputHost = el("div", {});
+    window.mountStudioAudioInputs?.(nativeInputHost);
     const wiredMixerHint = el("p", { class:"note hidden", role:"status" });
-    function requireWiredMixer() {
+    async function requireWiredMixer() {
+      if (externalAudioMigration) await externalAudioMigration;
       if (!v8Mode(audSel.value)) return;
       if (caps?.wiredMixerAudio !== true) throw new Error("Atualize o Studio para captar a mesa V8.");
       if (audSel.value === "v8+internal" && !caps.internalAudio) throw new Error("Mesa V8 + som do jogo exige Android 10 ou mais novo.");
@@ -199,7 +202,7 @@
     const capsInfo = el("p", { class: "note" });
     const overlayBtn = el("button", { type: "button", class: "hidden", onclick: () => guarded(overlayBtn, async () => {
       await plugin("requestOverlayPermission", undefined, 120_000); await loadCaps(); }) }, "Permitir overlay com o app minimizado");
-    let mode = "live", recordingActive = false;
+    let mode = "live", recordingActive = false, migratingExternalAudio = false, externalAudioMigration = null;
     const liveTab=el("button",{type:"button","aria-pressed":"true",onclick:()=>selectMode("live")},"Transmitir");
     const recordTab=el("button",{type:"button","aria-pressed":"false",onclick:()=>selectMode("record")},"Gravar");
     const recordingModeLabel=el("div",{class:"bls-mode-switch hidden",role:"group","aria-label":"Modo"},liveTab,recordTab);
@@ -221,7 +224,7 @@
     const options = el("details",{class:"picker-options"},optionsSummary,
       ytBox,el("div", {class:"row"},el("label",{},"Vídeo",srcSel),camLabel),
       el("div", {class:"row"},el("label",{},"Áudio",audSel),qualLabel),
-      wiredMixerHint,competitiveLabel,capsInfo,overlayBtn);
+      nativeInputHost,wiredMixerHint,competitiveLabel,capsInfo,overlayBtn);
     const isRecordMode = () => mode === "record" && caps?.localRecording === true;
     const goBtn = el("button", { type: "button", class: "primary", onclick: () => isRecordMode() ? recordLocally() : goLive() }, "INICIAR LIVE");
     const setup = el("div", { style: "display:grid;gap:12px" },
@@ -335,9 +338,20 @@
         (caps.freeRamMb < 350 ? " Memória livre agora: " + caps.freeRamMb + " MB." : "");
       for (const option of audSel.options) {
         const external = v8Mode(option.value);
-        if (external) option.hidden = caps.wiredMixerAudio !== true;
-        option.disabled = (external && caps.wiredMixerAudio !== true) ||
+        if (external) option.hidden = caps.audioInputManager === true || caps.wiredMixerAudio !== true;
+        option.disabled = (external && (caps.audioInputManager === true || caps.wiredMixerAudio !== true)) ||
           (option.value.includes("internal") && !caps.internalAudio);
+      }
+      if (caps.audioInputManager === true && v8Mode(audSel.value)) {
+        audSel.value = audSel.value === "v8+internal" && caps.internalAudio ? "mic+internal" : "mic";
+        // Carry forward the old external-only intent, not the old P2 preset.
+        if (!migratingExternalAudio) {
+          migratingExternalAudio = true;
+          externalAudioMigration = plugin("setPreferExternalAudioInput",{enabled:true}).then(()=>{
+            prefs.audio=audSel.value; savePrefs();
+          });
+          externalAudioMigration.catch(()=>{ migratingExternalAudio=false; });
+        }
       }
       // Never change a saved V8 selection to the built-in microphone.
       if (!caps.internalAudio && !v8Mode(audSel.value) && audSel.value !== "mic") {
@@ -495,7 +509,7 @@
         const competitive = caps?.competitiveMode === true && source === "screen" && competitiveInput.checked;
         say("Preparando…");
         activeOverlay = !competitive && overlayToggle.checked;
-        requireWiredMixer();
+        await requireWiredMixer();
         await releaseWebMedia(source, activeOverlay);
         try {
           // Sem prazo curto: o Android pode mostrar pedidos de permissão e de captura de tela.
@@ -528,7 +542,7 @@
         const mode=chosen==="g42"&&caps?.nativeScreenFacecam===true ? "g42" :
           chosen==="a01"&&caps?.recordingFacecamA01===true ? "a01" : "off";
         if(mode!==chosen)throw new Error("Atualize o Studio para usar essa facecam.");
-        requireWiredMixer();
+        await requireWiredMixer();
         let armed=false;
         try {
           if(mode==="g42"){
