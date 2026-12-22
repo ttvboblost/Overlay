@@ -752,7 +752,7 @@
       if(!nativeCameraStream&&!cameraOpening)status.textContent=inputs.length?inputs.length+" câmera(s) encontrada(s). Selecione uma para adicionar à cena.":"Nenhuma câmera encontrada.";
     }catch{status.textContent="Não foi possível listar as câmeras.";}
   }
-  let cameraOpening=false,cameraRefresh=0;
+  let cameraOpening=false,cameraRefresh=0,cameraPickerUsed=false;
   // The current page is a camera publisher only after an explicit action succeeds.
   // Persisted room layers alone must not turn either phone into a camera.
   let intentionalCamera=null,cameraBlockedByNative=false,cameraResumeAttempt="";
@@ -809,7 +809,7 @@
     if(!navigator.mediaDevices?.getUserMedia){status.textContent="Captura de câmera indisponível.";return false;}
     const scene=state?.currentScene;
     const chosen=document.getElementById("nativeCameraDevice")?.value;
-    const device=automatic?automatic.device:(saved?.cameraDeviceId||chosen||"");
+    const device=automatic?automatic.device:(cameraPickerUsed?(chosen||""):(chosen||saved?.cameraDeviceId||""));
     const exact=device&&device!=="default";
     const previous=nativeCameraStream;
     let stream;
@@ -822,7 +822,9 @@
       }
       const video={width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:30},
         ...(exact?{deviceId:{exact:device}}:{facingMode:{ideal:"user"}})};
-      stream=await navigator.mediaDevices.getUserMedia({video,audio:false});
+      const activeTrack=previous?.getVideoTracks().find(track=>track.readyState==="live");
+      stream=activeTrack&&(!exact||activeTrack.getSettings().deviceId===device)?
+        previous:await navigator.mediaDevices.getUserMedia({video,audio:false});
       const track=stream.getVideoTracks()[0];
       const actual=track?.getSettings().deviceId;
       if(!track||track.readyState!=="live"||(exact&&actual&&actual!==device))throw Error("camera_unavailable");
@@ -855,7 +857,10 @@
       return true;
     }catch(e){
       status.textContent=e.name==="NotAllowedError"?"Permita o acesso à câmera no aplicativo ou navegador.":
-        e.message==="scene_changed"?"A cena mudou. Ative a câmera na cena desejada.":"Não foi possível ativar a câmera. Confira o dispositivo selecionado.";
+        e.message==="scene_changed"?"A cena mudou. Ative a câmera na cena desejada.":
+        (e.name==="OverconstrainedError"||e.name==="NotFoundError")?"Câmera selecionada indisponível. Escolha Câmera padrão ou outra câmera.":
+        (e.name==="NotReadableError"||e.name==="AbortError")?"O celular não conseguiu abrir a câmera. Ela pode estar em uso por outra função ou aplicativo.":
+        "Não foi possível ativar a câmera. Confira o dispositivo selecionado.";
       return false;
     }finally{
       if(stream&&stream!==nativeCameraStream)stream.getTracks().forEach(t=>t.stop());
@@ -863,6 +868,7 @@
       if(automatic)scheduleIntentionalSceneCamera();
     }
   }
+  document.getElementById("nativeCameraDevice")?.addEventListener("change",()=>{cameraPickerUsed=true;});
   document.getElementById("refreshNativeCameras")?.addEventListener("click",()=>refreshNativeCameraDevices(true));
   document.getElementById("addNativeCamera")?.addEventListener("click",addNativeCameraLayer);
   refreshNativeCameraDevices();
