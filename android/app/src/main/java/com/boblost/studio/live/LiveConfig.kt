@@ -66,6 +66,7 @@ data class LiveConfig(
     val recordingFacecamA01: Boolean = false,
     val allowPlainRtmp: Boolean = false,
     val presetId: String? = null,
+    val targets: List<String> = emptyList(),
 ) {
     val needsProjection: Boolean get() = source == SOURCE_SCREEN || needsPlayback(audio)
 
@@ -82,7 +83,8 @@ data class LiveConfig(
         fun needsPlayback(mode: String): Boolean = mode == AUDIO_MIX || mode == AUDIO_INTERNAL || mode == AUDIO_V8_MIX
 
         const val MULTISTREAM_DESTINATION = "youtube+twitch"
-        val DESTINATIONS = setOf("twitch", "youtube", "kick", "custom", MULTISTREAM_DESTINATION)
+        const val FLEXIBLE_MULTISTREAM = "multi"
+        val DESTINATIONS = setOf("twitch", "youtube", "kick", "custom", MULTISTREAM_DESTINATION, FLEXIBLE_MULTISTREAM)
         val SOURCES = setOf(SOURCE_CAMERA, SOURCE_SCREEN)
         val AUDIOS = setOf(AUDIO_MIC, AUDIO_MIX, AUDIO_INTERNAL, AUDIO_V8, AUDIO_V8_MIX)
         val QUALITIES = setOf("auto", "1080p", "720p", "480p")
@@ -95,6 +97,13 @@ data class LiveConfig(
             if (overlay != null) OverlayLayer.requireAllowed(overlay)
             val destination = call.getString("destination", "")!!
             require(record || destination in DESTINATIONS) { "Destino inválido" }
+            val targets = call.getArray("targets")?.let { arr ->
+                require(arr.length() in 2..MAX_LIVE_OUTPUTS) { "Selecione dois ou mais destinos disponíveis." }
+                List(arr.length()) { arr.opt(it) as? String ?: "" }
+            } ?: emptyList()
+            require(if (destination == FLEXIBLE_MULTISTREAM) !record && validOutputTargets(targets) else targets.isEmpty()) {
+                "Destinos de transmissão inválidos."
+            }
             val presetId = call.getString("presetId")
             require(presetId == null || (!record && destination == "custom" &&
                 Regex("^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$").matches(presetId))) {
@@ -132,8 +141,9 @@ data class LiveConfig(
                 localRecording = record,
                 recordingDeck = record && call.getBoolean("recordingDeck", false) == true,
                 recordingFacecamA01 = recordingFacecamA01,
-                allowPlainRtmp = destination in setOf("custom", "kick") && call.getBoolean("allowPlainRtmp", false) == true,
+                allowPlainRtmp = destination in setOf("custom", "kick", FLEXIBLE_MULTISTREAM) && call.getBoolean("allowPlainRtmp", false) == true,
                 presetId = presetId,
+                targets = targets,
             )
         }
     }

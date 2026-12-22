@@ -46,6 +46,8 @@
     try {
       const saved = JSON.parse(localStorage.getItem(PREFS_KEY) || "{}");
       for (const k of Object.keys(base)) if (typeof saved[k] === "string") base[k] = saved[k].slice(0, 100);
+      if (Array.isArray(saved.selectedDestinations)) base.selectedDestinations =
+        saved.selectedDestinations.filter(id => typeof id === "string" && id.length <= 50).slice(0,20);
     } catch { /* prefs corrompidas: usa o padrão */ }
     return base;
   }
@@ -57,7 +59,12 @@
     disposers.push(() => { requests.forEach((c) => c.abort()); requests.clear(); });
     let alive = true;
     let caps = null, destinations = [], state = "idle", startedAt = 0, clock = null, hasCameraLayer = false;
-    let profilesAvailable = false, activeOverlay = true, loadRevision = 0;
+    let profilesAvailable = false, activeOverlay = true, loadRevision = 0, maxTargets = 0;
+    const selectedTargets = new Set();
+    const activeTargetNames = new Map();
+    const targetIds = () => maxTargets ? Array.from(selectedTargets)
+      : destSel.value === "youtube+twitch" ? ["youtube","twitch"] : [destSel.value];
+    const selectedRows = () => targetIds().map(id => destinations.find(d => d.id === id)).filter(Boolean);
     let lastEventAt = Date.now(), resyncing = null, restorable = null;
     const prefs = readPrefs();
     const savePrefs = () => { try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch {} };
@@ -174,6 +181,8 @@
     const keyBox = el("div", { class: "hidden", style: "display:grid;gap:8px" });
     const ingestIn = el("input", { type: "url", placeholder: "rtmps://… ou rtmp://…", autocomplete: "off", maxlength: "512" });
     const plainRtmpConsent = el("input", { type: "checkbox" });
+    const plainRtmpNote = el("span");
+    const multiConsent = el("label",{class:"note warn hidden"},plainRtmpConsent,plainRtmpNote);
     const isPlainRtmp = (value) => /^rtmp:\/\//.test(value || "");
     const keyIn = el("input", { type: "password", placeholder: "Chave de transmissão", autocomplete: "off", maxlength: "300" });
     const keyInfo = el("p", { class: "note" });
@@ -197,23 +206,19 @@
       el("label",{},isolatedAnalog," Confirme: não entra música pelo USB da V8"),
       el("label",{},destinationAudioEnabled," Faixa VOD separada na Twitch (desligado = faixa única sem música do Studio)"),
       destinationAudioChoose,destinationAudioSetupStatus,
-      el("p",{class:"note"},"Se a call do outro celular entra na V8, ela segue junto ao microfone. Cortar a música não altera essa rota. Configure antes de transmitir."));
+      el("p",{class:"note"},"Se a call do outro celular entra na V8, ela segue junto ao microfone. Cortar a música não altera essa rota. Configure antes de transmitir, com ou sem destino selecionado. A segunda faixa vale para Twitch direta compatível; YouTube e RTMP de retransmissão recebem uma faixa sem o WAV do Studio."));
     let destinationAudio = null, destinationAudioBusy = false;
-    const eligibleDestinationAudio = () => ["twitch","youtube","youtube+twitch"].includes(destSel.value);
-    const includesTwitchForAudio = () => ["twitch","youtube+twitch"].includes(destSel.value);
-    const canConfigureDestinationAudio = () => state === "idle" && mode === "live" &&
-      eligibleDestinationAudio() && destinationAudio?.canConfigure === true;
+    const canConfigureDestinationAudio = () => state === "idle" && mode === "live" && destinationAudio?.canConfigure === true;
     function renderDestinationAudio() {
       const supported = caps?.destinationAudio === true;
       destinationAudioConfig.classList.toggle("hidden",!supported || mode !== "live");
       const configurable = supported && canConfigureDestinationAudio() && !destinationAudioBusy;
       isolatedAnalog.disabled = !configurable;
       isolatedAnalog.checked = destinationAudio?.isolatedAnalog===true;
-      destinationAudioEnabled.disabled = !configurable || !isolatedAnalog.checked || !includesTwitchForAudio();
-      destinationAudioChoose.disabled = !configurable || !isolatedAnalog.checked || !includesTwitchForAudio();
+      destinationAudioEnabled.disabled = !configurable || !isolatedAnalog.checked;
+      destinationAudioChoose.disabled = !configurable || !isolatedAnalog.checked;
       destinationAudioEnabled.checked = destinationAudio?.enabled===true;
-      destinationAudioSetupStatus.textContent = !eligibleDestinationAudio() ? "Disponível para Twitch, YouTube ou ambos." :
-        !destinationAudio ? "Aguardando confirmação do transmissor." :
+      destinationAudioSetupStatus.textContent = !destinationAudio ? "Aguardando confirmação do transmissor." :
         destinationAudio.musicSelected===true ? "Música WAV selecionada." : "Nenhuma música selecionada.";
       // Show only confirmed native routes, not the settings selected before start.
       const outputActive = supported && ["starting","live","reconnecting","adjusting"].includes(state) &&
@@ -289,7 +294,7 @@
     const goBtn = el("button", { type: "button", class: "primary", onclick: () => isRecordMode() ? recordLocally() : goLive() }, "INICIAR LIVE");
     const setup = el("div", { style: "display:grid;gap:12px" },
       recordingModeLabel, localExplain, facecamLabel, facecamHint, recordingDeckLabel, pickerHeading,
-      el("div",{class:"hidden"},destSel),cards,keyBox,pickerHint,overlayChoice,options,goBtn);
+      el("div",{class:"hidden"},destSel),cards,keyBox,multiConsent,pickerHint,overlayChoice,options,goBtn);
 
     const timeTxt = el("span", {}, "00:00"), rateTxt = el("span", {}, "— kbps"), qTxt = el("span", {}, "");
     const stats = el("div", { class: "stats" }, timeTxt, rateTxt, qTxt);
@@ -386,7 +391,7 @@
       netNote.textContent=recording ? "Sem internet para carregar as overlays da cena." : "Sem internet no celular. A live tenta reconectar sozinha.";
       for (const el of [pickerHeading,cards,pickerHint,overlayChoice]) el.classList.toggle("hidden",recording);
       optionsSummary.textContent = recording ? "Opções da gravação" : "Opções da transmissão";
-      ytBox.classList.toggle("hidden", recording || !["youtube","youtube+twitch"].includes(destSel.value));
+      ytBox.classList.toggle("hidden", recording || !targetIds().includes("youtube"));
       if (recording) keyBox.classList.add("hidden");
       goBtn.textContent = recording ? "INICIAR GRAVAÇÃO" : "INICIAR LIVE";
       const available = !recording && caps.competitiveMode === true && srcSel.value === "screen";
@@ -433,6 +438,8 @@
         const revision = ++loadRevision;
         const data = await api("/api/live/destinations");
         if (!alive || revision !== loadRevision) return;
+        maxTargets = Number.isInteger(data.multiTargets) && Number.isInteger(caps?.multiTargets) ?
+          Math.max(0, Math.min(data.multiTargets, caps.multiTargets, 20)) : 0;
         profilesAvailable = data.savedRtmpProfiles === true && caps?.savedRtmpProfiles === true;
         destinations = (data.destinations || [])
           .filter(d => (d.id !== "youtube+twitch" || caps?.multistream === true) &&
@@ -445,12 +452,33 @@
         destSel.value = destinations.some(d => d.id === prefs.destination) ? prefs.destination
           : destinations.some(d => d.id === "youtube" && d.ready) ? "youtube"
           : destinations.find(d => d.ready && d.id !== "youtube+twitch")?.id || "youtube";
+        if (maxTargets) {
+          const initial = prefs.selectedDestinations ??
+            (destSel.value === "youtube+twitch" ? ["youtube","twitch"] : [destSel.value]);
+          selectedTargets.clear();
+          for (const id of initial) {
+            if (selectedTargets.size < maxTargets && destinations.some(d => d.id === id && d.ready)) selectedTargets.add(id);
+          }
+        }
+        plainRtmpConsent.checked = false;
         renderDestinationCards();
         renderKeyForm();
       } catch (e) { if (!isRecordMode()) say("Não foi possível carregar os destinos: " + e.message, "err"); }
     }
     function chooseDestination(id) {
       const clicked = id;
+      if (maxTargets) {
+        const row = destinations.find(d => d.id === id);
+        if (row?.ready) {
+          if (selectedTargets.has(id)) selectedTargets.delete(id);
+          else if (selectedTargets.size < maxTargets) selectedTargets.add(id);
+          prefs.selectedDestinations = [...selectedTargets];
+        }
+        plainRtmpConsent.checked = false;
+        destSel.value = id; prefs.destination = id; savePrefs();
+        renderDestinationCards(clicked); renderKeyForm();
+        return;
+      }
       const previously = destSel.value;
       const dual = destinations.find(d=>d.id === "youtube+twitch" && d.ready);
       if (dual && ["youtube","twitch"].includes(id)) {
@@ -463,7 +491,8 @@
     function renderDestinationCards(restoreFocus) {
       const current = destSel.value;
       cards.replaceChildren(...destinations.filter(d => d.id !== "youtube+twitch").map(d => {
-        const selected = d.id === current || (current === "youtube+twitch" && ["youtube","twitch"].includes(d.id));
+        const selected = maxTargets ? selectedTargets.has(d.id)
+          : d.id === current || (current === "youtube+twitch" && ["youtube","twitch"].includes(d.id));
         const icon = {youtube:"▶",twitch:"▣",kick:"K"}[d.id] || (d.id === "rtmp-new" ? "+" : "↗");
         const label = d.id === "rtmp-new" ? "Adicionar" : d.presetId || (d.id === "custom" && d.ready) ? "Salvo"
           : d.ready ? "Conectado" : "Configurar";
@@ -472,13 +501,24 @@
           el("span",{class:"dst-icon","aria-hidden":"true","data-kind":d.id},icon),
           el("span",{class:"dst-name"},d.name),el("span",{class:"dst-badge"},selected ? label+" ✓" : label));
       }));
+      pickerHint.textContent = maxTargets
+        ? (selectedTargets.size + (selectedTargets.size === 1 ? " destino selecionado. " : " destinos selecionados. ") +
+          "Marque Twitch, YouTube e RTMPs salvos em qualquer combinação. Cada destino extra aumenta o upload.")
+        : "Você pode combinar YouTube e Twitch quando o multistream estiver disponível neste APK.";
       if (restoreFocus) Array.from(cards.children).find(c => c.dataset.destination === restoreFocus)?.focus();
     }
     function renderKeyForm() {
       renderDestinationAudio();
+      const plainRows = selectedRows().filter(d => isPlainRtmp(d.ingestUrl));
+      multiConsent.classList.toggle("hidden", isRecordMode() || !maxTargets || !plainRows.length);
+      if (maxTargets) {
+        if (plainRtmpConsent.parentElement !== multiConsent) multiConsent.prepend(plainRtmpConsent);
+        plainRtmpNote.textContent = " Autorizo RTMP sem criptografia para: " + plainRows.map(d=>d.name).join(", ") +
+          ". A chave, o áudio e o vídeo trafegam sem criptografia.";
+      }
       if (isRecordMode()) { keyBox.classList.add("hidden"); ytBox.classList.add("hidden"); return; }
       const d = destinations.find((x) => x.id === destSel.value);
-      ytBox.classList.toggle("hidden", !["youtube", "youtube+twitch"].includes(destSel.value));
+      ytBox.classList.toggle("hidden", !targetIds().includes("youtube"));
       keyBox.classList.toggle("hidden", !d || d.auto);
       if (!d) return;
       plainRtmpConsent.checked = false;
@@ -515,7 +555,7 @@
           keyBox.prepend(authorize);
         }
       }
-      if (d.ready && isPlainRtmp(d.ingestUrl)) {
+      if (!maxTargets && d.ready && isPlainRtmp(d.ingestUrl)) {
         keyBox.append(el("label", {}, plainRtmpConsent, " Autorizo esta live via RTMP: a chave e o áudio/vídeo trafegam sem criptografia."));
       }
     }
@@ -535,7 +575,9 @@
       if (keyIn.value.trim()) body.streamKey = keyIn.value.trim();
       const saved = await api(isProfile ? "/api/live/rtmp-profiles" : "/api/live/destinations", { method:"POST",body:JSON.stringify(body) });
       if (isProfile && saved.id) {
-        prefs.destination = "rtmp:"+saved.id; savePrefs();
+        prefs.destination = "rtmp:"+saved.id;
+        if (maxTargets) prefs.selectedDestinations = [...new Set([...selectedTargets,prefs.destination])].slice(0,maxTargets);
+        savePrefs();
       }
       keyIn.value = ""; await loadDestinations();
       say(isPlainRtmp(ingestUrl) ? "Destino RTMP salvo. Confirme o aviso antes de iniciar." : "Chave salva com segurança.");
@@ -562,13 +604,22 @@
     }
 
     async function goLive() {
-      const d = destinations.find((x) => x.id === destSel.value);
-      if (!d?.ready) { say(d?.auto ? d.hint : "Salve a chave desse destino primeiro.", "warn"); return; }
+      const chosen = maxTargets ? selectedRows() : destinations.filter(x => x.id === destSel.value);
+      const d = chosen[0];
+      if (!d?.ready || chosen.some(row => !row.ready)) {
+        say(maxTargets ? "Marque pelo menos um destino pronto para transmitir." :
+          d?.auto ? d.hint : "Salve a chave desse destino primeiro.", "warn"); return;
+      }
       if (!navigator.onLine) { say("Sem internet no celular.", "err"); return; }
-      const plainRtmp = isPlainRtmp(d.ingestUrl);
+      const plainRtmp = chosen.some(row => isPlainRtmp(row.ingestUrl));
+      const multiple = chosen.length > 1;
+      const route = multiple ? {destination:"multi", targets:chosen.map(row=>row.id)}
+        : {destination:d.presetId ? "custom" : d.id, ...(d.presetId ? {presetId:d.presetId} : {})};
       if (plainRtmp && caps?.manualRtmp !== true) { say("Atualize o APK do Studio para usar RTMP.", "warn"); return; }
       if (plainRtmp && !plainRtmpConsent.checked) { say("Confirme o uso de RTMP sem criptografia antes de iniciar.", "warn"); return; }
       plainRtmpConsent.checked = false;
+      activeTargetNames.clear();
+      for (const row of chosen) activeTargetNames.set(row.id,row.name);
       await guarded(goBtn, async () => {
         const source = srcSel.value;
         const competitive = caps?.competitiveMode === true && source === "screen" && competitiveInput.checked;
@@ -580,7 +631,7 @@
           // Sem prazo curto: o Android pode mostrar pedidos de permissão e de captura de tela.
           const res = await plugin("start", {
             apiBase: location.origin, ...(activeOverlay ? {overlayUrl:overlayUrl(source)} : {}),
-            destination:d.presetId ? "custom" : d.id, ...(d.presetId ? {presetId:d.presetId} : {}),
+            ...route,
             title: titleIn.value.trim(), privacy: privSel.value, quality: competitive ? "480p" : qualSel.value,
             source, audio: audSel.value, cameraFacing: camSel.value, competitive,
             // Modo Tela com facecam: 24 fps deixa o rosto fluido; sem ela, 15 fps. O Android limita pelo aparelho.
@@ -665,11 +716,13 @@
       if (!s) return;
       if (typeof s.overlayEnabled === "boolean") activeOverlay = s.overlayEnabled;
       const outputLabels = { connecting: "conectando", live: "envio ativo", reconnecting: "reconectando", failed: "sem conexão" };
-      const outputs = [["youtube", "YouTube"], ["twitch", "Twitch"]]
-        .map(([p, label]) => outputLabels[s.outputs?.[p]] ? label + ": " + outputLabels[s.outputs[p]] : "")
-        .filter(Boolean);
-      dualStatus.classList.toggle("hidden", !live || outputs.length !== 2);
-      const statusText = live && outputs.length === 2 ? outputs.join(" · ") : "";
+      const defaults = { youtube:"YouTube", twitch:"Twitch", kick:"Kick", custom:"RTMP personalizado" };
+      const outputs = Object.entries(s.outputs || {}).flatMap(([id, output], i) => {
+        const label = activeTargetNames.get(id) || destinations.find(d=>d.id===id)?.name || defaults[id] || "RTMP " + (i + 1);
+        return outputLabels[output] ? [label + ": " + outputLabels[output]] : [];
+      });
+      dualStatus.classList.toggle("hidden", !live || outputs.length < 2);
+      const statusText = live && outputs.length >= 2 ? outputs.join(" · ") : "";
       if (dualStatus.textContent !== statusText) dualStatus.textContent = statusText;
       muteBtn.dataset.muted = s.muted ? "1" : "0";
       muteBtn.textContent = s.muted ? "DESMUTAR" : "MUTAR";

@@ -197,6 +197,7 @@ class BobLivePlugin : Plugin() {
             put("recordingFacecamA01", Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
             put("manualRtmp", true)
             put("multistream", true)
+            put("multiTargets", MAX_LIVE_OUTPUTS)
             put("savedRtmpProfiles", true)
             put("recommended", DeviceProfile.choose(ctx, "auto").label)
             put("recommendedKey", DeviceProfile.choose(ctx, "auto").key)
