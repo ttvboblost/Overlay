@@ -24,7 +24,7 @@ for(const twitch of [true,false]){
  });
 }
 
-const mountCode=ui.slice(ui.indexOf("function previewLock("),ui.indexOf("async function updatePreview("));
+const mountCode=ui.slice(ui.indexOf("function watchSource("),ui.indexOf("async function updatePreview("));
 test("Twitch timeout keeps consent iframe mounted, handles late readiness and releases listeners",()=>{
   let timeout,ready,muted=false,disposed=0,removed=0;
   class Player {
@@ -39,7 +39,7 @@ test("Twitch timeout keeps consent iframe mounted, handles late readiness and re
     document:{createElement:n=>n==="button"?button:slot},
     setTimeout(fn){timeout=fn;return 1;},clearTimeout(){},
     setInterval(){return 5;},clearInterval(){disposed++;},fitDeckTwitch:()=>()=>{}};
-  const mount=vm.runInNewContext(mountCode+";mountDeckPlayer",ctx);
+  const mount=vm.runInNewContext(mountCode+";fitDeckTwitch=()=>()=>{};mountDeckPlayer",ctx);
   let changes=0;
   const item={card:{},label:{after(){}},stage:{replaceChildren(){changes++;},querySelector:()=>({})}};
   const release=mount(Player,{platform:"twitch"},{login:"test"},item,{style:{}});
@@ -60,4 +60,26 @@ test("YouTube player creation failure leaves a clean fallback path",()=>{
     document:{createElement:()=>({setAttribute(){},remove(){}})},clearTimeout(){},location:{origin:"https://test.invalid"}});
   const item={card:{},label:{},stage:{replaceChildren(){}}};
   assert.equal(mount(class{constructor(){throw Error("unavailable");}},{platform:"youtube"},{},item,{src:"https://www.youtube.com/embed/id?mute=1"}),null);
+});
+
+test("The Mod Center YouTube player surfaces failure without replacing the iframe, then removes the message on playback",()=>{
+  let event;
+  const doc={createElement:()=>({style:{},children:[],setAttribute(){},appendChild(x){this.children.push(x);},remove(){this.parentNode?.children.splice(this.parentNode.children.indexOf(this),1);}})};
+  const ctx={document:doc,location:{origin:"https://test.invalid"},URLSearchParams,
+    setTimeout(){return 7;},clearTimeout(){}};
+  const mount=vm.runInNewContext(mountCode+";mountDeckPlayer",ctx);
+  const stage={children:[],replaceChildren(...children){this.children=children;},appendChild(x){x.parentNode=this;this.children.push(x);}};
+  const item={stage,label:{},card:{}};
+  const frame={src:"https://www.youtube.com/embed/known?mute=1",style:{}};
+  const release=mount(class{constructor(_,options){event=options.events;}},
+    {platform:"youtube"},{videoId:"known"},item,frame,false);
+  event.onError({data:153});
+  assert.equal(stage.children[0],frame);
+  assert.match(stage.children[1].textContent,/identificação/);
+  assert.equal(stage.children[1].children[0].href,"https://www.youtube.com/watch?v=known");
+  event.onStateChange({data:1});
+  assert.deepEqual(stage.children,[frame]);
+  release();
+  event.onError({data:153});
+  assert.deepEqual(stage.children,[frame]);
 });

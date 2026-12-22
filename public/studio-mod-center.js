@@ -393,14 +393,14 @@ function packageLabel(group){
       };
     }
 
-    function fitYouTubeFrame(stage, frame) {
+    function fitPlayerViewport(stage, frame, minWidth, minHeight) {
       if(typeof ResizeObserver!=="function")return null;
       const fit=()=>{
         const width=stage.clientWidth,height=stage.clientHeight;
         if(!width||!height)return;
-        const scale=Math.min(1,width/200,height/200);
-        frame.style.setProperty("width",Math.floor(width/scale)+"px","important");
-        frame.style.setProperty("height",Math.floor(height/scale)+"px","important");
+        const scale=Math.min(1,width/minWidth,height/minHeight);
+        frame.style.setProperty("width",Math.ceil(width/scale)+"px","important");
+        frame.style.setProperty("height",Math.ceil(height/scale)+"px","important");
         frame.style.transformOrigin="top left";
         frame.style.transform="scale("+scale+")";
       };
@@ -513,7 +513,11 @@ function packageLabel(group){
           player=new Player(slot.id,{channel:data.login||channel.login,parent:[location.hostname],width:"100%",height:"100%",autoplay:false,muted:true});
           player.addEventListener(Player.READY,ready);
           player.addEventListener(Player.PLAY,()=>unlock?.sync());
-          player.addEventListener(Player.PLAYING,()=>unlock?.sync());
+          player.addEventListener(Player.PLAYING,()=>{
+            if(disposed)return;
+            item.playbackProblem?.remove();item.playbackProblem=null;
+            unlock?.sync();
+          });
           if(Player.PLAYBACK_BLOCKED)player.addEventListener(Player.PLAYBACK_BLOCKED,()=>{
             if(!disposed)showPlaybackProblem(item,channel,data,"Toque em reproduzir para abrir a prévia da Twitch.",true);
           });
@@ -521,7 +525,7 @@ function packageLabel(group){
         }else{
           frame.src+="&enablejsapi=1&origin="+encodeURIComponent(location.origin);
           stage.replaceChildren(frame);
-          unfit=fitYouTubeFrame(stage,frame);
+          unfit=fitPlayerViewport(stage,frame,200,200);
           player=new Player(frame,{events:{onReady:ready,onStateChange:event=>{
             if(disposed)return;
             if(event.data===1){item.playbackProblem?.remove();item.playbackProblem=null;}
@@ -643,8 +647,9 @@ function packageLabel(group){
             if(!item.release){
               if(frame.src!==src)frame.src=src;
               stage.replaceChildren(frame);
-              if(channel.platform==="twitch"&&typeof ResizeObserver==="function")item.release=fitDeckTwitch(card,label,stage,frame);
-              if(channel.platform==="youtube")item.release=fitYouTubeFrame(stage,frame);
+              const twitch=channel.platform==="twitch";
+              if(twitch&&deck&&typeof ResizeObserver==="function")item.release=fitDeckTwitch(card,label,stage,frame);
+              else item.release=fitPlayerViewport(stage,frame,twitch?400:200,twitch?300:200);
             }
             item.source=src;
           }
