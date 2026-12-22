@@ -26,13 +26,17 @@ internal class VoicePriorityMixer(private val sampleRate: Int, private val chann
             minOf(GAME_IDLE_GAIN, VOICE_MARGIN * sqrt(voiceEnergy.toDouble() / gameEnergy))
         } else GAME_IDLE_GAIN
 
-        // Attenuate immediately for the first syllable; restore game volume gradually.
-        val startGain = minOf(gameGain, target)
-        val endGain = target + (startGain - target) *
-            exp(-frames.toDouble() / (sampleRate * RELEASE_SECONDS))
-        val gainStep = (endGain - startGain) / frames
+        // Bound the downward change per sample to avoid a click at block boundaries.
+        // The full gain range can be traversed within 5 ms; release stays slower.
+        val startGain = gameGain
+        val attackStep = GAME_IDLE_GAIN / (sampleRate * ATTACK_SECONDS)
+        val ducking = target < startGain
+        val endGain = if (ducking) maxOf(target, startGain - attackStep * frames)
+            else target + (startGain - target) * exp(-frames.toDouble() / (sampleRate * RELEASE_SECONDS))
+        val releaseStep = (endGain - startGain) / frames
         for (frame in 0 until frames) {
-            val gain = startGain + gainStep * frame
+            val gain = if (ducking) maxOf(target, startGain - attackStep * frame)
+                else startGain + releaseStep * frame
             for (channel in 0 until channels) {
                 val i = frame * frameBytes + channel * 2
                 val v = sample(voice, i)
@@ -53,6 +57,7 @@ internal class VoicePriorityMixer(private val sampleRate: Int, private val chann
         const val GAME_IDLE_GAIN = 0.5 // About -6 dB in mic + game mode.
         const val VOICE_MARGIN = 0.5 // Game RMS at most half of active voice RMS.
         const val VOICE_RMS_FLOOR = 128 // Ignore near-silence below about -48 dBFS.
+        const val ATTACK_SECONDS = 0.005
         const val RELEASE_SECONDS = 0.30
     }
 }
