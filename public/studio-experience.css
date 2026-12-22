@@ -712,26 +712,17 @@ body.deck-chat-fullscreen.studio-menu-open #studio>.studio-menu-backdrop{display
 
 
 /* Tela própria de inicialização: visível antes de liberar o painel e os módulos. */
+/* Neutral loading cover. The app or login replaces it when ready. */
 .studio-startup-screen{
  position:fixed;inset:0;z-index:2147483646;display:grid;place-content:center;justify-items:center;
- gap:12px;padding:28px 22px calc(28px + env(safe-area-inset-bottom));
- background:radial-gradient(ellipse at 50% 34%,#1a2a3b 0%,#101820 43%,#080d12 100%);
- color:#f1f3f5;text-align:center;font-family:var(--font-ui,system-ui,sans-serif)
+ gap:12px;padding:24px;background:#090d16;color:#f3f6fc;text-align:center;font:14px/1.5 system-ui,sans-serif
 }
 .studio-startup-screen.hidden{display:none!important}
-.studio-startup-brand{font-size:clamp(22px,7vw,30px);font-weight:900;letter-spacing:.12em}
-.studio-startup-brand span{color:#a8b8a6}
-.studio-startup-mark{position:relative;width:62px;height:62px;margin:17px 0 7px;border:3px solid #394b5a;border-top-color:#a8b8a6;border-right-color:#7d9a8a;border-radius:50%;animation:studio-startup-spin .9s linear infinite}
-.studio-startup-mark span{position:absolute;inset:18px;border-radius:8px;background:linear-gradient(145deg,#c2d0c0,#7e9a8b)}
-.studio-startup-screen h1{margin:0;font-size:19px;font-weight:800}
-.studio-startup-screen p{max-width:340px;min-height:42px;margin:0;color:#b6c0c9;font-size:13px;line-height:1.6}
-.studio-startup-progress{width:min(260px,75vw);height:4px;margin:8px 0 4px;overflow:hidden;border-radius:99px;background:#2a3540}
-.studio-startup-progress span{display:block;width:38%;height:100%;border-radius:99px;background:#a8b8a6;animation:studio-startup-load 1.7s ease-in-out infinite}
-#studioStartupRetry{display:none;min-height:42px;margin-top:5px;padding:0 18px;border:1px solid #758b7b;border-radius:9px;background:#1a2620;color:#f1f3f5;font-weight:750}
-.studio-startup-screen small{margin-top:8px;color:#87949e;font-size:9px;font-weight:800;letter-spacing:.13em}
+.studio-startup-mark{width:34px;height:34px;border:3px solid #26364e;border-top-color:#46d7e8;border-radius:50%;animation:studio-startup-spin 1s linear infinite}
+.studio-startup-screen p{margin:0;color:#c4cfdf}
+#studioStartupRetry{display:none;min-height:42px;padding:0 14px;border:1px solid #52667f;border-radius:8px;background:#172b45;color:inherit;font:inherit}
 @keyframes studio-startup-spin{to{transform:rotate(360deg)}}
-@keyframes studio-startup-load{0%{transform:translateX(-110%)}100%{transform:translateX(370%)}}
-@media(prefers-reduced-motion:reduce){.studio-startup-mark,.studio-startup-progress span{animation-duration:4s}}
+@media(prefers-reduced-motion:reduce){.studio-startup-mark{animation:none}}
 /* A aba Sobre mantém leitura confortável em telas estreitas e em orientação horizontal. */
 .studio-about-content{display:grid;gap:13px;min-width:0}
 .studio-about-card{position:relative;min-width:0;padding:17px;border:1px solid var(--border);border-radius:13px;background:var(--surface-1);box-shadow:var(--card-shadow)}

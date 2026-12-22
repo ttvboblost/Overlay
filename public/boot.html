@@ -6,26 +6,14 @@
 <meta name="theme-color" content="#090d16">
 <title>BOB LOST STUDIO</title>
 <style>
-*{box-sizing:border-box}html,body{margin:0;min-height:100%;width:100%;font-family:system-ui,Arial,sans-serif;background:#090d16;color:#f3f6fc}
-body{min-height:100dvh;display:grid;place-items:center;padding:24px;background:radial-gradient(ellipse at 50% 38%,#142b48 0%,#090d16 58%,#05080e 100%)}
-main{width:min(100%,360px);display:flex;flex-direction:column;align-items:center;gap:15px;text-align:center}
-.brand{font-size:25px;font-weight:900;letter-spacing:.12em}.brand span{color:#46d7e8}
-.sub{font-size:10px;font-weight:600;letter-spacing:.24em;color:#91a2bb}
-.spinner{width:48px;height:48px;border:3px solid #26364e;border-top-color:#46d7e8;border-right-color:#3388ff;border-radius:50%;animation:spin .85s linear infinite;box-shadow:0 0 24px #3388ff35}
-@keyframes spin{to{transform:rotate(360deg)}}
-#status{font-size:13px;line-height:1.5;color:#b9c8dc}
-button{display:none;border:1px solid #38516f;border-radius:10px;padding:11px 18px;background:#172b45;color:white;font-weight:700}
-.foot{font-size:10px;color:#71839d;letter-spacing:.08em}
-</style>
+ *{box-sizing:border-box}html,body{margin:0;min-height:100%;background:#090d16;color:#f3f6fc;font:14px/1.5 system-ui,sans-serif}
+ body{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:24px}
+ main{text-align:center;max-width:320px}.spinner{width:34px;height:34px;margin:0 auto;border:3px solid #26364e;border-top-color:#46d7e8;border-radius:50%;animation:spin 1s linear infinite}
+ p{margin:12px 0 0;color:#c4cfdf}button,a{display:none;margin:12px auto 0;color:inherit;font:inherit}button{padding:8px 14px;border:1px solid #52667f;border-radius:8px;background:#172b45;cursor:pointer}
+ @keyframes spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.spinner{animation:none}}
+ </style>
 </head>
-<body><main>
-<div class="brand">BOB LOST <span>STUDIO</span></div>
-<div class="sub">CENTRAL DE PRODUÇÃO</div>
-<div class="spinner" aria-hidden="true"></div>
-<div id="status" role="status" aria-live="polite">Aguardando o Render iniciar…</div>
-<button id="retry" type="button">TENTAR NOVAMENTE</button>
-<div class="foot">PREPARANDO SEU AMBIENTE</div>
-</main>
+<body><main><div class="spinner" aria-hidden="true"></div><p id="status" role="status" aria-live="polite">Carregando…</p><button id="retry" type="button">Tentar novamente</button></main>
 <script>
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.addEventListener("controllerchange", () => location.reload());
@@ -55,13 +43,13 @@ if ("serviceWorker" in navigator) {
   busy=true;
   retry.style.display="none";
   for(let attempt=1;attempt<=5;attempt++){
-   status.textContent="Conectando ao Studio… Tentativa "+attempt+" de 5.";
+   status.textContent="Carregando…";
    const controller=new AbortController();
    const timer=setTimeout(()=>controller.abort(),15000);
    try{
     const response=await fetch("/healthz",{cache:"no-store",credentials:"same-origin",redirect:"error",signal:controller.signal});
     if(response.ok&&(await response.text()).trim()==="ok"){
-     status.textContent="Servidor ativo • abrindo seu Studio…";
+     status.textContent="Carregando…";
      location.replace(target.href);
      return;
     }
@@ -69,7 +57,7 @@ if ("serviceWorker" in navigator) {
    if(attempt<5)await new Promise(resolve=>setTimeout(resolve,1800));
   }
   busy=false;
-  status.textContent="Não foi possível abrir o Studio. Confira a conexão e tente novamente.";
+  status.textContent="Não foi possível carregar agora.";
   retry.style.display="block";
  }
  retry.addEventListener("click",waitForServer);

@@ -194,7 +194,19 @@
     layout.observer.observe(layer);
   }
 
+  // Prefer a sharp 1080p scene source, without requiring a specific resolution.
+  // Browsers can select a smaller mode when the chosen lens cannot supply it.
+  function sceneCameraConstraints(selection) {
+    return {...selection,width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30,max:30}};
+  }
+  function cameraResolution(track) {
+    const {width,height,frameRate}=track?.getSettings?.() || {};
+    if (!(width>0 && height>0)) return "";
+    return width+" × "+height+(frameRate>0?" · "+Math.round(frameRate)+" fps":"");
+  }
+
   global.BobLostStudioCore = Object.freeze({
+    sceneCameraConstraints, cameraResolution,
     safeStorageGet, safeStorageSet, esc, validHttps, validImageSource,
     isAnimatedGifSource, formatNativeCountdown, calculateOutputCanvasGeometry, calculateLayerResize, startLayerResize, preserveStreamlabsChatTransparency, resetChatPreviewFrames, fitChatPreviewFrame
   });

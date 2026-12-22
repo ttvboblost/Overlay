@@ -178,7 +178,9 @@
         // This is the only capture call, reached through a local tap. Never request audio.
         const media=await navigator.mediaDevices.getUserMedia({
           audio:false,
-          video:{facingMode:{ideal:"user"},width:{ideal:320,max:480},height:{ideal:180,max:360},frameRate:{ideal:10,max:12}}
+          // Remote picture-in-picture uses a higher-quality capture while leaving
+          // WebRTC free to lower the transmitted resolution on a weak connection.
+          video:{facingMode:{ideal:"user"},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:24,max:24}}
         });
         if (working!==attempt || !visible() || !equal(attempt,choice)) {
           media.getTracks().forEach(track=>track.stop());
@@ -203,8 +205,12 @@
         const tx=pc.addTransceiver(track,{direction:"sendonly",streams:[media]});
         try {
           const p=tx.sender.getParameters();
-          if (p.encodings?.length) { p.encodings[0].maxBitrate=220_000; await tx.sender.setParameters(p); }
-        } catch { /* WebViews vary. Capture itself is already capped. */ }
+          if (p.encodings?.length) {
+            p.encodings[0].maxBitrate=1_500_000;
+            p.degradationPreference="balanced";
+            await tx.sender.setParameters(p);
+          }
+        } catch { /* Older WebViews may use their built-in adaptation instead. */ }
         await pc.setLocalDescription(await pc.createOffer());
         await gather(pc,attempt.ctrl.signal);
         if (working!==attempt || !visible() || !equal(attempt,choice)) return;
