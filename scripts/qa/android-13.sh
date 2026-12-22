@@ -24,6 +24,11 @@ kill -0 "$pid" || { tail -25 "$RUNNER_TEMP/avd.log"; exit 1; }
 timeout 180 adb wait-for-device
 timeout 180 bash -c 'until [[ $(adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 2; done'
 adb shell input keyevent 82
+# This disposable emulator represents a user who has already acknowledged
+# Android's one-time fullscreen tutorial. It is a SystemUI overlay, not an app
+# window; letting it steal focus makes rotation assertions nondeterministic.
+adb shell settings put secure immersive_mode_confirmations confirmed
+test "$(adb shell settings get secure immersive_mode_confirmations | tr -d '\r')" = confirmed
 adb shell getprop ro.build.version.sdk | grep -w 33
 app=com.boblost.studio
 adb install "$apk"
@@ -78,6 +83,7 @@ adb install -r android/app/build/outputs/apk/androidTest/debug/app-debug-android
 adb logcat -c
 if ! adb shell am instrument -w -r -e class com.boblost.studio.StudioImmersiveTest "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/immersive-test.log" ||
    ! grep -q 'OK (1 test)' "$RUNNER_TEMP/immersive-test.log"; then
+  adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp|ImmersiveModeConfirmation" | tail -25 || true
   adb logcat -d -b crash -t 200 || true
   adb logcat -d -s AndroidRuntime ActivityManager ActivityTaskManager | tail -90 || true
   exit 1
