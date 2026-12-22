@@ -34,5 +34,5 @@
   min-height:44px;padding:0 14px;background:#18191b;border:1px solid #303133;
   color:#f2f2f2;border-radius:8px;font:inherit;align-items:center;
 }
-.studio-startup-screen .studio-loading-logo{display:block;width:clamp(164px,30vmin,224px);height:auto;max-width:100%;margin:0 auto 12px;-webkit-mask-image:radial-gradient(ellipse closest-side,#000 78%,transparent 100%);mask-image:radial-gradient(ellipse closest-side,#000 78%,transparent 100%)}
+.studio-startup-screen .studio-loading-logo{display:block;width:clamp(164px,30vmin,224px);height:auto;max-width:100%;margin:0 auto 12px;border-radius:12px;object-fit:contain}
 @media(max-height:460px){.studio-startup-screen .studio-loading-logo{width:clamp(132px,33vh,160px);margin-bottom:8px}}

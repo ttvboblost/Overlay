@@ -110,3 +110,17 @@ test("Waiting pages show a normal loading state; a persistent failure still allo
  assert.equal(result.nodes.message.textContent,"Não foi possível carregar agora.");
  assert.equal(result.nodes.retry.style.display,"block");
 });
+
+test("each loading screen renders the approved full logo without a network request or mask", async () => {
+ const artwork = await readFile(new URL("../public/studio-loading-logo.webp", import.meta.url));
+ const css = await readFile(new URL("../public/studio-controls.css", import.meta.url), "utf8");
+ for (const name of ["index", "boot", "startup", "android-offline"]) {
+   const html = await readFile(new URL("../public/"+name+".html", import.meta.url), "utf8");
+   const image = html.match(/<img class="studio-loading-logo" src="data:image\/webp;base64,([^"]+)" width="416" height="416" alt="Bob Lost Studio"/);
+   assert.ok(image, name);
+   assert.deepEqual(Buffer.from(image[1], "base64"), artwork, name);
+   const rules = Array.from((name === "index" ? css : html).matchAll(/\.studio-loading-logo\s*\{([^}]+)\}/g), m => m[1]);
+   assert.ok(rules.length > 0, name);
+   rules.forEach(rule => assert.doesNotMatch(rule, /mask-image|object-fit\s*:\s*cover/));
+ }
+});

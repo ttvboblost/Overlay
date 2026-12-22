@@ -36,6 +36,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(BobLivePlugin.class); // BOB LIVE
         registerPlugin(StudioGoogleSignInPlugin.class);
+        registerPlugin(StudioAndroidUpdatePlugin.class);
         super.onCreate(savedInstanceState);
         if (getBridge() != null && getBridge().getWebView() != null) {
             getBridge().getWebView().setBackgroundColor(ContextCompat.getColor(this, R.color.studio_launch_background));
