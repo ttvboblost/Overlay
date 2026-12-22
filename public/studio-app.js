@@ -240,13 +240,13 @@
       }
       const devices=await navigator.mediaDevices.enumerateDevices();
       if(refreshId!==micRefreshId)return;
-      micDevices=devices.filter(d=>d.kind==="audioinput");
+      micDevices=devices.filter(d=>d.kind==="audioinput"&&d.label?.trim()&&!/^(speakerphone|headset earpiece)$/i.test(d.label.trim()));
       const previous=select.value;
       select.replaceChildren();
       const placeholder=document.createElement("option");placeholder.value="";placeholder.textContent="Selecione a entrada de áudio";select.appendChild(placeholder);
-      micDevices.forEach((device,index)=>{
+      micDevices.forEach(device=>{
         const option=document.createElement("option");option.value=device.deviceId;
-        option.textContent=(isExternalAudioInput(device)?"🎧 ":"")+(device.label||("Entrada de áudio "+(index+1)+" (nome oculto pelo Android)"));
+        option.textContent=(isExternalAudioInput(device)?"🎧 ":"")+device.label;
         option.dataset.external=isExternalAudioInput(device)?"true":"false";select.appendChild(option);
       });
       if(previous&&micDevices.some(d=>d.deviceId===previous))select.value=previous;
@@ -1544,7 +1544,7 @@
       overview:makePage("overview","Visão geral","Acesse cada parte da sua central de transmissão."),
       scenes:makePage("scenes","Cenas e editor","Crie cenas e monte a composição visual da live."),
       overlays:makePage("overlays","Overlays e camadas","Imagens, GIFs, widgets, textos, câmera e biblioteca."),
-      audio:makePage("audio","Áudio","Entrada de áudio, captura da V8 e envio para o Streamlabs."),
+      audio:makePage("audio","Áudio","Entrada nativa para gravar e transmitir, e envio separado ao Streamlabs."),
       ...(nativeLiveEnabled?{live:makePage("live","Live Stream","Transmita no Android e controle pelo Deck em outro aparelho.")}:{}),
       links:makePage("links","Conexões","Endereços de saída e integrações particulares desta conta."),
       clips:clipsWorkspace.page,
@@ -1928,6 +1928,19 @@
     const audioWorkspace=document.createElement("section");
     audioWorkspace.className="panel audio-workspace";
     pages.audio.appendChild(audioWorkspace);
+    const nativeAudioHost=document.createElement("div");
+    audioWorkspace.append(nativeAudioHost);
+    const browserRelay=document.createElement("details");
+    const browserRelayTitle=document.createElement("summary");
+    browserRelayTitle.textContent="Envio ao Streamlabs • modo navegador";
+    browserRelay.append(browserRelayTitle);
+    let separateBrowserRelay=false;
+    window.mountStudioAudioInputs?.(nativeAudioHost).then(supported=>{
+      if(!supported)return;
+      separateBrowserRelay=true;
+      audioWorkspace.append(browserRelay);
+      if(document.getElementById("micInputs").parentNode===audioWorkspace)placeMixer("audio");
+    });
     // Keep the live controls outside the scene grid, which is rebuilt on every render.
     const deckMicKeys=document.createElement("div");
     deckMicKeys.id="deckMicKeys";
@@ -1946,8 +1959,8 @@
       const dialog=document.getElementById("micSettings");
       if(id==="audio"){
         if(dialog.open)dialog.close();
-        audioWorkspace.append(inputs,audioControl);
-      }else if(inputs.parentNode===audioWorkspace){
+        (separateBrowserRelay?browserRelay:audioWorkspace).append(inputs,audioControl);
+      }else if(inputs.parentNode===audioWorkspace||inputs.parentNode===browserRelay){
         dialog.prepend(inputs);
         studioMixerPane.appendChild(audioControl);
       }

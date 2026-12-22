@@ -8,13 +8,16 @@ const audio=app.slice(app.indexOf("let micStream="),app.indexOf("async function 
 function mixer(){
   const calls=[], packets=[], elements={};
   const getElementById=id=>elements[id]??={
-    value:"",style:{},replaceChildren(){this.value="";},appendChild(){},showModal(){this.open=true;}
+    value:"",style:{},options:[],replaceChildren(){this.value="";this.options=[];},appendChild(option){this.options.push(option);},showModal(){this.open=true;}
   };
   const track={enabled:true,getSettings:()=>({deviceId:"v8"}),stop(){this.stopped=true;},addEventListener(){}};
   const stream={active:true,getTracks:()=>[track],getAudioTracks:()=>[track]};
   const devices={
     ids:["v8","phone"],
-    async enumerateDevices(){return this.ids.map(deviceId=>({deviceId,kind:"audioinput"}));},
+    async enumerateDevices(){
+      const labels={"v8":"Mesa V8","phone":"Microfone","speaker":"Speakerphone","ear":"Headset earpiece","unlabelled":""};
+      return this.ids.map(deviceId=>({deviceId,kind:deviceId==="ear"?"audiooutput":"audioinput",label:labels[deviceId]}));
+    },
     async getUserMedia(options){calls.push(options);return stream;}
   };
   const node=()=>({connect(){},disconnect(){}});
@@ -178,4 +181,11 @@ test("capture reports pending audio and respects independent echo and noise opti
   m.frame();m.mute();
   assert.match(m.el("micStatus").textContent,/MUTADO/);
   assert.equal(m.packets.length,1);
+});
+
+test("browser relay excludes output-like and unnamed entries instead of inventing labels",async()=>{
+  const m=mixer();
+  m.devices.ids=["phone","v8","speaker","ear","unlabelled"];
+  await m.refresh();
+  assert.deepEqual(m.el("micDevice").options.map(o=>o.value),["","phone","v8"]);
 });

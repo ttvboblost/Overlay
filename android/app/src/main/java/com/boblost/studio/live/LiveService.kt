@@ -146,7 +146,7 @@ class LiveService : Service() {
                         if (engine.source == LiveConfig.SOURCE_SCREEN) engine.setSource(LiveConfig.SOURCE_CAMERA, null)
                         if (engine.audioMode != LiveConfig.AUDIO_MIC) engine.setAudio(LiveConfig.AUDIO_MIC)
                         eventSink?.invoke("liveWarning", JSONObject().put("code", "projection_stopped")
-                            .put("message", "A captura de tela foi encerrada pelo sistema. Voltei para câmera e microfone."))
+                            .put("message", "A captura de tela foi encerrada pelo sistema. Voltei para câmera e a entrada selecionada no Mixer."))
                     }
                 }
             }

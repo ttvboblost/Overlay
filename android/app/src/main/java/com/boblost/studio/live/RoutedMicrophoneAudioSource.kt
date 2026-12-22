@@ -1,0 +1,224 @@
+package com.boblost.studio.live
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioPlaybackCaptureConfiguration
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.media.projection.MediaProjection
+import android.os.Build
+import android.os.Process
+import android.os.SystemClock
+import android.util.Log
+import com.pedro.common.TimeUtils
+import com.pedro.encoder.Frame
+import com.pedro.encoder.input.audio.GetMicrophoneData
+import com.pedro.encoder.input.sources.audio.AudioSource
+
+/** Captures only confirmed microphone frames. A route change does not restart the encoder. */
+internal class RoutedMicrophoneAudioSource(
+    private val inputs: AudioInputManager,
+    private val projection: MediaProjection?,
+    private val wiredLegacy: Boolean,
+    private val purpose: String,
+    private val onFault: (String) -> Unit,
+) : AudioSource() {
+    @Volatile var micMuted = false
+    // Each start has a distinct token so a finishing worker cannot feed a later session.
+    @Volatile private var token: Any? = null
+    private var worker: Thread? = null
+
+    override fun create(sampleRate: Int, isStereo: Boolean, echoCanceler: Boolean, noiseSuppressor: Boolean): Boolean =
+        AudioRecord.getMinBufferSize(sampleRate, channelMask(isStereo), AudioFormat.ENCODING_PCM_16BIT) > 0
+
+    private fun channelMask(stereo: Boolean): Int =
+        if (stereo) AudioFormat.CHANNEL_IN_STEREO else AudioFormat.CHANNEL_IN_MONO
+
+    @SuppressLint("MissingPermission")
+    private fun openMic(target: AudioInputManager.Input, format: AudioFormat, buffer: Int): AudioRecord {
+        val sources = buildList {
+            if (inputs.supportsRaw()) add(MediaRecorder.AudioSource.UNPROCESSED)
+            add(MediaRecorder.AudioSource.MIC)
+            add(MediaRecorder.AudioSource.CAMCORDER)
+        }
+        for (source in sources) {
+            var record: AudioRecord? = null
+            try {
+                val candidate = AudioRecord.Builder().setAudioSource(source).setAudioFormat(format)
+                    .setBufferSizeInBytes(buffer).build()
+                record = candidate
+                check(candidate.state == AudioRecord.STATE_INITIALIZED && candidate.setPreferredDevice(target.info))
+                candidate.startRecording()
+                check(candidate.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+                return candidate
+            } catch (_: RuntimeException) {
+                close(record)
+            }
+        }
+        error("O Android não abriu a entrada selecionada.")
+    }
+
+    private fun close(record: AudioRecord?) {
+        if (record == null) return
+        runCatching { record.stop() }
+        runCatching { record.release() }
+    }
+
+    @SuppressLint("MissingPermission")
+    override fun start(getMicrophoneData: GetMicrophoneData) {
+        if (token != null) return
+        val owner = Any()
+        val mask = channelMask(isStereo)
+        val format = AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+            .setSampleRate(sampleRate).setChannelMask(mask).build()
+        val bytesPerFrame = if (isStereo) 4 else 2
+        val chunkBytes = 1024 * bytesPerFrame
+        val buffer = maxOf(AudioRecord.getMinBufferSize(sampleRate, mask, AudioFormat.ENCODING_PCM_16BIT), chunkBytes * 4)
+        token = owner
+        inputs.capture(owner, "starting")
+        worker = Thread({
+            runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) }
+            val pcm = ByteArray(chunkBytes)
+            val gamePcm = ByteArray(chunkBytes)
+            var target: AudioInputManager.Input? = null
+            var mic: AudioRecord? = null
+            var playback: AudioRecord? = null
+            var sco: AutoCloseable? = null
+            var retryAt = 0L
+            var timeWithoutRoute = 0L
+            var lastRouteId: Int? = null
+            var confirmed = false
+            var receivedAt = SystemClock.elapsedRealtime()
+            var reportedInitial = false
+            try {
+                if (projection != null && Build.VERSION.SDK_INT >= 29) {
+                    val record = buildPlayback(projection, format, buffer)
+                    playback = record
+                    record.startRecording()
+                    check(record.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+                }
+                while (token === owner) {
+                    val started = SystemClock.elapsedRealtime()
+                    val selection = inputs.selected(wiredLegacy)
+                    if (target?.id != selection?.id) {
+                        close(mic); mic = null
+                        runCatching { sco?.close() }; sco = null
+                        target = selection
+                        lastRouteId = null
+                        confirmed = false
+                        retryAt = 0L
+                        receivedAt = started
+                        timeWithoutRoute = started
+                        inputs.capture(owner, "waiting")
+                    }
+                    if (!reportedInitial) {
+                        Log.i(AudioInputManager.TAG, "$purpose start preferredDevice.id=${selection?.id}")
+                        reportedInitial = true
+                    }
+                    if (selection != null && mic == null && started >= retryAt) {
+                        try {
+                            sco = inputs.openSco(selection)
+                            mic = openMic(selection, format, buffer)
+                            val actual = mic.routedDevice
+                            Log.i(AudioInputManager.TAG, "$purpose preferredDevice.id=${selection.id} routedDevice.id=${actual?.id} type=${actual?.type}")
+                            timeWithoutRoute = started
+                            receivedAt = started
+                        } catch (e: RuntimeException) {
+                            Log.w(AudioInputManager.TAG, "$purpose não abriu preferredDevice.id=${selection.id}", e)
+                            runCatching { sco?.close() }; sco = null
+                            retryAt = started + 1500L
+                            inputs.capture(owner, "unavailable")
+                        }
+                    }
+                    val current = mic
+                    val before = current?.routedDevice
+                    val stamp = TimeUtils.getCurrentTimeMicro()
+                    val count = current?.read(pcm, 0, pcm.size, AudioRecord.READ_NON_BLOCKING) ?: 0
+                    val actual = current?.routedDevice
+                    if (actual?.id != lastRouteId) {
+                        Log.i(AudioInputManager.TAG, "$purpose preferredDevice.id=${selection?.id} routedDevice.id=${actual?.id} type=${actual?.type}")
+                        lastRouteId = actual?.id
+                    }
+                    val matches = AudioInputPolicy.routeMatches(selection?.id, before?.id, actual?.id, inputs.selected(wiredLegacy)?.id)
+                    if (count >= bytesPerFrame) receivedAt = started
+                    if (matches) timeWithoutRoute = started
+                    if (current != null && (count < 0 || started - receivedAt > 1500L || started - timeWithoutRoute > 2600L)) {
+                        close(current); mic = null
+                        runCatching { sco?.close() }; sco = null
+                        retryAt = started + 1500L
+                        confirmed = false
+                        inputs.capture(owner, "unavailable")
+                    }
+                    // Never pass the first block buffered while a route was being established.
+                    val trusted = matches && confirmed && count >= bytesPerFrame && mic != null
+                    confirmed = matches && mic != null
+                    if (confirmed) inputs.capture(owner, "routed", actual)
+                    else if (mic != null || selection == null) inputs.capture(owner, "waiting")
+                    if (confirmed && count in 0 until bytesPerFrame) {
+                        Thread.sleep(4)
+                        continue
+                    }
+                    val length = if (trusted) count - (count % bytesPerFrame) else chunkBytes
+                    val frame = if (trusted && !micMuted) pcm.copyOf(length) else ByteArray(length)
+                    // Game sound is a distinct recorder and only enters the final stream mix when requested.
+                    val gameCount = playback?.read(gamePcm, 0, length, AudioRecord.READ_NON_BLOCKING) ?: 0
+                    if (gameCount < 0) error("O Android interrompeu a captura do som do jogo.")
+                    // Drop even already read samples if a newer selection or route arrived before submission.
+                    if (trusted && (inputs.selected(wiredLegacy)?.id != selection?.id ||
+                            current?.routedDevice?.id != selection?.id)) {
+                        frame.fill(0)
+                        confirmed = false
+                        inputs.capture(owner, "waiting")
+                    }
+                    var i = 0
+                    while (i + 1 < gameCount) {
+                        val a = (frame[i].toInt() and 255) or (frame[i + 1].toInt() shl 8)
+                        val b = (gamePcm[i].toInt() and 255) or (gamePcm[i + 1].toInt() shl 8)
+                        val mixed = AudioInputPolicy.mix(a, b)
+                        frame[i] = mixed.toByte()
+                        frame[i + 1] = (mixed shr 8).toByte()
+                        i += 2
+                    }
+                    if (token !== owner) break
+                    getMicrophoneData.inputPCMData(Frame(frame, 0, frame.size, stamp))
+                    if (!trusted) {
+                        val sleep = (length / bytesPerFrame * 1000L / sampleRate) -
+                            (SystemClock.elapsedRealtime() - started)
+                        if (sleep > 0) Thread.sleep(sleep)
+                    }
+                }
+            } catch (e: Exception) {
+                if (token === owner) onFault(e.message ?: "A captura de áudio foi interrompida.")
+            } finally {
+                close(mic); close(playback)
+                runCatching { sco?.close() }
+                inputs.capture(owner, "idle")
+            }
+        }, "Studio-routed-audio").also { it.start() }
+    }
+
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
+    @SuppressLint("MissingPermission")
+    private fun buildPlayback(token: MediaProjection, format: AudioFormat, buffer: Int): AudioRecord {
+        val config = AudioPlaybackCaptureConfiguration.Builder(token)
+            .addMatchingUsage(AudioAttributes.USAGE_GAME)
+            .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+            .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+            .build()
+        return AudioRecord.Builder().setAudioPlaybackCaptureConfig(config).setAudioFormat(format)
+            .setBufferSizeInBytes(buffer).build()
+    }
+
+    override fun stop() {
+        token = null
+        val old = worker
+        worker = null
+        old?.interrupt()
+        if (old != null && old !== Thread.currentThread()) runCatching { old.join(400L) }
+    }
+
+    override fun release() = stop()
+    override fun isRunning(): Boolean = token != null
+}
