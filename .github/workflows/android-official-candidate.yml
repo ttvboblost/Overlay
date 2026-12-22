@@ -19,6 +19,11 @@ on:
         description: New version name (e.g. 1.0.0)
         type: string
         required: true
+      direct_update:
+        description: APK direto, com instalação pelo atualizador do Studio (não é Play Store)
+        type: boolean
+        required: true
+        default: false
 
 permissions:
   contents: read
@@ -83,6 +88,12 @@ jobs:
             -alias disposable -storepass:env BLS_ANDROID_KEYSTORE_PASSWORD | sha256sum | cut -d' ' -f1)
           export BLS_ANDROID_CERT_SHA256
           apk=android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if BLS_ANDROID_DIRECT_UPDATE=false bash scripts/android/sign-release.sh "$apk" "$disposable/not-allowed"; then
+            echo 'Unexpectedly signed the direct APK without selecting its distribution channel' >&2
+            exit 1
+          fi
+          test ! -e "$disposable/not-allowed"
+          export BLS_ANDROID_DIRECT_UPDATE=true
           bash scripts/android/sign-release.sh "$apk" "$disposable/signed"
           (cd "$disposable/signed" && sha256sum -c SHA256SUMS)
           if BLS_LAST_RELEASE_CODE="$BLS_VERSION_CODE" bash scripts/android/sign-release.sh "$apk" "$disposable/stale"; then
@@ -138,6 +149,7 @@ jobs:
           BLS_LAST_RELEASE_CODE: ${{ vars.STUDIO_ANDROID_LAST_RELEASE_CODE }}
           BLS_VERSION_CODE: ${{ inputs.version_code }}
           BLS_VERSION_NAME: ${{ inputs.version_name }}
+          BLS_ANDROID_DIRECT_UPDATE: ${{ inputs.direct_update && 'true' || 'false' }}
         run: |
           set -euo pipefail
           umask 077

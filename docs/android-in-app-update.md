@@ -27,7 +27,7 @@ Os três últimos campos são compatibilidade com APKs anteriores. No canal Play
 
 ## Verificação de uma release direta
 
-1. Incremente `versionCode` e escolha `versionName`. Gere o APK oficial na branch autorizada pelo workflow existente de assinatura, com a mesma keystore e pacote. Este PR não executa a assinatura.
+1. Incremente `versionCode` e escolha `versionName`. Gere o APK oficial na branch autorizada pelo workflow existente de assinatura, com a mesma keystore e pacote. Para a distribuição direta, informe `direct_update=true` no disparo oficial. Sem essa seleção o script rejeita a permissão do atualizador. O certificado, o SHA aprovado, a versão crescente e a revisão do proprietário continuam obrigatórios.
 2. Extraia o APK assinado da CI. Execute `apksigner verify --verbose --print-certs BOB-LOST-STUDIO.apk`, `aapt dump badging BOB-LOST-STUDIO.apk` e `sha256sum BOB-LOST-STUDIO.apk`. Compare pacote, código, nome e certificado com os valores oficiais. O digest do arquivo e o do certificado são dois valores diferentes.
 3. Publique **esse arquivo** como `BOB-LOST-STUDIO.apk` na release oficial `studio-v<versionName>` do GitHub. Baixe o APK do endereço final e compare novamente o SHA-256 com o APK assinado; não anuncie um ZIP do Actions nem um APK debug.
 4. No serviço produção `bob-lost-studio` do Render, seção Environment, configure `BLS_STUDIO_ANDROID_RELEASE_BUILD`, `BLS_STUDIO_ANDROID_RELEASE_VERSION`, `BLS_STUDIO_ANDROID_RELEASE_URL`, `BLS_STUDIO_ANDROID_RELEASE_APK_SHA256` e `BLS_STUDIO_ANDROID_RELEASE_SIGNER_SHA256`. Só então habilite `BLS_STUDIO_ANDROID_RELEASE_VERIFIED=1`. Mantenha login notice desligado salvo se a release corrigir login. Para suspender um anúncio, remova a flag e faça o Render aplicar as variáveis.

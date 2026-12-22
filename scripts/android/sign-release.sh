@@ -27,7 +27,39 @@ if "$sdk/apksigner" verify "$1" >/dev/null 2>&1; then die 'O APK de entrada já 
 verify_identity() {
   "$sdk/aapt" dump badging "$1" > "$tmp/badging"
   grep -Fq "package: name='com.boblost.studio' versionCode='$BLS_VERSION_CODE' versionName='$BLS_VERSION_NAME'" "$tmp/badging" || die 'Pacote ou versão não corresponde ao Studio oficial.'
-  if grep -Eq '^(application-debuggable|uses-permission: name=.android.permission.REQUEST_INSTALL_PACKAGES.)' "$tmp/badging"; then die 'APK de depuração ou permissão de instalação inesperada.'; fi
+  if grep -Eq '^application-debuggable' "$tmp/badging"; then die 'APK de depuração não pode ser assinado para lançamento.'; fi
+  local direct="${BLS_ANDROID_DIRECT_UPDATE:-false}" manifest="$tmp/manifest-tree" provider_resource
+  [[ $direct == true || $direct == false ]] || die 'Canal de instalação inválido.'
+  if [[ $direct == false ]]; then
+    if grep -Fq "uses-permission: name='android.permission.REQUEST_INSTALL_PACKAGES'" "$tmp/badging"; then
+      die 'Permissão de instalação permitida apenas no canal APK direto aprovado.'
+    fi
+    return
+  fi
+  grep -Fxq "uses-permission: name='android.permission.REQUEST_INSTALL_PACKAGES'" "$tmp/badging" ||
+    die 'APK direto sem a permissão do atualizador.'
+  "$sdk/aapt" dump xmltree "$1" AndroidManifest.xml > "$manifest"
+  provider_resource=$(awk '
+    function verify() {
+      if (wanted) {
+        providers++
+        if (private_ok && authority_ok && grant_ok && metadata_ok && resource != "") verified = resource
+      }
+      wanted = private_ok = authority_ok = grant_ok = metadata_ok = 0
+      resource = ""
+    }
+    /^      E: / { verify(); in_provider = ($2 == "provider") }
+    in_provider && /^        A: android:name\(/ && index($0, "=\"com.boblost.studio.StudioUpdateFileProvider\"") { wanted = 1 }
+    in_provider && /^        A: android:exported\(/ && /0x12\)0x0$/ { private_ok = 1 }
+    in_provider && /^        A: android:authorities\(/ && index($0, "=\"com.boblost.studio.studio-update\"") { authority_ok = 1 }
+    in_provider && /^        A: android:grantUriPermissions\(/ && /0x12\)0xffffffff$/ { grant_ok = 1 }
+    in_provider && /^          A: android:name\(/ && index($0, "=\"android.support.FILE_PROVIDER_PATHS\"") { metadata_ok = 1 }
+    in_provider && /^          A: android:resource\(/ { resource = substr($NF, index($NF, "@") + 1) }
+    END { verify(); if (providers != 1 || verified == "") exit 1; print verified }
+  ' "$manifest") || die 'O instalador do APK não está isolado no FileProvider esperado.'
+  "$sdk/aapt" dump resources "$1" > "$tmp/resources"
+  grep -Fq "spec resource $provider_resource com.boblost.studio:xml/studio_update_paths:" "$tmp/resources" ||
+    die 'FileProvider sem o recurso dedicado do atualizador.'
 }
 verify_identity "$1"
 "$sdk/zipalign" -P 16 -f 4 "$1" "$tmp/aligned.apk"
