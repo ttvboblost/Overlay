@@ -470,9 +470,11 @@
     });
   }
 
+  let localLiveMonitor=null;
   function updateNativeLivePreview(){
     const stage=document.getElementById("liveCompositionPreview"),page=document.getElementById("page-live");
     if(!stage||!page)return;
+    void localLiveMonitor?.sync();
     if(page.classList.contains("hidden")){if(stage.hasChildNodes())stage.replaceChildren();return;}
     renderStudioPreview(stage,document.getElementById("liveCompositionLabel"),true);
   }
@@ -1682,6 +1684,22 @@
     const previewStage=document.createElement("div");previewStage.className="studio-live-preview";previewStage.id="liveCompositionPreview";
     previewStage.style.maxHeight="none";
     preview.append(previewLabel,previewHint,previewStage);pages.live.appendChild(preview);
+    const nativePlugin=window.Capacitor?.Plugins?.BobLive;
+    if(nativePlugin&&window.BobLiveMonitor){
+      const monitor=document.createElement("section");monitor.className="panel";
+      const heading=document.createElement("h3");heading.textContent="Retorno da transmissão";
+      const note=document.createElement("p");note.className="small";note.textContent="Amostras locais e silenciosas, tiradas do vídeo transmitido por este celular.";
+      const monitorStatus=document.createElement("p");monitorStatus.className="small";monitorStatus.setAttribute("role","status");
+      const button=document.createElement("button");button.type="button";button.className="secondary";
+      const image=document.createElement("img");image.hidden=true;image.alt="Imagem atual da transmissão";
+      image.style.cssText="width:100%;max-height:60vh;object-fit:contain;margin:8px 0";
+      monitor.append(heading,note,button,monitorStatus,image);
+      pages.live.insertBefore(monitor,preview);
+      localLiveMonitor=window.BobLiveMonitor.attach({button,image,status:monitorStatus,plugin:nativePlugin,
+        isVisible:()=>!document.hidden&&!pages.live.classList.contains("hidden")});
+      document.addEventListener("visibilitychange",()=>void localLiveMonitor?.sync());
+      window.addEventListener("pagehide",()=>localLiveMonitor?.stop());
+    }
     const liveRemoteControls=document.createElement("section");liveRemoteControls.id="liveRemoteControls";pages.live.appendChild(liveRemoteControls);
     const nativeLiveSetup=document.createElement("section");nativeLiveSetup.id="nativeLiveSetup";pages.live.insertBefore(nativeLiveSetup,preview);
     const liveHead=document.createElement("section");liveHead.className="studio-live-page-intro";

@@ -226,6 +226,7 @@ class BobLivePlugin : Plugin() {
             put("lowRam", DeviceProfile.isLowRam(ctx))
             put("hardware1080p30", DeviceProfile.hardwareAvcSupports(1920, 1080, 30))
             put("competitiveMode", true)
+            put("localLivePreview", true)
             put("localRecording", Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
             put("nativeScreenFacecam", Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
             put("recordingDeck", Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
@@ -255,6 +256,21 @@ class BobLivePlugin : Plugin() {
     @PluginMethod
     fun getStatus(call: PluginCall) {
         withService(call) { call.resolve(JSObject.fromJSONObject(it.engine.status())) }
+    }
+
+    @PluginMethod
+    fun sampleLivePreview(call: PluginCall) = withService(call) { service ->
+        val host = activity
+        if (host == null || host.isFinishing || host.isDestroyed || !host.hasWindowFocus()) {
+            return@withService call.resolve(JSObject().put("status", "hidden"))
+        }
+        service.engine.sampleLivePreview { status, jpeg ->
+            val visible = activity === host && !host.isDestroyed && !host.isFinishing && host.hasWindowFocus()
+            call.resolve(JSObject().apply {
+                put("status", if (visible) status else "hidden")
+                if (visible && jpeg != null) put("jpeg", jpeg)
+            })
+        }
     }
 
     @PluginMethod
