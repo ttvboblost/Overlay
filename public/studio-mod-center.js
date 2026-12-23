@@ -48,7 +48,7 @@ function channelPackages(channels){
  return Array.from(groups.values()).map(group=>({...group,channels:group.channels.sort((a,b)=>a.platform.localeCompare(b.platform))}));
 }
 function packageLabel(group){
- const platforms=Array.from(new Set(group.channels.map(channel=>channel.platform==="twitch"?"Twitch":"YouTube")));
+ const platforms=Array.from(new Set(group.channels.map(channel=>platformName(channel.platform))));
  return group.name+(platforms.length?" · "+platforms.join(" + "):"");
 }
     function selectedPreviewChannels() {
@@ -83,6 +83,7 @@ function packageLabel(group){
           }
         }
       }catch{}
+      if(!value&&remote?.options&&remote.revision===null)value=deckOptions(remote.options);
       if(remote?.revision&&remote.options&&remote.revision!==value?.revision){
         value={...deckOptions(remote.options),revision:remote.revision};
         try{localStorage.setItem(deckKey(),JSON.stringify(value));}catch{}
@@ -177,7 +178,7 @@ function packageLabel(group){
           const channel=channelMap.get(message.studio_channel_id),item=document.createElement("article");
           item.style.cssText="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:9px 10px;border-bottom:1px solid rgba(145,162,170,.14);font-size:13px";
           const body=document.createElement("div"),meta=document.createElement("div");meta.style.cssText="display:flex;gap:7px;align-items:center;flex-wrap:wrap;font-size:10px;color:#91a2aa";
-          const platform=document.createElement("span");const isTwitch=channel?.platform==="twitch";platform.textContent=isTwitch?"▣":channel?"▶":"•";platform.style.cssText="display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border-radius:5px;background:"+(isTwitch?"#9147ff24":"#ff303024")+";color:"+(isTwitch?"#bf9aff":"#ff7777")+";font-weight:800;letter-spacing:.02em";
+          const platform=document.createElement("span");const isTwitch=channel?.platform==="twitch",isKick=channel?.platform==="kick";platform.textContent=isKick?"K":isTwitch?"▣":channel?"▶":"•";platform.title=isKick?"Kick":platformName(channel?.platform);platform.style.cssText="display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border-radius:5px;background:"+(isKick?"#53fc1824":isTwitch?"#9147ff24":"#ff303024")+";color:"+(isKick?"#a0fa7e":isTwitch?"#bf9aff":"#ff7777")+";font-weight:800;letter-spacing:.02em";
           const channelName=document.createElement("span");channelName.textContent=channel?(channel.custom_name||channel.display_name||channel.login):"";meta.append(platform,channelName);
           if(prefs?.time&&message.received_at){
             const date=new Date(message.received_at);
@@ -194,7 +195,7 @@ function packageLabel(group){
           const badges=prefs?.badges!==false&&Array.isArray(message.badges)?message.badges:[];for(const badge of badges){const key=String(badge.name||badge.type||"").toLowerCase();const chip=document.createElement("span");chip.textContent=badgeNames[key]||String(badge.label||key||"").toUpperCase();if(key==="subscriber"&&badge.version)chip.textContent+=" "+badge.version+"M";if(key==="bits"&&badge.version)chip.textContent+=" "+badge.version;chip.style.cssText="padding:1px 5px;border-radius:4px;background:"+(isTwitch?"#6441a522":"#d9302522")+";color:"+(isTwitch?"#d0b8ff":"#ffaaa5")+";font-size:9px;font-weight:800";authorLine.appendChild(chip);}
           if(prefs?.badges!==false&&message.bits&&!badges.some(b=>String(b.name)==="bits")){const chip=document.createElement("span");chip.textContent="BITS "+message.bits;chip.style.cssText="padding:1px 5px;border-radius:4px;background:#6441a522;color:#d0b8ff;font-size:9px;font-weight:800";authorLine.appendChild(chip);}
           const content=document.createElement("p");content.style.cssText="margin:3px 0 0;white-space:pre-wrap;overflow-wrap:anywhere";drawChatText(content,message,isTwitch&&prefs?.emotes!==false);body.append(meta,authorLine,content);
-          if(scope==="modcenter" && mount.dataset.readOnly==="false"){const actions=document.createElement("div");actions.style.cssText="display:flex;flex-wrap:wrap;gap:4px;align-self:start";const remove=document.createElement("button");remove.type="button";remove.className="secondary";remove.textContent="Excluir";remove.title="Excluir mensagem na plataforma";remove.style.cssText="padding:4px 7px";remove.addEventListener("click",()=>removeMessage(message));actions.appendChild(remove);if(message.author_platform_id){for(const [label,action] of [["Timeout","timeout"],["Banir","ban"]]){const control=document.createElement("button");control.type="button";control.className="secondary";control.textContent=label;control.style.cssText="padding:4px 7px";control.addEventListener("click",()=>moderateMessage(message,action));actions.appendChild(control);}}item.append(body,actions);}
+          if(scope==="modcenter" && mount.dataset.readOnly==="false" && channel?.platform!=="kick"){const actions=document.createElement("div");actions.style.cssText="display:flex;flex-wrap:wrap;gap:4px;align-self:start";const remove=document.createElement("button");remove.type="button";remove.className="secondary";remove.textContent="Excluir";remove.title="Excluir mensagem na plataforma";remove.style.cssText="padding:4px 7px";remove.addEventListener("click",()=>removeMessage(message));actions.appendChild(remove);if(message.author_platform_id){for(const [label,action] of [["Timeout","timeout"],["Banir","ban"]]){const control=document.createElement("button");control.type="button";control.className="secondary";control.textContent=label;control.style.cssText="padding:4px 7px";control.addEventListener("click",()=>moderateMessage(message,action));actions.appendChild(control);}}item.append(body,actions);}
           else item.append(body);
           list.appendChild(item);
         }
@@ -216,6 +217,9 @@ function packageLabel(group){
       if(failed)setChatStatus("Histórico parcial: "+failed+" canal(is) indisponível(is).");
     }
     function showVerificationError(stage,channel,message,retryAction=refreshLive){stage.replaceChildren();const text=document.createElement("div");text.textContent="ERRO DE VERIFICAÇÃO • "+String(message||"Não foi possível confirmar o status.");stage.appendChild(text);const retry=document.createElement("button");retry.type="button";retry.className="secondary";retry.textContent="↻ Tentar novamente";retry.addEventListener("click",()=>{void retryAction();});stage.appendChild(retry);}
+function platformName(platform){
+ return ({twitch:"Twitch",youtube:"YouTube",kick:"Kick",recording:"Gravação"})[platform]||"Canal";
+}
     const pendingLive = new Map();
     const previews = new Map();
     if (document.querySelector?.('meta[name="bls-studio-native-live"][content="1"]')) {
@@ -286,6 +290,8 @@ function packageLabel(group){
     }
 
     function previewSource(channel, data) {
+      if (channel.platform==="kick" && /^[a-z0-9_-]{1,100}$/i.test(channel.login||""))
+        return "https://player.kick.com/" + encodeURIComponent(channel.login) + "?muted=true&autoplay=false";
       if (channel.platform === "youtube" && /^[\w-]{1,80}$/.test(data.videoId || ""))
         return "https://www.youtube.com/embed/" + encodeURIComponent(data.videoId) + "?autoplay=0&mute=1&playsinline=1";
       const login = data.login || channel.login;
@@ -297,6 +303,8 @@ function packageLabel(group){
     }
 
     function watchSource(channel, data) {
+      if (channel.platform==="kick" && /^[a-z0-9_-]{1,100}$/i.test(channel.login||""))
+        return "https://kick.com/" + encodeURIComponent(channel.login);
       if (channel.platform === "youtube" && /^[\w-]{1,80}$/.test(data.videoId || ""))
         return "https://www.youtube.com/watch?" + new URLSearchParams({v:data.videoId});
       const login = data.login || channel.login;
@@ -412,7 +420,7 @@ function packageLabel(group){
     const playerScripts=new Map();
     let playerSerial=0;
     function deckPlayerAPI(platform){
-      if(!document.head)return null;
+      if(!document.head||platform==="kick")return null;
       const get=()=>platform==="twitch"?window.Twitch?.Player:window.YT?.Player;
       if(get())return get();
       if(playerScripts.has(platform))return playerScripts.get(platform);
@@ -562,7 +570,7 @@ function packageLabel(group){
       const {stage}=item;
       const caption=document.createElement("span");
       caption.style.cssText="position:relative;align-self:flex-start;margin:auto 6px 6px;padding:3px 6px;background:#050b0de8;color:#fff;border-radius:5px;pointer-events:none";
-      caption.textContent=url?(channel.platform==="twitch"?"Miniatura da live":"Capa da live no YouTube"):
+      caption.textContent=channel.platform==="kick"?"Live na Kick · toque em Abrir player":url?(channel.platform==="twitch"?"Miniatura da live":"Capa da live no YouTube"):
         (data.privacy==="private"?"Live privada · sem imagem no Deck":"Ao vivo · sem imagem da plataforma");
       if (!url) { stage.replaceChildren(caption);return; }
       const img=document.createElement("img");
@@ -646,7 +654,7 @@ function packageLabel(group){
       const results = await Promise.all(channels.map(async (channel, index) => {
         const item=view.cards[index];
         const {card,stage,label}=item;
-        const name = (channel.platform === "twitch" ? "TWITCH • " : "YOUTUBE • ") +
+        const name = platformName(channel.platform).toUpperCase() + " • " +
           (channel.custom_name || channel.display_name || channel.login);
         if (!label.textContent) label.textContent = name;
         try {
@@ -660,7 +668,7 @@ function packageLabel(group){
             return "offline";
           }
           const restricted=channel.platform==="youtube" && (data.embeddable===false || data.privacy==="private");
-          if(deck){
+          if(deck || channel.platform==="kick"){
             const watch=restricted?"":watchSource(channel,data);
             if(!watch || item.playRequested!==watch)item.playRequested=null;
             if(watch && !item.playControl){
@@ -671,8 +679,8 @@ function packageLabel(group){
               item.playControl.remove();item.playControl=null;
             }
             if(item.playControl){
-              item.playControl.textContent=item.playRequested?"Voltar à imagem":"Abrir player";
-              item.playControl.onclick=()=>{item.playRequested=item.playRequested?null:watch;void renderDeckPreview();};
+              item.playControl.textContent=item.playRequested?(channel.platform==="kick"?"Fechar player":"Voltar à imagem"):"Abrir player";
+              item.playControl.onclick=()=>{item.playRequested=item.playRequested?null:watch;void (deck?renderDeckPreview():refreshLive());};
             }
             if(!item.playRequested){
               label.textContent=name+" • AO VIVO";
@@ -703,13 +711,14 @@ function packageLabel(group){
             item.release?.();item.playbackProblem=null;
             // Maintain a valid provider viewport in compact layouts; CSS scales the player without cropping controls.
             item.release=Player?mountDeckPlayer(Player,channel,data,item,frame,deck):null;
-            item.nativeAudio=deck&&!item.release;
+            item.nativeAudio=deck&&!item.release&&channel.platform!=="kick";
             if(!item.release){
               if(frame.src!==src)frame.src=src;
               stage.replaceChildren(frame);
               const twitch=channel.platform==="twitch";
               if(twitch&&deck&&typeof ResizeObserver==="function")item.release=fitDeckTwitch(card,label,stage,frame);
-              else item.release=fitPlayerViewport(stage,frame,twitch?400:200,twitch?300:200);
+              else if(channel.platform!=="kick")item.release=fitPlayerViewport(stage,frame,twitch?400:200,twitch?300:200);
+              else item.release=()=>{frame.remove();};
             }
             item.source=src;
           }
@@ -733,7 +742,7 @@ function packageLabel(group){
       for(const item of choices){
         const button=document.createElement("button");
         button.type="button";
-        const platform=item.platform==="recording"?"Gravação":item.platform==="twitch"?"Twitch":"YouTube";
+        const platform=platformName(item.platform);
         const name=item.display_name||item.login||item.custom_name||"";
         button.textContent=choices.filter(c=>c.platform===item.platform).length>1?platform+" · "+name:platform;
         button.title=name?platform+" · "+name:platform;
@@ -747,7 +756,7 @@ function packageLabel(group){
       const group=selectedPreviewChannels();
       const active=group.find(c=>c.id===state.selectedPreview)||group[0];
       const choices=group.slice();
-      for(const platform of ["twitch","youtube"]){
+      for(const platform of ["twitch","youtube","kick"]){
         if(choices.some(c=>c.platform===platform))continue;
         const own=ownedChannels().find(c=>c.platform===platform);
         if(own)choices.push(own);
@@ -858,6 +867,19 @@ function packageLabel(group){
       state.pollTimers.clear();
       flushTwitchQueue();
     }
+    async function pollKick(channel) {
+      const revision=channelRevision,epoch=state.pollEpoch;
+      const active=()=>revision===channelRevision&&epoch===state.pollEpoch&&!state.stopped&&!state.paused&&state.channels.some(item=>item.id===channel.id);
+      if(!active())return;
+      let delay=5000;
+      try {
+        if(document.visibilityState!=="hidden" && (state.deckChannelIds.includes(channel.id) || state.selectedPreviewIds.includes(channel.id))){
+          const data=await api("/api/mod-center/chat/messages?"+new URLSearchParams({channelId:channel.id,limit:"80"}));
+          if(active())addMessages((data.messages||[]).map(item=>({...item,studio_channel_id:channel.id})));
+        }
+      }catch{delay=12000;}
+      if(active())state.pollTimers.set(channel.id,setTimeout(()=>{if(active())void pollKick(channel);},delay));
+    }
     async function pollYouTube(channel) {
       const revision=channelRevision,epoch=state.pollEpoch;
       const active=()=>revision===channelRevision&&epoch===state.pollEpoch&&!state.stopped&&!state.paused&&state.channels.some(item=>item.id===channel.id);
@@ -910,6 +932,7 @@ function packageLabel(group){
       }else if(!state.stopped){
         connectTwitch(state.channels.filter(channel=>channel.platform==="twitch"));
         for(const channel of state.channels.filter(channel=>channel.platform==="youtube"))void pollYouTube(channel);
+        for(const channel of state.channels.filter(channel=>channel.platform==="kick"))void pollKick(channel);
         setChatStatus("Recebimento retomado • chat unificado ativo.");
       }
       for(const mount of state.mounts){const control=mount.querySelector("[data-mod-chat-pause]");if(control){control.textContent=state.paused?"▶ Retomar":"Ⅱ Pausar";control.setAttribute("aria-pressed",String(state.paused));}}
@@ -938,7 +961,7 @@ function packageLabel(group){
         if(filter&&scope==="modcenter"){
           const previous=filter.value,base=selectedPreviewChannels();filter.replaceChildren();
           const all=document.createElement("option");all.value="all";all.textContent="Todos os canais do pacote";filter.appendChild(all);
-          for(const group of channelPackages(base)){const groupNode=document.createElement("optgroup");groupNode.label=group.name;for(const channel of group.channels){const option=document.createElement("option");option.value=channel.id;option.textContent=(channel.platform==="twitch"?"Twitch":"YouTube")+" · "+(channel.display_name||channel.login);groupNode.appendChild(option);}filter.appendChild(groupNode);}
+          for(const group of channelPackages(base)){const groupNode=document.createElement("optgroup");groupNode.label=group.name;for(const channel of group.channels){const option=document.createElement("option");option.value=channel.id;option.textContent=platformName(channel.platform)+" · "+(channel.display_name||channel.login);groupNode.appendChild(option);}filter.appendChild(groupNode);}
           filter.value=base.some(channel=>channel.id===previous)?previous:"all";
         }
         const target=mount.querySelector("[data-mod-chat-target]");if(!target)continue;
@@ -987,18 +1010,18 @@ function packageLabel(group){
       try {
         const data=await api("/api/mod-center/channels");
         if(revision!==channelRevision)return false;
-        state.channels=Array.from(new Map((data.channels||[]).filter(channel=>channel.platform==="twitch"||channel.platform==="youtube").map(channel=>[channel.platform+":"+String(channel.provider_id||channel.id),channel])).values());
+        state.channels=Array.from(new Map((data.channels||[]).filter(channel=>["twitch","youtube","kick"].includes(channel.platform)).map(channel=>[channel.platform+":"+String(channel.provider_id||channel.id),channel])).values());
         let ownedData={channels:[]};
         try{ownedData=await api("/api/mod-center/channels/owned");}catch(error){console.warn("[DECK OWN CHANNELS]");}
         if(revision!==channelRevision)return false;
-        state.deckChannels=Array.from(new Map((ownedData.channels||[]).filter(channel=>channel.platform==="twitch"||channel.platform==="youtube").map(channel=>[channel.platform+":"+String(channel.provider_id||channel.id),channel])).values());
+        state.deckChannels=Array.from(new Map((ownedData.channels||[]).filter(channel=>["twitch","youtube","kick"].includes(channel.platform)).map(channel=>[channel.platform+":"+String(channel.provider_id||channel.id),channel])).values());
         channelSelect.replaceChildren();
         for(const group of channelPackages(state.channels)){const option=document.createElement("option");option.value=group.key;option.textContent=packageLabel(group);channelSelect.appendChild(option);}
         for(const mount of state.mounts){
           const target=mount.querySelector("[data-mod-chat-target]");
           if(target){const base=mount.dataset.scope==="deck"?ownedChannels():mount.dataset.scope==="modcenter"?selectedPreviewChannels():state.channels;const hasTwitch=base.some(channel=>channel.platform==="twitch"),hasYouTube=base.some(channel=>channel.platform==="youtube");target.replaceChildren();for(const [value,label] of [["twitch","Twitch"],["youtube","YouTube"],["both","Twitch + YouTube"]]){if((value==="twitch"&&hasTwitch)||(value==="youtube"&&hasYouTube)||(value==="both"&&hasTwitch&&hasYouTube)){const option=document.createElement("option");option.value=value;option.textContent=label;target.appendChild(option);}}target.value=hasTwitch&&hasYouTube?"both":hasTwitch?"twitch":"youtube";const input=mount.querySelector("[data-mod-chat-input]");if(input)input.maxLength=target.value==="both"||target.value==="youtube"?200:500;}
           const channelFilter=mount.querySelector("[data-mod-chat-channel]");
-          if(channelFilter){const previous=channelFilter.value;channelFilter.replaceChildren();const all=document.createElement("option");all.value="all";all.textContent="Todos os canais do pacote";channelFilter.appendChild(all);for(const group of channelPackages(state.channels)){const groupNode=document.createElement("optgroup");groupNode.label=group.name;for(const channel of group.channels){const option=document.createElement("option");option.value=channel.id;option.textContent=(channel.platform==="twitch"?"Twitch":"YouTube")+" · "+(channel.display_name||channel.login);groupNode.appendChild(option);}channelFilter.appendChild(groupNode);}channelFilter.value=state.channels.some(channel=>channel.id===previous)?previous:"all";}
+          if(channelFilter){const previous=channelFilter.value;channelFilter.replaceChildren();const all=document.createElement("option");all.value="all";all.textContent="Todos os canais do pacote";channelFilter.appendChild(all);for(const group of channelPackages(state.channels)){const groupNode=document.createElement("optgroup");groupNode.label=group.name;for(const channel of group.channels){const option=document.createElement("option");option.value=channel.id;option.textContent=platformName(channel.platform)+" · "+(channel.display_name||channel.login);groupNode.appendChild(option);}channelFilter.appendChild(groupNode);}channelFilter.value=state.channels.some(channel=>channel.id===previous)?previous:"all";}
         }
         state.deckScope=ownedData.scope||"";
         restoreDeck(ownedData.deck);
@@ -1016,6 +1039,7 @@ function packageLabel(group){
         if(!state.paused){
           connectTwitch(state.channels.filter(channel=>channel.platform==="twitch"));
           for(const channel of state.channels.filter(channel=>channel.platform==="youtube"))void pollYouTube(channel);
+        for(const channel of state.channels.filter(channel=>channel.platform==="kick"))void pollKick(channel);
         }
         state.liveTimer=setInterval(()=>{if(selectedPreviewChannels().length)void refreshLive();if(state.deckPreviewHost)void renderDeckPreview();},30000);
         setChatStatus(state.paused?"Recebimento pausado.":"Chat unificado ativo • pacote "+packageLabel(initial)+".");

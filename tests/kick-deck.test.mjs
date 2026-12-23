@@ -1,0 +1,151 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import { once } from "node:events";
+import express from "express";
+import kick from "../server/kick-deck.js";
+
+const {installKickDeck,CALLBACK,WEBHOOK}=kick;
+const fixtureOrigin="http://fixture.invalid";
+const {publicKey, privateKey}=crypto.generateKeyPairSync("rsa",{modulusLength:2048});
+const pem=publicKey.export({type:"spki",format:"pem"});
+const j=(body,status=200)=>Response.json(body,{status});
+const uid=1337;
+const mainUser={sub:"studio-one",sid:"session-one"};
+const otherUser={sub:"studio-two",sid:"session-two"};
+const cookieValue=(req,name)=>req.get("cookie")?.split("; ").find(f=>f.startsWith(name+"="))?.slice(name.length+1)||"";
+async function harness({configured=true}={}) {
+  const app=express(), rows=new Map(), calls=[], notices=[];
+  app.use((req,res,next)=>{req.headers.host="fixture.invalid";next();});
+  let time=Date.parse("2026-12-23T05:05:00Z"), seenVerifier, lastUid, live=true;
+  const k=installKickDeck(app,{
+    origin:fixtureOrigin,
+    env:{SESSION_SECRET:"protected-fixture-session-secret-00000",STUDIO_KICK_DECK:configured?"1":"0",
+      KICK_CLIENT_ID:"kick-client",KICK_CLIENT_SECRET:"server-only-key"},
+    readSession:req=>req.get("x-qa-user")==="one"?mainUser:req.get("x-qa-user")==="two"?otherUser:null,
+    cookieValue,nativeBinding:()=>"",
+    finish:(res,platform,result,reason)=>{notices.push({platform,result});return res.json({platform,result,reason});},
+    listConnections:async user=>rows.get(user.sub)||[],
+    saveConnection:async(user,id,label,accountId,ciphertext)=>{
+      assert.equal(accountId,String(uid));const row={id:id||"saved",label,kind:"other",secret_ciphertext:ciphertext};
+      rows.set(user.sub,[row]);return {id:row.id};
+    },
+    deleteConnection:async user=>rows.delete(user.sub),
+    encrypt:s=>Buffer.from(s).toString("base64"),
+    decrypt:s=>Buffer.from(s,"base64").toString(),
+    channelUuid:(provider,id)=>provider+"-"+id,
+    now:()=>time,
+    fetchImpl:async(raw,config)=>{
+      const u=new URL(raw);
+      calls.push({url:u.pathname,method:config.method||"GET"});
+      if(u.pathname==="/oauth/token"){
+        assert.equal(config.body.get("client_secret"),"server-only-key");
+        if(config.body.get("grant_type")==="authorization_code"){
+          assert.equal(config.body.get("redirect_uri"),fixtureOrigin+CALLBACK);
+          seenVerifier=config.body.get("code_verifier");
+          return j({access_token:"access-secret",refresh_token:"rotating-secret"});
+        }
+        assert.equal(config.body.get("grant_type"),"client_credentials");
+        return j({access_token:"app-token",expires_in:3600});
+      }
+      if(u.pathname==="/public/v1/users")return j({data:[{user_id:uid}]});
+      if(u.pathname==="/public/v1/channels")return j({data:[{broadcaster_user_id:uid,slug:"boblost"}]});
+      if(u.pathname==="/public/v1/users/livestreams"){
+        lastUid=u.searchParams.get("user_id");assert.equal(config.headers.Authorization,"Bearer app-token");
+        return j({data:live?[{broadcaster_user:{id:uid},title:"Live de teste"}]:[]});
+      }
+      if(u.pathname==="/public/v1/events/subscriptions"){
+        if(config.method==="DELETE"){
+          assert.equal(u.searchParams.get("id"),"subscription1");
+          assert.equal(config.headers.Authorization,"Bearer app-token");
+          return new Response(null,{status:204});
+        }
+        if(config.method!=="POST")return j({data:[]});
+        assert.deepEqual(JSON.parse(config.body),{method:"webhook",events:[{name:"chat.message.sent",version:1}]});
+        return j({data:[{name:"chat.message.sent",version:1,subscription_id:"subscription1"}]});
+      }
+      if(u.pathname==="/public/v1/public-key")return j({data:{public_key:pem}});
+      if(u.pathname==="/oauth/revoke"){
+        assert.equal(config.body.get("token"),"rotating-secret");
+        return new Response(null,{status:200});
+      }
+      throw Error("Unexpected "+u.href);
+    }
+  });
+  const server=app.listen(0,"127.0.0.1");
+  await once(server,"listening");
+  const call=(url,o={})=>fetch("http://127.0.0.1:"+server.address().port+url,{...o,redirect:"manual",
+    headers:{host:"fixture.invalid","x-qa-user":"one",...o.headers}});
+  const close=()=>{server.closeAllConnections();server.close();};
+  const login=async()=>{
+    const begin=await call("/auth/platform/kick",{headers:{"x-qa-user":"one"}});
+    assert.equal(begin.status,302);
+    const oauth=new URL(begin.headers.get("location"));
+    assert.equal(oauth.origin,"https://id.kick.com");
+    assert.equal(oauth.searchParams.get("scope"),"user:read channel:read events:subscribe");
+    assert.equal(oauth.searchParams.get("code_challenge_method"),"S256");
+    const cookie=begin.headers.get("set-cookie").split(";")[0];
+    const stolen=await call(CALLBACK+"?code=code&state="+oauth.searchParams.get("state"),{headers:{cookie,"x-qa-user":"two"}});
+    assert.equal(stolen.status,400);
+    const wrong=await call(CALLBACK+"?code=code&state=wrong",{headers:{cookie}});
+    assert.equal(wrong.status,400);
+    const result=await call(CALLBACK+"?code=code&state="+oauth.searchParams.get("state"),{headers:{cookie}});
+    assert.equal((await result.json()).result,"connected");
+    assert.equal(oauth.searchParams.get("code_challenge"),crypto.createHash("sha256").update(seenVerifier).digest("base64url"));
+  };
+  const event=(id,body,t=time)=>{
+    const ts=new Date(t).toISOString();
+    const signature=crypto.sign("RSA-SHA256",Buffer.from(id+"."+ts+"."+body),privateKey).toString("base64");
+    return {"content-type":"application/json","kick-event-message-id":id,"kick-event-message-timestamp":ts,
+      "kick-event-type":"chat.message.sent","kick-event-version":"1","kick-event-signature":signature};
+  };
+  return {call,close,login,event,k,rows,calls,notices,getTime:()=>time,advance:ms=>{time+=ms;},offline:()=>{live=false;},lastUid:()=>lastUid};
+}
+test("Kick is off without explicit configuration",async()=>{
+  const h=await harness({configured:false});
+  try {
+    assert.equal((await h.call("/auth/platform/kick")).status,404);
+    assert.deepEqual(await (await h.call("/api/kick/status")).json(),{configured:false});
+    assert.equal(h.calls.length,0);
+  }finally{h.close();}
+});
+test("Kick PKCE, authenticated binding, exact live lookup and only-same-origin disconnect",async()=>{
+  const h=await harness();
+  try{
+    assert.equal((await h.call("/api/kick/status",{headers:{"x-qa-user":"none"}})).status,401);
+    await h.login();
+    const original=(h.rows.get(mainUser.sub)||[])[0];
+    h.rows.set(otherUser.sub,[original]); // copied custody must not make another account the owner
+    assert.equal(h.k.channel(otherUser,[original]),null);
+    const row=h.k.channel(mainUser,[original]);assert.equal(row.login,"boblost");assert.equal(row.readOnly,true);
+    const status=await (await h.call("/api/kick/status")).json();
+    assert.deepEqual(status,{configured:true,connected:true,channel:"boblost"});
+    assert.equal((await h.k.live(row)).status,"live");
+    assert.equal(h.lastUid(),String(uid));
+    h.offline();h.advance(21000);
+    assert.equal((await h.k.live(row)).status,"offline");
+    assert.equal((await h.call("/api/kick/connection",{method:"DELETE",headers:{origin:"https://other.invalid"}})).status,403);
+    assert.equal((await h.call("/api/kick/connection",{method:"DELETE",headers:{origin:fixtureOrigin}})).status,204);
+    assert.equal((await (await h.call("/api/kick/status")).json()).connected,false);
+  }finally{h.close();}
+});
+test("Kick webhook uses exact signed bytes, deduplicates, expires and keeps only bounded display data",async()=>{
+  const h=await harness();
+  try {
+    const body=JSON.stringify({broadcaster:{user_id:uid},sender:{username:"chat-user",user_id:1,profile_picture:"https://private.invalid"},message_id:"chat-1",content:"Olá <img src=bad>"});
+    const ok=h.event("evt-1",body);
+    const post=(headers,data=body)=>h.call(WEBHOOK,{method:"POST",headers,body:data});
+    assert.equal((await post(ok,body+" ")).status,401);
+    assert.equal((await post(h.event("stale",body,h.getTime()-300001))).status,400);
+    assert.equal((await post(ok)).status,204);
+    assert.equal((await post(ok)).status,204);
+    assert.equal((await post(h.event("evt-new",body))).status,204);
+    assert.equal(h.k.messages(uid).length,1);
+    assert.equal(h.k.messages(uid)[0].content,"Olá <img src=bad>");
+    assert.equal(h.k.messages(uid)[0].author_name,"chat-user");
+    assert.equal(JSON.stringify(h.k.messages(uid)).includes("private.invalid"),false);
+    assert.equal(h.k.messages("999").length,0);
+    h.advance(900001);
+    assert.equal(h.k.messages(uid).length,0);
+  }finally{h.close();}
+});

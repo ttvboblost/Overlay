@@ -25,16 +25,20 @@ const ownMessages=[
 let clipRequests=0,releaseClip,command=null,switches=[],unexpectedRequests=[];
 const deckCommands=[];
 let recordPhase="idle";
+let kickLinked=false,kickMessages=[];
+const kickChannel=person("kick-owner","kick");
 const app=express();app.use(express.json());
 app.get("/studio/:room",(req,res)=>res.type("html").send(renderStudioDocument(untouched,{
  consoleEnabled:!req.query.legacy,activeLive:req.params.room==="pilot_room"
 })));
 app.get("/output/:room",(_,res)=>res.type("html").send(untouched.replace("</head>",'<script>window.__BOB_LOST_OUTPUT_BOOT__='+JSON.stringify(state)+'</script></head>')));
-app.get("/api/mod-center/channels",(_,res)=>res.json({channels:[a,b,others]}));
-app.get("/api/mod-center/channels/owned",(_,res)=>res.json({scope:"fixture-user",channels:[a,b],deck:{preview:a.id,chat:[a.id],time:true,revision:1}}));
+app.get("/api/mod-center/channels",(_,res)=>res.json({channels:kickLinked?[a,b,others,kickChannel]:[a,b,others]}));
+app.get("/api/mod-center/channels/owned",(_,res)=>res.json({scope:"fixture-user",channels:kickLinked?[a,b,kickChannel]:[a,b],deck:{preview:a.id,chat:kickLinked?[a.id,kickChannel.id]:[a.id],time:true,revision:1}}));
 app.get("/api/mod-center/chat/messages",(req,res)=>res.json({messages:req.query.channelId==="own"?ownMessages:
- req.query.channelId==="moderated"?[{...ownMessages[0],provider_message_id:"a",author_name:"Canal Alheio"}]:[]}));
-app.get("/api/mod-center/live",(_,res)=>res.json({status:"offline"}));
+ req.query.channelId==="moderated"?[{...ownMessages[0],provider_message_id:"a",author_name:"Canal Alheio"}]:req.query.channelId===kickChannel.id?kickMessages:[]}));
+app.get("/api/mod-center/live",(req,res)=>res.json(req.query.channelId===kickChannel.id?
+ {status:"live",login:kickChannel.login}:{status:"offline"}));
+app.get("/api/kick/status",(_,res)=>res.json({configured:kickLinked,connected:kickLinked,channel:kickChannel.login}));
 app.get("/api/mod-center/chat/poll",(_,res)=>res.json({live:false,messages:[],pollingIntervalMillis:5000}));
 app.post("/api/clip",(_,res)=>{
  clipRequests++;
@@ -334,6 +338,33 @@ wss.on("connection", ws=>{
     await test({width:1280,height:850,legacy:true});
     assert.deepEqual(switches,["s1","s1","s1","s1"]);
     assert.equal(clipRequests,5);
+    kickLinked=true;
+    const kickPage=await browser.newPage({viewport:{width:360,height:760},isMobile:true,hasTouch:true,serviceWorkers:"block"});
+    const embeds=[];
+    await kickPage.route("**/*",r=>{
+      const u=new URL(r.request().url());
+      if(u.hostname==="player.kick.com"){embeds.push(u.href);return r.fulfill({contentType:"text/html",body:"<p>Player oficial simulado</p>"});}
+      return u.origin===origin?r.continue():r.abort();
+    });
+    await kickPage.goto(origin+"/studio/pilot_room");
+    await kickPage.locator("#studioHamburgerButton").click();
+    await kickPage.locator('#studioMenuDrawer [data-page="deck"]').click();
+    const deck=kickPage.locator("#chatDeckView");
+    const preview=deck.locator("#studioModCenterPreviewHost");
+    await preview.getByRole("button",{name:"Kick",exact:true}).click();
+    await preview.getByText(/Live na Kick/).waitFor();
+    assert.equal(embeds.length,0);
+    await preview.getByRole("button",{name:"Abrir player",exact:true}).click();
+    await preview.locator("iframe").waitFor();
+    assert.equal(await preview.locator("iframe").getAttribute("src"),"https://player.kick.com/kick-owner?muted=true&autoplay=false");
+    kickMessages=[{provider_message_id:"kick-msg",author_name:"Kick Chat",content:"Chegou pelo webhook",received_at:new Date().toISOString(),platform:"kick"}];
+    await deck.getByText("Chegou pelo webhook",{exact:true}).waitFor({timeout:13000});
+    assert.equal(await deck.getByText("BiaPlay",{exact:true}).count(),1);
+    await preview.getByRole("button",{name:"Fechar player",exact:true}).click();
+    await preview.locator("iframe").waitFor({state:"detached"});
+    await kickPage.close();
+    kickLinked=false;
+
     const page=await browser.newPage({serviceWorkers:"block"});
     await page.goto(origin+"/output/fixture");
     await page.waitForFunction(()=>document.documentElement.classList.contains("output-mode"));

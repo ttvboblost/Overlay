@@ -116,7 +116,7 @@
   window.addEventListener("bls-platform-oauth-cancel", finishOAuth);
   const receiveOAuth = event => {
     const result = event && event.data;
-    if (!result || result.type !== "bob-lost-platform-oauth" || !["twitch", "youtube"].includes(result.platform)) return;
+    if (!result || result.type !== "bob-lost-platform-oauth" || !["twitch", "youtube", "kick"].includes(result.platform)) return;
     const resultKey = [result.platform, result.result, result.reason || ""].join("|");
     const now = Date.now();
     if (resultKey === lastOAuthResultKey && now - lastOAuthResultAt < 5000) return;

@@ -2,7 +2,7 @@
 const crypto = require("node:crypto");
 
 const {localStore}=require("./native-handoff");
-module.exports = function installNativeAuth(app, {cookieValue, readStudioSession, sessionCookie, store=localStore(), secret=process.env.SESSION_SECRET}) {
+module.exports = function installNativeAuth(app, {cookieValue, readStudioSession, sessionCookie, store=localStore(), secret=process.env.SESSION_SECRET, kickEnabled=()=>false}) {
   const origin = "https://bob-lost-studio.onrender.com";
   const ttl = 15 * 60 * 1000;
   const random = () => crypto.randomBytes(32).toString("base64url");
@@ -54,7 +54,8 @@ module.exports = function installNativeAuth(app, {cookieValue, readStudioSession
   }
   app.post("/auth/native/start",guard,protect(async(req,res)=>{
     const platform = req.body?.platform;
-    if (!["google","youtube","twitch","clips"].includes(platform)) return res.sendStatus(400);
+    if (!["google","youtube","twitch","clips","kick"].includes(platform) || (platform==="kick" && !kickEnabled()))
+      return res.sendStatus(400);
     const wantsBroadcast = req.body?.twitchBroadcast === true;
     if (req.body?.twitchBroadcast !== undefined && (platform !== "twitch" || !wantsBroadcast)) return res.sendStatus(400);
     const user = readStudioSession(req);
