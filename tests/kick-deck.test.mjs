@@ -17,7 +17,8 @@ const cookieValue=(req,name)=>req.get("cookie")?.split("; ").find(f=>f.startsWit
 async function harness({configured=true}={}) {
   const app=express(), rows=new Map(), calls=[], notices=[];
   app.use((req,res,next)=>{req.headers.host="fixture.invalid";next();});
-  let time=Date.parse("2026-12-23T05:05:00Z"), seenVerifier, lastUid, live=true;
+  app.use("/api/kick/repair-chat",express.json());
+  let time=Date.parse("2026-12-23T05:05:00Z"), seenVerifier, lastUid, live=true, subscriptionExists=false;
   const k=installKickDeck(app,{
     origin:fixtureOrigin,
     env:{SESSION_SECRET:"protected-fixture-session-secret-00000",STUDIO_KICK_DECK:configured?"1":"0",
@@ -58,12 +59,12 @@ async function harness({configured=true}={}) {
       if(u.pathname==="/public/v1/events/subscriptions"){
         if(config.method==="DELETE"){
           assert.equal(u.searchParams.get("id"),"subscription1");
-          assert.equal(config.headers.Authorization,"Bearer app-token");
+          assert(["Bearer app-token","Bearer access-secret"].includes(config.headers.Authorization));subscriptionExists=false;
           return new Response(null,{status:204});
         }
-        if(config.method!=="POST")return j({data:[]});
+        if(config.method!=="POST")return j({data:subscriptionExists?[{id:"subscription1",event:"chat.message.sent",method:"webhook",version:1,broadcaster_user_id:uid}]:[]});
         assert.deepEqual(JSON.parse(config.body),{method:"webhook",events:[{name:"chat.message.sent",version:1}]});
-        return j({data:[{name:"chat.message.sent",version:1,subscription_id:"subscription1"}]});
+        subscriptionExists=true;return j({data:[{name:"chat.message.sent",version:1,subscription_id:"subscription1"}]});
       }
       if(u.pathname==="/public/v1/chat"){assert.equal(config.headers.Authorization,"Bearer access-secret");assert.deepEqual(JSON.parse(config.body),{broadcaster_user_id:uid,content:"Olá",type:"user"});return j({data:{is_sent:true,message_id:"chat-new"}});}
       if(u.pathname==="/public/v1/chat/chat-1"){assert.equal(config.method,"DELETE");assert.equal(config.headers.Authorization,"Bearer access-secret");return new Response(null,{status:204});}
@@ -103,7 +104,7 @@ async function harness({configured=true}={}) {
     return {"content-type":"application/json","kick-event-message-id":id,"kick-event-message-timestamp":ts,
       "kick-event-type":"chat.message.sent","kick-event-version":"1","kick-event-signature":signature};
   };
-  return {call,close,login,event,k,rows,calls,notices,getTime:()=>time,advance:ms=>{time+=ms;},offline:()=>{live=false;},lastUid:()=>lastUid};
+  return {call,close,login,event,k,rows,calls,notices,dropSubscription:()=>{subscriptionExists=false;},getTime:()=>time,advance:ms=>{time+=ms;},offline:()=>{live=false;},lastUid:()=>lastUid};
 }
 test("Kick is off without explicit configuration",async()=>{
   const h=await harness({configured:false});
@@ -128,7 +129,7 @@ test("Kick PKCE, authenticated binding, exact live lookup and only-same-origin d
     const status=await (await h.call("/api/kick/status")).json();
     assert.deepEqual(status,{configured:true,connected:true,channel:"boblost",chatWrite:true,modBan:true,modDelete:true});
     const check=await (await h.call("/api/kick/status?check=1")).json();
-    assert.equal(check.subscription,"missing");assert.equal(check.lastDelivery,null);
+    assert.equal(check.subscription,"confirmed");assert.equal(check.lastDelivery,null);
     assert.equal((await h.k.live(row)).status,"live");
     assert.equal(h.lastUid(),String(uid));
     h.offline();h.advance(21000);
@@ -168,5 +169,20 @@ test("Kick webhook uses exact signed bytes, deduplicates, expires and keeps only
     assert.equal((await post(h.event("evt-last",body))).status,204);
     assert.deepEqual(await h.k.removeChat(mainUser,own.id,"chat-1",req),{deleted:true});
     assert.equal(h.k.messages(uid).length,0);
+  }finally{h.close();}
+});
+
+test("Kick repairs a missing or stale subscription only for its authenticated owner",async()=>{
+  const h=await harness();
+  try{
+    await h.login();h.dropSubscription();
+    const opts={method:"POST",headers:{origin:fixtureOrigin,"content-type":"application/json"},body:JSON.stringify({rebuild:false})};
+    assert.equal((await h.call("/api/kick/repair-chat",{...opts,headers:{...opts.headers,"x-qa-user":"two"}})).status,409);
+    assert.equal((await h.call("/api/kick/repair-chat",{...opts,headers:{...opts.headers,origin:"https://other.invalid"}})).status,403);
+    assert.deepEqual(await (await h.call("/api/kick/repair-chat",opts)).json(),{ok:true,subscription:"confirmed"});
+    assert.equal((await h.call("/api/kick/status?check=1")).status,200);
+    const next=await h.call("/api/kick/repair-chat",{...opts,body:JSON.stringify({rebuild:true})});
+    assert.deepEqual(await next.json(),{ok:true,subscription:"confirmed"});
+    assert.deepEqual(h.calls.filter(x=>x.url==="/public/v1/events/subscriptions"&&x.method==="DELETE").length,1);
   }finally{h.close();}
 });

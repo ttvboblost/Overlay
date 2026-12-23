@@ -34,8 +34,8 @@ function installKickDeck(app, options) {
   const host = new URL(origin).host;
   const histories = new Map(), seen = new Map(), liveCache = new Map();
   const pendingLive = new Map(), deliveryCounts=new Map(), sendLocks=new Map();
-  let lastDiagnostic=0;
-  function diagnostic(reason){const t=now();if(t-lastDiagnostic>=5000){lastDiagnostic=t;console.info("[BobLostKick] webhook "+reason);}}
+  const lastDiagnostics=new Map();
+  function diagnostic(reason){const t=now();if(t-(lastDiagnostics.get(reason)??-Infinity)>=5000){lastDiagnostics.set(reason,t);console.info("[BobLostKick] webhook "+reason);}}
   let pubkey, pubkeyAt = -Infinity, keyRequest, appToken, appTokenUntil, tokenRequest;
   if(enabled)setInterval(()=>{
     const t=now();
@@ -185,13 +185,47 @@ function installKickDeck(app, options) {
       if(req.query.check==="1"&&c){
         const delivery=deliveryCounts.get(c.record.accountId);
         let subscription="unavailable";
-        try{const list=await request(API+"/events/subscriptions?"+new URLSearchParams({broadcaster_user_id:c.record.accountId}),{headers:bearer(await monitorToken())});
+        try{const access=TOKEN.test(c.record.accessToken||"")&&now()<c.record.expiresAt?c.record.accessToken:await monitorToken();const list=await request(API+"/events/subscriptions?"+new URLSearchParams({broadcaster_user_id:c.record.accountId}),{headers:bearer(access)});
           if(list.r.ok&&Array.isArray(list.body.data))subscription=list.body.data.some(row=>row.id===c.record.subscriptionId&&row.event===CHAT_EVENT&&row.method==="webhook")?"confirmed":"missing";
         }catch{}
         return res.json({...base,subscription,lastDelivery:delivery?new Date(delivery).toISOString():null});
       }
       return res.json(base);
     } catch { return res.status(502).json({error:"kick_status_unavailable"}); }
+  });
+  app.post("/api/kick/repair-chat",async(req,res)=>{
+    noStore(res);
+    const user=readSession(req);
+    if(!user)return res.sendStatus(401);
+    try{
+      const c=connection(user,await listConnections(user));
+      if(!c)return res.status(409).json({message:"Conecte a Kick em Conexões."});
+      if(!sameOrigin(req)||req.get("origin")!==origin)return res.sendStatus(403);
+      const rebuild=req.body?.rebuild===true;
+      const result=await withGrant(user,channelUuid("kick",c.record.accountId),req,"chatWrite",async r=>{
+        const headers=bearer(r.accessToken);
+        const list=await request(API+"/events/subscriptions?"+new URLSearchParams({broadcaster_user_id:r.accountId}),{headers});
+        if(!list.r.ok||!Array.isArray(list.body.data))throw new Error("Não foi possível consultar a inscrição na Kick.");
+        const matches=list.body.data.filter(row=>row.event===CHAT_EVENT&&row.method==="webhook"&&row.version===1&&String(row.broadcaster_user_id)===r.accountId&&(!row.app_id||row.app_id===client)&&ID.test(row.id||""));
+        let subscriptionId=matches[0]?.id;
+        if(rebuild&&subscriptionId){
+          for(const item of matches){const removed=await request(API+"/events/subscriptions?id="+encodeURIComponent(item.id),{method:"DELETE",headers});if(!removed.r.ok&&removed.r.status!==404)throw new Error("A Kick não confirmou a remoção da inscrição anterior.");}
+          subscriptionId=null;
+        }
+        if(!subscriptionId){
+          const created=await request(API+"/events/subscriptions",{method:"POST",headers:{...headers,"Content-Type":"application/json"},body:JSON.stringify({method:"webhook",events:[{name:CHAT_EVENT,version:1}]})});
+          subscriptionId=created.body.data?.find?.(entry=>entry.name===CHAT_EVENT&&entry.version===1&&!entry.error)?.subscription_id;
+          if(!created.r.ok||!ID.test(subscriptionId||""))throw new Error("A Kick não confirmou a inscrição. Confira se Ativar webhooks está ligado no painel Developer.");
+        }
+        const ciphertext=encrypt(pack("connection",{...r,subscriptionId}));
+        if(ciphertext.length>7500)throw new Error("A inscrição excedeu o limite de configuração.");
+        const saved=await saveConnection(user,c.row.id,label,r.accountId,ciphertext);
+        if(!saved?.id)throw new Error("Não foi possível salvar a inscrição.");
+        console.info("[BobLostKick] subscription_confirmed");
+        return {ok:true,subscription:"confirmed"};
+      });
+      return res.json(result);
+    }catch(error){return res.status(502).json({error:"kick_chat_repair_failed",message:error.message});}
   });
   app.delete("/api/kick/connection", async (req,res)=>{
     noStore(res);
@@ -221,7 +255,8 @@ function installKickDeck(app, options) {
   // The router is mounted before the application's JSON parser. Verify the exact bytes.
   function rawWebhook(req,res,next) {
     noStore(res);
-    if(!enabled || !sameOrigin(req)) return res.sendStatus(404);
+    if(!enabled || !sameOrigin(req)){diagnostic("route_rejected");return res.sendStatus(404);}
+    diagnostic("request_received");
     if(!req.is("application/json")){diagnostic("content_type_rejected");return res.sendStatus(415);}
     return next();
   }
