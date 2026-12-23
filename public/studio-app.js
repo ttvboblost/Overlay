@@ -1944,7 +1944,7 @@
      kickConnection.className="panel";
      kickConnection.style.margin="0";
      kickConnection.hidden=true;
-     kickConnection.innerHTML='<h3>KICK</h3><p class="small">Conecte chat, envio, prévia e moderação do seu canal Kick.</p><div class="row"><button id="connectNativeKick" type="button">Autorizar Kick</button><button id="disconnectNativeKick" type="button" class="secondary" hidden>Desconectar</button></div><p class="small" id="nativeKickStatus" role="status"></p>';
+     kickConnection.innerHTML='<h3>KICK</h3><p class="small">Conecte chat, envio, prévia e moderação do seu canal Kick.</p><div class="row"><button id="connectNativeKick" type="button">Autorizar Kick</button><button id="disconnectNativeKick" type="button" class="secondary" hidden>Desconectar</button><button id="repairNativeKick" type="button" class="secondary" hidden>Reparar recepção do chat</button></div><p class="small" id="nativeKickStatus" role="status"></p>';
      connectionPanel.querySelector("#nativeYouTubeStatus").closest("section.panel")?.after(kickConnection);
      if(!kickConnection.parentNode)connectionPanel.append(kickConnection);
      pages.links.appendChild(connectionPanel);
@@ -1968,11 +1968,18 @@
       });
       const kickStatus=kickConnection.querySelector("#nativeKickStatus");
       const kickConnect=kickConnection.querySelector("#connectNativeKick");
-      const kickDisconnect=kickConnection.querySelector("#disconnectNativeKick");
+      const kickDisconnect=kickConnection.querySelector("#disconnectNativeKick"),kickRepair=kickConnection.querySelector("#repairNativeKick");
+      kickRepair.addEventListener("click",async()=>{
+        if(!window.confirm("Recriar a inscrição de mensagens do seu canal Kick?"))return;
+        kickRepair.disabled=true;kickStatus.textContent="Reconstruindo recebimento…";
+        try{await connectionRequest("/api/kick/repair-chat",{method:"POST",body:JSON.stringify({rebuild:true})});kickStatus.textContent="Inscrição renovada. Envie uma mensagem na Kick para testar.";await modCenterWorkspace.load();}
+        catch(error){kickStatus.textContent=error.message;}finally{kickRepair.disabled=false;}
+      });
       async function refreshKickStatus(){
         const status=await connectionRequest("/api/kick/status").catch(()=>null);
         kickConnection.hidden=status?.configured!==true;
         kickDisconnect.hidden=status?.connected!==true;
+        kickRepair.hidden=status?.connected!==true||status?.chatWrite!==true;
         kickStatus.textContent=status?.connected?"Conectado • "+status.channel+(status.chatWrite?" · envio autorizado":" · autorize novamente para enviar"):"Não conectado.";
         if(status?.connected)void connectionRequest("/api/kick/status?check=1").then(check=>{
           if(check?.connected!==true||check.channel!==status.channel)return;
