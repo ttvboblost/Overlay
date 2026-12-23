@@ -272,7 +272,7 @@
     if(bar){bar.style.width=(level??0)+"%";bar.parentElement?.classList.toggle("mic-clipping",level!==null&&level>=98);bar.parentElement?.setAttribute("aria-label",label);bar.parentElement?.setAttribute("title",label);}
     if(text)text.textContent=label;
   });
-  function stopStudioMicrophone(message="Microfone desconectado."){micRevision++;const status=document.getElementById("micStatus"),start=document.getElementById("micStart"),mute=document.getElementById("micMute"),stop=document.getElementById("micStop");if(micStream){micStream.getTracks().forEach(track=>track.stop());micStream=null;}stopMicPcmTransport();if(start){start.disabled=false;start.textContent="ATIVAR MIC";}if(mute){mute.disabled=true;mute.textContent="MUTAR";}if(stop)stop.disabled=true;(deckTransmitterPeak===null?["micMeter","deckMicMeter"]:[]).forEach(id=>{const bar=document.getElementById(id);if(bar){bar.style.width="0%";bar.parentElement?.classList?.remove("mic-clipping");bar.parentElement?.setAttribute?.("aria-label","Sem sinal");}});(deckTransmitterPeak===null?["micLevelText","deckMicLevelText"]:[]).forEach(id=>{const el=document.getElementById(id);if(el)el.textContent="SEM SINAL • "+message;});if(status)status.textContent=message;}
+  function stopStudioMicrophone(message="Microfone desconectado."){micRevision++;const status=document.getElementById("micStatus"),start=document.getElementById("micStart"),mute=document.getElementById("micMute"),stop=document.getElementById("micStop");if(micStream){micStream.getTracks().forEach(track=>track.stop());micStream=null;}stopMicPcmTransport();if(start){start.disabled=false;start.textContent="ATIVAR MIC";start.setAttribute("aria-pressed","false");}if(mute){mute.disabled=true;mute.textContent="MUTAR";mute.setAttribute("aria-pressed","false");}if(stop)stop.disabled=true;(deckTransmitterPeak===null?["micMeter","deckMicMeter"]:[]).forEach(id=>{const bar=document.getElementById(id);if(bar){bar.style.width="0%";bar.parentElement?.classList?.remove("mic-clipping");bar.parentElement?.setAttribute?.("aria-label","Sem sinal");}});(deckTransmitterPeak===null?["micLevelText","deckMicLevelText"]:[]).forEach(id=>{const el=document.getElementById(id);if(el)el.textContent="SEM SINAL • "+message;});if(status)status.textContent=message;}
   async function startStudioMicrophone(){
     const status=document.getElementById("micStatus"),start=document.getElementById("micStart"),mute=document.getElementById("micMute"),stop=document.getElementById("micStop"),select=document.getElementById("micDevice");
     if(micOpening)return;
@@ -337,7 +337,7 @@
         micMeterRaf=requestAnimationFrame(meter);
       };
       meter();
-      start.disabled=false;start.textContent="DESATIVAR MIC";mute.disabled=false;mute.textContent=activeTrack.enabled?"MUTAR":"DESMUTAR";if(stop)stop.disabled=false;
+      start.disabled=false;start.textContent="DESATIVAR MIC";start.setAttribute("aria-pressed","true");mute.disabled=false;mute.textContent=activeTrack.enabled?"MUTAR":"DESMUTAR";mute.setAttribute("aria-pressed",String(!activeTrack.enabled));if(stop)stop.disabled=false;
       status.textContent="Microfone ativo.";
       if(audioStatsTimer)clearInterval(audioStatsTimer);
       audioStatsTimer=setInterval(updateMicAudioStatus,800);
@@ -355,6 +355,7 @@
     track.enabled=!track.enabled;micMutedByUser=!track.enabled;resetDynamics();
     const button=document.getElementById("micMute");
     button.textContent=track.enabled?"MUTAR":"DESMUTAR";
+    button.setAttribute("aria-pressed",String(!track.enabled));
     updateMicAudioStatus();
   }
   async function ensureAudioReceiverRunning(){
@@ -718,14 +719,16 @@
   }
   function renderChatDeck() {
     const host=document.getElementById("chatDeckButtons"); if(!host||!state)return;
-    host.innerHTML="";
+    // Rebuild only scene keys; permanent audio/remote controls keep their nodes and listeners.
+    host.querySelectorAll(":scope > [data-deck-scene-content]").forEach(node=>node.remove());
+    const keys=document.createDocumentFragment();
     const deck=(Array.isArray(state.deck)?state.deck:[]).filter(id=>state.scenes.some(scene=>scene.id===id));
-    if(!deck.length){const empty=document.createElement("p");empty.className="chatdeck-note";empty.textContent="Adicione cenas ao Deck para criar seus botões de troca.";host.appendChild(empty);}
+    if(!deck.length){const empty=document.createElement("p");empty.className="chatdeck-note";empty.textContent="Adicione cenas ao Deck para criar seus botões de troca.";keys.appendChild(empty);}
     deck.forEach(sceneId=>{
       const scene=state.scenes.find(item=>item.id===sceneId);if(!scene)return;
       const button=document.createElement("button");button.className="chatdeck-key"+(state.currentScene===sceneId?" active":"");button.textContent=scene.name;button.title="Ativar cena "+scene.name;
       if(carbonDeck){button.dataset.sceneIcon=carbonSceneIcon(scene.name);button.setAttribute("aria-pressed",String(state.currentScene===sceneId));}
-      button.onclick=()=>switchSceneWithTransition(sceneId);host.appendChild(button);
+      button.onclick=()=>switchSceneWithTransition(sceneId);keys.appendChild(button);
     });
     const clip=document.createElement("button");
     clip.type="button";
@@ -735,7 +738,7 @@
     clip.title="Criar um clipe usando Bob Lost Clips";
     clip.addEventListener("click",createLiveClip);
     syncDeckClipButton(clip);
-    host.appendChild(clip);
+    keys.appendChild(clip);
 
     if(carbonDeck){
       const layer=state.layers.find(l=>l.sceneId===state.currentScene&&l.type==="camera");
@@ -749,8 +752,10 @@
       facecam.setAttribute("aria-pressed",String(on));
       facecam.disabled=!layer||Boolean(pendingDeckFacecam);
       if(layer)facecam.addEventListener("click",()=>toggleDeckFacecam(layer));
-      host.appendChild(facecam);
+      keys.appendChild(facecam);
     }
+    for(const node of keys.children)node.dataset.deckSceneContent="";
+    host.prepend(keys);
   }
 
 
@@ -2063,19 +2068,37 @@
       }).catch(()=>{});
       if(document.getElementById("micInputs").parentNode===audioWorkspace)placeMixer("audio");
     });
-    // Keep the live controls outside the scene grid, which is rebuilt on every render.
-    const deckMicKeys=document.createElement("div");
-    deckMicKeys.id="deckMicKeys";
-
-    document.getElementById("chatDeckButtons").after(deckMicKeys);
+    const deckGrid=document.getElementById("chatDeckButtons");
+    const deckMicKeys=carbonDeck?null:document.createElement("div");
+    if(deckMicKeys){deckMicKeys.id="deckMicKeys";deckGrid.after(deckMicKeys);}
+    const micActions=audioControl.querySelector(".audio-actions");
+    const inputKey=document.getElementById("micSettingsButton");
+    const gainGroup=document.getElementById("micGain").parentElement;
+    if(carbonDeck){
+      const localKeys=[[micMuteButton,"mute"],[micStartButton,"mic"],[inputKey,"input"]];
+      for(const [key,icon] of localKeys){key.classList.add("chatdeck-key");key.dataset.sceneIcon=icon;}
+      micMuteButton.title="Mutar ou desmutar o microfone deste aparelho";
+      micStartButton.setAttribute("aria-pressed","false");
+      micMuteButton.setAttribute("aria-pressed","false");
+    }
     function placeMixer(id){
       if(id==="deck"){
-        deckMicKeys.append(micMuteButton);
-        (carbonDeck?studioMixerPane.querySelector(".audio-actions"):workspaceTopbar).append(document.getElementById("micSettingsButton"));
+        if(carbonDeck){
+          deckGrid.append(micMuteButton,micStartButton,inputKey);
+          micActions.hidden=true;
+        }else{
+          deckMicKeys.append(micMuteButton);
+          workspaceTopbar.append(inputKey);
+        }
+      }
+      else if(carbonDeck){
+        micActions.prepend(micStartButton,micMuteButton);
+        micActions.hidden=false;
+        gainGroup.append(inputKey);
       }
       else if(deckMicKeys.childElementCount){
         micStartButton.after(micMuteButton);
-        document.getElementById("micGain").parentElement.append(document.getElementById("micSettingsButton"));
+        gainGroup.append(inputKey);
       }
       const inputs=document.getElementById("micInputs");
       const dialog=document.getElementById("micSettings");
