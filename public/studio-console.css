@@ -81,28 +81,9 @@ html[data-studio-skin="carbon"] body[data-carbon-view="auth"] :is(.wrap,.top){
 html[data-studio-skin="carbon"] body[data-carbon-view="auth"] :is(input,textarea,select){
  background:var(--carbon-control)!important;border-color:var(--carbon-line)!important;color:var(--carbon-ink)!important;
 }
-html[data-studio-skin="carbon"] #studio .carbon-console-nav{
- background:var(--carbon-bg);border-top:1px solid var(--carbon-line);display:grid;
- grid-template-columns:repeat(4,minmax(0,1fr));min-height:56px;width:100%;
- max-width:1200px;margin:0 auto;padding-bottom:env(safe-area-inset-bottom,0px);
-}
-html[data-studio-skin="carbon"] #studio .carbon-console-nav button{
- min-width:0!important;min-height:50px!important;gap:4px!important;margin:0!important;
- border:0!important;border-top:2px solid transparent!important;border-radius:0!important;
- background:none!important;box-shadow:none!important;color:var(--carbon-muted)!important;
- display:flex!important;align-items:center!important;justify-content:center!important;flex-direction:column!important;
- padding:4px 2px!important;letter-spacing:0!important;text-transform:none!important;font-size:11px!important;
-}
-html[data-studio-skin="carbon"] #studio .carbon-console-nav button[aria-current="page"]{
- border-color:var(--carbon-lime)!important;color:var(--carbon-lime)!important;
-}
-html[data-studio-skin="carbon"] #studio .carbon-console-nav svg{width:19px;height:19px}
-html[data-studio-skin="carbon"] body:is(.deck-chat-fullscreen,.editor-workspace-active) #studio .carbon-console-nav,
-html[data-studio-skin="carbon"] #studio.editor-workspace-active .carbon-console-nav{display:none!important}
 @media(max-width:680px) {
  html[data-studio-skin="carbon"] #studio #productionPageSubtitle{display:none!important}
- html[data-studio-skin="carbon"] #studio.production-studio{padding-bottom:calc(62px + env(safe-area-inset-bottom,0px))!important}
- html[data-studio-skin="carbon"] #studio .carbon-console-nav{position:fixed;z-index:110;left:0;bottom:0}
+ html[data-studio-skin="carbon"] #studio.production-studio{padding-bottom:max(12px,env(safe-area-inset-bottom,0px))!important}
 }
 
 /* Approved Studio structure: direct live actions and a grouped menu, reusing real routes. */

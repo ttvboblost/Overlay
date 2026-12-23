@@ -26,3 +26,14 @@ test("Theme and Live activation remain separate",()=>{
  assert.match(pilot,/name="bls-studio-native-live"/);
  assert.match(pilot,/data-studio-skin="carbon"/);
 });
+
+test("Studio removes the redundant footer without removing menu routes or reserving its height",()=>{
+ const js=fs.readFileSync(new URL("../public/studio-experience.js",import.meta.url),"utf8");
+ const css=fs.readFileSync(new URL("../public/studio-console.css",import.meta.url),"utf8");
+ assert.doesNotMatch(js,/footerNav|carbon-console-nav|data-console-page/);
+ assert.doesNotMatch(css,/carbon-console-nav|62px \+ env\(safe-area-inset-bottom/);
+ assert.match(js,/ids:\["scenes","overlays","audio","deck"\]/);
+ assert.match(js,/navGroups=\[/);
+ assert.match(renderStudioDocument(template,{consoleEnabled:true}),/studio-console\.css\?v=5/);
+ assert.match(template,/studio-experience\.js\?v=11/);
+});

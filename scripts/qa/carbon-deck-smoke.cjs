@@ -97,6 +97,7 @@ wss.on("connection", ws=>{
       return route.continue();
     });
     await page.goto(origin+"/studio/"+(pilot?"pilot_room":"normal_room")+(legacy?"?legacy=1":""));
+    assert.equal(await page.locator(".carbon-console-nav,[data-console-page]").count(),0);
     if(!legacy){
       const home=page.locator("#page-overview");
       assert.equal(await home.locator("> .carbon-home-actions button").count(),pilot?3:2);
