@@ -38,10 +38,12 @@ export function createRelay({fetcher=fetch,now=Date.now,log=(reason)=>console.in
     return inFlight;
   }
   return async function relay(req){
-    if(req.method==="GET")return new Response("ok",{status:200,headers:{"Cache-Control":"no-store","Content-Type":"text/plain"}});
-    if(req.method!=="POST")return response(405);
+    if(req.method==="GET"){note("health_check");return new Response("ok",{status:200,headers:{"Cache-Control":"no-store","Content-Type":"text/plain"}});}
+    if(req.method!=="POST"){note("method_rejected");return response(405);}
     note("request_received");
+    try{
     const headers=req.headers,id=headers.get("Kick-Event-Message-Id")||"",ts=headers.get("Kick-Event-Message-Timestamp")||"",sig=headers.get("Kick-Event-Signature")||"";
+    if(!id||!ts||!sig){note("required_header_missing");return response(400);}
     if(!ID.test(id)||!Number.isFinite(Date.parse(ts))||Math.abs(now()-Date.parse(ts))>WINDOW){note("headers_or_timestamp_rejected");return response(400);}
     if(!sig||sig.length>1024||!/^[A-Za-z0-9+/]+={0,2}$/.test(sig)){note("signature_format_rejected");return response(400);}
     if(!/^application\/json(?:\s*;|$)/i.test(headers.get("Content-Type")||"")){note("content_type_rejected");return response(415);}
@@ -63,5 +65,6 @@ export function createRelay({fetcher=fetch,now=Date.now,log=(reason)=>console.in
       if(!result.ok){note("studio_rejected_"+result.status);return response(503);}
       note("chat_forwarded");return response(204);
     }catch(error){note(error?.name==="TimeoutError"||error?.name==="AbortError"?"studio_timeout":"studio_unavailable");return response(503);}
+    }catch{note("event_internal_error");return response(503);}
   };
 }
