@@ -353,6 +353,7 @@ wss.on("connection", ws=>{
     await kickPage.route("**/*",r=>{
       const u=new URL(r.request().url());
       if(u.hostname==="player.kick.com"){embeds.push(u.href);return r.fulfill({contentType:"text/html",body:"<p>Player oficial simulado</p>"});}
+      if(u.hostname==="files.kick.com")return r.fulfill({contentType:"image/gif",body:Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7","base64")});
       return u.origin===origin?r.continue():r.abort();
     });
     await kickPage.goto(origin+"/studio/pilot_room");
@@ -364,6 +365,15 @@ wss.on("connection", ws=>{
     kickMessages=[{provider_message_id:"kick-msg",author_name:"Kick Chat",content:"Chegou pelo webhook",received_at:new Date().toISOString(),platform:"kick"}];
     await deck.getByText("Chegou pelo webhook",{exact:true}).waitFor({timeout:13000});
     await deck.locator("[data-kick-chat-health][data-kick-phase=live]").waitFor();
+    kickMessages.push({provider_message_id:"kick-emote",author_name:"Kick Chat",content:"[emote:4147914:duckPls]",received_at:new Date().toISOString(),platform:"kick"});
+    const emoji=deck.locator('img[alt="duckPls"]');
+    await emoji.waitFor();
+    assert.equal(await emoji.getAttribute("src"),"https://files.kick.com/emotes/4147914/fullsize");
+    const originalEmoji=await emoji.elementHandle();
+    kickMessages.push({provider_message_id:"kick-next",author_name:"Kick Chat",content:"Mais uma",received_at:new Date().toISOString(),platform:"kick"});
+    await deck.getByText("Mais uma",{exact:true}).waitFor();
+    assert(await originalEmoji.evaluate(el=>el.isConnected),"GIF node remained mounted on subsequent chat");
+
     assert.equal(await preview.getByRole("button",{name:"Kick",exact:true}).isVisible(),false);
     await preview.locator("summary").click();
     await preview.getByRole("button",{name:"Kick",exact:true}).click();
@@ -383,6 +393,7 @@ wss.on("connection", ws=>{
     await target.locator('option[value="kick"]').waitFor({state:"attached"});
     assert.equal(await target.locator('option[value="all"]').textContent(),"Twitch + YouTube + Kick");
     await mod.getByText("Chegou pelo webhook",{exact:true}).waitFor();
+    await mod.locator('img[alt="duckPls"]').waitFor();
     await target.selectOption("kick");
     await mod.locator("[data-mod-chat-input]").fill("Teste local");
     await mod.locator("[data-mod-chat-send]").click();

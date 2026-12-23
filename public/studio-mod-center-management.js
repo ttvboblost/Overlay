@@ -221,7 +221,7 @@
    const inputs=channels.map((channel,index)=>toggle(names[index],prefs.chat.includes(String(channel.id))));
    box.appendChild(document.createElement("hr"));
    const badges=toggle("Mostrar emblemas",prefs.badges);
-   const emotes=toggle("Mostrar emotes da Twitch",prefs.emotes);
+   const emotes=toggle("Mostrar emotes do chat",prefs.emotes);
    const time=toggle("Mostrar horário",prefs.time);
    const scroll=toggle("Rolagem automática",prefs.scroll);
    const status=document.createElement("p");
