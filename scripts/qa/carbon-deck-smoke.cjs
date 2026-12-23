@@ -40,6 +40,12 @@ app.get("/api/mod-center/chat/messages",(req,res)=>res.json({messages:req.query.
 app.get("/api/mod-center/live",(req,res)=>res.json(req.query.channelId===kickChannel.id?
  {status:"live",login:kickChannel.login}:{status:"offline"}));
 app.post("/api/mod-center/chat/send",(req,res)=>{kickSends.push(req.body);res.json({sent:true});});
+app.get("/api/kick/chat/stream",(req,res)=>{
+ if(!kickLinked||req.query.channelId!==kickChannel.id)return res.sendStatus(403);
+ res.set({"Content-Type":"text/event-stream","Cache-Control":"no-cache"});res.flushHeaders();
+ const tick=()=>res.write("event: messages\ndata: "+JSON.stringify({messages:kickMessages,lastDelivery:kickMessages.at(-1)?.received_at||null})+"\n\n");tick();
+ const timer=setInterval(tick,500);res.on("close",()=>clearInterval(timer));
+});
 app.get("/api/kick/status",(_,res)=>res.json({configured:kickLinked,connected:kickLinked,channel:kickChannel.login}));
 app.get("/api/mod-center/chat/poll",(_,res)=>res.json({live:false,messages:[],pollingIntervalMillis:5000}));
 app.post("/api/clip",(_,res)=>{
@@ -357,6 +363,7 @@ wss.on("connection", ws=>{
     await preview.locator("summary").waitFor();
     kickMessages=[{provider_message_id:"kick-msg",author_name:"Kick Chat",content:"Chegou pelo webhook",received_at:new Date().toISOString(),platform:"kick"}];
     await deck.getByText("Chegou pelo webhook",{exact:true}).waitFor({timeout:13000});
+    await deck.locator("[data-kick-chat-health][data-kick-phase=live]").waitFor();
     assert.equal(await preview.getByRole("button",{name:"Kick",exact:true}).isVisible(),false);
     await preview.locator("summary").click();
     await preview.getByRole("button",{name:"Kick",exact:true}).click();

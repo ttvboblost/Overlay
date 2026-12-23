@@ -13,7 +13,7 @@ function fixture(){
   close(){this.readyState=3;this.onclose?.();}
  }
  const channels=[{id:"tw",login:"studio",platform:"twitch"},{id:"yt",platform:"youtube"}];
- const state={channels,queue:[],mounts:[],pollTimers:new Map(),pageTokens:new Map(),paused:false,stopped:false};
+ const state={channels,queue:[],mounts:[],kickStreams:new Map(),kickHealth:new Map(),pollTimers:new Map(),pageTokens:new Map(),paused:false,stopped:false};
  const env={state,WebSocket:Socket,URLSearchParams,channelRevision:0,previews:new Map(),pendingLive:new Map(),
   setChatStatus(){},flushTwitchQueue(){},parseTwitch:()=>null,addMessages:rows=>messages.push(...rows),
   api:()=>new Promise(resolve=>pending.push(resolve)),

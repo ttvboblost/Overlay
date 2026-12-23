@@ -15,3 +15,7 @@ Referências: [OAuth](https://github.com/KickEngineering/KickDevDocs/blob/main/g
 ## Rota alternativa de recepção
 
 Se a Kick confirmar a inscrição mas nenhum POST alcançar o Render, a função Edge `kick-webhook-relay` no Supabase do Studio pode ser usada como URL de webhook. Ela não acessa banco ou tokens: verifica assinatura e idade do evento, limita o corpo, e encaminha os bytes e cabeçalhos intactos ao Render (que verifica novamente). A função usa `verify_jwt=false` exclusivamente porque autentica com a assinatura Kick. URL: `https://wxhmdvbsktdtdtzeweru.supabase.co/functions/v1/kick-webhook-relay`. Não altere o OAuth Redirect URL. A confirmação real depende de receber um evento da Kick.
+
+## Entrega em tempo real e diagnóstico
+
+Kick → webhook assinado → histórico temporário no Render → SSE autenticado no mesmo domínio do Studio → estado compartilhado do Deck e MOD CENTER. A API pública da Kick documenta o webhook de chat; não depende de Pusher ou WebSocket não documentado. O SSE tem heartbeat, reabre com revalidação da sessão em até 90 s, limita conexões simultâneas e cai para consulta periodicizada quando indisponível. Não inclui tokens ou corpos brutos no log. Procure os marcadores `[BobLostKick] request_received`, `chat_delivered`, `stream_open`, `stream_closed` no servidor e `message_rendered` no console do Studio. A interface distingue conexão ao Studio de chegada de mensagens da Kick; só o recebimento de evento real confirma o trajeto todo.

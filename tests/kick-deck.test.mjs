@@ -186,3 +186,21 @@ test("Kick repairs a missing or stale subscription only for its authenticated ow
     assert.deepEqual(h.calls.filter(x=>x.url==="/public/v1/events/subscriptions"&&x.method==="DELETE").length,1);
   }finally{h.close();}
 });
+
+test("Kick pushes a verified event to authenticated SSE subscribers, never to another account",async()=>{
+  const h=await harness();
+  try{
+    await h.login();
+    const path="/api/kick/chat/stream?channelId=kick-"+uid;
+    assert.equal((await h.call(path,{headers:{"x-qa-user":"two"}})).status,403);
+    const stream=await h.call(path,{signal:AbortSignal.timeout(4000)});
+    assert.equal(stream.status,200);assert.match(stream.headers.get("content-type"),/text\/event-stream/);
+    const reader=stream.body.getReader(),decoder=new TextDecoder();let text="";
+    const first=await reader.read();text+=decoder.decode(first.value);assert.match(text,/retry: 5000/);
+    const body=JSON.stringify({broadcaster:{user_id:uid},sender:{username:"qa",user_id:42},message_id:"live-1",content:"Mensagem em tempo real"});
+    assert.equal((await h.call(WEBHOOK,{method:"POST",headers:h.event("evt-stream",body),body})).status,204);
+    for(let i=0;i<5&&!text.includes("Mensagem em tempo real");i++){const result=await reader.read();if(result.done)break;text+=decoder.decode(result.value);}
+    assert.match(text,/event: messages/);assert.match(text,/Mensagem em tempo real/);
+    await reader.cancel();
+  }finally{h.close();}
+});

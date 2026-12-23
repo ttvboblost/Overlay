@@ -24,7 +24,7 @@
     const state = {
       channels: [], deckChannels: [], selectedPreview: "", selectedPreviewIds: [], messages: [], socket: null, queue: [],
       persistTimer: 0, pollTimers: new Map(), pageTokens: new Map(), liveTimer: 0,
-      mounts: [], deckChannelIds: [], stopped: false, paused: false
+      mounts: [], deckChannelIds: [], stopped: false, paused: false,kickStreams:new Map(),kickHealth:new Map(),kickRendered:new Map()
     };
 
     async function api(path, options) {
@@ -187,6 +187,8 @@ function packageLabel(group){
         const allowedIds=scope==="deck"?state.deckChannelIds:selectedChatChannels().map(c=>String(c.id));
         const visibleMessages=state.messages.filter(message=>allowedIds.includes(String(message.studio_channel_id))&&(scope==="deck"||channelFilter==="all"||message.studio_channel_id===channelFilter));
         if(!visibleMessages.length){const empty=document.createElement("p");empty.className="small";empty.textContent="Nenhuma mensagem neste canal ainda.";list.appendChild(empty);continue;}
+        const kickVisible=visibleMessages.filter(message=>channelMap.get(message.studio_channel_id)?.platform==="kick");
+        if(kickVisible.length&&state.kickRendered.get(scope)!==kickVisible.at(-1)?.provider_message_id){state.kickRendered.set(scope,kickVisible.at(-1)?.provider_message_id);console.info("[BobLostKick] message_rendered",scope,kickVisible.length);}
         for(const message of visibleMessages.slice(-250)){
           const channel=channelMap.get(message.studio_channel_id),item=document.createElement("article");
           item.dataset.platform=channel?.platform||"";
@@ -890,22 +892,65 @@ function platformName(platform){
       state.socket=null;
       try{socket?.close();}catch{}
       if(state.persistTimer){clearInterval(state.persistTimer);state.persistTimer=0;}
+      for(const stream of state.kickStreams.values())try{stream.source.close();}catch{}
+      state.kickStreams.clear();
       state.pollEpoch=(state.pollEpoch||0)+1;
       for(const timer of state.pollTimers.values())clearTimeout(timer);
       state.pollTimers.clear();
       flushTwitchQueue();
+    }
+    function updateKickHealth(channel,phase,lastDelivery){
+      const old=state.kickHealth.get(channel.id)||{};
+      const value={phase,lastDelivery:lastDelivery??old.lastDelivery??null};state.kickHealth.set(channel.id,value);
+      for(const mount of state.mounts){const label=mount.querySelector("[data-kick-chat-health]");if(!label)continue;
+        const available=state.channels.some(c=>c.platform==="kick"&&!c.previewOnly);
+        label.hidden=!available;
+        label.textContent="KICK • "+(state.paused?"PAUSADO":phase==="auth"?"REAUTORIZE EM CONEXÕES":phase==="retry"?"RECONECTANDO":phase==="poll"?"CONSULTA ATIVA":phase==="live"?"TEMPO REAL":"CONECTANDO")+(value.lastDelivery?" · mensagem recebida":" · aguardando mensagem");
+        label.dataset.kickPhase=phase;
+      }
+    }
+    function applyKickSnapshot(channel,data,phase){
+      if(!Array.isArray(data?.messages)){console.warn("[BobLostKick] snapshot_parse_error");return;}
+      const valid=data.messages.filter(m=>m&&m.platform==="kick"&&typeof m.provider_message_id==="string"&&typeof m.content==="string");
+      state.messages=state.messages.filter(m=>m.studio_channel_id!==channel.id);
+      addMessages(valid.map(m=>({...m,studio_channel_id:channel.id})));
+      updateKickHealth(channel,phase,data.lastDelivery||valid.at(-1)?.received_at);
+    }
+    function closeKick(channel){
+      const stream=state.kickStreams.get(channel.id);if(stream){try{stream.source.close();}catch{}state.kickStreams.delete(channel.id);}
+    }
+    function openKick(channel,active){
+      if(typeof EventSource!=="function"||state.kickStreams.has(channel.id))return;
+      const source=new EventSource("/api/kick/chat/stream?"+new URLSearchParams({channelId:channel.id}));
+      const stream={source,ready:false,lastSeen:0};
+      state.kickStreams.set(channel.id,stream);
+      const current=()=>active()&&state.kickStreams.get(channel.id)===stream;
+      source.onopen=()=>{if(current()){stream.lastSeen=Date.now();updateKickHealth(channel,"live");console.info("[BobLostKick] stream_open");}};
+      source.addEventListener("messages",event=>{
+        if(!current())return;
+        try{const data=JSON.parse(event.data);if(!Array.isArray(data.messages))throw Error("snapshot");stream.ready=true;stream.lastSeen=Date.now();applyKickSnapshot(channel,data,"live");}
+        catch{console.warn("[BobLostKick] stream_parse_error");stream.ready=false;}
+      });
+      source.onerror=()=>{if(current()){stream.ready=false;updateKickHealth(channel,"retry");console.info("[BobLostKick] stream_reconnecting");}};
     }
     async function pollKick(channel) {
       const revision=channelRevision,epoch=state.pollEpoch;
       const active=()=>revision===channelRevision&&epoch===state.pollEpoch&&!state.stopped&&!state.paused&&state.channels.some(item=>item.id===channel.id);
       if(!active())return;
       let delay=5000;
-      try {
-        if(document.visibilityState!=="hidden" && (state.deckChannelIds.includes(channel.id) || selectedChatChannels().some(c=>c.id===channel.id))){
-          const data=await api("/api/mod-center/chat/messages?"+new URLSearchParams({channelId:channel.id,limit:"80"}));
-          if(active()){state.messages=state.messages.filter(item=>item.studio_channel_id!==channel.id);addMessages((data.messages||[]).map(item=>({...item,studio_channel_id:channel.id})));}
+      try{
+        const visible=document.visibilityState!=="hidden"&&(state.deckChannelIds.includes(channel.id)||selectedChatChannels().some(c=>c.id===channel.id));
+        if(!visible){closeKick(channel);}
+        else {
+          let stream=state.kickStreams.get(channel.id);
+          if(stream?.source.readyState===2){closeKick(channel);stream=null;delay=15000;}
+          if(!stream&&delay===5000){openKick(channel,active);stream=state.kickStreams.get(channel.id);}
+          if(!stream?.ready){
+            const data=await api("/api/mod-center/chat/messages?"+new URLSearchParams({channelId:channel.id,limit:"80"}));
+            if(active()&&!state.kickStreams.get(channel.id)?.ready)applyKickSnapshot(channel,data,"poll");
+          }
         }
-      }catch{delay=12000;}
+      }catch(error){delay=error?.status===429?30000:12000;if(active())updateKickHealth(channel,error?.status===401||error?.status===403?"auth":"retry");}
       if(active())state.pollTimers.set(channel.id,setTimeout(()=>{if(active())void pollKick(channel);},delay));
     }
     async function pollYouTube(channel) {
@@ -956,7 +1001,7 @@ function platformName(platform){
       state.paused=Boolean(paused);
       if(state.paused){
         stopChatStreams();
-        setChatStatus("Recebimento pausado • histórico preservado.");
+        setChatStatus("Recebimento pausado • histórico preservado.");for(const c of state.channels.filter(c=>c.platform==="kick"&&!c.previewOnly))updateKickHealth(c,"retry");
       }else if(!state.stopped){
         connectTwitch(state.channels.filter(channel=>channel.platform==="twitch"));
         for(const channel of state.channels.filter(channel=>channel.platform==="youtube"))void pollYouTube(channel);
@@ -1055,6 +1100,7 @@ function platformName(platform){
           const channelFilter=mount.querySelector("[data-mod-chat-channel]");
           if(channelFilter){const previous=channelFilter.value;channelFilter.replaceChildren();const all=document.createElement("option");all.value="all";all.textContent="Todos os canais do chat";channelFilter.appendChild(all);for(const group of channelPackages(state.channels)){const groupNode=document.createElement("optgroup");groupNode.label=group.name;for(const channel of group.channels){const option=document.createElement("option");option.value=channel.id;option.textContent=platformName(channel.platform)+" · "+(channel.display_name||channel.login);groupNode.appendChild(option);}channelFilter.appendChild(groupNode);}channelFilter.value=state.channels.some(channel=>channel.id===previous)?previous:"all";}
         }
+        if(!state.channels.some(c=>c.platform==="kick"&&!c.previewOnly)){for(const mount of state.mounts){const label=mount.querySelector("[data-kick-chat-health]");if(label)label.hidden=true;}}
         state.deckScope=ownedData.scope||"";
         restoreDeck(ownedData.deck);
         if(!state.channels.length){state.messages=[];state.selectedPreviewIds=[];state.selectedPreview="";renderMessages();setStatus("Nenhum canal configurado no MOD CENTER.");panel.querySelector("#modLiveSwitch").replaceChildren();player.textContent="Adicione seus canais no MOD CENTER.";await renderDeckPreview();return true;}
@@ -1089,8 +1135,8 @@ function platformName(platform){
       const oldHint=chatPane.querySelector(".studio-chat-hint");if(oldHint)oldHint.remove();
       const mount=document.createElement("section");mount.className="studio-mod-chat";mount.dataset.readOnly=String(readOnly);mount.dataset.scope=options.scope==="deck"?"deck":"modcenter";mount.style.cssText="display:flex;flex-direction:column;gap:9px;min-height:0;height:100%;overflow:hidden";
       mount.innerHTML=readOnly
-        ? '<div data-mod-chat-list style="flex:1;min-height:0;overflow:auto;background:rgba(0,0,0,.16);border-radius:10px;padding:6px"></div>'
-        : '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><strong>CHAT UNIFICADO • MOD CENTER</strong><label class="small" style="min-width:145px;flex:1">FILTRAR CANAL<select data-mod-chat-channel style="width:100%;margin-top:4px"><option value="all">Todos os canais</option></select></label><div style="display:flex;gap:6px"><button type="button" class="secondary" data-mod-chat-pause aria-pressed="false">Ⅱ Pausar</button><button type="button" class="secondary" data-mod-chat-refresh>↻</button></div></div><div data-mod-chat-status class="small" aria-live="polite">Conectando ao MOD CENTER…</div><label class="small">ENVIAR PARA<select data-mod-chat-target style="width:100%;margin-top:5px"><option value="both">Todos os canais conectados</option></select></label><div data-mod-chat-list style="flex:1;min-height:0;max-height:58vh;overflow:auto;background:rgba(0,0,0,.16);border-radius:10px;padding:6px"></div><form data-mod-chat-form style="display:flex;gap:7px"><input data-mod-chat-input maxlength="500" placeholder="Escreva no chat…" style="min-width:0;flex:1"><button data-mod-chat-send type="submit">Enviar</button></form>';
+        ? '<div data-kick-chat-health hidden class="small" role="status" style="font-size:10px;color:#a0fa7e;flex-shrink:0"></div><div data-mod-chat-list style="flex:1;min-height:0;overflow:auto;background:rgba(0,0,0,.16);border-radius:10px;padding:6px"></div>'
+        : '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><strong>CHAT UNIFICADO • MOD CENTER</strong><label class="small" style="min-width:145px;flex:1">FILTRAR CANAL<select data-mod-chat-channel style="width:100%;margin-top:4px"><option value="all">Todos os canais</option></select></label><div style="display:flex;gap:6px"><button type="button" class="secondary" data-mod-chat-pause aria-pressed="false">Ⅱ Pausar</button><button type="button" class="secondary" data-mod-chat-refresh>↻</button></div></div><div data-mod-chat-status class="small" aria-live="polite">Conectando ao MOD CENTER…</div><div data-kick-chat-health hidden class="small" role="status" style="font-size:11px;color:#a0fa7e"></div><label class="small">ENVIAR PARA<select data-mod-chat-target style="width:100%;margin-top:5px"><option value="both">Todos os canais conectados</option></select></label><div data-mod-chat-list style="flex:1;min-height:0;max-height:58vh;overflow:auto;background:rgba(0,0,0,.16);border-radius:10px;padding:6px"></div><form data-mod-chat-form style="display:flex;gap:7px"><input data-mod-chat-input maxlength="500" placeholder="Escreva no chat…" style="min-width:0;flex:1"><button data-mod-chat-send type="submit">Enviar</button></form>';
       chatPane.appendChild(mount);state.mounts.push(mount);
       if(!readOnly){
         mount.querySelector("[data-mod-chat-form]").addEventListener("submit",sendMessage);
