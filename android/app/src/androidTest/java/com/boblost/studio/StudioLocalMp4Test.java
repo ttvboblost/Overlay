@@ -113,6 +113,8 @@ public class StudioLocalMp4Test {
                         Math.abs(audioDurationUs - expectedUs) < 1_500_000L);
                 } finally { extractor.release(); }
             }
+            verifyRepeatedLiveMux(app, file);
+            android.util.Log.i("BLSRecorderQA", "Live recording tap: two MP4s with decodable video and audio");
             MediaMetadataRetriever retriever = new MediaMetadataRetriever();
             try {
                 retriever.setDataSource(app, file);
@@ -131,7 +133,6 @@ public class StudioLocalMp4Test {
                     assertTrue("synthetic purple overlay was not composited", marked>=16);
                 } finally { frame.recycle(); }
             } finally { retriever.release(); }
-            verifyRepeatedLiveMux(app, file);
         } finally {
             if(file!=null) resolver.delete(file,null,null);
         }
