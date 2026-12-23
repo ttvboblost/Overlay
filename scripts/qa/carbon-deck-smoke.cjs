@@ -26,7 +26,8 @@ let clipRequests=0,releaseClip,command=null,switches=[],unexpectedRequests=[];
 const deckCommands=[];
 let recordPhase="idle";
 let kickLinked=false,kickMessages=[];
-const kickChannel=person("kick-owner","kick");
+const kickChannel={...person("kick-owner","kick"),chatWrite:true};
+const kickSends=[];
 const app=express();app.use(express.json());
 app.get("/studio/:room",(req,res)=>res.type("html").send(renderStudioDocument(untouched,{
  consoleEnabled:!req.query.legacy,activeLive:req.params.room==="pilot_room"
@@ -38,6 +39,7 @@ app.get("/api/mod-center/chat/messages",(req,res)=>res.json({messages:req.query.
  req.query.channelId==="moderated"?[{...ownMessages[0],provider_message_id:"a",author_name:"Canal Alheio"}]:req.query.channelId===kickChannel.id?kickMessages:[]}));
 app.get("/api/mod-center/live",(req,res)=>res.json(req.query.channelId===kickChannel.id?
  {status:"live",login:kickChannel.login}:{status:"offline"}));
+app.post("/api/mod-center/chat/send",(req,res)=>{kickSends.push(req.body);res.json({sent:true});});
 app.get("/api/kick/status",(_,res)=>res.json({configured:kickLinked,connected:kickLinked,channel:kickChannel.login}));
 app.get("/api/mod-center/chat/poll",(_,res)=>res.json({live:false,messages:[],pollingIntervalMillis:5000}));
 app.post("/api/clip",(_,res)=>{
@@ -367,6 +369,24 @@ wss.on("connection", ws=>{
     assert.equal(await deck.getByText("BiaPlay",{exact:true}).count(),1);
     await preview.getByRole("button",{name:"Fechar player",exact:true}).click();
     await preview.locator("iframe").waitFor({state:"detached"});
+    await deck.getByRole("button",{name:"Abrir controles do chat"}).click();
+    const mod=kickPage.locator("#page-modcenter");
+    await mod.waitFor();
+    const target=mod.locator("[data-mod-chat-target]");
+    await target.locator('option[value="kick"]').waitFor({state:"attached"});
+    assert.equal(await target.locator('option[value="all"]').textContent(),"Twitch + YouTube + Kick");
+    await mod.getByText("Chegou pelo webhook",{exact:true}).waitFor();
+    await target.selectOption("kick");
+    await mod.locator("[data-mod-chat-input]").fill("Teste local");
+    await mod.locator("[data-mod-chat-send]").click();
+    await kickPage.waitForFunction(()=>document.querySelector("#page-modcenter [data-mod-chat-status]")?.textContent.includes("Mensagem enviada"));
+    assert.deepEqual(kickSends,[{channelId:kickChannel.id,message:"Teste local"}]);
+    await target.selectOption("all");
+    await mod.locator("[data-mod-chat-input]").fill("Teste multicanal");
+    await mod.locator("[data-mod-chat-send]").click();
+    await kickPage.waitForFunction(()=>document.querySelector("#page-modcenter [data-mod-chat-status]")?.textContent.includes("3 canal"));
+    assert.deepEqual(kickSends.slice(1).map(m=>m.channelId).sort(),[a.id,b.id,kickChannel.id].sort());
+    assert(kickSends.slice(1).every(m=>m.message==="Teste multicanal"));
     await kickPage.close();
     kickLinked=false;
 

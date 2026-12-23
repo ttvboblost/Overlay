@@ -43,8 +43,9 @@ async function harness({configured=true}={}) {
         if(config.body.get("grant_type")==="authorization_code"){
           assert.equal(config.body.get("redirect_uri"),fixtureOrigin+CALLBACK);
           seenVerifier=config.body.get("code_verifier");
-          return j({access_token:"access-secret",refresh_token:"rotating-secret"});
+          return j({access_token:"access-secret",refresh_token:"rotating-secret",expires_in:60});
         }
+        if(config.body.get("grant_type")==="refresh_token"){assert.equal(config.body.get("refresh_token"),"rotating-secret");return j({access_token:"access-secret",refresh_token:"rotating-secret",expires_in:3600});}
         assert.equal(config.body.get("grant_type"),"client_credentials");
         return j({access_token:"app-token",expires_in:3600});
       }
@@ -64,6 +65,7 @@ async function harness({configured=true}={}) {
         assert.deepEqual(JSON.parse(config.body),{method:"webhook",events:[{name:"chat.message.sent",version:1}]});
         return j({data:[{name:"chat.message.sent",version:1,subscription_id:"subscription1"}]});
       }
+      if(u.pathname==="/public/v1/chat"){assert.equal(config.headers.Authorization,"Bearer access-secret");assert.deepEqual(JSON.parse(config.body),{broadcaster_user_id:uid,content:"Olá",type:"user"});return j({data:{is_sent:true,message_id:"chat-new"}});}
       if(u.pathname==="/public/v1/public-key")return j({data:{public_key:pem}});
       if(u.pathname==="/oauth/revoke"){
         assert.equal(config.body.get("token"),"rotating-secret");
@@ -82,7 +84,7 @@ async function harness({configured=true}={}) {
     assert.equal(begin.status,302);
     const oauth=new URL(begin.headers.get("location"));
     assert.equal(oauth.origin,"https://id.kick.com");
-    assert.equal(oauth.searchParams.get("scope"),"user:read channel:read events:subscribe");
+    assert.equal(oauth.searchParams.get("scope"),"user:read channel:read events:subscribe chat:write");
     assert.equal(oauth.searchParams.get("code_challenge_method"),"S256");
     const cookie=begin.headers.get("set-cookie").split(";")[0];
     const stolen=await call(CALLBACK+"?code=code&state="+oauth.searchParams.get("state"),{headers:{cookie,"x-qa-user":"two"}});
@@ -117,9 +119,12 @@ test("Kick PKCE, authenticated binding, exact live lookup and only-same-origin d
     const original=(h.rows.get(mainUser.sub)||[])[0];
     h.rows.set(otherUser.sub,[original]); // copied custody must not make another account the owner
     assert.equal(h.k.channel(otherUser,[original]),null);
-    const row=h.k.channel(mainUser,[original]);assert.equal(row.login,"boblost");assert.equal(row.readOnly,true);
+    const row=h.k.channel(mainUser,[original]);assert.equal(row.login,"boblost");assert.equal(row.readOnly,true);assert.equal(row.chatWrite,true);
+    await assert.rejects(h.k.send(otherUser,row.id,"Olá",{get:key=>key==="host"?"fixture.invalid":fixtureOrigin}),/não pertence/);
+    assert.deepEqual(await h.k.send(mainUser,row.id,"Olá",{get:key=>key==="host"?"fixture.invalid":fixtureOrigin}),{sent:true});
+    h.advance(35000);assert.deepEqual(await h.k.send(mainUser,row.id,"Olá",{get:key=>key==="host"?"fixture.invalid":fixtureOrigin}),{sent:true});
     const status=await (await h.call("/api/kick/status")).json();
-    assert.deepEqual(status,{configured:true,connected:true,channel:"boblost"});
+    assert.deepEqual(status,{configured:true,connected:true,channel:"boblost",chatWrite:true});
     const check=await (await h.call("/api/kick/status?check=1")).json();
     assert.equal(check.subscription,"missing");assert.equal(check.lastDelivery,null);
     assert.equal((await h.k.live(row)).status,"live");

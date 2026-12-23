@@ -8,7 +8,7 @@ const API = "https://api.kick.com/public/v1";
 const CALLBACK = "/auth/platform/kick/callback";
 const WEBHOOK = "/api/webhooks/kick";
 const CHAT_EVENT = "chat.message.sent";
-const SCOPE = "user:read channel:read events:subscribe";
+const SCOPE = "user:read channel:read events:subscribe chat:write";
 const COOKIE = "__Host-bls-kick-pkce";
 const COOKIE_OPTIONS = { httpOnly: true, secure: true, sameSite: "lax", path: "/" };
 const SLUG = /^[a-z0-9_-]{1,100}$/i;
@@ -33,7 +33,7 @@ function installKickDeck(app, options) {
   const callback = origin + CALLBACK;
   const host = new URL(origin).host;
   const histories = new Map(), seen = new Map(), liveCache = new Map();
-  const pendingLive = new Map(), deliveryCounts=new Map();
+  const pendingLive = new Map(), deliveryCounts=new Map(), sendLocks=new Map();
   let lastDiagnostic=0;
   function diagnostic(reason){const t=now();if(t-lastDiagnostic>=5000){lastDiagnostic=t;console.info("[BobLostKick] webhook "+reason);}}
   let pubkey, pubkeyAt = -Infinity, keyRequest, appToken, appTokenUntil, tokenRequest;
@@ -89,7 +89,7 @@ function installKickDeck(app, options) {
     const { accountId, slug } = c.record;
     return {
       id:channelUuid("kick", accountId), provider_id:accountId, login:slug, display_name:slug,
-      platform:"kick", is_owner:true, sort_order:10000, custom_name:"", readOnly:true,
+      platform:"kick", is_owner:true, sort_order:10000, custom_name:"", readOnly:true, chatWrite:c.record.chatWrite===true,
     };
   }
   app.get("/auth/platform/kick", async (req, res) => {
@@ -153,8 +153,12 @@ function installKickDeck(app, options) {
         created=true;
       }
       if (typeof subscriptionId!=="string" || !ID.test(subscriptionId)) throw new Error("subscription_id");
+      const refreshable=typeof refresh==="string"&&TOKEN.test(refresh);
+      const granted=token.body.scope;
+      const chatWrite=granted===undefined||String(granted).split(/[ ,]+/).includes("chat:write");
       const record = { origin, client, owner:user.sub, accountId, slug, subscriptionId,
-        revokeToken:typeof refresh==="string" && TOKEN.test(refresh) ? refresh : access };
+        revokeToken:refreshable?refresh:access,
+        ...(chatWrite?{chatWrite:true,accessToken:access,refreshable,expiresAt:now()+Math.max(0,Number(token.body.expires_in)||300)*1000}:{}) };
       try {
         const ciphertext=encrypt(pack("connection",record));
         if(ciphertext.length>7500) throw new Error("connection_size");
@@ -176,7 +180,7 @@ function installKickDeck(app, options) {
     if (!enabled || !sameOrigin(req)) return res.json({configured:false});
     try {
       const c = connection(user, await listConnections(user));
-      const base={configured:true,connected:Boolean(c),channel:c?.record.slug};
+      const base={configured:true,connected:Boolean(c),channel:c?.record.slug,...(c?{chatWrite:c.record.chatWrite===true}:{})};
       if(req.query.check==="1"&&c){
         const delivery=deliveryCounts.get(c.record.accountId);
         let subscription="unavailable";
@@ -275,6 +279,36 @@ function installKickDeck(app, options) {
     trim(history,HISTORY_LIMIT,HISTORY_MS,now(),row=>row.at);
     return Array.from(history.values(),({at,...entry})=>entry);
   }
+  async function send(user,channelId,message,req) {
+    if(!enabled||!sameOrigin(req)||req.get("origin")!==origin)throw new Error("Origem de envio inválida.");
+    if(typeof message!=="string"||!message.trim()||Buffer.byteLength(message.trim(),"utf8")>2048||
+      [...new Intl.Segmenter("pt",{granularity:"grapheme"}).segment(message.trim())].length>500)throw new Error("Mensagem Kick inválida.");
+    const previous=sendLocks.get(user.sub)||Promise.resolve();
+    const work=previous.catch(()=>{}).then(async()=>{
+      const c=connection(user,await listConnections(user));
+      if(!c||channelUuid("kick",c.record.accountId)!==channelId)throw new Error("Canal Kick não pertence à sua conta.");
+      const r=c.record;
+      if(r.chatWrite!==true||!TOKEN.test(r.accessToken||""))throw new Error("Autorize Kick novamente em Conexões para enviar mensagens.");
+      if(now()+30000>=r.expiresAt){
+        if(!r.refreshable)throw new Error("Autorize Kick novamente para renovar o acesso.");
+        const fresh=await request(AUTH+"/token",form({grant_type:"refresh_token",client_id:client,client_secret:secret,refresh_token:r.revokeToken}));
+        if(!fresh.r.ok||!TOKEN.test(fresh.body.access_token||""))throw new Error("Autorização Kick expirada. Reconecte em Conexões.");
+        if(fresh.body.scope!==undefined&&!String(fresh.body.scope).split(/[ ,]+/).includes("chat:write"))throw new Error("Autorize a permissão de envio de chat da Kick.");
+        r.accessToken=fresh.body.access_token;r.expiresAt=now()+Math.max(0,Number(fresh.body.expires_in)||300)*1000;
+        if(TOKEN.test(fresh.body.refresh_token||""))r.revokeToken=fresh.body.refresh_token;
+        const ciphertext=encrypt(pack("connection",r));
+        if(ciphertext.length>7500)throw new Error("Não foi possível renovar a autorização da Kick.");
+        const saved=await saveConnection(user,c.row.id,label,r.accountId,ciphertext);
+        if(!saved?.id)throw new Error("Não foi possível salvar a renovação da Kick.");
+      }
+      const reply=await request(API+"/chat",{method:"POST",headers:{...bearer(r.accessToken),"Content-Type":"application/json"},
+        body:JSON.stringify({broadcaster_user_id:Number(r.accountId),content:message.trim(),type:"user"})});
+      if(!reply.r.ok||reply.body.data?.is_sent!==true)throw new Error(reply.r.status===401||reply.r.status===403?"Autorize novamente o envio no chat da Kick.":"A Kick não confirmou o envio. Confira o chat antes de repetir.");
+      return {sent:true};
+    });
+    sendLocks.set(user.sub,work);
+    try{return await work;}finally{if(sendLocks.get(user.sub)===work)sendLocks.delete(user.sub);}
+  }
   async function monitorToken() {
     if(appToken && now()<appTokenUntil)return appToken;
     if(!tokenRequest)tokenRequest=(async()=>{
@@ -305,7 +339,7 @@ function installKickDeck(app, options) {
     pendingLive.set(id,pending);
     try{return await pending;}finally{pendingLive.delete(id);}
   }
-  return { enabled, isStoredRow, channel, messages, live };
+  return { enabled, isStoredRow, channel, messages, live, send };
 }
 
 function trim(map, limit, age, time, created = value=>value) {

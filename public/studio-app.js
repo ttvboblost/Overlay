@@ -1944,7 +1944,7 @@
      kickConnection.className="panel";
      kickConnection.style.margin="0";
      kickConnection.hidden=true;
-     kickConnection.innerHTML='<h3>KICK</h3><p class="small">Conecte o chat ao vivo e a prévia do seu canal Kick.</p><div class="row"><button id="connectNativeKick" type="button">Autorizar Kick</button><button id="disconnectNativeKick" type="button" class="secondary" hidden>Desconectar</button></div><p class="small" id="nativeKickStatus" role="status"></p>';
+     kickConnection.innerHTML='<h3>KICK</h3><p class="small">Conecte o chat, envio de mensagens e prévia do seu canal Kick.</p><div class="row"><button id="connectNativeKick" type="button">Autorizar Kick</button><button id="disconnectNativeKick" type="button" class="secondary" hidden>Desconectar</button></div><p class="small" id="nativeKickStatus" role="status"></p>';
      connectionPanel.querySelector("#nativeYouTubeStatus").closest("section.panel")?.after(kickConnection);
      if(!kickConnection.parentNode)connectionPanel.append(kickConnection);
      pages.links.appendChild(connectionPanel);
@@ -1973,11 +1973,11 @@
         const status=await connectionRequest("/api/kick/status").catch(()=>null);
         kickConnection.hidden=status?.configured!==true;
         kickDisconnect.hidden=status?.connected!==true;
-        kickStatus.textContent=status?.connected?"Conectado • "+status.channel+" · chat somente leitura":"Não conectado.";
+        kickStatus.textContent=status?.connected?"Conectado • "+status.channel+(status.chatWrite?" · envio autorizado":" · autorize novamente para enviar"):"Não conectado.";
         if(status?.connected)void connectionRequest("/api/kick/status?check=1").then(check=>{
           if(check?.connected!==true||check.channel!==status.channel)return;
           const message=check.subscription==="missing"?"Inscrição do chat não encontrada. Autorize Kick novamente.":check.subscription==="confirmed"?(check.lastDelivery?"Chat recebeu mensagens neste servidor.":"Chat inscrito · aguardando mensagem da Kick."):"Não foi possível confirmar a inscrição do chat.";
-          kickStatus.textContent="Conectado • "+status.channel+" · "+message;
+          kickStatus.textContent="Conectado • "+status.channel+" · "+message+(check.chatWrite?"":" Autorize Kick novamente para enviar mensagens.");
         }).catch(()=>{});
 
       }
