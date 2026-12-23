@@ -50,7 +50,7 @@ async function harness({configured=true}={}) {
         return j({access_token:"app-token",expires_in:3600});
       }
       if(u.pathname==="/public/v1/users")return j({data:[{user_id:uid}]});
-      if(u.pathname==="/public/v1/channels")return j({data:[{broadcaster_user_id:uid,slug:"boblost"}]});
+      if(u.pathname==="/public/v1/channels")return j({data:u.searchParams.get("slug")==="outro"?[{broadcaster_user_id:9090,slug:"outro"}]:[{broadcaster_user_id:uid,slug:"boblost"}]});
       if(u.pathname==="/public/v1/users/livestreams"){
         lastUid=u.searchParams.get("user_id");assert.equal(config.headers.Authorization,"Bearer app-token");
         return j({data:live?[{broadcaster_user:{id:uid},title:"Live de teste"}]:[]});
@@ -66,6 +66,8 @@ async function harness({configured=true}={}) {
         return j({data:[{name:"chat.message.sent",version:1,subscription_id:"subscription1"}]});
       }
       if(u.pathname==="/public/v1/chat"){assert.equal(config.headers.Authorization,"Bearer access-secret");assert.deepEqual(JSON.parse(config.body),{broadcaster_user_id:uid,content:"Olá",type:"user"});return j({data:{is_sent:true,message_id:"chat-new"}});}
+      if(u.pathname==="/public/v1/chat/chat-1"){assert.equal(config.method,"DELETE");assert.equal(config.headers.Authorization,"Bearer access-secret");return new Response(null,{status:204});}
+      if(u.pathname==="/public/v1/moderation/bans"){const body=JSON.parse(config.body);assert.equal(body.broadcaster_user_id,uid);assert.equal(body.user_id,42);if(config.method==="POST"&&body.duration!==undefined)assert.equal(body.duration,10);return j({data:{}});}
       if(u.pathname==="/public/v1/public-key")return j({data:{public_key:pem}});
       if(u.pathname==="/oauth/revoke"){
         assert.equal(config.body.get("token"),"rotating-secret");
@@ -84,7 +86,7 @@ async function harness({configured=true}={}) {
     assert.equal(begin.status,302);
     const oauth=new URL(begin.headers.get("location"));
     assert.equal(oauth.origin,"https://id.kick.com");
-    assert.equal(oauth.searchParams.get("scope"),"user:read channel:read events:subscribe chat:write");
+    assert.equal(oauth.searchParams.get("scope"),"user:read channel:read events:subscribe chat:write moderation:ban moderation:chat_message:manage");
     assert.equal(oauth.searchParams.get("code_challenge_method"),"S256");
     const cookie=begin.headers.get("set-cookie").split(";")[0];
     const stolen=await call(CALLBACK+"?code=code&state="+oauth.searchParams.get("state"),{headers:{cookie,"x-qa-user":"two"}});
@@ -119,12 +121,12 @@ test("Kick PKCE, authenticated binding, exact live lookup and only-same-origin d
     const original=(h.rows.get(mainUser.sub)||[])[0];
     h.rows.set(otherUser.sub,[original]); // copied custody must not make another account the owner
     assert.equal(h.k.channel(otherUser,[original]),null);
-    const row=h.k.channel(mainUser,[original]);assert.equal(row.login,"boblost");assert.equal(row.readOnly,true);assert.equal(row.chatWrite,true);
+    const row=h.k.channel(mainUser,[original]);assert.equal(row.login,"boblost");assert.equal(row.readOnly,false);assert.equal(row.chatWrite,true);
     await assert.rejects(h.k.send(otherUser,row.id,"Olá",{get:key=>key==="host"?"fixture.invalid":fixtureOrigin}),/não pertence/);
     assert.deepEqual(await h.k.send(mainUser,row.id,"Olá",{get:key=>key==="host"?"fixture.invalid":fixtureOrigin}),{sent:true});
     h.advance(35000);assert.deepEqual(await h.k.send(mainUser,row.id,"Olá",{get:key=>key==="host"?"fixture.invalid":fixtureOrigin}),{sent:true});
     const status=await (await h.call("/api/kick/status")).json();
-    assert.deepEqual(status,{configured:true,connected:true,channel:"boblost",chatWrite:true});
+    assert.deepEqual(status,{configured:true,connected:true,channel:"boblost",chatWrite:true,modBan:true,modDelete:true});
     const check=await (await h.call("/api/kick/status?check=1")).json();
     assert.equal(check.subscription,"missing");assert.equal(check.lastDelivery,null);
     assert.equal((await h.k.live(row)).status,"live");
@@ -153,6 +155,18 @@ test("Kick webhook uses exact signed bytes, deduplicates, expires and keeps only
     assert.equal(JSON.stringify(h.k.messages(uid)).includes("private.invalid"),false);
     assert.equal(h.k.messages("999").length,0);
     h.advance(900001);
+    assert.equal(h.k.messages(uid).length,0);
+    await h.login();
+    const own=h.k.channel(mainUser,h.rows.get(mainUser.sub));
+    const req={get:key=>key==="host"?"fixture.invalid":fixtureOrigin};
+    assert.deepEqual(await h.k.resolveChannel(mainUser,"https://kick.com/boblost"),{id:String(uid),login:"boblost",name:"boblost"});
+    assert.deepEqual(await h.k.resolveChannel(mainUser,"@outro"),{id:"9090",login:"outro",name:"outro"});
+    assert.deepEqual(await h.k.moderate(mainUser,own.id,"42","timeout",600,"Motivo",req),{ok:true});
+    assert.deepEqual(await h.k.moderate(mainUser,own.id,"42","ban",600,"Motivo",req),{ok:true});
+    assert.deepEqual(await h.k.moderate(mainUser,own.id,"42","unban",600,"Motivo",req),{ok:true});
+    await assert.rejects(h.k.removeChat(mainUser,own.id,"chat-1",req),/histórico/);
+    assert.equal((await post(h.event("evt-last",body))).status,204);
+    assert.deepEqual(await h.k.removeChat(mainUser,own.id,"chat-1",req),{deleted:true});
     assert.equal(h.k.messages(uid).length,0);
   }finally{h.close();}
 });

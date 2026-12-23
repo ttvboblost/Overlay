@@ -107,12 +107,12 @@
   function renderChannels(){
    const host=panel("channels");if(!host)return;host.replaceChildren();
    const form=document.createElement("form");form.className="panel";form.style.display="grid";form.style.gridTemplateColumns="repeat(auto-fit,minmax(145px,1fr))";form.style.gap="9px";form.noValidate=true;
-   form.innerHTML='<label class="small">PLATAFORMA<select name="platform" required style="display:block;width:100%;margin-top:5px"><option value="twitch">Twitch</option><option value="youtube">YouTube</option></select></label><label class="small">NOME DO CANAL OU LINK<input name="input" required maxlength="500" placeholder="Nome, @handle ou URL do canal" style="display:block;width:100%;margin-top:5px"></label><label class="small">NOME PERSONALIZADO<input name="custom_name" maxlength="80" placeholder="Opcional" style="display:block;width:100%;margin-top:5px"></label><button type="submit">＋ Adicionar canal</button><p class="small" data-channel-feedback role="status" aria-live="polite"></p>';
+   form.innerHTML='<label class="small">PLATAFORMA<select name="platform" required style="display:block;width:100%;margin-top:5px"><option value="twitch">Twitch</option><option value="youtube">YouTube</option><option value="kick">Kick</option></select></label><label class="small">NOME DO CANAL OU LINK<input name="input" required maxlength="500" placeholder="Nome, @handle ou URL do canal" style="display:block;width:100%;margin-top:5px"></label><label class="small">NOME PERSONALIZADO<input name="custom_name" maxlength="80" placeholder="Opcional" style="display:block;width:100%;margin-top:5px"></label><button type="submit">＋ Adicionar canal</button><p class="small" data-channel-feedback role="status" aria-live="polite"></p>';
    form.addEventListener("submit",async function(event){
     event.preventDefault();
     const values=new FormData(form),submit=form.querySelector('button[type="submit"]'),platform=String(values.get("platform")||"").toLowerCase(),input=String(values.get("input")||"").trim(),customName=String(values.get("custom_name")||"").trim(),feedback=form.querySelector("[data-channel-feedback]");
     const showFeedback=function(text,kind){if(feedback){feedback.textContent=text;feedback.dataset.kind=kind||"info";feedback.hidden=false;}};
-    if(!["twitch","youtube"].includes(platform)){showFeedback("Selecione Twitch ou YouTube.","error");return;}
+    if(!["twitch","youtube","kick"].includes(platform)){showFeedback("Selecione Twitch, YouTube ou Kick.","error");return;}
     if(!input){showFeedback("Informe o nome, @handle ou link do canal.","error");form.querySelector('[name="input"]')?.focus();return;}
     if(input.length>500){showFeedback("O endereço do canal ultrapassa o limite de 500 caracteres.","error");return;}
     submit.disabled=true;showFeedback("Validando e adicionando canal…","pending");
@@ -123,7 +123,7 @@
      const existingIndex=channels.findIndex(function(item){return item?.id===added.id;});
      if(existingIndex>=0)channels[existingIndex]=added;else channels=[...channels,added];
      channels.sort(function(a,b){return Number(a?.sort_order??0)-Number(b?.sort_order??0);});
-     renderChannels();
+     renderChannels();if(workspace.load)await workspace.load();
      const currentHost=panel("channels"),label=added.custom_name||added.display_name||added.login||input;
      message(currentHost,"Canal "+label+" adicionado com sucesso à lista "+(platformName(platform))+".");
     }catch(error){
@@ -135,6 +135,7 @@
     }
    });
    host.appendChild(form);
+   if(channels.some(c=>c.platform==="kick"&&c.is_owner)){const tip=document.createElement("p");tip.className="small";tip.textContent="Kick: seu canal é incluído automaticamente. Adicione outros pelo nome ou link para acompanhar a prévia. A API pública não oferece importação de canais moderados.";host.appendChild(tip);}
    const moderatedButton=button("Importar meus canais moderados da Twitch",async function(){
     moderatedButton.disabled=true;moderatedStatus.textContent="Consultando canais em que sua conta é moderadora…";
     try{const result=await post("/api/mod-center/channels/import-moderated",{});moderatedStatus.textContent=result.message||"Canais moderados importados.";await reloadChannels();if(workspace.load)await workspace.load();}
@@ -169,13 +170,12 @@
       const info=document.createElement("div"),meta=document.createElement("p"),last=document.createElement("p");meta.className="small";meta.textContent=(platformName(channel.platform).toUpperCase())+" · "+(channel.login||channel.display_name);last.className="small";last.textContent=channel.last_accessed_at?"Último acesso: "+new Date(channel.last_accessed_at).toLocaleString("pt-BR"):"Ainda não selecionado";info.append(meta,last);
       const actions=document.createElement("div");actions.style.cssText="display:flex;flex-wrap:wrap;gap:4px;min-width:0;max-width:100%";
       const addAction=function(label,fn){actions.appendChild(button(label,fn));};
-      if(channel.platform!=="kick"){
       addAction(channel.favorite?"★":"☆",async function(){try{await post("/api/mod-center/channels/update",{id:channel.id,favorite:!channel.favorite});await reloadChannels();}catch(error){message(host,error.message);}});
       addAction("↑",async function(){if(index===0)return;const ids=channels.map(item=>item.id);[ids[index-1],ids[index]]=[ids[index],ids[index-1]];try{await post("/api/mod-center/channels/reorder",{ids});await reloadChannels();}catch(error){message(host,error.message);}});
       addAction("↓",async function(){if(index===channels.length-1)return;const ids=channels.map(item=>item.id);[ids[index+1],ids[index]]=[ids[index],ids[index+1]];try{await post("/api/mod-center/channels/reorder",{ids});await reloadChannels();}catch(error){message(host,error.message);}});
       addAction("Editar nome",async function(){const value=prompt("Nome personalizado do canal:",channel.custom_name||"");if(value===null)return;try{await post("/api/mod-center/channels/update",{id:channel.id,custom_name:value});await reloadChannels();}catch(error){message(host,error.message);}});
-      addAction("Remover plataforma",async function(){if(!confirm("Remover somente este canal da plataforma "+(platformName(channel.platform))+" do pacote?"))return;try{await post("/api/mod-center/channels/remove",{id:channel.id});await reloadChannels();if(workspace.load)await workspace.load();}catch(error){message(host,error.message);}});
-      }else last.textContent="Canal conectado • chat unificado";
+      if(channel.platform!=="kick"||!channel.is_owner)addAction("Remover plataforma",async function(){if(!confirm("Remover somente este canal da plataforma "+(platformName(channel.platform))+" do pacote?"))return;try{await post("/api/mod-center/channels/remove",{id:channel.id});await reloadChannels();if(workspace.load)await workspace.load();}catch(error){message(host,error.message);}});
+      if(channel.platform==="kick")last.textContent=channel.previewOnly?"Prévia pública • chat do seu canal conectado":"Canal próprio conectado • chat unificado";
       addAction("Status",async function(){try{const result=await api("/api/mod-center/live?"+new URLSearchParams({channelId:channel.id}));last.textContent=(result.status==="live"?"AO VIVO":"OFFLINE")+(result.title?" · "+result.title:"");}catch(error){last.textContent=error.message;}});
       child.append(info,actions);packageCard.appendChild(child);
      });
@@ -242,7 +242,7 @@
    const host=panel("events");if(!host)return;host.replaceChildren();const events=data&&data.events||[];
    const filters=document.createElement("div");filters.className="segment";const list=document.createElement("div");let filter="all";
    function draw(){list.replaceChildren();const rows=events.filter(function(item){return filter==="all"||item.platform===filter;});if(!rows.length){message(list,"Nenhum evento registrado.");return;}rows.forEach(function(item){const row=card();const line=document.createElement("div"),time=document.createElement("time");line.textContent=(item.platform?item.platform.toUpperCase()+" · ":"")+item.description;time.className="small";time.textContent=new Date(item.created_at).toLocaleString("pt-BR");row.append(line,time);list.appendChild(row);});}
-   [["all","Todos"],["twitch","Twitch"],["youtube","YouTube"]].forEach(function(pair){const b=button(pair[1],function(){filter=pair[0];draw();});filters.appendChild(b);});host.append(filters,list);draw();
+   [["all","Todos"],["twitch","Twitch"],["youtube","YouTube"],["kick","Kick"]].forEach(function(pair){const b=button(pair[1],function(){filter=pair[0];draw();});filters.appendChild(b);});host.append(filters,list);draw();
   }
   function renderModeration(){
    const host=panel("moderation");if(!host)return;host.replaceChildren();const prefs=normalizePreferences(data?.preferences??{});
@@ -250,17 +250,17 @@
    ["highlight_links","highlight_caps","notifications"].forEach(function(key){const control=form.elements.namedItem(key);if(control)control.checked=Boolean(prefs?.[key]??false);});
    form.addEventListener("submit",async function(event){event.preventDefault();const body={};["highlight_links","highlight_caps","notifications"].forEach(function(key){const control=form.elements.namedItem(key);body[key]=Boolean(control?.checked??false);});const submit=form.querySelector('button[type="submit"]');if(submit)submit.disabled=true;try{await post("/api/mod-center/preferences",body);await loadWorkspaceData();message(panel("moderation"),"Preferências salvas.");}catch(error){message(panel("moderation"),error?.message||"Não foi possível salvar as preferências.");}finally{if(submit?.isConnected)submit.disabled=false;}});
    host.appendChild(form);
-   const channels=(data&&data.channels||[]).filter(c=>c.platform!=="kick");
+   const channels=(data&&data.channels||[]).filter(c=>c.platform!=="kick"||c.modBan===true);
    if(channels.length){
     const tools=card(),heading=document.createElement("h3"),note=document.createElement("p"),channel=document.createElement("select"),target=document.createElement("input"),duration=document.createElement("input"),reason=document.createElement("input"),actions=document.createElement("div");
     heading.textContent="Ações de moderação";note.className="small";note.textContent="Informe o ID do usuário na plataforma. Ações dependem das permissões da conta autorizada.";
     groupChannels(channels).forEach(function(group){const groupNode=document.createElement("optgroup");groupNode.label=group.name;group.channels.forEach(function(item){const option=document.createElement("option");option.value=item.id;option.textContent=(platformName(item.platform))+" · "+(item.display_name||item.login);groupNode.appendChild(option);});channel.appendChild(groupNode);});
-    target.placeholder="ID do usuário na Twitch ou canal ID do YouTube";target.autocomplete="off";target.maxLength=128;target.required=true;target.style.width="100%";
+    target.placeholder="ID do usuário na Twitch/Kick ou ID do canal YouTube";target.autocomplete="off";target.maxLength=128;target.required=true;target.style.width="100%";
     duration.type="number";duration.min="1";duration.max="1209600";duration.value="600";duration.placeholder="Duração em segundos";duration.style.width="100%";
     reason.placeholder="Motivo (opcional)";reason.maxLength=500;reason.style.width="100%";actions.style.display="flex";actions.style.flexWrap="wrap";actions.style.gap="8px";
     function runAction(action){return async function(){if(!target.value.trim())return message(tools,"Informe o ID do usuário.");if(!confirm("Confirmar ação "+action+" neste canal?"))return;try{await post("/api/mod-center/moderation/action",{channelId:channel.value,targetUserId:target.value.trim(),action,duration:Number(duration.value)||600,reason:reason.value});message(tools,"Ação de moderação enviada.");await loadWorkspaceData();}catch(error){message(tools,error.message);}};}
     actions.append(button("Timeout",runAction("timeout")),button("Banir",runAction("ban")),button("Desbanir",runAction("unban")));
-    const clearButton=button("Limpar chat Twitch",async function(){if(channel.selectedOptions[0]?.textContent.startsWith("YouTube"))return message(tools,"A API do YouTube não oferece limpeza total do chat.");if(!confirm("Limpar todas as mensagens visíveis deste chat Twitch?"))return;try{await post("/api/mod-center/moderation/clear",{channelId:channel.value});message(tools,"Comando de limpeza enviado.");}catch(error){message(tools,error.message);}});function syncClearButton(){clearButton.disabled=channel.selectedOptions[0]?.textContent.startsWith("YouTube")||false;}channel.addEventListener("change",syncClearButton);syncClearButton();actions.append(clearButton);
+    const clearButton=button("Limpar chat Twitch",async function(){if(!channel.selectedOptions[0]?.textContent.startsWith("Twitch"))return message(tools,"Limpeza total disponível apenas na Twitch.");if(!confirm("Limpar todas as mensagens visíveis deste chat Twitch?"))return;try{await post("/api/mod-center/moderation/clear",{channelId:channel.value});message(tools,"Comando de limpeza enviado.");}catch(error){message(tools,error.message);}});function syncClearButton(){clearButton.disabled=!channel.selectedOptions[0]?.textContent.startsWith("Twitch");}channel.addEventListener("change",syncClearButton);syncClearButton();actions.append(clearButton);
     tools.append(heading,note,channel,target,duration,reason,actions);host.appendChild(tools);
    }
   }
