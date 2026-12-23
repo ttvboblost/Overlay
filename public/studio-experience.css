@@ -980,3 +980,14 @@ body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control .audio-m
     margin-block:0;
   }
 }
+
+/* Deck: um único seletor, menu sobreposto somente enquanto aberto. */
+#studioModCenterPreviewHost .live-switch{overflow:visible}
+#studioModCenterPreviewHost .deck-preview-picker{position:relative;flex:0 1 auto;min-width:0;max-width:100%;z-index:12}
+#studioModCenterPreviewHost .deck-preview-picker summary{display:flex;align-items:center;gap:8px;list-style:none;cursor:pointer;padding:5px 9px;border:1px solid var(--deck-line,var(--border,#344));border-radius:7px;background:var(--surface-2,#202227);color:var(--text,#fff);font-weight:700;font-size:11px;min-height:26px;box-sizing:border-box}
+#studioModCenterPreviewHost .deck-preview-picker summary::-webkit-details-marker{display:none}
+#studioModCenterPreviewHost .deck-preview-picker summary::after{content:"▾";margin-left:auto}
+#studioModCenterPreviewHost .deck-preview-picker[open] summary::after{content:"▴"}
+#studioModCenterPreviewHost .deck-preview-options{position:absolute;top:calc(100% + 3px);left:0;min-width:136px;max-width:100%;padding:4px;display:grid;gap:4px;border:1px solid var(--deck-line,var(--border,#344));border-radius:8px;background:#202227;box-shadow:0 6px 18px #0008}
+#studioModCenterPreviewHost .deck-preview-picker:not([open]) .deck-preview-options{display:none}
+#studioModCenterPreviewHost .deck-preview-options button{min-height:32px;height:auto;width:100%;white-space:normal;text-align:left}

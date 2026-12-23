@@ -284,7 +284,7 @@ function installKickDeck(app, options) {
       if(result.body.data.some(row=>!DIGITS.test(String(row?.broadcaster_user?.id||""))))
         throw new Error("kick_live_status_unavailable");
       const match=result.body.data.find(row=>String(row.broadcaster_user.id)===id);
-      const value=match ? {status:"live",login:channel.login,title:String(match.title||"").slice(0,250)} : {status:"offline"};
+      const value=match ? {status:"live",login:channel.login,title:String(match.title||"").slice(0,250),imageUrl:typeof match.thumbnail==="string"?match.thumbnail.slice(0,2048):null} : {status:"offline"};
       liveCache.set(id,{at:now(),value});trim(liveCache,128,60000,now(),row=>row.at);
       return value;
     })();
