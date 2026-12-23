@@ -75,6 +75,13 @@ internal class GalleryRecording private constructor(
         }
     }
 
+    fun openLiveMuxer() = android.media.MediaMuxer(descriptor.fileDescriptor, android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+
+    fun discard() {
+        runCatching { descriptor.close() }
+        runCatching { resolver.delete(output, null, null) }
+    }
+
     /** Only expose a finalized, playable video. An incomplete start never leaves an empty gallery item. */
     fun finish(): Boolean {
         runCatching { descriptor.close() }

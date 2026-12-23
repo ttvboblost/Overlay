@@ -31,11 +31,6 @@ const engine=app+"/java/com/boblost/studio/live/LiveEngine.kt";
 replace(engine, "        for ((p, codec) in attempts) {", `        for ((p, codec) in attempts) {
             android.util.Log.i("BLSRecorderQA", "Trying " + p.label + " via " + codec)
 `);
-replace(engine, "            }.getOrDefault(false)\n            if (ok) {\n                if (p != start)",
-  `            }.onFailure { android.util.Log.w("BLSRecorderQA", "Media preparation failed: " + it.javaClass.simpleName, it) }.getOrDefault(false)
-            android.util.Log.i("BLSRecorderQA", "Media prepared: " + ok)
-            if (ok) {
-                if (p != start)`);
 replace(engine, 'override fun onError(e: Exception?) {\n                            main.post { if (generation == gen) fail("Falha ao gravar no armazenamento.") }',
   `override fun onError(e: Exception?) {
                             android.util.Log.e("BLSRecorderQA", "Local MP4 write failed", e)

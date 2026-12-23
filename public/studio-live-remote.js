@@ -37,6 +37,20 @@
     } else host.append(status, mute, stop, music, audioBuses);
     return { status, mute, stop, music, audioBuses, placedInGrid };
   });
+  const liveRecordingKey = grid ? deckKey(document.createElement("button"),"record","Gravar") : null;
+  const liveRecordingStatus = liveRecordingKey ? document.createElement("p") : null;
+  if (liveRecordingKey) {
+    liveRecordingKey.type = "button";
+    liveRecordingKey.hidden = liveRecordingStatus.hidden = true;
+    liveRecordingStatus.setAttribute("role", "status");
+    liveRecordingKey.onclick = () => {
+      const state = snapshot?.liveRecordingState;
+      if (["starting","recording"].includes(state)) void send("record-stop");
+      else if (["idle","saved","failed"].includes(state)) void send("record-start");
+    };
+    grid.append(liveRecordingKey);
+    deck.append(liveRecordingStatus);
+  }
   const recording = document.createElement("div");
   recording.setAttribute("aria-label","Gravação no outro celular");
   recording.hidden = true;
@@ -153,6 +167,25 @@
     renderMeter(snapshot?.live ? snapshot.audioPeak : null);
     const pending = snapshot?.command?.status === "pending";
     const available = snapshot?.live === true && !pending && !busy;
+    if (liveRecordingKey) {
+      const recordState = snapshot?.live === true ? snapshot.liveRecordingState : null;
+      const recordCommand = ["record-start","record-stop"].includes(snapshot?.command?.kind);
+      const capturing = ["starting","recording"].includes(recordState);
+      const text = {
+        starting:"Preparando gravação…", recording:"Gravando no transmissor · live ativa",
+        saving:"Salvando a gravação…", saved:"Gravação salva na galeria do transmissor.",
+        failed:"Não foi possível salvar a gravação. Confira o espaço no transmissor."
+      }[recordState] || "";
+      liveRecordingKey.hidden = !recordState;
+      liveRecordingKey.disabled = !available || recordState === "saving" || (!capturing && snapshot?.state !== "live");
+      liveRecordingKey.textContent = capturing ? "Parar gravação" : "Gravar";
+      liveRecordingKey.title = capturing ? "Parar apenas a gravação, sem encerrar a live" : "Gravar no transmissor sem encerrar a live";
+      liveRecordingKey.setAttribute("aria-label", liveRecordingKey.textContent);
+      liveRecordingKey.setAttribute("aria-pressed", String(capturing));
+      const rejected = recordCommand && ["rejected","expired"].includes(snapshot.command.status);
+      liveRecordingStatus.textContent = rejected ? "Gravação não confirmada. Confira o espaço e o estado no transmissor." : text;
+      liveRecordingStatus.hidden = !liveRecordingStatus.textContent;
+    }
     for (const panel of panels) {
       panel.status.textContent = message || (pending ? "Comando enviado — aguardando o transmissor" :
         snapshot?.state === "stopped" ? "Transmissão encerrada pelo aparelho" :
@@ -202,7 +235,7 @@
   document.addEventListener("visibilitychange", wake);
   window.addEventListener("pagehide", suspend);
   window.addEventListener("pageshow", resume);
-  window.BobLiveRemote = { destroy() { disposed = true; recordingFacecam?.destroy(); suspend(); if(grid){const {mute,stop,music}=panels[1];[mute,stop,music,stopRecording].forEach(button=>button.remove());} document.removeEventListener("visibilitychange", wake);
+  window.BobLiveRemote = { destroy() { disposed = true; recordingFacecam?.destroy(); suspend(); if(grid){const {mute,stop,music}=panels[1];[mute,stop,music,stopRecording,liveRecordingKey,liveRecordingStatus].forEach(button=>button?.remove());} document.removeEventListener("visibilitychange", wake);
     window.removeEventListener("pagehide", suspend); window.removeEventListener("pageshow", resume); window.removeEventListener("bls-live-panel-changed",wake);
     window.removeEventListener("bls-deck-recording-preview-choice", selectRecordingPreview); } };
   resume();
