@@ -10,9 +10,10 @@ class FakeImage{
   fire(type){this.handlers[type]?.();}
 }
 const document={createElement(tag){assert.equal(tag,"img");return new FakeImage();},createTextNode(text){return {textContent:text};}};
+let now=1_000_000;
 const {kickPieces,drawChatText,reconcileChatList}=vm.runInNewContext(
   code.slice(code.indexOf("function twitchPieces("),code.indexOf("function renderMessages("))+
-  ";({kickPieces,drawChatText,reconcileChatList})",{document});
+  ";({kickPieces,drawChatText,reconcileChatList})",{document,Date:{now:()=>now}});
 function element(){return {children:[],append(item){this.children.push(item);},appendChild(item){this.children.push(item);},textContent:""};}
 test("Kick webhook tokens render as fixed CDN images alongside Unicode and repeated emotes",()=>{
   const text="🎮 [emote:4147914:duckPls] [emote:4147914:duckPls]!";
@@ -37,6 +38,16 @@ test("Twitch uses animated format first, then static and text fallback",()=>{
   assert.equal(image.src,"https://static-cdn.jtvnw.net/emoticons/v2/25/animated/dark/1.0");
   image.fire("error");assert.equal(image.src,"https://static-cdn.jtvnw.net/emoticons/v2/25/static/dark/1.0");
   image.fire("error");assert.equal(image.replacement.textContent,"Kappa");
+});
+test("Cached static loads do not postpone retrying animated Twitch emotes",()=>{
+  const make=()=>{const root=element();drawChatText(root,{platform:"twitch",content:"Dance",emotes:"emotesv2_test:0-4"},true);return root.children[0];};
+  const start=now;
+  const first=make();assert.match(first.src,/\/animated\//);
+  first.fire("error");assert.match(first.src,/\/static\//);first.fire("load");
+  now=start+4*60_000;
+  const cached=make();assert.match(cached.src,/\/static\//);cached.fire("load");
+  now=start+6*60_000;
+  const retried=make();assert.match(retried.src,/\/animated\//);
 });
 test("Unicode YouTube emojis and disabled image preference remain unchanged",()=>{
   for(const message of [{platform:"youtube",content:"🎮 ❤️"},{platform:"kick",content:"[emote:1:Test]"}]){

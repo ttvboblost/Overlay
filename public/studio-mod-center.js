@@ -189,13 +189,14 @@ function packageLabel(group){
           image.src="https://files.kick.com/emotes/"+piece.id+"/fullsize";
         }else{
           const base="https://static-cdn.jtvnw.net/emoticons/v2/"+piece.id;
-          let fallback=(staticTwitchEmotes.get(piece.id)||0)>Date.now();
+          const cachedStatic=(staticTwitchEmotes.get(piece.id)||0)>Date.now();
+          let fallback=cachedStatic;
           image.addEventListener("error",()=>{
             if(!fallback){fallback=true;image.src=base+"/static/dark/1.0";return;}
             image.replaceWith(document.createTextNode(piece.name));
           });
           image.addEventListener("load",()=>{
-            if(!fallback)return;
+            if(!fallback||cachedStatic)return;
             staticTwitchEmotes.delete(piece.id);staticTwitchEmotes.set(piece.id,Date.now()+5*60_000);
             while(staticTwitchEmotes.size>256)staticTwitchEmotes.delete(staticTwitchEmotes.keys().next().value);
           },{once:true});
