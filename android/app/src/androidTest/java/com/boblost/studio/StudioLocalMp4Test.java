@@ -9,6 +9,9 @@ import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.media.MediaExtractor;
+import android.media.MediaCodec;
+import com.boblost.studio.live.LiveRecordingTap;
+import java.nio.ByteBuffer;
 import android.media.MediaFormat;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
@@ -128,8 +131,74 @@ public class StudioLocalMp4Test {
                     assertTrue("synthetic purple overlay was not composited", marked>=16);
                 } finally { frame.recycle(); }
             } finally { retriever.release(); }
+            verifyRepeatedLiveMux(app, file);
         } finally {
             if(file!=null) resolver.delete(file,null,null);
+        }
+    }
+
+    // Feed the exact compressed packets of the real Android recording through
+    // the live tap, without a second encoder, network, credentials or destination.
+    private void verifyRepeatedLiveMux(Context app, Uri input) throws Exception {
+        ContentResolver resolver=app.getContentResolver();
+        Uri table=MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
+        LiveRecordingTap tap=new LiveRecordingTap(app, () -> kotlin.Unit.INSTANCE);
+        for(int pass=0;pass<2;pass++) {
+            Uri output=null;
+            MediaExtractor e=new MediaExtractor();
+            try(android.os.ParcelFileDescriptor fd=resolver.openFileDescriptor(input,"r")) {
+                assertNotNull(fd);
+                e.setDataSource(fd.getFileDescriptor());
+                int vi=-1,ai=-1;
+                for(int idx=0;idx<e.getTrackCount();idx++) {
+                    MediaFormat f=e.getTrackFormat(idx);
+                    if("video/avc".equals(f.getString(MediaFormat.KEY_MIME))) { vi=idx; tap.setVideoFormat(f); }
+                    if("audio/mp4a-latm".equals(f.getString(MediaFormat.KEY_MIME))) { ai=idx; tap.setAudioFormat(f); }
+                }
+                assertTrue(vi>=0&&ai>=0);
+                e.selectTrack(vi); e.selectTrack(ai);
+                assertTrue("could not start pass "+pass,tap.start());
+                assertFalse("tap must not start or stop RootEncoder record mode",tap.isRecording());
+                ByteBuffer bytes=ByteBuffer.allocateDirect(2*1024*1024);
+                MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();
+                long origin=e.getSampleTime();
+                while(e.getSampleTrackIndex()>=0 && e.getSampleTime()-origin<3_000_000) {
+                    bytes.clear();
+                    int size=e.readSampleData(bytes,0);
+                    assertTrue(size>0);
+                    boolean video=e.getSampleTrackIndex()==vi;
+                    int flags=video&&(e.getSampleFlags()&MediaExtractor.SAMPLE_FLAG_SYNC)!=0
+                        ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0;
+                    info.set(0,size,60_000_000L+e.getSampleTime(),flags);
+                    if(video)tap.recordVideo(bytes,info); else tap.recordAudio(bytes,info);
+                    e.advance();
+                    SystemClock.sleep(12);
+                }
+                assertTrue(tap.finish());
+                long deadline=SystemClock.elapsedRealtime()+10_000;
+                while("saving".equals(tap.getState()) && SystemClock.elapsedRealtime()<deadline) SystemClock.sleep(80);
+                assertEquals("saved",tap.getState());
+                try(Cursor rows=resolver.query(table,new String[]{"_id","is_pending"},"relative_path=? AND _id<>?",
+                    new String[]{"Movies/Bob Lost Studio/",input.getLastPathSegment()},"_id DESC")) {
+                    assertNotNull(rows); assertTrue(rows.moveToFirst());
+                    output=ContentUris.withAppendedId(table,rows.getLong(0));
+                    assertEquals(0,rows.getInt(1));
+                }
+                MediaMetadataRetriever result=new MediaMetadataRetriever();
+                try {
+                    result.setDataSource(app,output);
+                    assertEquals("yes",result.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO));
+                    long duration=Long.parseLong(result.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
+                    assertTrue("nonrelative or wrong MP4 duration "+duration,duration>2_000&&duration<4_000);
+                    Bitmap first=result.getFrameAtTime(0,MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                    assertNotNull("no decodable first picture",first);
+                    first.recycle();
+                } finally { result.release(); }
+            } finally {
+                tap.finish();
+                e.release();
+                if(output!=null)resolver.delete(output,null,null);
+            }
         }
     }
 
