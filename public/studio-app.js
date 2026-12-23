@@ -2074,6 +2074,8 @@
     const micActions=audioControl.querySelector(".audio-actions");
     const inputKey=document.getElementById("micSettingsButton");
     const gainGroup=document.getElementById("micGain").parentElement;
+    const recordSlot=carbonDeck&&nativeLiveEnabled;
+    if(recordSlot)inputKey.remove();
     if(carbonDeck){
       const localKeys=[[micMuteButton,"mute"],[micStartButton,"mic"],[inputKey,"input"]];
       for(const [key,icon] of localKeys){key.classList.add("chatdeck-key");key.dataset.sceneIcon=icon;}
@@ -2084,7 +2086,11 @@
     function placeMixer(id){
       if(id==="deck"){
         if(carbonDeck){
-          deckGrid.append(micMuteButton,micStartButton,inputKey);
+          deckGrid.append(micMuteButton,micStartButton);
+          if(recordSlot){
+            const rec=document.getElementById("deckLiveRecord");
+            if(rec)deckGrid.append(rec);
+          }else deckGrid.append(inputKey);
           micActions.hidden=true;
         }else{
           deckMicKeys.append(micMuteButton);
@@ -2094,11 +2100,11 @@
       else if(carbonDeck){
         micActions.prepend(micStartButton,micMuteButton);
         micActions.hidden=false;
-        gainGroup.append(inputKey);
+        if(!recordSlot)gainGroup.append(inputKey);
       }
       else if(deckMicKeys.childElementCount){
         micStartButton.after(micMuteButton);
-        gainGroup.append(inputKey);
+        if(!recordSlot)gainGroup.append(inputKey);
       }
       const inputs=document.getElementById("micInputs");
       const dialog=document.getElementById("micSettings");

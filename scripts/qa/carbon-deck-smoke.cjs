@@ -74,7 +74,7 @@ wss.on("connection", ws=>{
   const origin="http://127.0.0.1:"+server.address().port;
   const browser=await chromium.launch({...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{channel:"chrome"}),args:["--no-sandbox"]});
   const test=async({width,height,pilot=false,mobile=false,legacy=false,rotate=false})=>{
-    command=null;recordPhase="idle";deckCommands.length=0;
+    command=null;recordPhase=null;deckCommands.length=0;
     const page=await browser.newPage({viewport:{width,height},hasTouch:mobile,isMobile:mobile,serviceWorkers:"block"});
     const errors=[];
     page.setDefaultTimeout(8000);
@@ -144,7 +144,7 @@ wss.on("connection", ws=>{
           columns:getComputedStyle(grid).gridTemplateColumns.split(" ").length,
           rows:[...rows.values()], heights:[...new Set(keys.map(key=>box(key).height))],
           gap:[getComputedStyle(grid).rowGap,getComputedStyle(grid).columnGap],
-          localKeys:["micStart","micMute","micSettingsButton"].every(id=>document.getElementById(id).parentElement===grid),
+          localKeys:["micStart","micMute",document.getElementById("deckLiveRecord")?"deckLiveRecord":"micSettingsButton"].every(id=>document.getElementById(id).parentElement===grid),
           outerButtons:[...root.querySelectorAll("#studioMixerPane button,#deckLiveControls button")]
             .filter(button=>box(button).height>0).map(button=>button.id||button.textContent),
           mixerClear:heading.width>0&&heading.height>0&&(matchMedia("(orientation: portrait)").matches
@@ -266,15 +266,29 @@ wss.on("connection", ws=>{
     assert.deepEqual(await selected.allTextContents(),selectedBefore);
     if(!legacy){
       if(pilot&&process.env.CARBON_DECK_SCREENSHOTS==="1"){
-        await deck.locator('#chatDeckButtons > #micSettingsButton').scrollIntoViewIfNeeded();
+        await deck.locator('#chatDeckButtons > #deckLiveRecord').scrollIntoViewIfNeeded();
         if(width<height)await deck.evaluate(el=>{el.scrollTop+=el.querySelector("#chatDeckButtons").getBoundingClientRect().top-100;});
         await page.screenshot({path:"/tmp/carbon-controles-"+width+".png"});
       }
-      await deck.locator("#micSettingsButton").click();
-      const input=page.locator("dialog#micSettings");
-      await input.waitFor();
-      await input.getByRole("button",{name:/fechar/i}).click();
-      await input.waitFor({state:"hidden"});
+      if(pilot){
+        const rec=deck.locator("#deckLiveRecord");
+        await rec.waitFor();
+        assert.equal(await rec.textContent(),"REC");
+        assert.equal(await rec.isDisabled(),true);
+        assert.equal(await rec.evaluate(node=>node.previousElementSibling?.id),"micStart");
+        assert.equal(await deck.locator("#chatDeckButtons > #micSettingsButton").count(),0);
+        await page.locator("#studioHamburgerButton").click();
+        await page.locator('#studioMenuDrawer [data-page="audio"]').click();
+        await page.locator("#page-audio #micDevice").waitFor();
+        await page.locator("#studioHamburgerButton").click();
+        await page.locator('#studioMenuDrawer [data-page="deck"]').click();
+      }else{
+        await deck.locator("#micSettingsButton").click();
+        const input=page.locator("dialog#micSettings");
+        await input.waitFor();
+        await input.getByRole("button",{name:/fechar/i}).click();
+        await input.waitFor({state:"hidden"});
+      }
       const gain=deck.locator("#micGain");
       await gain.focus();
       await gain.press("ArrowRight");
@@ -290,6 +304,7 @@ wss.on("connection", ws=>{
         await stop.click();
         assert.deepEqual(deckCommands,[]);
         const record=deck.locator("#chatDeckButtons").getByRole("button",{name:"Gravar",exact:true});
+        recordPhase="idle";
         await Promise.all([page.waitForResponse(r=>r.url().endsWith("/api/live/command")),record.click()]);
         assert.equal(command.kind,"record-start");
         recordPhase="recording";command.status="executed";

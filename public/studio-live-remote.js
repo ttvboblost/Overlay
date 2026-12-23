@@ -37,18 +37,22 @@
     } else host.append(status, mute, stop, music, audioBuses);
     return { status, mute, stop, music, audioBuses, placedInGrid };
   });
-  const liveRecordingKey = grid ? deckKey(document.createElement("button"),"record","Gravar") : null;
+  const liveRecordingKey = grid ? deckKey(document.createElement("button"),"record","REC","Gravar") : null;
   const liveRecordingStatus = liveRecordingKey ? document.createElement("p") : null;
   if (liveRecordingKey) {
     liveRecordingKey.type = "button";
-    liveRecordingKey.hidden = liveRecordingStatus.hidden = true;
+    liveRecordingKey.id = "deckLiveRecord";
+    liveRecordingKey.disabled = liveRecordingStatus.hidden = true;
+    liveRecordingKey.title = "REC disponível durante a live no Bob Lost Studio";
     liveRecordingStatus.setAttribute("role", "status");
     liveRecordingKey.onclick = () => {
       const state = snapshot?.liveRecordingState;
       if (["starting","recording"].includes(state)) void send("record-stop");
       else if (["idle","saved","failed"].includes(state)) void send("record-start");
     };
-    grid.append(liveRecordingKey);
+    const localMic = document.getElementById("micStart");
+    if (localMic?.parentNode === grid) localMic.after(liveRecordingKey);
+    else grid.append(liveRecordingKey);
     deck.append(liveRecordingStatus);
   }
   const recording = document.createElement("div");
@@ -176,11 +180,12 @@
         saving:"Salvando a gravação…", saved:"Gravação salva na galeria do transmissor.",
         failed:"Não foi possível salvar a gravação. Confira o espaço no transmissor."
       }[recordState] || "";
-      liveRecordingKey.hidden = !recordState;
-      liveRecordingKey.disabled = !available || recordState === "saving" || (!capturing && snapshot?.state !== "live");
-      liveRecordingKey.textContent = capturing ? "Parar gravação" : "Gravar";
-      liveRecordingKey.title = capturing ? "Parar apenas a gravação, sem encerrar a live" : "Gravar no transmissor sem encerrar a live";
-      liveRecordingKey.setAttribute("aria-label", liveRecordingKey.textContent);
+      const canStart = ["idle","saved","failed"].includes(recordState) && snapshot?.state === "live";
+      liveRecordingKey.disabled = !available || !(capturing || canStart);
+      liveRecordingKey.textContent = capturing ? "Parar REC" : "REC";
+      liveRecordingKey.title = capturing ? "Parar apenas a gravação, sem encerrar a live" : canStart ?
+        "Gravar no transmissor sem encerrar a live" : "REC disponível durante a live no Bob Lost Studio";
+      liveRecordingKey.setAttribute("aria-label", capturing ? "Parar gravação" : "Gravar");
       liveRecordingKey.setAttribute("aria-pressed", String(capturing));
       const rejected = recordCommand && ["rejected","expired"].includes(snapshot.command.status);
       liveRecordingStatus.textContent = rejected ? "Gravação não confirmada. Confira o espaço e o estado no transmissor." : text;
