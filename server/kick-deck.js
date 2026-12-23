@@ -33,7 +33,7 @@ function installKickDeck(app, options) {
   const callback = origin + CALLBACK;
   const host = new URL(origin).host;
   const histories = new Map(), seen = new Map(), liveCache = new Map();
-  const pendingLive = new Map(), deliveryCounts=new Map(), sendLocks=new Map();
+  const pendingLive = new Map(), deliveryCounts=new Map(), sendLocks=new Map(), listeners=new Map();
   const lastDiagnostics=new Map();
   function diagnostic(reason){const t=now();if(t-(lastDiagnostics.get(reason)??-Infinity)>=5000){lastDiagnostics.set(reason,t);console.info("[BobLostKick] webhook "+reason);}}
   let pubkey, pubkeyAt = -Infinity, keyRequest, appToken, appTokenUntil, tokenRequest;
@@ -247,7 +247,7 @@ function installKickDeck(app, options) {
           Authorization:"Basic "+Buffer.from(client+":"+secret).toString("base64")},
       });
       if (!r.ok) return res.status(502).json({error:"kick_revoke_unconfirmed"});
-      await deleteConnection(user,c.row.id);
+      await deleteConnection(user,c.row.id);closeStreams(c.record.accountId);
       return res.sendStatus(204);
     } catch { return res.status(502).json({error:"kick_disconnect_failed"}); }
   });
@@ -308,6 +308,7 @@ function installKickDeck(app, options) {
     deliveryCounts.delete(channelId);deliveryCounts.set(channelId,received);
     while(deliveryCounts.size>64)deliveryCounts.delete(deliveryCounts.keys().next().value);
     diagnostic("chat_delivered");
+    publish(channelId);
     return res.sendStatus(204);
   });
   function messages(channelId) {
@@ -316,6 +317,39 @@ function installKickDeck(app, options) {
     trim(history,HISTORY_LIMIT,HISTORY_MS,now(),row=>row.at);
     return Array.from(history.values(),({at,...entry})=>entry);
   }
+  function snapshot(id){const at=deliveryCounts.get(id);return {messages:messages(id),lastDelivery:at?new Date(at).toISOString():null};}
+  function writeSnapshot(listener,id){
+    if(listener.res.writableEnded||listener.res.destroyed){listener.close();return;}
+    try{if(!listener.res.write("event: messages\ndata: "+JSON.stringify(snapshot(id))+"\n\n")){listener.close();}}
+    catch{listener.close();}
+  }
+  function publish(id){for(const listener of listeners.get(String(id))||[])writeSnapshot(listener,String(id));}
+  function closeStreams(id){for(const listener of Array.from(listeners.get(String(id))||[]))listener.close();}
+  app.get("/api/kick/chat/stream",async(req,res)=>{
+    noStore(res);
+    if(!enabled||!sameOrigin(req))return res.sendStatus(404);
+    const user=readSession(req);if(!user)return res.sendStatus(401);
+    try{
+      const c=connection(user,await listConnections(user));
+      const id=c?.record.accountId;
+      if(!id||req.query.channelId!==channelUuid("kick",id))return res.sendStatus(403);
+      const set=listeners.get(id)||new Set();
+      if(set.size>=4||Array.from(listeners.values()).reduce((n,group)=>n+group.size,0)>=128)return res.status(429).set("Retry-After","15").end();
+      res.status(200).set({"Content-Type":"text/event-stream; charset=utf-8","Cache-Control":"no-cache, no-transform","Connection":"keep-alive","X-Accel-Buffering":"no"});
+      res.flushHeaders();
+      let heartbeat,deadline,closed=false;
+      const listener={res,close:()=>{
+        if(closed)return;closed=true;clearInterval(heartbeat);clearTimeout(deadline);set.delete(listener);if(!set.size)listeners.delete(id);
+        if(!res.writableEnded)res.end();diagnostic("stream_closed");
+      }};
+      set.add(listener);listeners.set(id,set);res.on("close",listener.close);
+      // Automatic EventSource reconnection periodically revalidates Studio session and ownership.
+      res.write("retry: 5000\n\n");writeSnapshot(listener,id);diagnostic("stream_open");
+      if(closed)return;
+      heartbeat=setInterval(()=>{try{if(!res.write(": heartbeat\n\n"))listener.close();}catch{listener.close();}},15000);
+      deadline=setTimeout(listener.close,90000);heartbeat.unref();deadline.unref();
+    }catch{if(!res.headersSent)return res.sendStatus(503);res.end();}
+  });
   const scopeFor={chatWrite:"chat:write",modBan:"moderation:ban",modDelete:"moderation:chat_message:manage"};
   async function withGrant(user,channelId,req,permission,operation){
     if(!enabled||!sameOrigin(req)||req.get("origin")!==origin)throw new Error("Origem de ação inválida.");
@@ -362,7 +396,7 @@ function installKickDeck(app, options) {
       if(!history?.has(messageId))throw new Error("A mensagem já não está no histórico recente do seu canal.");
       const reply=await request(API+"/chat/"+encodeURIComponent(messageId),{method:"DELETE",headers:bearer(r.accessToken)});
       if(!reply.r.ok)throw new Error("A Kick não confirmou a exclusão. Verifique as permissões.");
-      history.delete(messageId);return {deleted:true};
+      history.delete(messageId);publish(r.accountId);return {deleted:true};
     });
   }
   async function moderate(user,channelId,target,action,duration,reason,req){
