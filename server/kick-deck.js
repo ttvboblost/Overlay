@@ -8,7 +8,7 @@ const API = "https://api.kick.com/public/v1";
 const CALLBACK = "/auth/platform/kick/callback";
 const WEBHOOK = "/api/webhooks/kick";
 const CHAT_EVENT = "chat.message.sent";
-const SCOPE = "user:read channel:read events:subscribe chat:write";
+const SCOPE = "user:read channel:read events:subscribe chat:write moderation:ban moderation:chat_message:manage";
 const COOKIE = "__Host-bls-kick-pkce";
 const COOKIE_OPTIONS = { httpOnly: true, secure: true, sameSite: "lax", path: "/" };
 const SLUG = /^[a-z0-9_-]{1,100}$/i;
@@ -89,7 +89,7 @@ function installKickDeck(app, options) {
     const { accountId, slug } = c.record;
     return {
       id:channelUuid("kick", accountId), provider_id:accountId, login:slug, display_name:slug,
-      platform:"kick", is_owner:true, sort_order:10000, custom_name:"", readOnly:true, chatWrite:c.record.chatWrite===true,
+      platform:"kick", is_owner:true, sort_order:10000, custom_name:"", readOnly:!(c.record.modBan||c.record.modDelete),chatWrite:c.record.chatWrite===true,modBan:c.record.modBan===true,modDelete:c.record.modDelete===true,
     };
   }
   app.get("/auth/platform/kick", async (req, res) => {
@@ -155,10 +155,11 @@ function installKickDeck(app, options) {
       if (typeof subscriptionId!=="string" || !ID.test(subscriptionId)) throw new Error("subscription_id");
       const refreshable=typeof refresh==="string"&&TOKEN.test(refresh);
       const granted=token.body.scope;
-      const chatWrite=granted===undefined||String(granted).split(/[ ,]+/).includes("chat:write");
+      const has=scope=>granted===undefined||String(granted).split(/[ ,]+/).includes(scope);
+      const chatWrite=has("chat:write"),modBan=has("moderation:ban"),modDelete=has("moderation:chat_message:manage");
       const record = { origin, client, owner:user.sub, accountId, slug, subscriptionId,
         revokeToken:refreshable?refresh:access,
-        ...(chatWrite?{chatWrite:true,accessToken:access,refreshable,expiresAt:now()+Math.max(0,Number(token.body.expires_in)||300)*1000}:{}) };
+        ...(chatWrite||modBan||modDelete?{chatWrite,modBan,modDelete,accessToken:access,refreshable,expiresAt:now()+Math.max(0,Number(token.body.expires_in)||300)*1000}:{}) };
       try {
         const ciphertext=encrypt(pack("connection",record));
         if(ciphertext.length>7500) throw new Error("connection_size");
@@ -180,7 +181,7 @@ function installKickDeck(app, options) {
     if (!enabled || !sameOrigin(req)) return res.json({configured:false});
     try {
       const c = connection(user, await listConnections(user));
-      const base={configured:true,connected:Boolean(c),channel:c?.record.slug,...(c?{chatWrite:c.record.chatWrite===true}:{})};
+      const base={configured:true,connected:Boolean(c),channel:c?.record.slug,...(c?{chatWrite:c.record.chatWrite===true,modBan:c.record.modBan===true,modDelete:c.record.modDelete===true}:{})};
       if(req.query.check==="1"&&c){
         const delivery=deliveryCounts.get(c.record.accountId);
         let subscription="unavailable";
@@ -261,6 +262,7 @@ function installKickDeck(app, options) {
       at:received,
       provider_message_id:event.message_id,
       author_name:event.sender.is_anonymous ? "Anônimo" : String(event.sender.username||"Usuário").slice(0,100),
+      author_platform_id:!event.sender.is_anonymous&&DIGITS.test(String(event.sender.user_id||""))?String(event.sender.user_id):"",
       content:event.content.slice(0,2048),
       platform:"kick", kind:"chat",
       received_at:new Date(received).toISOString(),
@@ -279,35 +281,78 @@ function installKickDeck(app, options) {
     trim(history,HISTORY_LIMIT,HISTORY_MS,now(),row=>row.at);
     return Array.from(history.values(),({at,...entry})=>entry);
   }
-  async function send(user,channelId,message,req) {
-    if(!enabled||!sameOrigin(req)||req.get("origin")!==origin)throw new Error("Origem de envio inválida.");
-    if(typeof message!=="string"||!message.trim()||Buffer.byteLength(message.trim(),"utf8")>2048||
-      [...new Intl.Segmenter("pt",{granularity:"grapheme"}).segment(message.trim())].length>500)throw new Error("Mensagem Kick inválida.");
+  const scopeFor={chatWrite:"chat:write",modBan:"moderation:ban",modDelete:"moderation:chat_message:manage"};
+  async function withGrant(user,channelId,req,permission,operation){
+    if(!enabled||!sameOrigin(req)||req.get("origin")!==origin)throw new Error("Origem de ação inválida.");
     const previous=sendLocks.get(user.sub)||Promise.resolve();
     const work=previous.catch(()=>{}).then(async()=>{
       const c=connection(user,await listConnections(user));
       if(!c||channelUuid("kick",c.record.accountId)!==channelId)throw new Error("Canal Kick não pertence à sua conta.");
       const r=c.record;
-      if(r.chatWrite!==true||!TOKEN.test(r.accessToken||""))throw new Error("Autorize Kick novamente em Conexões para enviar mensagens.");
+      if(r[permission]!==true||!TOKEN.test(r.accessToken||""))throw new Error("Autorize novamente a Kick em Conexões para liberar esta ação.");
       if(now()+30000>=r.expiresAt){
         if(!r.refreshable)throw new Error("Autorize Kick novamente para renovar o acesso.");
         const fresh=await request(AUTH+"/token",form({grant_type:"refresh_token",client_id:client,client_secret:secret,refresh_token:r.revokeToken}));
         if(!fresh.r.ok||!TOKEN.test(fresh.body.access_token||""))throw new Error("Autorização Kick expirada. Reconecte em Conexões.");
-        if(fresh.body.scope!==undefined&&!String(fresh.body.scope).split(/[ ,]+/).includes("chat:write"))throw new Error("Autorize a permissão de envio de chat da Kick.");
+        if(fresh.body.scope!==undefined){const scopes=String(fresh.body.scope).split(/[ ,]+/);for(const [key,scope] of Object.entries(scopeFor))r[key]=r[key]===true&&scopes.includes(scope);}
         r.accessToken=fresh.body.access_token;r.expiresAt=now()+Math.max(0,Number(fresh.body.expires_in)||300)*1000;
         if(TOKEN.test(fresh.body.refresh_token||""))r.revokeToken=fresh.body.refresh_token;
         const ciphertext=encrypt(pack("connection",r));
         if(ciphertext.length>7500)throw new Error("Não foi possível renovar a autorização da Kick.");
         const saved=await saveConnection(user,c.row.id,label,r.accountId,ciphertext);
         if(!saved?.id)throw new Error("Não foi possível salvar a renovação da Kick.");
+        if(r[permission]!==true)throw new Error("Autorize novamente a permissão da Kick.");
       }
+      return operation(r);
+    });
+    sendLocks.set(user.sub,work);
+    try{return await work;}finally{if(sendLocks.get(user.sub)===work)sendLocks.delete(user.sub);}
+  }
+  async function send(user,channelId,message,req) {
+    if(typeof message!=="string"||!message.trim()||Buffer.byteLength(message.trim(),"utf8")>2048||
+      [...new Intl.Segmenter("pt",{granularity:"grapheme"}).segment(message.trim())].length>500)throw new Error("Mensagem Kick inválida.");
+    return withGrant(user,channelId,req,"chatWrite",async r=>{
       const reply=await request(API+"/chat",{method:"POST",headers:{...bearer(r.accessToken),"Content-Type":"application/json"},
         body:JSON.stringify({broadcaster_user_id:Number(r.accountId),content:message.trim(),type:"user"})});
       if(!reply.r.ok||reply.body.data?.is_sent!==true)throw new Error(reply.r.status===401||reply.r.status===403?"Autorize novamente o envio no chat da Kick.":"A Kick não confirmou o envio. Confira o chat antes de repetir.");
       return {sent:true};
     });
-    sendLocks.set(user.sub,work);
-    try{return await work;}finally{if(sendLocks.get(user.sub)===work)sendLocks.delete(user.sub);}
+  }
+  async function removeChat(user,channelId,messageId,req){
+    if(!ID.test(messageId))throw new Error("ID de mensagem inválido.");
+    return withGrant(user,channelId,req,"modDelete",async r=>{
+      // Kick's delete endpoint has no broadcaster argument; require this exact message
+      // to have arrived via a verified webhook for the authenticated channel.
+      const history=histories.get(r.accountId);
+      if(!history?.has(messageId))throw new Error("A mensagem já não está no histórico recente do seu canal.");
+      const reply=await request(API+"/chat/"+encodeURIComponent(messageId),{method:"DELETE",headers:bearer(r.accessToken)});
+      if(!reply.r.ok)throw new Error("A Kick não confirmou a exclusão. Verifique as permissões.");
+      history.delete(messageId);return {deleted:true};
+    });
+  }
+  async function moderate(user,channelId,target,action,duration,reason,req){
+    if(!DIGITS.test(target)||!Number.isSafeInteger(Number(target))||!["ban","unban","timeout"].includes(action))throw new Error("Usuário ou ação Kick inválida.");
+    return withGrant(user,channelId,req,"modBan",async r=>{
+      const body={broadcaster_user_id:Number(r.accountId),user_id:Number(target)};
+      if(action!=="unban"){body.reason=String(reason||"Moderado no Studio").slice(0,100);if(action==="timeout")body.duration=Math.min(10080,Math.max(1,Math.ceil((Number(duration)||600)/60)));}
+      const reply=await request(API+"/moderation/bans",{method:action==="unban"?"DELETE":"POST",headers:{...bearer(r.accessToken),"Content-Type":"application/json"},body:JSON.stringify(body)});
+      if(!reply.r.ok)throw new Error("A Kick recusou a ação. Confirme a permissão de moderação.");
+      return {ok:true};
+    });
+  }
+  async function resolveChannel(user,input){
+    const c=connection(user,await listConnections(user));if(!c)throw new Error("Conecte a conta Kick antes de adicionar canais.");
+    let raw=String(input||"").trim(),slug="",id="";
+    if(/^\d+$/.test(raw))id=raw;
+    else if(/^(https?:\/\/)?(www\.)?kick\.com\//i.test(raw)){const url=new URL(/^https?:/i.test(raw)?raw:"https://"+raw);if(!["kick.com","www.kick.com"].includes(url.hostname)||url.username||url.password)throw new Error("Use um link oficial da Kick.");slug=url.pathname.split("/").filter(Boolean)[0]||"";}
+    else slug=raw.replace(/^@/,"");
+    if(id===c.record.accountId||slug.toLowerCase()===c.record.slug.toLowerCase())return {id:c.record.accountId,login:c.record.slug,name:c.record.slug};
+    if(!(DIGITS.test(id)||/^[a-z0-9_-]{1,25}$/i.test(slug)))throw new Error("Informe o nome ou o link do canal Kick.");
+    const query=new URLSearchParams(id?{broadcaster_user_id:id}:{slug:slug.toLowerCase()});
+    const reply=await request(API+"/channels?"+query,{headers:bearer(await monitorToken())});
+    const found=reply.body.data?.find(row=>id?String(row.broadcaster_user_id)===id:String(row.slug).toLowerCase()===slug.toLowerCase());
+    if(!reply.r.ok||!DIGITS.test(String(found?.broadcaster_user_id||""))||!SLUG.test(found?.slug||""))throw new Error("Canal Kick não encontrado pela API.");
+    return {id:String(found.broadcaster_user_id),login:found.slug,name:found.slug};
   }
   async function monitorToken() {
     if(appToken && now()<appTokenUntil)return appToken;
@@ -339,7 +384,7 @@ function installKickDeck(app, options) {
     pendingLive.set(id,pending);
     try{return await pending;}finally{pendingLive.delete(id);}
   }
-  return { enabled, isStoredRow, channel, messages, live, send };
+  return { enabled, isStoredRow, channel, messages, live, send, removeChat, moderate, resolveChannel };
 }
 
 function trim(map, limit, age, time, created = value=>value) {

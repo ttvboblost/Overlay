@@ -58,8 +58,8 @@ function packageLabel(group){
     function selectedPreviewChannel() { return selectedPreviewChannels()[0]||null; }
     function selectedChatChannels(){
       const base=selectedPreviewChannels(),own=ownedChannels();
-      if(!base.some(c=>own.some(o=>o.id===c.id)))return base;
-      return Array.from(new Map([...base,...own].map(c=>[c.id,c])).values());
+      if(!base.some(c=>own.some(o=>o.id===c.id)))return base.filter(c=>!c.previewOnly);
+      return Array.from(new Map([...base,...own].map(c=>[c.id,c])).values()).filter(c=>!c.previewOnly);
     }
 
     function deckKey(scoped=true){
@@ -209,7 +209,7 @@ function packageLabel(group){
           const badges=prefs?.badges!==false&&Array.isArray(message.badges)?message.badges:[];for(const badge of badges){const key=String(badge.name||badge.type||"").toLowerCase();const chip=document.createElement("span");chip.textContent=badgeNames[key]||String(badge.label||key||"").toUpperCase();if(key==="subscriber"&&badge.version)chip.textContent+=" "+badge.version+"M";if(key==="bits"&&badge.version)chip.textContent+=" "+badge.version;chip.style.cssText="padding:1px 5px;border-radius:4px;background:"+(isTwitch?"#6441a522":"#d9302522")+";color:"+(isTwitch?"#d0b8ff":"#ffaaa5")+";font-size:9px;font-weight:800";authorLine.appendChild(chip);}
           if(prefs?.badges!==false&&message.bits&&!badges.some(b=>String(b.name)==="bits")){const chip=document.createElement("span");chip.textContent="BITS "+message.bits;chip.style.cssText="padding:1px 5px;border-radius:4px;background:#6441a522;color:#d0b8ff;font-size:9px;font-weight:800";authorLine.appendChild(chip);}
           const content=document.createElement("p");content.style.cssText="margin:3px 0 0;white-space:pre-wrap;overflow-wrap:anywhere";drawChatText(content,message,isTwitch&&prefs?.emotes!==false);body.append(meta,authorLine,content);
-          if(scope==="modcenter" && mount.dataset.readOnly==="false" && channel?.platform!=="kick"){const actions=document.createElement("div");actions.style.cssText="display:flex;flex-wrap:wrap;gap:4px;align-self:start";const remove=document.createElement("button");remove.type="button";remove.className="secondary";remove.textContent="Excluir";remove.title="Excluir mensagem na plataforma";remove.style.cssText="padding:4px 7px";remove.addEventListener("click",()=>removeMessage(message));actions.appendChild(remove);if(message.author_platform_id){for(const [label,action] of [["Timeout","timeout"],["Banir","ban"]]){const control=document.createElement("button");control.type="button";control.className="secondary";control.textContent=label;control.style.cssText="padding:4px 7px";control.addEventListener("click",()=>moderateMessage(message,action));actions.appendChild(control);}}item.append(body,actions);}
+          if(scope==="modcenter" && mount.dataset.readOnly==="false" && (channel?.platform!=="kick"||channel?.modBan||channel?.modDelete)){const actions=document.createElement("div");actions.style.cssText="display:flex;flex-wrap:wrap;gap:4px;align-self:start";const remove=document.createElement("button");remove.type="button";remove.className="secondary";remove.textContent="Excluir";remove.title="Excluir mensagem na plataforma";remove.style.cssText="padding:4px 7px";remove.addEventListener("click",()=>removeMessage(message));if(channel?.platform!=="kick"||channel?.modDelete)actions.appendChild(remove);if(message.author_platform_id&&(channel?.platform!=="kick"||channel?.modBan)){for(const [label,action] of [["Timeout","timeout"],["Banir","ban"]]){const control=document.createElement("button");control.type="button";control.className="secondary";control.textContent=label;control.style.cssText="padding:4px 7px";control.addEventListener("click",()=>moderateMessage(message,action));actions.appendChild(control);}}item.append(body,actions);}
           else item.append(body);
           list.appendChild(item);
         }
@@ -903,7 +903,7 @@ function platformName(platform){
       try {
         if(document.visibilityState!=="hidden" && (state.deckChannelIds.includes(channel.id) || selectedChatChannels().some(c=>c.id===channel.id))){
           const data=await api("/api/mod-center/chat/messages?"+new URLSearchParams({channelId:channel.id,limit:"80"}));
-          if(active())addMessages((data.messages||[]).map(item=>({...item,studio_channel_id:channel.id})));
+          if(active()){state.messages=state.messages.filter(item=>item.studio_channel_id!==channel.id);addMessages((data.messages||[]).map(item=>({...item,studio_channel_id:channel.id})));}
         }
       }catch{delay=12000;}
       if(active())state.pollTimers.set(channel.id,setTimeout(()=>{if(active())void pollKick(channel);},delay));
@@ -960,7 +960,7 @@ function platformName(platform){
       }else if(!state.stopped){
         connectTwitch(state.channels.filter(channel=>channel.platform==="twitch"));
         for(const channel of state.channels.filter(channel=>channel.platform==="youtube"))void pollYouTube(channel);
-        for(const channel of state.channels.filter(channel=>channel.platform==="kick"))void pollKick(channel);
+        for(const channel of state.channels.filter(channel=>channel.platform==="kick"&&!channel.previewOnly))void pollKick(channel);
         setChatStatus("Recebimento retomado • chat unificado ativo.");
       }
       for(const mount of state.mounts){const control=mount.querySelector("[data-mod-chat-pause]");if(control){control.textContent=state.paused?"▶ Retomar":"Ⅱ Pausar";control.setAttribute("aria-pressed",String(state.paused));}}
@@ -1071,7 +1071,7 @@ function platformName(platform){
         if(!state.paused){
           connectTwitch(state.channels.filter(channel=>channel.platform==="twitch"));
           for(const channel of state.channels.filter(channel=>channel.platform==="youtube"))void pollYouTube(channel);
-        for(const channel of state.channels.filter(channel=>channel.platform==="kick"))void pollKick(channel);
+        for(const channel of state.channels.filter(channel=>channel.platform==="kick"&&!channel.previewOnly))void pollKick(channel);
         }
         state.liveTimer=setInterval(()=>{if(selectedPreviewChannels().length)void refreshLive();if(state.deckPreviewHost)void renderDeckPreview();},30000);
         setChatStatus(state.paused?"Recebimento pausado.":"Chat unificado ativo • pacote "+packageLabel(initial)+".");
