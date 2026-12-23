@@ -130,19 +130,6 @@
    });
    overview.appendChild(grid);
   }
-  const footerNav=carbon?document.createElement("nav"):null;
-  if(footerNav){
-   footerNav.className="carbon-console-nav";
-   footerNav.setAttribute("aria-label","Atalhos de produção");
-   const navPaths={overview:"M3 10l9-7 9 7v10h-7v-6h-4v6H3z",scenes:"M5 7h14v13H5zm2-3h10",deck:"M4 5h16v14H4zm0 7h16m-8-7v14",audio:"M5 11v2a7 7 0 0 0 14 0v-2m-7 9v3m-3 0h6M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0z"};
-   for(const [id,label] of [["overview","Estúdio"],["scenes","Cenas"],["deck","Deck"],["audio","Mixer"]]){
-    const target=nav.querySelector('[data-page="'+id+'"]');if(!target)continue;
-    const shortcut=document.createElement("button");shortcut.type="button";shortcut.dataset.consolePage=id;
-    shortcut.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+navPaths[id]+'"/></svg><span>'+label+'</span>';
-    shortcut.addEventListener("click",()=>target.click());footerNav.appendChild(shortcut);
-   }
-   studio.appendChild(footerNav);
-  }
   const overviewPage=pages.querySelector("#page-overview");
   const scenesPage=pages.querySelector("#page-scenes");
   const scenePanel=scenesPage?.querySelector("#scenes")?.closest(".panel");
@@ -179,10 +166,7 @@
    const active=nav.querySelector("[data-page].active")?.dataset.page||"overview",data=titleMap[active]||titleMap.overview;
    const t=document.getElementById("productionPageTitle"),sub=document.getElementById("productionPageSubtitle");
    if(t)t.textContent=data[0];if(sub)sub.textContent=data[1];
-   if(footerNav)footerNav.querySelectorAll("button[data-console-page]").forEach(button=>{
-    if(button.dataset.consolePage===active)button.setAttribute("aria-current","page");
-    else button.removeAttribute("aria-current");
-   });
+
   };
   nav.addEventListener("click",event=>{if(event.target.closest("button"))requestAnimationFrame(updateTitle);});
   if(carbon){
