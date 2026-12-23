@@ -70,6 +70,18 @@ function installKickDeck(app, options) {
     return { r, body: r.status === 204 ? {} : await r.json().catch(() => ({})) };
   }
   const bearer = token => ({ Authorization: "Bearer " + token });
+  function matchesSubscription(row,accountId){
+    return row?.event===CHAT_EVENT&&row.method==="webhook"&&row.version===1&&String(row.broadcaster_user_id)===String(accountId)&&(!row.app_id||row.app_id===client)&&ID.test(row.id||"");
+  }
+  async function verifySubscription(accountId,subscriptionId,access){
+    try{
+      const list=await request(API+"/events/subscriptions?"+new URLSearchParams({broadcaster_user_id:accountId}),{headers:bearer(access)});
+      if(!list.r.ok||!Array.isArray(list.body.data)){diagnostic("subscription_lookup_failed");return "unavailable";}
+      if(list.body.data.some(row=>matchesSubscription(row,accountId)&&row.id===subscriptionId)){diagnostic("subscription_verified");return "confirmed";}
+      diagnostic("subscription_missing");return "missing";
+    }catch{diagnostic("subscription_lookup_failed");return "unavailable";}
+  }
+
   const form = values => ({ method:"POST", headers:{"Content-Type":"application/x-www-form-urlencoded"}, body:new URLSearchParams(values) });
   function isStoredRow(row) { return row.kind === "other" && row.label === label; }
   function connection(user, rows) {
@@ -140,8 +152,7 @@ function installKickDeck(app, options) {
       if (!channelRequest.r.ok || typeof slug!=="string" || !SLUG.test(slug)) throw new Error("channel");
       const list = await request(API+"/events/subscriptions?"+new URLSearchParams({broadcaster_user_id:accountId}), {headers:bearer(access)});
       if (!list.r.ok || !Array.isArray(list.body.data)) throw new Error("list_subscriptions");
-      let subscriptionId = list.body.data.find(s=>s.event===CHAT_EVENT && s.method==="webhook" &&
-          s.version===1 && String(s.broadcaster_user_id)===accountId && (!s.app_id || s.app_id===client))?.id;
+      let subscriptionId = list.body.data.find(s=>matchesSubscription(s,accountId))?.id;
       let created = false;
       if (!subscriptionId) {
         const subscription=await request(API+"/events/subscriptions", {
@@ -150,7 +161,7 @@ function installKickDeck(app, options) {
         });
         subscriptionId=subscription.body.data?.find?.(s=>s.name===CHAT_EVENT && s.version===1 && !s.error)?.subscription_id;
         if (!subscription.r.ok || !subscriptionId) throw new Error("subscription");
-        created=true;
+        diagnostic("subscription_created");created=true;
       }
       if (typeof subscriptionId!=="string" || !ID.test(subscriptionId)) throw new Error("subscription_id");
       const refreshable=typeof refresh==="string"&&TOKEN.test(refresh);
@@ -185,9 +196,8 @@ function installKickDeck(app, options) {
       if(req.query.check==="1"&&c){
         const delivery=deliveryCounts.get(c.record.accountId);
         let subscription="unavailable";
-        try{const access=TOKEN.test(c.record.accessToken||"")&&now()<c.record.expiresAt?c.record.accessToken:await monitorToken();const list=await request(API+"/events/subscriptions?"+new URLSearchParams({broadcaster_user_id:c.record.accountId}),{headers:bearer(access)});
-          if(list.r.ok&&Array.isArray(list.body.data))subscription=list.body.data.some(row=>row.id===c.record.subscriptionId&&row.event===CHAT_EVENT&&row.method==="webhook")?"confirmed":"missing";
-        }catch{}
+        try{const access=TOKEN.test(c.record.accessToken||"")&&now()<c.record.expiresAt?c.record.accessToken:await monitorToken();subscription=await verifySubscription(c.record.accountId,c.record.subscriptionId,access);
+        }catch{diagnostic("subscription_lookup_failed");}
         return res.json({...base,subscription,lastDelivery:delivery?new Date(delivery).toISOString():null});
       }
       return res.json(base);
@@ -206,7 +216,7 @@ function installKickDeck(app, options) {
         const headers=bearer(r.accessToken);
         const list=await request(API+"/events/subscriptions?"+new URLSearchParams({broadcaster_user_id:r.accountId}),{headers});
         if(!list.r.ok||!Array.isArray(list.body.data))throw new Error("Não foi possível consultar a inscrição na Kick.");
-        const matches=list.body.data.filter(row=>row.event===CHAT_EVENT&&row.method==="webhook"&&row.version===1&&String(row.broadcaster_user_id)===r.accountId&&(!row.app_id||row.app_id===client)&&ID.test(row.id||""));
+        const matches=list.body.data.filter(row=>matchesSubscription(row,r.accountId));
         let subscriptionId=matches[0]?.id;
         if(rebuild&&subscriptionId){
           for(const item of matches){const removed=await request(API+"/events/subscriptions?id="+encodeURIComponent(item.id),{method:"DELETE",headers});if(!removed.r.ok&&removed.r.status!==404)throw new Error("A Kick não confirmou a remoção da inscrição anterior.");}
@@ -216,13 +226,15 @@ function installKickDeck(app, options) {
           const created=await request(API+"/events/subscriptions",{method:"POST",headers:{...headers,"Content-Type":"application/json"},body:JSON.stringify({method:"webhook",events:[{name:CHAT_EVENT,version:1}]})});
           subscriptionId=created.body.data?.find?.(entry=>entry.name===CHAT_EVENT&&entry.version===1&&!entry.error)?.subscription_id;
           if(!created.r.ok||!ID.test(subscriptionId||""))throw new Error("A Kick não confirmou a inscrição. Confira se Ativar webhooks está ligado no painel Developer.");
+          diagnostic("subscription_created");
         }
         const ciphertext=encrypt(pack("connection",{...r,subscriptionId}));
         if(ciphertext.length>7500)throw new Error("A inscrição excedeu o limite de configuração.");
         const saved=await saveConnection(user,c.row.id,label,r.accountId,ciphertext);
         if(!saved?.id)throw new Error("Não foi possível salvar a inscrição.");
-        console.info("[BobLostKick] subscription_confirmed");
-        return {ok:true,subscription:"confirmed"};
+        let subscription=await verifySubscription(r.accountId,subscriptionId,r.accessToken);
+        if(subscription==="missing"){await new Promise(resolve=>setTimeout(resolve,750));subscription=await verifySubscription(r.accountId,subscriptionId,r.accessToken);}
+        return {ok:true,subscription};
       });
       return res.json(result);
     }catch(error){return res.status(502).json({error:"kick_chat_repair_failed",message:error.message});}
@@ -255,8 +267,8 @@ function installKickDeck(app, options) {
   // The router is mounted before the application's JSON parser. Verify the exact bytes.
   function rawWebhook(req,res,next) {
     noStore(res);
-    if(!enabled || !sameOrigin(req)){diagnostic("route_rejected");return res.sendStatus(404);}
     diagnostic("request_received");
+    if(!enabled || !sameOrigin(req)){diagnostic("route_rejected");return res.sendStatus(404);}
     if(!req.is("application/json")){diagnostic("content_type_rejected");return res.sendStatus(415);}
     return next();
   }
@@ -275,25 +287,28 @@ function installKickDeck(app, options) {
     })();
     return keyRequest;
   }
-  app.post(WEBHOOK, rawWebhook, express.raw({type:"application/json",limit:"32kb",inflate:false}), async (req,res)=>{
+  const parseRaw=express.raw({type:"application/json",limit:"32kb",inflate:false});
+  function rawBody(req,res,next){parseRaw(req,res,error=>{if(!error)return next();const status=error.status===413?413:error.status===415?415:400;diagnostic(status===413?"body_too_large":status===415?"content_encoding_rejected":"body_parse_rejected");return res.sendStatus(status);});}
+  app.post(WEBHOOK, rawWebhook, rawBody, async (req,res)=>{
     const id=req.get("Kick-Event-Message-Id"), ts=req.get("Kick-Event-Message-Timestamp"), sig=req.get("Kick-Event-Signature");
     const t=Date.parse(ts||""), received=now();
-    if (typeof id!=="string" || !ID.test(id) || typeof sig!=="string" || sig.length>1024 || !/^[A-Za-z0-9+/]+={0,2}$/.test(sig) ||
-        !Number.isFinite(t) || Math.abs(received-t)>WINDOW_MS || !Buffer.isBuffer(req.body)){diagnostic("headers_or_timestamp_rejected");return res.sendStatus(400);}
+    if (typeof id!=="string" || !ID.test(id) || !Number.isFinite(t) || Math.abs(received-t)>WINDOW_MS || !Buffer.isBuffer(req.body)){diagnostic("headers_or_timestamp_rejected");return res.sendStatus(400);}
+    if(typeof sig!=="string"||sig.length>1024||!/^[A-Za-z0-9+/]+={0,2}$/.test(sig)){diagnostic("signature_format_rejected");return res.sendStatus(400);}
     try {
       const signed=Buffer.concat([Buffer.from(id+"."+ts+"."),req.body]);
       if (!crypto.verify("RSA-SHA256", signed, await key(), Buffer.from(sig,"base64"))){diagnostic("signature_rejected");return res.sendStatus(401);}
     } catch { diagnostic("key_unavailable");return res.sendStatus(503); }
-    if (req.get("Kick-Event-Type")!==CHAT_EVENT || req.get("Kick-Event-Version")!=="1") return res.sendStatus(204);
-    let event;try{event=JSON.parse(req.body.toString("utf8"));}catch{return res.sendStatus(400);}
+    if (req.get("Kick-Event-Type")!==CHAT_EVENT || req.get("Kick-Event-Version")!=="1"){diagnostic("event_ignored_filter");return res.sendStatus(204);}
+    let event;try{event=JSON.parse(req.body.toString("utf8"));}catch{diagnostic("payload_parse_rejected");return res.sendStatus(400);}
     const channelId=String(event?.broadcaster?.user_id||"");
     if (!DIGITS.test(channelId) || typeof event.message_id!=="string" || !ID.test(event.message_id) ||
         typeof event.content!=="string" || !event.sender || typeof event.sender!=="object"){diagnostic("payload_rejected");return res.sendStatus(400);}
     // Retain only a short bounded window of text and display names, never tokens or raw deliveries.
-    if (seen.has(id)) return res.sendStatus(204);
+    if (seen.has(id)){diagnostic("event_ignored_duplicate");return res.sendStatus(204);}
     seen.set(id, received);trim(seen,5000,WINDOW_MS,received);
     const history=histories.get(channelId)||new Map();
-    if (!history.has(event.message_id)) history.set(event.message_id,{
+    if(history.has(event.message_id)){diagnostic("event_ignored_duplicate_message");return res.sendStatus(204);}
+    history.set(event.message_id,{
       at:received,
       provider_message_id:event.message_id,
       author_name:event.sender.is_anonymous ? "Anônimo" : String(event.sender.username||"Usuário").slice(0,100),
@@ -308,7 +323,7 @@ function installKickDeck(app, options) {
     deliveryCounts.delete(channelId);deliveryCounts.set(channelId,received);
     while(deliveryCounts.size>64)deliveryCounts.delete(deliveryCounts.keys().next().value);
     diagnostic("chat_delivered");
-    publish(channelId);
+    const delivered=publish(channelId);diagnostic(delivered?"event_accepted_sse_forwarded":"event_accepted_no_sse_listener");
     return res.sendStatus(204);
   });
   function messages(channelId) {
@@ -319,11 +334,11 @@ function installKickDeck(app, options) {
   }
   function snapshot(id){const at=deliveryCounts.get(id);return {messages:messages(id),lastDelivery:at?new Date(at).toISOString():null};}
   function writeSnapshot(listener,id){
-    if(listener.res.writableEnded||listener.res.destroyed){listener.close();return;}
-    try{if(!listener.res.write("event: messages\ndata: "+JSON.stringify(snapshot(id))+"\n\n")){listener.close();}}
-    catch{listener.close();}
+    if(listener.res.writableEnded||listener.res.destroyed){listener.close();return false;}
+    try{if(!listener.res.write("event: messages\ndata: "+JSON.stringify(snapshot(id))+"\n\n")){listener.close();return false;}return true;}
+    catch{listener.close();return false;}
   }
-  function publish(id){for(const listener of listeners.get(String(id))||[])writeSnapshot(listener,String(id));}
+  function publish(id){let count=0;for(const listener of listeners.get(String(id))||[])if(writeSnapshot(listener,String(id)))count++;return count;}
   function closeStreams(id){for(const listener of Array.from(listeners.get(String(id))||[]))listener.close();}
   app.get("/api/kick/chat/stream",async(req,res)=>{
     noStore(res);

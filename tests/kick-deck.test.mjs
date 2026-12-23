@@ -18,7 +18,7 @@ async function harness({configured=true}={}) {
   const app=express(), rows=new Map(), calls=[], notices=[];
   app.use((req,res,next)=>{req.headers.host="fixture.invalid";next();});
   app.use("/api/kick/repair-chat",express.json());
-  let time=Date.parse("2026-12-23T05:05:00Z"), seenVerifier, lastUid, live=true, subscriptionExists=false;
+  let time=Date.parse("2026-12-23T05:05:00Z"), seenVerifier, lastUid, live=true, subscriptionExists=false, hideSubscription=false;
   const k=installKickDeck(app,{
     origin:fixtureOrigin,
     env:{SESSION_SECRET:"protected-fixture-session-secret-00000",STUDIO_KICK_DECK:configured?"1":"0",
@@ -62,7 +62,7 @@ async function harness({configured=true}={}) {
           assert(["Bearer app-token","Bearer access-secret"].includes(config.headers.Authorization));subscriptionExists=false;
           return new Response(null,{status:204});
         }
-        if(config.method!=="POST")return j({data:subscriptionExists?[{id:"subscription1",event:"chat.message.sent",method:"webhook",version:1,broadcaster_user_id:uid}]:[]});
+        if(config.method!=="POST")return j({data:subscriptionExists&&!hideSubscription?[{id:"subscription1",event:"chat.message.sent",method:"webhook",version:1,broadcaster_user_id:uid}]:[]});
         assert.deepEqual(JSON.parse(config.body),{method:"webhook",events:[{name:"chat.message.sent",version:1}]});
         subscriptionExists=true;return j({data:[{name:"chat.message.sent",version:1,subscription_id:"subscription1"}]});
       }
@@ -104,7 +104,7 @@ async function harness({configured=true}={}) {
     return {"content-type":"application/json","kick-event-message-id":id,"kick-event-message-timestamp":ts,
       "kick-event-type":"chat.message.sent","kick-event-version":"1","kick-event-signature":signature};
   };
-  return {call,close,login,event,k,rows,calls,notices,dropSubscription:()=>{subscriptionExists=false;},getTime:()=>time,advance:ms=>{time+=ms;},offline:()=>{live=false;},lastUid:()=>lastUid};
+  return {call,close,login,event,k,rows,calls,notices,dropSubscription:()=>{subscriptionExists=false;},hideSubscription:()=>{hideSubscription=true;},getTime:()=>time,advance:ms=>{time+=ms;},offline:()=>{live=false;},lastUid:()=>lastUid};
 }
 test("Kick is off without explicit configuration",async()=>{
   const h=await harness({configured:false});
@@ -202,5 +202,15 @@ test("Kick pushes a verified event to authenticated SSE subscribers, never to an
     for(let i=0;i<5&&!text.includes("Mensagem em tempo real");i++){const result=await reader.read();if(result.done)break;text+=decoder.decode(result.value);}
     assert.match(text,/event: messages/);assert.match(text,/Mensagem em tempo real/);
     await reader.cancel();
+  }finally{h.close();}
+});
+
+test("Kick reports a successful create receipt as unconfirmed when the subscription cannot be read back",async()=>{
+  const h=await harness();
+  try{
+    await h.login();h.hideSubscription();
+    const result=await h.call("/api/kick/repair-chat",{method:"POST",headers:{origin:fixtureOrigin,"content-type":"application/json"},body:JSON.stringify({rebuild:false})});
+    assert.deepEqual(await result.json(),{ok:true,subscription:"missing"});
+    assert.equal((await (await h.call("/api/kick/status?check=1")).json()).subscription,"missing");
   }finally{h.close();}
 });
