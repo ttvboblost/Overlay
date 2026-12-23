@@ -33,7 +33,7 @@ app.get("/studio/:room",(req,res)=>res.type("html").send(renderStudioDocument(un
 })));
 app.get("/output/:room",(_,res)=>res.type("html").send(untouched.replace("</head>",'<script>window.__BOB_LOST_OUTPUT_BOOT__='+JSON.stringify(state)+'</script></head>')));
 app.get("/api/mod-center/channels",(_,res)=>res.json({channels:kickLinked?[a,b,others,kickChannel]:[a,b,others]}));
-app.get("/api/mod-center/channels/owned",(_,res)=>res.json({scope:"fixture-user",channels:kickLinked?[a,b,kickChannel]:[a,b],deck:{preview:a.id,chat:kickLinked?[a.id,kickChannel.id]:[a.id],time:true,revision:1}}));
+app.get("/api/mod-center/channels/owned",(_,res)=>res.json({scope:"fixture-user",channels:kickLinked?[a,b,kickChannel]:[a,b],deck:kickLinked?null:{options:{preview:a.id,chat:[a.id],time:true},revision:1}}));
 app.get("/api/mod-center/chat/messages",(req,res)=>res.json({messages:req.query.channelId==="own"?ownMessages:
  req.query.channelId==="moderated"?[{...ownMessages[0],provider_message_id:"a",author_name:"Canal Alheio"}]:req.query.channelId===kickChannel.id?kickMessages:[]}));
 app.get("/api/mod-center/live",(req,res)=>res.json(req.query.channelId===kickChannel.id?
@@ -188,6 +188,7 @@ wss.on("connection", ws=>{
       assert.equal(measures.keyBg,"rgb(198, 248, 9)");
       assert.equal(measures.keyFx,"none");
       assert.equal(await deck.getByRole("button",{name:"Volto já",exact:true}).getAttribute("aria-pressed"),"true");
+      await deck.locator("#studioModCenterPreviewHost summary").click();
       await deck.locator("#studioModCenterPreviewHost").getByRole("button",{name:"YouTube",exact:true}).click();
       await deck.locator("#studioModCenterPreviewHost").getByText(/youtubeown.*OFFLINE/i).waitFor();
       if(process.env.CARBON_DECK_SCREENSHOTS==="1")await page.screenshot({path:"/tmp/carbon-deck-"+width+".png"});
@@ -351,7 +352,11 @@ wss.on("connection", ws=>{
     await kickPage.locator('#studioMenuDrawer [data-page="deck"]').click();
     const deck=kickPage.locator("#chatDeckView");
     const preview=deck.locator("#studioModCenterPreviewHost");
+    await preview.locator("summary").waitFor();
+    assert.equal(await preview.getByRole("button",{name:"Kick",exact:true}).isVisible(),false);
+    await preview.locator("summary").click();
     await preview.getByRole("button",{name:"Kick",exact:true}).click();
+    assert.equal(await preview.locator("details").getAttribute("open"),null);
     await preview.getByText(/Live na Kick/).waitFor();
     assert.equal(embeds.length,0);
     await preview.getByRole("button",{name:"Abrir player",exact:true}).click();

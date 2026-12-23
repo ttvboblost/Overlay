@@ -7,12 +7,12 @@
   if(!shell)return workspace;
   const nav=shell.querySelector(".module-sidebar-nav"),main=shell.querySelector(".module-main");
   const titles={
-   live:["Prévia / Chat","Acompanhe a transmissão e modere Twitch e YouTube na mesma tela."],
+   live:["Prévia / Chat","Acompanhe Twitch, YouTube e Kick na mesma tela."],
    channels:["Canais","Cadastre, organize, favorite e gerencie seus canais."],
    events:["Eventos","Histórico de conexões, mensagens e moderação."],
    moderation:["Moderação","Preferências e sinais para acompanhar o chat."],
    settings:["Configurações","Perfil e preferências do workspace."],
-   connections:["Conexões","Estado das autorizações Twitch e YouTube."],
+   connections:["Conexões","Estado das autorizações Twitch, YouTube e Kick."],
    about:["Sobre","Informações e recursos do MOD CENTER."]
   };
   const views={live:shell.querySelector('.module-view[data-mod-panel="live"]')};
@@ -95,7 +95,8 @@
   let data=null,channels=[],chatObservers=[],credentials=null;
   function channelGroupKey(channel){const custom=String(channel?.custom_name||"").trim();return custom?"package:"+custom.toLocaleLowerCase():"channel:"+String(channel?.id||"");}
   function groupChannels(items){const groups=new Map();for(const channel of items){const key=channelGroupKey(channel);if(!groups.has(key))groups.set(key,{key,name:String(channel.custom_name||"").trim()||channel.display_name||channel.login||"Canal",channels:[]});groups.get(key).channels.push(channel);}return Array.from(groups.values());}
-  function groupLabel(group){const platforms=Array.from(new Set(group.channels.map(channel=>channel.platform==="twitch"?"Twitch":"YouTube")));return group.name+(platforms.length?" · "+platforms.join(" + "):"");}
+  function platformName(platform){return ({twitch:"Twitch",youtube:"YouTube",kick:"Kick"})[platform]||"Canal";}
+  function groupLabel(group){const platforms=Array.from(new Set(group.channels.map(channel=>platformName(channel.platform))));return group.name+(platforms.length?" · "+platforms.join(" + "):"");}
   function panel(id){return shell.querySelector('[data-mod-management-host="'+id+'"]');}
   function message(host,text){if(!host)return null;const p=document.createElement("p");p.className="small";p.dataset.modError="true";p.setAttribute("role","status");p.textContent=String(text??"Ocorreu um erro.");host.appendChild(p);return p;}
   function clearPanelErrors(id){const host=panel(id);host?.querySelectorAll?.("[data-mod-error]").forEach(function(item){item.remove();});}
@@ -124,7 +125,7 @@
      channels.sort(function(a,b){return Number(a?.sort_order??0)-Number(b?.sort_order??0);});
      renderChannels();
      const currentHost=panel("channels"),label=added.custom_name||added.display_name||added.login||input;
-     message(currentHost,"Canal "+label+" adicionado com sucesso à lista "+(platform==="twitch"?"Twitch":"YouTube")+".");
+     message(currentHost,"Canal "+label+" adicionado com sucesso à lista "+(platformName(platform))+".");
     }catch(error){
      const reason=error?.message||"Falha desconhecida ao adicionar o canal.";
      if(feedback?.isConnected)showFeedback(reason,"error");else message(panel("channels"),reason);
@@ -145,7 +146,7 @@
    host.append(moderatedButton,moderatedStatus);
    const toolbar=document.createElement("div");toolbar.style.cssText="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin:10px 0";
    const search=document.createElement("input");search.type="search";search.placeholder="Pesquisar canais…";search.setAttribute("aria-label","Pesquisar canais");
-   const filter=document.createElement("select");filter.setAttribute("aria-label","Filtrar canais");filter.innerHTML='<option value="all">Todos</option><option value="favorites">Favoritos</option><option value="twitch">Twitch</option><option value="youtube">YouTube</option>';
+   const filter=document.createElement("select");filter.setAttribute("aria-label","Filtrar canais");filter.innerHTML='<option value="all">Todos</option><option value="favorites">Favoritos</option><option value="twitch">Twitch</option><option value="youtube">YouTube</option><option value="kick">Kick</option>';
    toolbar.append(search,filter);host.appendChild(toolbar);
    const recent=channels.filter(function(channel){return channel?.last_accessed_at;}).sort(function(a,b){return String(b.last_accessed_at).localeCompare(String(a.last_accessed_at));}).slice(0,8);
    if(recent.length){const recentBox=card(),recentTitle=document.createElement("strong"),recentItems=document.createElement("div");recentTitle.textContent="CANAIS RECENTES";recentItems.style.cssText="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px";groupChannels(recent).forEach(function(group){const b=button(groupLabel(group),function(){const select=shell.querySelector("#modCenterChannel");if(select){select.value=group.key;select.dispatchEvent(new Event("change",{bubbles:true}));activate("live");}});recentItems.appendChild(b);});recentBox.append(recentTitle,recentItems);host.appendChild(recentBox);}
@@ -159,20 +160,22 @@
      const heading=document.createElement("div");heading.style.cssText="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap";
      const title=document.createElement("strong");title.textContent=group.name;
      const platforms=document.createElement("div");platforms.style.cssText="display:flex;gap:5px;flex-wrap:wrap";
-     group.channels.forEach(function(channel){const badge=document.createElement("span");badge.textContent=channel.platform==="twitch"?"TWITCH":"YOUTUBE";badge.style.cssText="font-size:10px;font-weight:800;padding:3px 7px;border-radius:6px;background:"+(channel.platform==="twitch"?"#9147ff24":"#ff303024")+";color:"+(channel.platform==="twitch"?"#bf9aff":"#ff7777");platforms.appendChild(badge);});
+     group.channels.forEach(function(channel){const badge=document.createElement("span");badge.textContent=platformName(channel.platform).toUpperCase();badge.style.cssText="font-size:10px;font-weight:800;padding:3px 7px;border-radius:6px;background:"+(channel.platform==="kick"?"#53fc1824":channel.platform==="twitch"?"#9147ff24":"#ff303024")+";color:"+(channel.platform==="kick"?"#a0fa7e":channel.platform==="twitch"?"#bf9aff":"#ff7777");platforms.appendChild(badge);});
      const selectPackage=button("Selecionar pacote",function(){const select=shell.querySelector("#modCenterChannel");if(select){select.value=group.key;select.dispatchEvent(new Event("change",{bubbles:true}));activate("live");}});
      heading.append(title,platforms,selectPackage);packageCard.appendChild(heading);
      group.channels.forEach(function(channel){
       const index=channels.findIndex(function(item){return item.id===channel.id;});
       const child=document.createElement("div");child.style.cssText="display:grid;grid-template-columns:minmax(0,1fr);gap:6px;padding:9px;border:1px solid var(--border,#344);border-radius:9px";
-      const info=document.createElement("div"),meta=document.createElement("p"),last=document.createElement("p");meta.className="small";meta.textContent=(channel.platform==="twitch"?"TWITCH":"YOUTUBE")+" · "+(channel.login||channel.display_name);last.className="small";last.textContent=channel.last_accessed_at?"Último acesso: "+new Date(channel.last_accessed_at).toLocaleString("pt-BR"):"Ainda não selecionado";info.append(meta,last);
+      const info=document.createElement("div"),meta=document.createElement("p"),last=document.createElement("p");meta.className="small";meta.textContent=(platformName(channel.platform).toUpperCase())+" · "+(channel.login||channel.display_name);last.className="small";last.textContent=channel.last_accessed_at?"Último acesso: "+new Date(channel.last_accessed_at).toLocaleString("pt-BR"):"Ainda não selecionado";info.append(meta,last);
       const actions=document.createElement("div");actions.style.cssText="display:flex;flex-wrap:wrap;gap:4px;min-width:0;max-width:100%";
       const addAction=function(label,fn){actions.appendChild(button(label,fn));};
+      if(channel.platform!=="kick"){
       addAction(channel.favorite?"★":"☆",async function(){try{await post("/api/mod-center/channels/update",{id:channel.id,favorite:!channel.favorite});await reloadChannels();}catch(error){message(host,error.message);}});
       addAction("↑",async function(){if(index===0)return;const ids=channels.map(item=>item.id);[ids[index-1],ids[index]]=[ids[index],ids[index-1]];try{await post("/api/mod-center/channels/reorder",{ids});await reloadChannels();}catch(error){message(host,error.message);}});
       addAction("↓",async function(){if(index===channels.length-1)return;const ids=channels.map(item=>item.id);[ids[index+1],ids[index]]=[ids[index],ids[index+1]];try{await post("/api/mod-center/channels/reorder",{ids});await reloadChannels();}catch(error){message(host,error.message);}});
       addAction("Editar nome",async function(){const value=prompt("Nome personalizado do canal:",channel.custom_name||"");if(value===null)return;try{await post("/api/mod-center/channels/update",{id:channel.id,custom_name:value});await reloadChannels();}catch(error){message(host,error.message);}});
-      addAction("Remover plataforma",async function(){if(!confirm("Remover somente este canal da plataforma "+(channel.platform==="twitch"?"Twitch":"YouTube")+" do pacote?"))return;try{await post("/api/mod-center/channels/remove",{id:channel.id});await reloadChannels();if(workspace.load)await workspace.load();}catch(error){message(host,error.message);}});
+      addAction("Remover plataforma",async function(){if(!confirm("Remover somente este canal da plataforma "+(platformName(channel.platform))+" do pacote?"))return;try{await post("/api/mod-center/channels/remove",{id:channel.id});await reloadChannels();if(workspace.load)await workspace.load();}catch(error){message(host,error.message);}});
+      }else last.textContent="Canal conectado • chat somente leitura";
       addAction("Status",async function(){try{const result=await api("/api/mod-center/live?"+new URLSearchParams({channelId:channel.id}));last.textContent=(result.status==="live"?"AO VIVO":"OFFLINE")+(result.title?" · "+result.title:"");}catch(error){last.textContent=error.message;}});
       child.append(info,actions);packageCard.appendChild(child);
      });
@@ -192,7 +195,7 @@
    host.appendChild(box);
    const channels=workspace.getDeckChannels();
    if(!channels.length){
-    message(box,"Conecte sua conta Twitch ou YouTube em Conexões para liberar as opções.");
+    message(box,"Conecte sua conta Twitch, YouTube ou Kick em Conexões para liberar as opções.");
     return;
    }
    const scope=workspace.deckKey(),prefs=workspace.getDeckOptions();
@@ -202,7 +205,7 @@
    const preview=document.createElement("select");
    preview.id="deckPreviewChannel";
    preview.setAttribute("aria-label","Canal da prévia");
-   const names=channels.map(channel=>(channel.platform==="twitch"?"Twitch":"YouTube")+" · "+(channel.display_name||channel.login||"Seu canal"));
+   const names=channels.map(channel=>(platformName(channel.platform))+" · "+(channel.display_name||channel.login||"Seu canal"));
    channels.forEach((channel,index)=>preview.add(new Option(names[index],String(channel.id))));
    preview.value=prefs.preview;
    const chatTitle=document.createElement("h4");
@@ -247,11 +250,11 @@
    ["highlight_links","highlight_caps","notifications"].forEach(function(key){const control=form.elements.namedItem(key);if(control)control.checked=Boolean(prefs?.[key]??false);});
    form.addEventListener("submit",async function(event){event.preventDefault();const body={};["highlight_links","highlight_caps","notifications"].forEach(function(key){const control=form.elements.namedItem(key);body[key]=Boolean(control?.checked??false);});const submit=form.querySelector('button[type="submit"]');if(submit)submit.disabled=true;try{await post("/api/mod-center/preferences",body);await loadWorkspaceData();message(panel("moderation"),"Preferências salvas.");}catch(error){message(panel("moderation"),error?.message||"Não foi possível salvar as preferências.");}finally{if(submit?.isConnected)submit.disabled=false;}});
    host.appendChild(form);
-   const channels=data&&data.channels||[];
+   const channels=(data&&data.channels||[]).filter(c=>c.platform!=="kick");
    if(channels.length){
     const tools=card(),heading=document.createElement("h3"),note=document.createElement("p"),channel=document.createElement("select"),target=document.createElement("input"),duration=document.createElement("input"),reason=document.createElement("input"),actions=document.createElement("div");
     heading.textContent="Ações de moderação";note.className="small";note.textContent="Informe o ID do usuário na plataforma. Ações dependem das permissões da conta autorizada.";
-    groupChannels(channels).forEach(function(group){const groupNode=document.createElement("optgroup");groupNode.label=group.name;group.channels.forEach(function(item){const option=document.createElement("option");option.value=item.id;option.textContent=(item.platform==="twitch"?"Twitch":"YouTube")+" · "+(item.display_name||item.login);groupNode.appendChild(option);});channel.appendChild(groupNode);});
+    groupChannels(channels).forEach(function(group){const groupNode=document.createElement("optgroup");groupNode.label=group.name;group.channels.forEach(function(item){const option=document.createElement("option");option.value=item.id;option.textContent=(platformName(item.platform))+" · "+(item.display_name||item.login);groupNode.appendChild(option);});channel.appendChild(groupNode);});
     target.placeholder="ID do usuário na Twitch ou canal ID do YouTube";target.autocomplete="off";target.maxLength=128;target.required=true;target.style.width="100%";
     duration.type="number";duration.min="1";duration.max="1209600";duration.value="600";duration.placeholder="Duração em segundos";duration.style.width="100%";
     reason.placeholder="Motivo (opcional)";reason.maxLength=500;reason.style.width="100%";actions.style.display="flex";actions.style.flexWrap="wrap";actions.style.gap="8px";
@@ -288,19 +291,20 @@
    const host=panel("connections");if(!host)return;host.replaceChildren();
    const connections=data&&Array.isArray(data.connections)?data.connections:[];
    const cards=document.createElement("div");cards.style.display="grid";cards.style.gridTemplateColumns="repeat(auto-fit,minmax(190px,1fr))";cards.style.gap="10px";
-   ["twitch","youtube"].forEach(function(platform){
+   const platforms=data?.kickConfigured?["twitch","youtube","kick"]:["twitch","youtube"];
+   platforms.forEach(function(platform){
     const item=connections.find(function(connection){return connection.platform===platform;});
     const card=cardElement(),heading=document.createElement("h3"),status=document.createElement("p");
-    heading.textContent=platform==="twitch"?"Twitch":"YouTube";status.className="small";
+    heading.textContent=platformName(platform);status.className="small";
     status.textContent=item?(item.status==="connected"?"Conectada · "+(item.account_name||"Conta autorizada"):"Não conectada"):"Não conectada";
-    card.append(heading,status);if(item&&item.status==="connected"){const disconnect=button("Desconectar",async function(){if(!confirm("Desconectar "+(platform==="twitch"?"Twitch":"YouTube")+" do MOD CENTER?"))return;disconnect.disabled=true;try{await api("/api/platform-connections/"+platform,{method:"DELETE"});await loadWorkspaceData();await reloadChannels();if(workspace.load)await workspace.load();}catch(error){message(card,error.message);}finally{disconnect.disabled=false;}});card.appendChild(disconnect);}cards.appendChild(card);
+    card.append(heading,status);if(item&&item.status==="connected"){const disconnect=button("Desconectar",async function(){if(!confirm("Desconectar "+(platformName(platform))+" do MOD CENTER?"))return;disconnect.disabled=true;try{await api(platform==="kick"?"/api/kick/connection":"/api/platform-connections/"+platform,{method:"DELETE"});await loadWorkspaceData();await reloadChannels();if(workspace.load)await workspace.load();}catch(error){message(card,error.message);}finally{disconnect.disabled=false;}});card.appendChild(disconnect);}cards.appendChild(card);
    });
    host.appendChild(cards);
    const actions=cardElement(),note=document.createElement("p");note.className="small";note.textContent="A autorização é iniciada no próprio Bob Lost Studio. Ao concluir, você retorna ao Studio e os canais ficam disponíveis nesta central.";
    function openPlatformAuthorization(platform){if(window.startStudioNativeAuth)return window.startStudioNativeAuth(platform);window.dispatchEvent(new Event("bls-platform-oauth-start"));const popup=window.open("/auth/platform/"+platform,"bobLostStudio"+platform+"OAuth","popup,width=520,height=720");if(!popup){window.dispatchEvent(new Event("bls-platform-oauth-cancel"));message(host,"O navegador bloqueou a janela de autorização. Permita pop-ups para o Bob Lost Studio e tente novamente.");return;}try{popup.focus();}catch{}}
    const twitch=button("Autorizar / atualizar Twitch",function(){openPlatformAuthorization("twitch");});
    const youtube=button("Autorizar / atualizar YouTube",function(){openPlatformAuthorization("youtube");});
-   actions.append(note,twitch,youtube);host.appendChild(actions);
+   actions.append(note,twitch,youtube);if(data?.kickConfigured)actions.append(button("Autorizar / atualizar Kick",()=>openPlatformAuthorization("kick")));host.appendChild(actions);
   }
   function cardElement(){const el=document.createElement("article");el.className="mod-management-card";el.style.cssText="border:1px solid var(--mod-border,rgba(255,255,255,.1));border-radius:12px;padding:14px;min-width:0";return el;}
   function renderAbout(){const host=panel("about");if(!host)return;host.replaceChildren();const item=card();const title=document.createElement("h3"),text=document.createElement("p");title.textContent="MOD CENTER · Community Control";text.className="small";text.textContent="Central privada de gerenciamento e moderação para Twitch e YouTube. Os canais, mensagens, eventos e preferências são gerenciados dentro do Bob Lost Studio, com isolamento por conta.";item.append(title,text);host.appendChild(item);}
@@ -316,7 +320,7 @@
   }
   window.addEventListener("focus",refreshAfterPlatformReturn);
   document.addEventListener("visibilitychange",function(){if(document.visibilityState==="visible")refreshAfterPlatformReturn();});
-  window.addEventListener("message",async function(event){const result=event.data;if(event.origin!==window.location.origin||!result||result.type!=="bob-lost-platform-oauth"||!["twitch","youtube"].includes(result.platform))return;const host=panel("connections");if(result.result==="connected"){try{if(workspace.load)await workspace.load();else await loadManagement();message(host,(result.platform==="twitch"?"Twitch":"YouTube")+" conectada com sucesso ao Bob Lost Studio.");}catch(error){message(host,"Autorização concluída, mas não foi possível atualizar a tela: "+error.message);}}else if(result.result==="error"||result.result==="cancelled"){message(host,result.reason||"A autorização não foi concluída.");}});
+  window.addEventListener("message",async function(event){const result=event.data;if(event.origin!==window.location.origin||!result||result.type!=="bob-lost-platform-oauth"||!["twitch","youtube","kick"].includes(result.platform))return;const host=panel("connections");if(result.result==="connected"){try{if(workspace.load)await workspace.load();else await loadManagement();message(host,(result.platformName(platform))+" conectada com sucesso ao Bob Lost Studio.");}catch(error){message(host,"Autorização concluída, mas não foi possível atualizar a tela: "+error.message);}}else if(result.result==="error"||result.result==="cancelled"){message(host,result.reason||"A autorização não foi concluída.");}});
   const topRefresh=shell.querySelector("#modCenterRefreshTop");if(topRefresh)topRefresh.addEventListener("click",function(){void loadWorkspaceData();});
   const baseMount=workspace.mountChat;
   workspace.mountChat=function(chatPane,options={}){
@@ -325,12 +329,12 @@
    mount.dataset.modEnhancements="ready";
    const toolbar=document.createElement("div");toolbar.style.cssText="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px;align-items:center";
    const search=document.createElement("input");search.type="search";search.placeholder="Buscar mensagens…";search.setAttribute("aria-label","Buscar mensagens do MOD CENTER");search.style.minWidth="0";
-   const filter=document.createElement("select");filter.setAttribute("aria-label","Filtrar mensagens");filter.innerHTML='<option value="all">Todas</option><option value="twitch">Twitch</option><option value="youtube">YouTube</option><option value="relevant">Relevantes</option>';
+   const filter=document.createElement("select");filter.setAttribute("aria-label","Filtrar mensagens");filter.innerHTML='<option value="all">Todas</option><option value="twitch">Twitch</option><option value="youtube">YouTube</option><option value="kick">Kick</option><option value="relevant">Relevantes</option>';
    toolbar.append(search,filter);mount.insertBefore(toolbar,list);
    function apply(){
     const prefs=normalizePreferences(data?.preferences);
     Array.from(list.children).forEach(function(item){
-     const text=item.textContent||"",platform=text.indexOf("TWITCH")>=0?"twitch":text.indexOf("YOUTUBE")>=0?"youtube":"";
+     const text=item.textContent||"",platform=item.dataset.platform||"";
      const relevant=((prefs?.highlight_links??false)&&(text.includes("http://")||text.includes("https://")))||((prefs?.highlight_caps??false)&&text.length>15&&text===text.toUpperCase()&&/[A-ZÀ-Ü]/.test(text));
      const visible=(filter.value==="all"||(filter.value==="relevant"?relevant:platform===filter.value))&&text.toLowerCase().includes(search.value.toLowerCase());
      item.hidden=!visible;item.style.background=relevant?"rgba(128,245,210,.07)":"";
