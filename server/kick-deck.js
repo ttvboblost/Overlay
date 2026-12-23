@@ -73,13 +73,36 @@ function installKickDeck(app, options) {
   function matchesSubscription(row,accountId){
     return row?.event===CHAT_EVENT&&row.method==="webhook"&&row.version===1&&String(row.broadcaster_user_id)===String(accountId)&&(!row.app_id||row.app_id===client)&&ID.test(row.id||"");
   }
-  async function verifySubscription(accountId,subscriptionId,access){
+  const subscriptionDiagnostics=new Map();
+  function subscriptionLog(subscriptionId,status,row,force=false){
+    const diagKey=String(subscriptionId)+":"+status, t=now();
+    if(!force&&t-(subscriptionDiagnostics.get(diagKey)??-Infinity)<30000)return;
+    subscriptionDiagnostics.delete(diagKey);subscriptionDiagnostics.set(diagKey,t);
+    while(subscriptionDiagnostics.size>128)subscriptionDiagnostics.delete(subscriptionDiagnostics.keys().next().value);
+    const raw=row?.callback_url??row?.webhook_url;
+    let callback_url=null,callback_match="not_returned";
+    if(typeof raw==="string"&&raw.length<2048){
+      try{
+        const url=new URL(raw);
+        if(url.protocol==="https:"&&!url.username&&!url.password){
+          const relay="https://wxhmdvbsktdtdtzeweru.supabase.co/functions/v1/kick-webhook-relay";
+          callback_match=raw===relay?"supabase":raw===ORIGIN+WEBHOOK?"render":"other";
+          callback_url="https://"+(url.hostname.endsWith(".supabase.co")?"***.supabase.co":url.hostname.endsWith(".onrender.com")?"***.onrender.com":"***")+"/***";
+        }else callback_match="invalid";
+      }catch{callback_match="invalid";}
+    }
+    const state=String(row?.status||"").toLowerCase();
+    const provider_status=["active","enabled","disabled","pending","verified","failed"].includes(state)?state:null;
+    console.info("[BobLostKick] subscription_readback "+JSON.stringify({id:ID.test(subscriptionId||"")?subscriptionId:null,event:CHAT_EVENT,status,provider_status,callback_url,callback_match}));
+  }
+  async function verifySubscription(accountId,subscriptionId,access,force=false){
     try{
       const list=await request(API+"/events/subscriptions?"+new URLSearchParams({broadcaster_user_id:accountId}),{headers:bearer(access)});
-      if(!list.r.ok||!Array.isArray(list.body.data)){diagnostic("subscription_lookup_failed");return "unavailable";}
-      if(list.body.data.some(row=>matchesSubscription(row,accountId)&&row.id===subscriptionId)){diagnostic("subscription_verified");return "confirmed";}
-      diagnostic("subscription_missing");return "missing";
-    }catch{diagnostic("subscription_lookup_failed");return "unavailable";}
+      if(!list.r.ok||!Array.isArray(list.body.data)){diagnostic("subscription_lookup_failed");subscriptionLog(subscriptionId,"unavailable",null,force);return "unavailable";}
+      const row=list.body.data.find(row=>matchesSubscription(row,accountId)&&row.id===subscriptionId);
+      if(row){diagnostic("subscription_verified");subscriptionLog(subscriptionId,"confirmed",row,force);return "confirmed";}
+      diagnostic("subscription_missing");subscriptionLog(subscriptionId,"missing",null,force);return "missing";
+    }catch{diagnostic("subscription_lookup_failed");subscriptionLog(subscriptionId,"unavailable",null,force);return "unavailable";}
   }
 
   const form = values => ({ method:"POST", headers:{"Content-Type":"application/x-www-form-urlencoded"}, body:new URLSearchParams(values) });
@@ -182,6 +205,7 @@ function installKickDeck(app, options) {
         }).catch(()=>{});
         throw error;
       }
+      if(created)await verifySubscription(accountId,subscriptionId,access,true);
       return finish(res,"kick","connected");
     } catch { return finish(res,"kick","error","Não foi possível conectar a Kick. Confira se o webhook está habilitado no painel Developer e tente novamente."); }
   });
@@ -232,8 +256,8 @@ function installKickDeck(app, options) {
         if(ciphertext.length>7500)throw new Error("A inscrição excedeu o limite de configuração.");
         const saved=await saveConnection(user,c.row.id,label,r.accountId,ciphertext);
         if(!saved?.id)throw new Error("Não foi possível salvar a inscrição.");
-        let subscription=await verifySubscription(r.accountId,subscriptionId,r.accessToken);
-        if(subscription==="missing"){await new Promise(resolve=>setTimeout(resolve,750));subscription=await verifySubscription(r.accountId,subscriptionId,r.accessToken);}
+        let subscription=await verifySubscription(r.accountId,subscriptionId,r.accessToken,true);
+        if(subscription==="missing"){await new Promise(resolve=>setTimeout(resolve,750));subscription=await verifySubscription(r.accountId,subscriptionId,r.accessToken,true);}
         return {ok:true,subscription};
       });
       return res.json(result);
@@ -290,9 +314,12 @@ function installKickDeck(app, options) {
   const parseRaw=express.raw({type:"application/json",limit:"32kb",inflate:false});
   function rawBody(req,res,next){parseRaw(req,res,error=>{if(!error)return next();const status=error.status===413?413:error.status===415?415:400;diagnostic(status===413?"body_too_large":status===415?"content_encoding_rejected":"body_parse_rejected");return res.sendStatus(status);});}
   app.post(WEBHOOK, rawWebhook, rawBody, async (req,res)=>{
+    try{
     const id=req.get("Kick-Event-Message-Id"), ts=req.get("Kick-Event-Message-Timestamp"), sig=req.get("Kick-Event-Signature");
     const t=Date.parse(ts||""), received=now();
-    if (typeof id!=="string" || !ID.test(id) || !Number.isFinite(t) || Math.abs(received-t)>WINDOW_MS || !Buffer.isBuffer(req.body)){diagnostic("headers_or_timestamp_rejected");return res.sendStatus(400);}
+    if(!id||!ts||!sig){diagnostic("required_header_missing");return res.sendStatus(400);}
+    if (typeof id!=="string" || !ID.test(id) || !Buffer.isBuffer(req.body)){diagnostic("headers_or_body_rejected");return res.sendStatus(400);}
+    if(!Number.isFinite(t)||Math.abs(received-t)>WINDOW_MS){diagnostic("timestamp_rejected");return res.sendStatus(400);}
     if(typeof sig!=="string"||sig.length>1024||!/^[A-Za-z0-9+/]+={0,2}$/.test(sig)){diagnostic("signature_format_rejected");return res.sendStatus(400);}
     try {
       const signed=Buffer.concat([Buffer.from(id+"."+ts+"."),req.body]);
@@ -325,6 +352,7 @@ function installKickDeck(app, options) {
     diagnostic("chat_delivered");
     const delivered=publish(channelId);diagnostic(delivered?"event_accepted_sse_forwarded":"event_accepted_no_sse_listener");
     return res.sendStatus(204);
+    }catch{diagnostic("event_internal_error");if(!res.headersSent)return res.sendStatus(503);res.end();}
   });
   function messages(channelId) {
     const history=histories.get(String(channelId));
