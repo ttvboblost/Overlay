@@ -1972,7 +1972,7 @@
       kickRepair.addEventListener("click",async()=>{
         if(!window.confirm("Recriar a inscrição de mensagens do seu canal Kick?"))return;
         kickRepair.disabled=true;kickStatus.textContent="Reconstruindo recebimento…";
-        try{await connectionRequest("/api/kick/repair-chat",{method:"POST",body:JSON.stringify({rebuild:true})});kickStatus.textContent="Inscrição renovada. Envie uma mensagem na Kick para testar.";await modCenterWorkspace.load();}
+        try{const repair=await connectionRequest("/api/kick/repair-chat",{method:"POST",body:JSON.stringify({rebuild:true})});kickStatus.textContent=repair.subscription==="confirmed"?"Inscrição renovada e confirmada pela Kick. Envie uma mensagem para testar.":repair.subscription==="missing"?"A Kick aceitou a criação, mas não encontrou a inscrição na consulta. Não confirme entrega.":"Não foi possível verificar a inscrição após renovar.";await modCenterWorkspace.load();}
         catch(error){kickStatus.textContent=error.message;}finally{kickRepair.disabled=false;}
       });
       async function refreshKickStatus(){
