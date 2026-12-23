@@ -1,0 +1,302 @@
+"use strict";
+
+const crypto = require("node:crypto");
+const express = require("express");
+const ORIGIN = "https://bob-lost-studio.onrender.com";
+const AUTH = "https://id.kick.com/oauth";
+const API = "https://api.kick.com/public/v1";
+const CALLBACK = "/auth/platform/kick/callback";
+const WEBHOOK = "/api/webhooks/kick";
+const CHAT_EVENT = "chat.message.sent";
+const SCOPE = "user:read channel:read events:subscribe";
+const COOKIE = "__Host-bls-kick-pkce";
+const COOKIE_OPTIONS = { httpOnly: true, secure: true, sameSite: "lax", path: "/" };
+const SLUG = /^[a-z0-9_-]{1,100}$/i;
+const TOKEN = /^[^\s\u0000-\u001f]{1,3500}$/;
+const ID = /^[A-Za-z0-9_-]{1,128}$/;
+const DIGITS = /^[1-9]\d{0,15}$/;
+const WINDOW_MS = 5 * 60_000;
+const HISTORY_MS = 15 * 60_000;
+const HISTORY_LIMIT = 80;
+
+function installKickDeck(app, options) {
+  const {
+    env = process.env, origin = ORIGIN, readSession, cookieValue, nativeBinding, finish,
+    listConnections, saveConnection, deleteConnection, encrypt, decrypt, channelUuid,
+    fetchImpl = global.fetch, now = Date.now,
+  } = options;
+  const client = env.KICK_CLIENT_ID || "";
+  const secret = env.KICK_CLIENT_SECRET || "";
+  const stateSecret = env.SESSION_SECRET || "";
+  const label = "MOD CENTER " + (env.STUDIO_STAGING === "true" ? "STAGING " : "") + "KICK CONNECTION";
+  const enabled = env.STUDIO_KICK_DECK === "1" && Boolean(client && secret && stateSecret.length >= 32);
+  const callback = origin + CALLBACK;
+  const host = new URL(origin).host;
+  const histories = new Map(), seen = new Map(), liveCache = new Map();
+  const pendingLive = new Map();
+  let pubkey, pubkeyAt = -Infinity, keyRequest, appToken, appTokenUntil, tokenRequest;
+  if(enabled)setInterval(()=>{
+    const t=now();
+    trim(seen,5000,WINDOW_MS,t);
+    for(const [id,history] of histories){
+      trim(history,HISTORY_LIMIT,HISTORY_MS,t,row=>row.at);
+      if(!history.size)histories.delete(id);
+    }
+  },60000).unref();
+
+  const noStore = res => res.set("Cache-Control", "no-store").set("Referrer-Policy", "no-referrer");
+  const digest = (purpose, value) => crypto.createHmac("sha256", stateSecret).update("studio-kick-deck-v1:"+purpose+":").update(value).digest("base64url");
+  function pack(purpose, data) {
+    const body = Buffer.from(JSON.stringify(data)).toString("base64url");
+    return body + "." + digest(purpose, body);
+  }
+  function unpack(purpose, value) {
+    try {
+      const [body, mac, ...rest] = String(value || "").split(".");
+      if (!body || body.length > 12000 || !mac || rest.length) return null;
+      const expected = Buffer.from(digest(purpose, body));
+      const supplied = Buffer.from(mac);
+      if (supplied.length !== expected.length || !crypto.timingSafeEqual(expected, supplied)) return null;
+      return JSON.parse(Buffer.from(body, "base64url").toString());
+    } catch { return null; }
+  }
+  function sameOrigin(req) {
+    return req.get("host") === host && (origin.startsWith("http://") || req.secure === true);
+  }
+  async function request(url, init = {}) {
+    const r = await fetchImpl(url, { ...init, redirect: "error", signal: AbortSignal.timeout(7500) });
+    return { r, body: r.status === 204 ? {} : await r.json().catch(() => ({})) };
+  }
+  const bearer = token => ({ Authorization: "Bearer " + token });
+  const form = values => ({ method:"POST", headers:{"Content-Type":"application/x-www-form-urlencoded"}, body:new URLSearchParams(values) });
+  function isStoredRow(row) { return row.kind === "other" && row.label === label; }
+  function connection(user, rows) {
+    if (!enabled || !user) return null;
+    for (const row of rows) {
+      if (!isStoredRow(row) || !row.secret_ciphertext) continue;
+      let record;
+      try { record = unpack("connection", decrypt(row.secret_ciphertext)); } catch { continue; }
+      if (record?.client === client && record.origin === origin && record.owner === user.sub &&
+          DIGITS.test(record.accountId) && SLUG.test(record.slug) && ID.test(record.subscriptionId)) return { row, record };
+    }
+    return null;
+  }
+  function channel(user, rows) {
+    const c = connection(user, rows);
+    if (!c) return null;
+    const { accountId, slug } = c.record;
+    return {
+      id:channelUuid("kick", accountId), provider_id:accountId, login:slug, display_name:slug,
+      platform:"kick", is_owner:true, sort_order:10000, custom_name:"", readOnly:true,
+    };
+  }
+  app.get("/auth/platform/kick", async (req, res) => {
+    noStore(res);
+    if (!enabled || !sameOrigin(req)) return res.sendStatus(404);
+    const user = readSession(req);
+    if (!user) return res.redirect(302, "/login?next="+encodeURIComponent("/auth/platform/kick"));
+    // One proof per browser, tied to both the authenticated Studio session and mobile handoff when present.
+    const state = crypto.randomBytes(32).toString("base64url");
+    const verifier = crypto.randomBytes(32).toString("base64url");
+    const proof = { state, verifier, sub:user.sub, sid:user.sid, binding:nativeBinding(req,"kick"), until:now()+600000 };
+    res.cookie(COOKIE, pack("pkce", proof), { ...COOKIE_OPTIONS, maxAge:600000 });
+    const args = new URLSearchParams({
+      client_id:client, redirect_uri:callback, response_type:"code", state, scope:SCOPE,
+      code_challenge:crypto.createHash("sha256").update(verifier).digest("base64url"), code_challenge_method:"S256",
+    });
+    return res.redirect(302, AUTH+"/authorize?"+args);
+  });
+  app.get(CALLBACK, async (req, res) => {
+    noStore(res);
+    if (!enabled || !sameOrigin(req)) return res.sendStatus(404);
+    const user = readSession(req);
+    if (!user) return res.status(401).send("Reabra o Studio e inicie a conexão com a Kick novamente.");
+    const proof = unpack("pkce", cookieValue(req, COOKIE));
+    if (!proof || proof.until <= now() || proof.sub !== user.sub || proof.sid !== user.sid ||
+        proof.binding !== nativeBinding(req,"kick") || proof.state !== req.query.state) return res.status(400).send("Autorização Kick inválida ou expirada.");
+    res.clearCookie(COOKIE, COOKIE_OPTIONS);
+    if (req.query.error) return finish(res,"kick","cancelled");
+    const code = req.query.code;
+    if (typeof code !== "string" || !TOKEN.test(code)) return finish(res,"kick","error","Código de autorização inválido.");
+    try {
+      const rows = await listConnections(user);
+      const existing = connection(user, rows);
+      const token = await request(AUTH+"/token", form({
+        client_id:client, client_secret:secret, grant_type:"authorization_code", code,
+        redirect_uri:callback, code_verifier:proof.verifier,
+      }));
+      const access = token.body.access_token;
+      const refresh = token.body.refresh_token;
+      if (!token.r.ok || typeof access!=="string" || !TOKEN.test(access)) throw new Error("token");
+      const accountRequest = await request(API+"/users", { headers:bearer(access) });
+      const accountId = String(accountRequest.body.data?.[0]?.user_id || "");
+      if (!accountRequest.r.ok || !DIGITS.test(accountId)) throw new Error("account");
+      if (existing && existing.record.accountId !== accountId)
+        return finish(res,"kick","error","Desconecte o canal Kick atual antes de trocar de conta.");
+      const channelRequest = await request(API+"/channels?"+new URLSearchParams({broadcaster_user_id:accountId}), { headers:bearer(access) });
+      const slug = channelRequest.body.data?.find?.(row=>String(row.broadcaster_user_id)===accountId)?.slug;
+      if (!channelRequest.r.ok || typeof slug!=="string" || !SLUG.test(slug)) throw new Error("channel");
+      const list = await request(API+"/events/subscriptions?"+new URLSearchParams({broadcaster_user_id:accountId}), {headers:bearer(access)});
+      if (!list.r.ok || !Array.isArray(list.body.data)) throw new Error("list_subscriptions");
+      let subscriptionId = list.body.data.find(s=>s.event===CHAT_EVENT && s.method==="webhook" &&
+          s.version===1 && String(s.broadcaster_user_id)===accountId && (!s.app_id || s.app_id===client))?.id;
+      let created = false;
+      if (!subscriptionId) {
+        const subscription=await request(API+"/events/subscriptions", {
+          method:"POST",headers:{...bearer(access),"Content-Type":"application/json"},
+          body:JSON.stringify({method:"webhook",events:[{name:CHAT_EVENT,version:1}]}),
+        });
+        subscriptionId=subscription.body.data?.find?.(s=>s.name===CHAT_EVENT && s.version===1 && !s.error)?.subscription_id;
+        if (!subscription.r.ok || !subscriptionId) throw new Error("subscription");
+        created=true;
+      }
+      if (typeof subscriptionId!=="string" || !ID.test(subscriptionId)) throw new Error("subscription_id");
+      const record = { origin, client, owner:user.sub, accountId, slug, subscriptionId,
+        revokeToken:typeof refresh==="string" && TOKEN.test(refresh) ? refresh : access };
+      try {
+        const ciphertext=encrypt(pack("connection",record));
+        if(ciphertext.length>7500) throw new Error("connection_size");
+        const saved=await saveConnection(user,existing?.row?.id||"",label,accountId,ciphertext);
+        if (!saved?.id) throw new Error("save_not_confirmed");
+      } catch (error) {
+        if (created) await request(API+"/events/subscriptions?id="+encodeURIComponent(subscriptionId),{
+          method:"DELETE",headers:bearer(access),
+        }).catch(()=>{});
+        throw error;
+      }
+      return finish(res,"kick","connected");
+    } catch { return finish(res,"kick","error","Não foi possível conectar a Kick. Confira se o webhook está habilitado no painel Developer e tente novamente."); }
+  });
+  app.get("/api/kick/status", async (req,res)=>{
+    noStore(res);
+    const user = readSession(req);
+    if (!user) return res.sendStatus(401);
+    if (!enabled || !sameOrigin(req)) return res.json({configured:false});
+    try {
+      const c = connection(user, await listConnections(user));
+      return res.json({configured:true,connected:Boolean(c),channel:c?.record.slug});
+    } catch { return res.status(502).json({error:"kick_status_unavailable"}); }
+  });
+  app.delete("/api/kick/connection", async (req,res)=>{
+    noStore(res);
+    if (!enabled || !sameOrigin(req) || req.get("origin")!==origin) return res.sendStatus(403);
+    const user = readSession(req);
+    if (!user) return res.sendStatus(401);
+    try {
+      const c=connection(user,await listConnections(user));
+      if (!c) return res.sendStatus(204);
+      // Stop this app's one subscription before revoking its user grant.
+      const removed=await request(API+"/events/subscriptions?id="+encodeURIComponent(c.record.subscriptionId),{
+        method:"DELETE",headers:bearer(await monitorToken()),
+      });
+      if(!removed.r.ok && removed.r.status!==404) return res.status(502).json({error:"kick_unsubscribe_unconfirmed"});
+      // Revoke the provider grant and remove only this authenticated user's binding.
+      const { r }=await request(AUTH+"/revoke",{
+        ...form({token:c.record.revokeToken}),
+        headers:{"Content-Type":"application/x-www-form-urlencoded",
+          Authorization:"Basic "+Buffer.from(client+":"+secret).toString("base64")},
+      });
+      if (!r.ok) return res.status(502).json({error:"kick_revoke_unconfirmed"});
+      await deleteConnection(user,c.row.id);
+      return res.sendStatus(204);
+    } catch { return res.status(502).json({error:"kick_disconnect_failed"}); }
+  });
+
+  // The router is mounted before the application's JSON parser. Verify the exact bytes.
+  function rawWebhook(req,res,next) {
+    noStore(res);
+    if(!enabled || !sameOrigin(req)) return res.sendStatus(404);
+    if(!req.is("application/json")) return res.sendStatus(415);
+    return next();
+  }
+  async function key() {
+    if (pubkey && now()-pubkeyAt < 60_000) return pubkey;
+    if (!keyRequest) keyRequest=(async()=>{
+      try {
+        const result=await request(API+"/public-key");
+        if (!result.r.ok || typeof result.body.data?.public_key!=="string" || result.body.data.public_key.length>3500)
+          throw new Error("key");
+        const next=crypto.createPublicKey(result.body.data.public_key);
+        if(next.asymmetricKeyType!=="rsa")throw new Error("key");
+        pubkey=next;pubkeyAt=now();
+        return pubkey;
+      } finally { keyRequest=null; }
+    })();
+    return keyRequest;
+  }
+  app.post(WEBHOOK, rawWebhook, express.raw({type:"application/json",limit:"32kb",inflate:false}), async (req,res)=>{
+    const id=req.get("Kick-Event-Message-Id"), ts=req.get("Kick-Event-Message-Timestamp"), sig=req.get("Kick-Event-Signature");
+    const t=Date.parse(ts||""), received=now();
+    if (typeof id!=="string" || !ID.test(id) || typeof sig!=="string" || sig.length>1024 || !/^[A-Za-z0-9+/]+={0,2}$/.test(sig) ||
+        !Number.isFinite(t) || Math.abs(received-t)>WINDOW_MS || !Buffer.isBuffer(req.body)) return res.sendStatus(400);
+    try {
+      const signed=Buffer.concat([Buffer.from(id+"."+ts+"."),req.body]);
+      if (!crypto.verify("RSA-SHA256", signed, await key(), Buffer.from(sig,"base64"))) return res.sendStatus(401);
+    } catch { return res.sendStatus(503); }
+    if (req.get("Kick-Event-Type")!==CHAT_EVENT || req.get("Kick-Event-Version")!=="1") return res.sendStatus(204);
+    let event;try{event=JSON.parse(req.body.toString("utf8"));}catch{return res.sendStatus(400);}
+    const channelId=String(event?.broadcaster?.user_id||"");
+    if (!DIGITS.test(channelId) || typeof event.message_id!=="string" || !ID.test(event.message_id) ||
+        typeof event.content!=="string" || !event.sender || typeof event.sender!=="object") return res.sendStatus(400);
+    // Retain only a short bounded window of text and display names, never tokens or raw deliveries.
+    if (seen.has(id)) return res.sendStatus(204);
+    seen.set(id, received);trim(seen,5000,WINDOW_MS,received);
+    const history=histories.get(channelId)||new Map();
+    if (!history.has(event.message_id)) history.set(event.message_id,{
+      at:received,
+      provider_message_id:event.message_id,
+      author_name:event.sender.is_anonymous ? "Anônimo" : String(event.sender.username||"Usuário").slice(0,100),
+      content:event.content.slice(0,2048),
+      platform:"kick", kind:"chat",
+      received_at:new Date(received).toISOString(),
+    });
+    trim(history,HISTORY_LIMIT,HISTORY_MS,received,row=>row.at);
+    histories.delete(channelId);histories.set(channelId,history);
+    while(histories.size>64) histories.delete(histories.keys().next().value);
+    return res.sendStatus(204);
+  });
+  function messages(channelId) {
+    const history=histories.get(String(channelId));
+    if (!history) return [];
+    trim(history,HISTORY_LIMIT,HISTORY_MS,now(),row=>row.at);
+    return Array.from(history.values(),({at,...entry})=>entry);
+  }
+  async function monitorToken() {
+    if(appToken && now()<appTokenUntil)return appToken;
+    if(!tokenRequest)tokenRequest=(async()=>{
+      try {
+        const {r,body}=await request(AUTH+"/token",form({grant_type:"client_credentials",client_id:client,client_secret:secret}));
+        if (!r.ok || typeof body.access_token!=="string" || !TOKEN.test(body.access_token)) throw new Error("kick_monitor_token");
+        appToken=body.access_token;appTokenUntil=now()+Math.min(3600,Math.max(0,Number(body.expires_in)-60)||0)*1000;
+        return appToken;
+      } finally {tokenRequest=null;}
+    })();
+    return tokenRequest;
+  }
+  async function live(channel) {
+    const id=String(channel.provider_id);
+    const cached=liveCache.get(id);
+    if(cached && now()-cached.at<20_000)return cached.value;
+    if(pendingLive.has(id))return pendingLive.get(id);
+    const pending=(async()=>{
+      const result=await request(API+"/users/livestreams?"+new URLSearchParams({user_id:id}), {headers:bearer(await monitorToken())});
+      if (!result.r.ok || !Array.isArray(result.body.data)) throw new Error("kick_live_status_unavailable");
+      if(result.body.data.some(row=>!DIGITS.test(String(row?.broadcaster_user?.id||""))))
+        throw new Error("kick_live_status_unavailable");
+      const match=result.body.data.find(row=>String(row.broadcaster_user.id)===id);
+      const value=match ? {status:"live",login:channel.login,title:String(match.title||"").slice(0,250)} : {status:"offline"};
+      liveCache.set(id,{at:now(),value});trim(liveCache,128,60000,now(),row=>row.at);
+      return value;
+    })();
+    pendingLive.set(id,pending);
+    try{return await pending;}finally{pendingLive.delete(id);}
+  }
+  return { enabled, isStoredRow, channel, messages, live };
+}
+
+function trim(map, limit, age, time, created = value=>value) {
+  for (const [id,value] of map) { if(time-created(value)>age)map.delete(id); else break; }
+  while (map.size>limit) map.delete(map.keys().next().value);
+}
+
+module.exports = { installKickDeck, CALLBACK, WEBHOOK };

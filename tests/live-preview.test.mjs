@@ -127,6 +127,7 @@ test("An expired YouTube connection preserves Twitch and the user's saved YouTub
       return {accountId:"1",accountName:"Streamer",accountLogin:"canonical"};
     },
     stableChannelUuid:()=> "own-twitch",saveOtherConnection:async()=>({id:"twitch-row"}),
+    kickDeck:{channel:()=>null},
     console:{warn(){}}
   });
   const result=await get({id:"owner"});

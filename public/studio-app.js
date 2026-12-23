@@ -1940,6 +1940,12 @@
      const linkHelp=scenePanel.querySelector("p.small");if(linkHelp)pages.links.appendChild(linkHelp);
      const connectionPanel=document.createElement("section");connectionPanel.className="panel";
      connectionPanel.innerHTML='<div class="row" style="justify-content:space-between;align-items:center"><h2>Conexões</h2><button type="button" class="secondary" id="refreshConnections">↻ Atualizar status</button></div><p class="small">Autorize Twitch e YouTube diretamente no Bob Lost Studio. O chat, canais, moderação e prévia ficam no próprio Studio.</p><div style="display:grid;gap:16px;margin-top:14px"><section class="panel" style="margin:0"><h3>TWITCH</h3><p class="small">Autorize seu canal Twitch para conectar chat, envio de mensagens e ferramentas de moderação.</p><div class="row"><button type="button" id="connectNativeTwitch">Autorizar Twitch</button><button type="button" class="secondary" id="disconnectNativeTwitch">Desconectar</button></div><p class="small" id="nativeTwitchStatus" aria-live="polite">Verificando autorização…</p></section><section class="panel" style="margin:0"><h3>YOUTUBE</h3><p class="small">Autorize seu canal YouTube para conectar chat ao vivo, envio de mensagens e ferramentas de moderação.</p><div class="row"><button type="button" id="connectNativeYouTube">Autorizar YouTube</button><button type="button" class="secondary" id="disconnectNativeYouTube">Desconectar</button></div><p class="small" id="nativeYouTubeStatus" aria-live="polite">Verificando autorização…</p></section><section class="panel" style="margin:0"><h3>BOB LOST CLIPS • integração com o Studio</h3><p class="small">A aba CLIPS mantém o gerenciamento completo. Aqui você configura a credencial que permite ao Studio acionar a API pelo Deck e consultar os registros.</p><form id="clipConnectionForm" style="display:grid;gap:9px"><label>URL da API (opcional)<input id="clipApiEndpoint" type="url" maxlength="2048" placeholder="Vazio = Bob Lost Clips padrão"></label><label>Chave pessoal da API (opcional)<input id="clipApiSecret" type="password" maxlength="4096" autocomplete="new-password" placeholder="Cole sua chave do Bob Lost Clips"></label><p class="small">A chave é criptografada no servidor. Se deixar o campo vazio, a chave já salva será mantida.</p><div class="row"><button type="submit" id="saveClipConnection">Salvar URL da API</button><button type="button" class="secondary" id="clearClipConnection">Usar padrão</button></div><p class="small" id="clipConnectionStatus" aria-live="polite"></p></form></section><section class="panel" style="margin:0"><h3>DECK + CHAT • CONTAS CONECTADAS</h3><p class="small">Escolha a prévia e o chat em MOD CENTER → Configurações.</p><div id="deckChatChannelOptions" style="display:grid;gap:8px;margin:10px 0"><p class="small">Carregando canais cadastrados…</p></div><button type="button" id="saveDeckChatChannels">Configurar Deck + Chat</button><p class="small" id="deckChatChannelStatus" aria-live="polite"></p></section><section class="panel" style="margin:0"><h3>LOGIN DO BOB LOST CLIPS</h3><p class="small">A conta Twitch do CLIPS mantém sua autorização própria e independente da autorização Twitch usada pelo Studio.</p><button type="button" class="secondary" id="connectClipsTwitch">Conectar Twitch ao CLIPS</button><p class="small" id="platformLoginStatus" aria-live="polite">Autorização do CLIPS em janela segura.</p></section></div>';
+     const kickConnection=document.createElement("section");
+     kickConnection.className="field";
+     kickConnection.hidden=true;
+     kickConnection.innerHTML='<h3>Kick</h3><p class="small" id="nativeKickStatus" role="status"></p><button id="connectNativeKick" type="button">Conectar Kick</button> <button id="disconnectNativeKick" type="button" class="secondary" hidden>Desconectar Kick</button>';
+     connectionPanel.querySelector("#nativeYouTubeStatus").closest(".field")?.after(kickConnection);
+     if(!kickConnection.parentNode)connectionPanel.append(kickConnection);
      pages.links.appendChild(connectionPanel);
      const connectionRequest=async(url,options={})=>{const response=await fetch(url,{credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json",...(options.headers||{})},...options});const data=await response.json().catch(()=>({}));if(!response.ok){const error=new Error(data.message||data.error||"Falha na conexão");error.status=response.status;throw error;}return data;};
      let savedClipConnection=null;
@@ -1952,15 +1958,44 @@
         const channels=modCenterWorkspace.getDeckChannels();
         deckChatChannelOptions.replaceChildren();
         if(!channels.length){const empty=document.createElement("p");empty.className="small";empty.textContent="Conecte sua própria conta Twitch ou YouTube para exibir exclusivamente o chat do seu canal no Deck + Chat.";deckChatChannelOptions.appendChild(empty);}
-        else{channels.forEach(channel=>{const label=document.createElement("div");label.className="small";label.style.cssText="padding:9px 10px;border:1px solid var(--border,#344);border-radius:9px;margin:5px 0";label.textContent=(channel.platform==="twitch"?"TWITCH • ":"YOUTUBE • ")+(channel.display_name||channel.login||"Seu canal");deckChatChannelOptions.appendChild(label);});}
+        else{channels.forEach(channel=>{const label=document.createElement("div");label.className="small";label.style.cssText="padding:9px 10px;border:1px solid var(--border,#344);border-radius:9px;margin:5px 0";label.textContent=(channel.platform==="kick"?"KICK • ":channel.platform==="twitch"?"TWITCH • ":"YOUTUBE • ")+(channel.display_name||channel.login||"Seu canal");deckChatChannelOptions.appendChild(label);});}
         if(deckChatChannelStatus)deckChatChannelStatus.textContent="Somente canais das suas contas conectadas ficam disponíveis.";
       }
       connectionPanel.querySelector("#saveDeckChatChannels").addEventListener("click",()=>{
         modCenterWorkspace.activateView("settings");
         document.getElementById("deckPreferences")?.scrollIntoView({block:"nearest"});
       });
+      const kickStatus=kickConnection.querySelector("#nativeKickStatus");
+      const kickConnect=kickConnection.querySelector("#connectNativeKick");
+      const kickDisconnect=kickConnection.querySelector("#disconnectNativeKick");
+      async function refreshKickStatus(){
+        const status=await connectionRequest("/api/kick/status").catch(()=>null);
+        kickConnection.hidden=status?.configured!==true;
+        kickDisconnect.hidden=status?.connected!==true;
+        kickStatus.textContent=status?.connected?"Conectado • "+status.channel+" · chat somente leitura":"Não conectado.";
+      }
+      kickConnect.addEventListener("click",()=>{
+        kickStatus.textContent="Abrindo autorização segura…";
+        if(window.startStudioNativeAuth)return window.startStudioNativeAuth("kick");
+        window.dispatchEvent(new Event("bls-platform-oauth-start"));
+        const popup=window.open("/auth/platform/kick","bobLostStudioKickOAuth","popup,width=520,height=720");
+        if(!popup){window.dispatchEvent(new Event("bls-platform-oauth-cancel"));kickStatus.textContent="Permita pop-ups para conectar a Kick.";}
+      });
+      kickDisconnect.addEventListener("click",async()=>{
+        kickDisconnect.disabled=true;
+        try {
+          await connectionRequest("/api/kick/connection",{method:"DELETE"});
+          await refreshKickStatus();await modCenterWorkspace.load();renderDeckChatChannelOptions();
+        } catch { kickStatus.textContent="A Kick não confirmou a desconexão. Tente novamente."; }
+        finally { kickDisconnect.disabled=false; }
+      });
+      window.addEventListener("bls-platform-oauth-result",async event=>{
+        if(event.detail?.platform!=="kick")return;
+        await refreshKickStatus();await modCenterWorkspace.load();renderDeckChatChannelOptions();
+        if(event.detail.result!=="connected")kickStatus.textContent=event.detail.reason||"Autorização Kick não concluída.";
+      });
       async function refreshNativePlatformStatus(){
-        const data=await connectionRequest("/api/platform-connections");
+        const [data]=await Promise.all([connectionRequest("/api/platform-connections"),refreshKickStatus()]);
         for(const [platform,status] of [["twitch",twitchStatus],["youtube",youtubeStatus]]){const item=(data.connections||[]).find(row=>row.platform===platform);status.textContent=item?.connected?("Conectado • "+(item.accountName||item.accountId)):"Não conectado.";}
       }
       for(const [platform,connectId,disconnectId,status] of [["twitch","connectNativeTwitch","disconnectNativeTwitch",twitchStatus],["youtube","connectNativeYouTube","disconnectNativeYouTube",youtubeStatus]]){
