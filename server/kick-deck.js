@@ -33,7 +33,9 @@ function installKickDeck(app, options) {
   const callback = origin + CALLBACK;
   const host = new URL(origin).host;
   const histories = new Map(), seen = new Map(), liveCache = new Map();
-  const pendingLive = new Map();
+  const pendingLive = new Map(), deliveryCounts=new Map();
+  let lastDiagnostic=0;
+  function diagnostic(reason){const t=now();if(t-lastDiagnostic>=5000){lastDiagnostic=t;console.info("[BobLostKick] webhook "+reason);}}
   let pubkey, pubkeyAt = -Infinity, keyRequest, appToken, appTokenUntil, tokenRequest;
   if(enabled)setInterval(()=>{
     const t=now();
@@ -174,7 +176,16 @@ function installKickDeck(app, options) {
     if (!enabled || !sameOrigin(req)) return res.json({configured:false});
     try {
       const c = connection(user, await listConnections(user));
-      return res.json({configured:true,connected:Boolean(c),channel:c?.record.slug});
+      const base={configured:true,connected:Boolean(c),channel:c?.record.slug};
+      if(req.query.check==="1"&&c){
+        const delivery=deliveryCounts.get(c.record.accountId);
+        let subscription="unavailable";
+        try{const list=await request(API+"/events/subscriptions?"+new URLSearchParams({broadcaster_user_id:c.record.accountId}),{headers:bearer(await monitorToken())});
+          if(list.r.ok&&Array.isArray(list.body.data))subscription=list.body.data.some(row=>row.id===c.record.subscriptionId&&row.event===CHAT_EVENT&&row.method==="webhook")?"confirmed":"missing";
+        }catch{}
+        return res.json({...base,subscription,lastDelivery:delivery?new Date(delivery).toISOString():null});
+      }
+      return res.json(base);
     } catch { return res.status(502).json({error:"kick_status_unavailable"}); }
   });
   app.delete("/api/kick/connection", async (req,res)=>{
@@ -206,7 +217,7 @@ function installKickDeck(app, options) {
   function rawWebhook(req,res,next) {
     noStore(res);
     if(!enabled || !sameOrigin(req)) return res.sendStatus(404);
-    if(!req.is("application/json")) return res.sendStatus(415);
+    if(!req.is("application/json")){diagnostic("content_type_rejected");return res.sendStatus(415);}
     return next();
   }
   async function key() {
@@ -228,16 +239,16 @@ function installKickDeck(app, options) {
     const id=req.get("Kick-Event-Message-Id"), ts=req.get("Kick-Event-Message-Timestamp"), sig=req.get("Kick-Event-Signature");
     const t=Date.parse(ts||""), received=now();
     if (typeof id!=="string" || !ID.test(id) || typeof sig!=="string" || sig.length>1024 || !/^[A-Za-z0-9+/]+={0,2}$/.test(sig) ||
-        !Number.isFinite(t) || Math.abs(received-t)>WINDOW_MS || !Buffer.isBuffer(req.body)) return res.sendStatus(400);
+        !Number.isFinite(t) || Math.abs(received-t)>WINDOW_MS || !Buffer.isBuffer(req.body)){diagnostic("headers_or_timestamp_rejected");return res.sendStatus(400);}
     try {
       const signed=Buffer.concat([Buffer.from(id+"."+ts+"."),req.body]);
-      if (!crypto.verify("RSA-SHA256", signed, await key(), Buffer.from(sig,"base64"))) return res.sendStatus(401);
-    } catch { return res.sendStatus(503); }
+      if (!crypto.verify("RSA-SHA256", signed, await key(), Buffer.from(sig,"base64"))){diagnostic("signature_rejected");return res.sendStatus(401);}
+    } catch { diagnostic("key_unavailable");return res.sendStatus(503); }
     if (req.get("Kick-Event-Type")!==CHAT_EVENT || req.get("Kick-Event-Version")!=="1") return res.sendStatus(204);
     let event;try{event=JSON.parse(req.body.toString("utf8"));}catch{return res.sendStatus(400);}
     const channelId=String(event?.broadcaster?.user_id||"");
     if (!DIGITS.test(channelId) || typeof event.message_id!=="string" || !ID.test(event.message_id) ||
-        typeof event.content!=="string" || !event.sender || typeof event.sender!=="object") return res.sendStatus(400);
+        typeof event.content!=="string" || !event.sender || typeof event.sender!=="object"){diagnostic("payload_rejected");return res.sendStatus(400);}
     // Retain only a short bounded window of text and display names, never tokens or raw deliveries.
     if (seen.has(id)) return res.sendStatus(204);
     seen.set(id, received);trim(seen,5000,WINDOW_MS,received);
@@ -253,6 +264,9 @@ function installKickDeck(app, options) {
     trim(history,HISTORY_LIMIT,HISTORY_MS,received,row=>row.at);
     histories.delete(channelId);histories.set(channelId,history);
     while(histories.size>64) histories.delete(histories.keys().next().value);
+    deliveryCounts.delete(channelId);deliveryCounts.set(channelId,received);
+    while(deliveryCounts.size>64)deliveryCounts.delete(deliveryCounts.keys().next().value);
+    diagnostic("chat_delivered");
     return res.sendStatus(204);
   });
   function messages(channelId) {

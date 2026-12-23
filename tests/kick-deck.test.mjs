@@ -120,6 +120,8 @@ test("Kick PKCE, authenticated binding, exact live lookup and only-same-origin d
     const row=h.k.channel(mainUser,[original]);assert.equal(row.login,"boblost");assert.equal(row.readOnly,true);
     const status=await (await h.call("/api/kick/status")).json();
     assert.deepEqual(status,{configured:true,connected:true,channel:"boblost"});
+    const check=await (await h.call("/api/kick/status?check=1")).json();
+    assert.equal(check.subscription,"missing");assert.equal(check.lastDelivery,null);
     assert.equal((await h.k.live(row)).status,"live");
     assert.equal(h.lastUid(),String(uid));
     h.offline();h.advance(21000);

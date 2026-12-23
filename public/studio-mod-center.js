@@ -63,8 +63,9 @@ function packageLabel(group){
     function deckOptions(input){
       const ids=ownedChannels().map(c=>String(c.id));
       const chat=Array.isArray(input?.chat)?ids.filter(id=>input.chat.includes(id)):ids;
+      const kickIds=ownedChannels().filter(c=>c.platform==="kick").map(c=>String(c.id));
       return {preview:ids.includes(input?.preview)?input.preview:String(ownedChannels().find(c=>c.platform==="twitch")?.id??ids[0]??""),chat,
-        emotes:input?.emotes!==false,badges:input?.badges!==false,time:input?.time===true,scroll:input?.scroll!==false};
+        emotes:input?.emotes!==false,badges:input?.badges!==false,time:input?.time===true,scroll:input?.scroll!==false,...(kickIds.length&&input?.kickChatInitialized===true?{kickChatInitialized:true}:{})};
     }
     function setLegacyDeckSelection(raw){
       let ids;
@@ -91,11 +92,16 @@ function packageLabel(group){
       state.deckRevision=value?.revision;
       const legacy=Array.isArray(state.previousSelection)?[...new Set([...state.previousSelection,...ownedChannels().filter(c=>c.platform==="kick").map(c=>String(c.id))])]:undefined;
       state.deckOptions=deckOptions(value??{chat:legacy});
+      const kickIds=ownedChannels().filter(c=>c.platform==="kick").map(c=>String(c.id));
+      if(kickIds.length&&!state.deckOptions.kickChatInitialized){
+        state.deckOptions={...state.deckOptions,chat:[...new Set([...state.deckOptions.chat,...kickIds])],kickChatInitialized:true};
+        try{localStorage.setItem(deckKey(),JSON.stringify({...state.deckOptions,revision:state.deckRevision}));}catch{}
+      }
       state.deckChannelIds=state.deckOptions.chat;
     }
     function saveDeck(input,scope){
       if(scope!==deckKey()||!state.deckChannels.length)throw new Error("Os canais mudaram. Reabra as configurações.");
-      const options=deckOptions(input);
+      const options=deckOptions({...input,kickChatInitialized:true});
       try{localStorage.setItem(scope,JSON.stringify({...options,revision:state.deckRevision}));}catch{}
       state.deckOptions=options;
       state.deckChannelIds=options.chat;
@@ -105,7 +111,7 @@ function packageLabel(group){
     async function syncDeck(input,scope,revision=state.deckRevision??null){
       if(scope!==deckKey()||!state.deckScope)throw new Error("Atualize os canais antes de salvar.");
       const account=state.deckScope;
-      const result=await api("/api/mod-center/deck",{method:"POST",body:JSON.stringify({scope:account,revision,options:deckOptions(input)})});
+      const result=await api("/api/mod-center/deck",{method:"POST",body:JSON.stringify({scope:account,revision,options:deckOptions({...input,kickChatInitialized:true})})});
       if(scope!==deckKey()||!result?.saved||!result.deck?.revision)throw new Error("Atualize o MOD CENTER para conferir as escolhas.");
       state.deckRevision=result.deck.revision;
       saveDeck(result.deck.options,scope);
