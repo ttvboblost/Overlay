@@ -742,3 +742,45 @@ test("multistream não prepara YouTube com perfil alheio ou dois destinos iguais
     assert.equal(h.upstream.length,0);
   } finally { h.close(); }
 });
+
+test("gravação paralela no Deck requer APK compatível e não encerra a live", async () => {
+  const h=harness();
+  try {
+    await saveKick(h);
+    const {json:{sessionId}}=await startKick(h);
+    const post=(path,body,extra={})=>h.call("/api/live/"+path,{method:"POST",body:{sessionId,...body},...extra});
+    const beat=(body,extra={})=>post("heartbeat",{state:"live",...body},{native:true,...extra});
+    const status=async()=>(await h.call("/api/live/status")).json;
+    const start={kind:"record-start",id:"parallel_record_001"};
+    const stop={kind:"record-stop",id:"parallel_record_002"};
+    await beat({});
+    assert.equal((await post("command",start)).status,409);
+    assert.equal((await beat({liveRecordingState:"idle"},{headers:{"x-test-sid":"wrong-sid"}})).status,403);
+    await beat({liveRecordingState:"idle"});
+    assert.equal((await post("command",start,{user:"u2"})).status,404);
+    assert.equal((await post("command",start)).status,202);
+    assert.equal((await post("command",start)).json.command.id,start.id);
+    assert.equal((await beat({liveRecordingState:"idle"})).json.command.kind,"record-start");
+    await beat({liveRecordingState:"recording",ackId:start.id});
+    assert.equal((await status()).liveRecordingState,"recording");
+    assert.equal((await post("command",stop)).status,202);
+    assert.equal((await beat({liveRecordingState:"recording"})).json.command.kind,"record-stop");
+    await beat({liveRecordingState:"saving",ackId:stop.id});
+    let expected=await status();
+    assert.equal(expected.live,true);
+    assert.equal(expected.command.status,"executed");
+    assert.equal(expected.liveRecordingState,"saving");
+    await beat({liveRecordingState:"saved"});
+    expected=await status();
+    assert.equal(expected.live,true);
+    assert.equal(expected.liveRecordingState,"saved");
+    const again={...start,id:"parallel_record_003"};
+    assert.equal((await post("command",again)).status,202);
+    await beat({liveRecordingState:"saved",recordRejected:again.id});
+    assert.equal((await status()).command.status,"rejected");
+    assert.equal((await status()).live,true);
+    h.tick(6500);
+    assert.equal((await status()).liveRecordingState,undefined);
+    assert.equal((await post("command",{...again,id:"parallel_record_004"})).status,409);
+  } finally { h.close(); }
+});

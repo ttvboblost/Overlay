@@ -24,6 +24,7 @@ const ownMessages=[
 ];
 let clipRequests=0,releaseClip,command=null,switches=[],unexpectedRequests=[];
 const deckCommands=[];
+let recordPhase="idle";
 const app=express();app.use(express.json());
 app.get("/studio/:room",(req,res)=>res.type("html").send(renderStudioDocument(untouched,{
  consoleEnabled:!req.query.legacy,activeLive:req.params.room==="pilot_room"
@@ -41,7 +42,7 @@ app.post("/api/clip",(_,res)=>{
  switchEvents.emit("clip-request");
 });
 const session={ok:true,sessionId:"fixture_session",state:"live",live:true,muted:false,musicState:"active"};
-app.get("/api/live/status",(_,res)=>res.json({...session,command}));
+app.get("/api/live/status",(_,res)=>res.json({...session,command,liveRecordingState:recordPhase}));
 app.post("/api/live/command",(req,res)=>{assert.equal(req.body.sessionId,session.sessionId);command={...req.body,status:"pending"};deckCommands.push(req.body.kind);res.status(202).json({ok:true,command});});
 app.use("/api",(_req,res)=>res.json({authenticated:true,user:{role:"user"},state,connections:[],channels:[],messages:[]}));
 app.use(express.static("public"));
@@ -73,7 +74,7 @@ wss.on("connection", ws=>{
   const origin="http://127.0.0.1:"+server.address().port;
   const browser=await chromium.launch({...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{channel:"chrome"}),args:["--no-sandbox"]});
   const test=async({width,height,pilot=false,mobile=false,legacy=false,rotate=false})=>{
-    command=null;deckCommands.length=0;
+    command=null;recordPhase="idle";deckCommands.length=0;
     const page=await browser.newPage({viewport:{width,height},hasTouch:mobile,isMobile:mobile,serviceWorkers:"block"});
     const errors=[];
     page.setDefaultTimeout(8000);
@@ -288,6 +289,17 @@ wss.on("connection", ws=>{
         page.once("dialog",dialog=>dialog.dismiss());
         await stop.click();
         assert.deepEqual(deckCommands,[]);
+        const record=deck.locator("#chatDeckButtons").getByRole("button",{name:"Gravar",exact:true});
+        await Promise.all([page.waitForResponse(r=>r.url().endsWith("/api/live/command")),record.click()]);
+        assert.equal(command.kind,"record-start");
+        recordPhase="recording";command.status="executed";
+        const stopRecord=deck.locator("#chatDeckButtons").getByRole("button",{name:"Parar gravação",exact:true});
+        await Promise.all([page.waitForResponse(r=>r.url().endsWith("/api/live/command")),stopRecord.click()]);
+        assert.equal(command.kind,"record-stop");
+        recordPhase="saved";command.status="executed";
+        await deck.locator("#deckLiveControls").getByText(/Gravação salva na galeria/).waitFor();
+        assert.deepEqual(deckCommands,["record-start","record-stop"]);
+        await stop.waitFor();
         await mute.click();
         await deck.locator("#deckLiveControls").getByText(/Comando enviado/).waitFor();
         assert.equal(command.kind,"mute");

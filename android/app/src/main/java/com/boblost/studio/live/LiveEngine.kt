@@ -78,6 +78,29 @@ class LiveEngine(
 
     private var stream: StreamBase? = null
     private var localFile: GalleryRecording? = null
+    @Volatile private var liveRecordingTap: LiveRecordingTap? = null
+    @Volatile private var recordRejected: String? = null
+
+    @MainThread
+    private fun startLiveRecording(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || state != State.LIVE || freeRecordingBytes() < 128L * 1024 * 1024)
+            return false
+        val tap = liveRecordingTap ?: return false
+        if (!tap.start()) return false
+        runCatching { stream?.requestKeyframe() }
+        main.postDelayed({
+            if (liveRecordingTap === tap && tap.state == "starting") tap.finish()
+        }, 8_000)
+        return true
+    }
+
+    @MainThread
+    private fun finishLiveRecording(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && liveRecordingTap?.finish() == true
+
+    private fun liveRecordingStatus(): String? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+        liveRecordingTap?.state?.takeUnless { it == "unavailable" } else null
+
     private class RecordingRemote(val api: LiveApi, val deck: Boolean, val facecamA01: Boolean) {
         val id = java.util.UUID.randomUUID().toString()
         @Volatile var token: String? = null
@@ -398,6 +421,7 @@ class LiveEngine(
     private fun begin(res: LiveApi.StartResult) {
         val c = cfg ?: return
         acknowledgedCommand = null
+        recordRejected = null
         sessionId = res.sessionId
         watchUrl = res.watchUrl
         ingestUrls = res.ingests.toMap()
@@ -559,6 +583,11 @@ class LiveEngine(
                     s.prepareAudio(p.sampleRate, p.stereo, p.audioBitrate)
             }.getOrDefault(false)
             if (ok) {
+                if (!c.localRecording && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val tap = LiveRecordingTap(app) { main.post { if (stream === s) emitState() } }
+                    s.setRecordController(tap)
+                    liveRecordingTap = tap
+                }
                 if (p != start) warn("quality_downgraded", "O encoder não aceitou ${start.label}. Usando ${p.label}.")
                 profile = p
                 return s
@@ -805,6 +834,8 @@ class LiveEngine(
     private fun softRestart(c: LiveConfig, target: LiveProfile, reason: String): Boolean {
         if (ingestUrls.isEmpty()) return false
         val old = stream ?: return false
+        finishLiveRecording()
+        liveRecordingTap = null
         if (screenFacecam != null) suspendScreenFacecam("O vídeo mudou de resolução; reative a facecam no celular que grava.")
         val myGen = ++gen // callbacks do stream antigo deixam de valer
         setState(State.ADJUSTING, "Ajustando a qualidade para ${target.label}…")
@@ -899,6 +930,8 @@ class LiveEngine(
      */
     @MainThread
     private fun teardown() {
+        finishLiveRecording()
+        liveRecordingTap = null
         stopTicker()
         heartbeat?.cancel(true); heartbeat = null
         unregisterThermal()
@@ -991,6 +1024,10 @@ class LiveEngine(
             }
             return
         }
+        if (liveRecordingStatus() in setOf("starting", "recording") && freeRecordingBytes() < 64L * 1024 * 1024) {
+            finishLiveRecording()
+            warn("live_recording_low_space", "Pouco espaço. Salvando a gravação; a live continua.")
+        }
         if (s is StudioDualRtmpStream) { tickDual(s); return }
         val client = (s as RtmpStream).getStreamClient()
 
@@ -1051,6 +1088,7 @@ class LiveEngine(
     private fun onEncoderError(type: CodecUtil.CodecTypeError) {
         if (state != State.LIVE && state != State.RECONNECTING) return
         val s = stream ?: return
+        finishLiveRecording()
         val now = SystemClock.elapsedRealtime()
         while (encoderResets.isNotEmpty() && now - encoderResets.first() > LiveLimits.ENCODER_WINDOW_MS) encoderResets.removeFirst()
         if (encoderResets.size < LiveLimits.ENCODER_RESETS_MAX) {
@@ -1228,17 +1266,23 @@ class LiveEngine(
                 runCatching {
                     val response = api?.heartbeat(id, state.js, lastBitrate, thermalStatus, source, muted, acknowledgedCommand, audioPeak.getAndSet(-1).takeIf { it >= 0 },
                         currentDestinationAudio?.let { if (it.musicOnWire) "active" else "cut" },
-                        currentDestinationAudio?.voiceViaUsb == true)
+                        currentDestinationAudio?.voiceViaUsb == true, liveRecordingStatus(), recordRejected)
                     val command = response?.optJSONObject("command") ?: return@runCatching
                     val commandId = command.optString("id")
                     val ttl = command.optLong("ttlMs", 0).coerceIn(0, 15_000)
                     main.post {
                         if (sessionId != id || state == State.IDLE || state == State.STOPPING ||
                             SystemClock.elapsedRealtime() - sentAt >= ttl || commandId.isBlank() ||
-                            acknowledgedCommand == commandId) return@post
+                            acknowledgedCommand == commandId || recordRejected == commandId) return@post
                         when (command.optString("kind")) {
                             "stop" -> stop("remote_controller")
                             "music-cut" -> if(cutDestinationMusic()) acknowledgedCommand=commandId
+                            "record-start", "record-stop" -> {
+                                val success = if (command.optString("kind") == "record-start")
+                                    startLiveRecording() else finishLiveRecording()
+                                if (success) acknowledgedCommand = commandId
+                                else recordRejected = commandId
+                            }
                             "mute" -> {
                                 setMuted(command.optBoolean("muted"))
                                 acknowledgedCommand = commandId
@@ -1264,6 +1308,7 @@ class LiveEngine(
     fun status(): JSONObject = JSONObject()
         .put("state", state.js)
         .put("recording", isLocalRecording)
+        .put("liveRecordingState", liveRecordingStatus())
         .put("source", source)
         .put("audio", audioMode)
         .put("muted", muted)

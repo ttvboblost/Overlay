@@ -152,6 +152,8 @@ const SCHEMAS = {
     muted: { type: "boolean" },
     audioPeak: { type: "number", int:true, min:0, maxNum:100 },
     musicState: { type: "string", enum: ["active", "cut"] },
+    liveRecordingState: { type: "string", enum: ["idle", "starting", "recording", "saving", "saved", "failed"] },
+    recordRejected: { type: "string", pattern: SESSION_ID },
     callP2Active: { type: "boolean" },
     callViaV8: { type: "boolean" },
     nativeToken: { type: "string", required: true, pattern: SESSION_ID },
@@ -603,6 +605,11 @@ function createLiveRouter(deps, options = {}) {
     s.lastSeen = now();
     if (body.muted !== undefined) s.muted = body.muted;
     s.audioPeak = body.audioPeak;
+    s.liveRecordingState = body.liveRecordingState;
+    if (body.recordRejected) {
+      const c = s.commands.find(x => x.id === body.recordRejected);
+      if (c?.status === "pending" && ["record-start", "record-stop"].includes(c.kind)) c.status = "rejected";
+    }
     // A native session must keep confirming that its independent music bus exists.
     s.musicState = ["twitch", DUAL, MULTI, "custom"].includes(s.destination) ? body.musicState : undefined;
     s.callP2Active = s.musicState ? body.callP2Active === true : undefined;
@@ -649,11 +656,13 @@ function createLiveRouter(deps, options = {}) {
     const body = parse(req, res, {
       sessionId: { type: "string", required: true, pattern: SESSION_ID },
       id: { type: "string", required: true, pattern: SESSION_ID },
-      kind: { type: "string", required: true, enum: ["stop", "mute", "music-cut"] },
+      kind: { type: "string", required: true, enum: ["stop", "mute", "music-cut", "record-start", "record-stop"] },
       muted: { type: "boolean" },
     }); if (!body) return;
     const s = ownSession(res, user, body.sessionId); if (!s) return;
     if (body.kind === "mute" && typeof body.muted !== "boolean") return fail(res, 400, "muted_required");
+    if (["record-start","record-stop"].includes(body.kind) && body.muted !== undefined)
+      return fail(res, 400, "record_command_takes_no_mic_parameter");
     if (body.kind === "music-cut" && body.muted !== undefined) return fail(res, 400, "music_cut_takes_no_mic_parameter");
     const duplicate = s.commands.find(c => c.id === body.id);
     if (duplicate) {
@@ -663,6 +672,10 @@ function createLiveRouter(deps, options = {}) {
     if (s.state === "stopped" || now() - s.lastSeen >= LIMITS.activeWindowMs) return fail(res, 409, "transmitter_unavailable");
     if (body.kind === "music-cut" && (!s.musicState || now() - s.lastSeen >= 6500))
       return fail(res, 409, "independent_music_bus_unavailable");
+    if (body.kind === "record-start" && (now() - s.lastSeen >= 6500 || s.state !== "live" ||
+        !["idle","saved","failed"].includes(s.liveRecordingState))) return fail(res, 409, "live_recording_unavailable");
+    if (body.kind === "record-stop" && (now() - s.lastSeen >= 6500 ||
+        !["starting","recording"].includes(s.liveRecordingState))) return fail(res, 409, "live_recording_not_active");
     for (const c of s.commands) if (c.status === "pending" && c.expiresAt <= now()) c.status = "expired";
     if (s.commands.some(c => c.status === "pending")) return fail(res, 409, "command_pending");
     const command = { id: body.id, kind: body.kind, muted: body.muted, status: "pending", expiresAt: now() + 15_000 };
@@ -685,6 +698,8 @@ function createLiveRouter(deps, options = {}) {
       ...(s.state !== "stopped" && now() - s.lastSeen < 6500 && s.musicState ?
         { musicState: s.musicState, callP2Active: s.callP2Active === true, callViaV8: s.callViaV8 === true } : {}),
       ...(fresh && s.state !== "stopped" && now() - s.lastSeen < 6500 && Number.isInteger(s.audioPeak) ? {audioPeak:s.audioPeak} : {}),
+      ...(fresh && s.state !== "stopped" && now() - s.lastSeen < 6500 && s.liveRecordingState ?
+        { liveRecordingState: s.liveRecordingState } : {}),
       command: s.commands.at(-1) || null });
   });
 
