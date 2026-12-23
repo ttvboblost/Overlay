@@ -159,19 +159,56 @@ function packageLabel(group){
       pieces.push(points.slice(cursor).join(""));
       return pieces;
     }
+    function kickPieces(text){
+      const pieces=[];let cursor=0,count=0;
+      const tokens=/\[emote:([0-9]{1,16}):([^\[\]\s:]{1,80})\]/gu;
+      for(const match of text.matchAll(tokens)){
+        if(count>=32)break;
+        if(match.index>cursor)pieces.push(text.slice(cursor,match.index));
+        pieces.push({id:match[1],name:match[2]});
+        cursor=match.index+match[0].length;count++;
+      }
+      pieces.push(text.slice(cursor));return pieces;
+    }
+    // Avoid repeatedly asking the CDN for an animated variant which isn't available.
+    // Short-lived cache: network failures must not permanently disable animations.
+    const staticTwitchEmotes=new Map();
     function drawChatText(element,message,emotes){
-      const text=String(message.content||"");
-      if(!emotes||!message.emotes){element.textContent=text;return;}
-      for(const piece of twitchPieces(text,message.emotes)){
+      const text=String(message.content||""),platform=message.platform;
+      if(!emotes){element.textContent=text;return;}
+      const pieces=platform==="kick"?kickPieces(text):platform==="twitch"?twitchPieces(text,message.emotes):[text];
+      for(const piece of pieces){
         if(typeof piece==="string"){element.append(piece);continue;}
         const image=document.createElement("img");
         image.alt=piece.name;image.title=piece.name;
         image.loading="lazy";image.referrerPolicy="no-referrer";
         image.style.cssText="display:inline-block;vertical-align:middle;height:1.65em;width:auto;max-width:5em";
-        image.addEventListener("error",()=>image.replaceWith(document.createTextNode(piece.name)),{once:true});
-        image.src="https://static-cdn.jtvnw.net/emoticons/v2/"+piece.id+"/static/dark/1.0";
+        if(platform==="kick"){
+          // Kick's public emote CDN resolves the numeric ID to its original PNG/GIF.
+          image.addEventListener("error",()=>image.replaceWith(document.createTextNode(piece.name)),{once:true});
+          image.src="https://files.kick.com/emotes/"+piece.id+"/fullsize";
+        }else{
+          const base="https://static-cdn.jtvnw.net/emoticons/v2/"+piece.id;
+          const cachedStatic=(staticTwitchEmotes.get(piece.id)||0)>Date.now();
+          let fallback=cachedStatic;
+          image.addEventListener("error",()=>{
+            if(!fallback){fallback=true;image.src=base+"/static/dark/1.0";return;}
+            image.replaceWith(document.createTextNode(piece.name));
+          });
+          image.addEventListener("load",()=>{
+            if(!fallback||cachedStatic)return;
+            staticTwitchEmotes.delete(piece.id);staticTwitchEmotes.set(piece.id,Date.now()+5*60_000);
+            while(staticTwitchEmotes.size>256)staticTwitchEmotes.delete(staticTwitchEmotes.keys().next().value);
+          },{once:true});
+          image.src=base+(fallback?"/static":"/animated")+"/dark/1.0";
+        }
         element.appendChild(image);
       }
+    }
+    function reconcileChatList(list,desired){
+      const keep=new Set(desired);
+      for(const node of Array.from(list.children))if(!keep.has(node))node.remove();
+      desired.forEach((node,index)=>{if(list.children[index]!==node)list.insertBefore(node,list.children[index]||null);});
     }
     function renderMessages() {
       const channelMap = new Map(state.channels.map(channel => [channel.id, channel]));
@@ -179,19 +216,25 @@ function packageLabel(group){
         const list=mount.querySelector("[data-mod-chat-list]");if(!list)continue;
         const previousScroll=list.scrollTop;
         const readingHistory=mount.dataset.scope==="modcenter"&&list.scrollHeight-list.clientHeight-previousScroll>32;
-        list.replaceChildren();
-        if(!state.messages.length){const empty=document.createElement("p");empty.className="small";empty.textContent="Aguardando mensagens dos canais selecionados…";list.appendChild(empty);continue;}
+        if(!state.messages.length){list.replaceChildren();const empty=document.createElement("p");empty.className="small";empty.textContent="Aguardando mensagens dos canais selecionados…";list.appendChild(empty);continue;}
         const channelFilter=mount.querySelector("[data-mod-chat-channel]")?.value||"all";
         const scope=mount.dataset.scope||"modcenter";
         const prefs=scope==="deck"?state.deckOptions:null;
         const allowedIds=scope==="deck"?state.deckChannelIds:selectedChatChannels().map(c=>String(c.id));
         const visibleMessages=state.messages.filter(message=>allowedIds.includes(String(message.studio_channel_id))&&(scope==="deck"||channelFilter==="all"||message.studio_channel_id===channelFilter));
-        if(!visibleMessages.length){const empty=document.createElement("p");empty.className="small";empty.textContent="Nenhuma mensagem neste canal ainda.";list.appendChild(empty);continue;}
+        if(!visibleMessages.length){list.replaceChildren();const empty=document.createElement("p");empty.className="small";empty.textContent="Nenhuma mensagem neste canal ainda.";list.appendChild(empty);continue;}
         const kickVisible=visibleMessages.filter(message=>channelMap.get(message.studio_channel_id)?.platform==="kick");
         if(kickVisible.length&&state.kickRendered.get(scope)!==kickVisible.at(-1)?.provider_message_id){state.kickRendered.set(scope,kickVisible.at(-1)?.provider_message_id);console.info("[BobLostKick] message_rendered",scope,kickVisible.length);}
+        // Keep unchanged chat nodes mounted, so GIFs don't restart on another message/poll.
+        const prior=new Map(Array.from(list.children).filter(node=>node.dataset.chatKey).map(node=>[node.dataset.chatKey,node])),desired=[];
         for(const message of visibleMessages.slice(-250)){
-          const channel=channelMap.get(message.studio_channel_id),item=document.createElement("article");
-          item.dataset.platform=channel?.platform||"";
+          const channel=channelMap.get(message.studio_channel_id);
+          const key=JSON.stringify([message.studio_channel_id,message.provider_message_id]);
+          const signature=JSON.stringify([message,channel?.platform,channel?.custom_name,channel?.display_name,channel?.login,channel?.modBan,channel?.modDelete,prefs?.badges,prefs?.emotes,prefs?.time,mount.dataset.readOnly]);
+          const previous=prior.get(key);
+          if(previous&&previous._chatSignature===signature){desired.push(previous);continue;}
+          const item=document.createElement("article");item.dataset.chatKey=key;item._chatSignature=signature;
+          item.dataset.platform=channel?.platform||message.platform||"";
           item.style.cssText="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:9px 10px;border-bottom:1px solid rgba(145,162,170,.14);font-size:13px";
           const body=document.createElement("div"),meta=document.createElement("div");meta.style.cssText="display:flex;gap:7px;align-items:center;flex-wrap:wrap;font-size:10px;color:#91a2aa";
           const platform=document.createElement("span");const isTwitch=channel?.platform==="twitch",isKick=channel?.platform==="kick";platform.textContent=isKick?"K":isTwitch?"▣":channel?"▶":"•";platform.title=isKick?"Kick":platformName(channel?.platform);platform.style.cssText="display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border-radius:5px;background:"+(isKick?"#53fc1824":isTwitch?"#9147ff24":"#ff303024")+";color:"+(isKick?"#a0fa7e":isTwitch?"#bf9aff":"#ff7777")+";font-weight:800;letter-spacing:.02em";
@@ -210,11 +253,12 @@ function packageLabel(group){
           const badgeNames={broadcaster:"TRANSMISSOR",moderator:"MOD",vip:"VIP",subscriber:"SUB",founder:"FUNDADOR",premium:"PREMIUM",member:"MEMBRO",owner:"DONO",verified:"VERIFICADO",bits:"BITS"};
           const badges=prefs?.badges!==false&&Array.isArray(message.badges)?message.badges:[];for(const badge of badges){const key=String(badge.name||badge.type||"").toLowerCase();const chip=document.createElement("span");chip.textContent=badgeNames[key]||String(badge.label||key||"").toUpperCase();if(key==="subscriber"&&badge.version)chip.textContent+=" "+badge.version+"M";if(key==="bits"&&badge.version)chip.textContent+=" "+badge.version;chip.style.cssText="padding:1px 5px;border-radius:4px;background:"+(isTwitch?"#6441a522":"#d9302522")+";color:"+(isTwitch?"#d0b8ff":"#ffaaa5")+";font-size:9px;font-weight:800";authorLine.appendChild(chip);}
           if(prefs?.badges!==false&&message.bits&&!badges.some(b=>String(b.name)==="bits")){const chip=document.createElement("span");chip.textContent="BITS "+message.bits;chip.style.cssText="padding:1px 5px;border-radius:4px;background:#6441a522;color:#d0b8ff;font-size:9px;font-weight:800";authorLine.appendChild(chip);}
-          const content=document.createElement("p");content.style.cssText="margin:3px 0 0;white-space:pre-wrap;overflow-wrap:anywhere";drawChatText(content,message,isTwitch&&prefs?.emotes!==false);body.append(meta,authorLine,content);
+          const content=document.createElement("p");content.style.cssText="margin:3px 0 0;white-space:pre-wrap;overflow-wrap:anywhere";drawChatText(content,{...message,platform:channel?.platform||message.platform},prefs?.emotes!==false);body.append(meta,authorLine,content);
           if(scope==="modcenter" && mount.dataset.readOnly==="false" && (channel?.platform!=="kick"||channel?.modBan||channel?.modDelete)){const actions=document.createElement("div");actions.style.cssText="display:flex;flex-wrap:wrap;gap:4px;align-self:start";const remove=document.createElement("button");remove.type="button";remove.className="secondary";remove.textContent="Excluir";remove.title="Excluir mensagem na plataforma";remove.style.cssText="padding:4px 7px";remove.addEventListener("click",()=>removeMessage(message));if(channel?.platform!=="kick"||channel?.modDelete)actions.appendChild(remove);if(message.author_platform_id&&(channel?.platform!=="kick"||channel?.modBan)){for(const [label,action] of [["Timeout","timeout"],["Banir","ban"]]){const control=document.createElement("button");control.type="button";control.className="secondary";control.textContent=label;control.style.cssText="padding:4px 7px";control.addEventListener("click",()=>moderateMessage(message,action));actions.appendChild(control);}}item.append(body,actions);}
           else item.append(body);
-          list.appendChild(item);
+          desired.push(item);
         }
+        reconcileChatList(list,desired);
         list.scrollTop=prefs?.scroll===false||readingHistory?previousScroll:list.scrollHeight;
       }
     }
