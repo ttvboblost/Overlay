@@ -175,7 +175,7 @@
       addAction("↓",async function(){if(index===channels.length-1)return;const ids=channels.map(item=>item.id);[ids[index+1],ids[index]]=[ids[index],ids[index+1]];try{await post("/api/mod-center/channels/reorder",{ids});await reloadChannels();}catch(error){message(host,error.message);}});
       addAction("Editar nome",async function(){const value=prompt("Nome personalizado do canal:",channel.custom_name||"");if(value===null)return;try{await post("/api/mod-center/channels/update",{id:channel.id,custom_name:value});await reloadChannels();}catch(error){message(host,error.message);}});
       addAction("Remover plataforma",async function(){if(!confirm("Remover somente este canal da plataforma "+(platformName(channel.platform))+" do pacote?"))return;try{await post("/api/mod-center/channels/remove",{id:channel.id});await reloadChannels();if(workspace.load)await workspace.load();}catch(error){message(host,error.message);}});
-      }else last.textContent="Canal conectado • chat somente leitura";
+      }else last.textContent="Canal conectado • chat unificado";
       addAction("Status",async function(){try{const result=await api("/api/mod-center/live?"+new URLSearchParams({channelId:channel.id}));last.textContent=(result.status==="live"?"AO VIVO":"OFFLINE")+(result.title?" · "+result.title:"");}catch(error){last.textContent=error.message;}});
       child.append(info,actions);packageCard.appendChild(child);
      });
