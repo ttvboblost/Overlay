@@ -33,7 +33,7 @@ app.get("/studio/:room",(req,res)=>res.type("html").send(renderStudioDocument(un
 })));
 app.get("/output/:room",(_,res)=>res.type("html").send(untouched.replace("</head>",'<script>window.__BOB_LOST_OUTPUT_BOOT__='+JSON.stringify(state)+'</script></head>')));
 app.get("/api/mod-center/channels",(_,res)=>res.json({channels:kickLinked?[a,b,others,kickChannel]:[a,b,others]}));
-app.get("/api/mod-center/channels/owned",(_,res)=>res.json({scope:"fixture-user",channels:kickLinked?[a,b,kickChannel]:[a,b],deck:kickLinked?null:{options:{preview:a.id,chat:[a.id],time:true},revision:1}}));
+app.get("/api/mod-center/channels/owned",(_,res)=>res.json({scope:"fixture-user",channels:kickLinked?[a,b,kickChannel]:[a,b],deck:{options:{preview:a.id,chat:[a.id],time:true},revision:1}}));
 app.get("/api/mod-center/chat/messages",(req,res)=>res.json({messages:req.query.channelId==="own"?ownMessages:
  req.query.channelId==="moderated"?[{...ownMessages[0],provider_message_id:"a",author_name:"Canal Alheio"}]:req.query.channelId===kickChannel.id?kickMessages:[]}));
 app.get("/api/mod-center/live",(req,res)=>res.json(req.query.channelId===kickChannel.id?
@@ -353,6 +353,8 @@ wss.on("connection", ws=>{
     const deck=kickPage.locator("#chatDeckView");
     const preview=deck.locator("#studioModCenterPreviewHost");
     await preview.locator("summary").waitFor();
+    kickMessages=[{provider_message_id:"kick-msg",author_name:"Kick Chat",content:"Chegou pelo webhook",received_at:new Date().toISOString(),platform:"kick"}];
+    await deck.getByText("Chegou pelo webhook",{exact:true}).waitFor({timeout:13000});
     assert.equal(await preview.getByRole("button",{name:"Kick",exact:true}).isVisible(),false);
     await preview.locator("summary").click();
     await preview.getByRole("button",{name:"Kick",exact:true}).click();
@@ -362,8 +364,6 @@ wss.on("connection", ws=>{
     await preview.getByRole("button",{name:"Abrir player",exact:true}).click();
     await preview.locator("iframe").waitFor();
     assert.equal(await preview.locator("iframe").getAttribute("src"),"https://player.kick.com/kick-owner?muted=true&autoplay=false");
-    kickMessages=[{provider_message_id:"kick-msg",author_name:"Kick Chat",content:"Chegou pelo webhook",received_at:new Date().toISOString(),platform:"kick"}];
-    await deck.getByText("Chegou pelo webhook",{exact:true}).waitFor({timeout:13000});
     assert.equal(await deck.getByText("BiaPlay",{exact:true}).count(),1);
     await preview.getByRole("button",{name:"Fechar player",exact:true}).click();
     await preview.locator("iframe").waitFor({state:"detached"});

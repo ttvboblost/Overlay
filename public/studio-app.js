@@ -1974,6 +1974,12 @@
         kickConnection.hidden=status?.configured!==true;
         kickDisconnect.hidden=status?.connected!==true;
         kickStatus.textContent=status?.connected?"Conectado • "+status.channel+" · chat somente leitura":"Não conectado.";
+        if(status?.connected)void connectionRequest("/api/kick/status?check=1").then(check=>{
+          if(check?.connected!==true||check.channel!==status.channel)return;
+          const message=check.subscription==="missing"?"Inscrição do chat não encontrada. Autorize Kick novamente.":check.subscription==="confirmed"?(check.lastDelivery?"Chat recebeu mensagens neste servidor.":"Chat inscrito · aguardando mensagem da Kick."):"Não foi possível confirmar a inscrição do chat.";
+          kickStatus.textContent="Conectado • "+status.channel+" · "+message;
+        }).catch(()=>{});
+
       }
       kickConnect.addEventListener("click",()=>{
         kickStatus.textContent="Abrindo autorização segura…";

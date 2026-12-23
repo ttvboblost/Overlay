@@ -348,7 +348,7 @@ function validDeckOptions(value,channels){
  const ids=new Set(channels.map(c=>String(c.id)));
  if(!ids.has(value.preview)||value.chat.some(id=>!ids.has(id)))return null;
  return {preview:value.preview,chat:[...new Set(value.chat)],badges:value.badges!==false,
-  emotes:value.emotes!==false,time:value.time===true,scroll:value.scroll!==false};
+  emotes:value.emotes!==false,time:value.time===true,scroll:value.scroll!==false,...(channels.some(c=>c.platform==="kick")&&value.kickChatInitialized===true?{kickChatInitialized:true}:{})};
 }
 app.get("/api/mod-center/channels/owned",async(req,res)=>{
  const user=readStudioSession(req);
