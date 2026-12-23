@@ -11,3 +11,7 @@ Integração web no Bob Lost Studio, sem novo APK. A integração lê e envia me
 7. **Desconectar Kick** revoga a autorização e remove a vinculação do Studio. Se a Kick revogar a assinatura do webhook, entre novamente para registrá-la. Para pausar toda a integração, desative `STUDIO_KICK_DECK`; as outras plataformas continuam intactas.
 
 Referências: [OAuth](https://github.com/KickEngineering/KickDevDocs/blob/main/getting-started/generating-tokens-oauth2-flow.md), [eventos](https://github.com/KickEngineering/KickDevDocs/blob/main/events/event-types.md), [assinatura](https://github.com/KickEngineering/KickDevDocs/blob/main/events/webhook-security.md), [player oficial](https://help.kick.com/pt-BR/articles/8010826-como-fazer-embed-da-sua-livestream-da-kick).
+
+## Rota alternativa de recepção
+
+Se a Kick confirmar a inscrição mas nenhum POST alcançar o Render, a função Edge `kick-webhook-relay` no Supabase do Studio pode ser usada como URL de webhook. Ela não acessa banco ou tokens: verifica assinatura e idade do evento, limita o corpo, e encaminha os bytes e cabeçalhos intactos ao Render (que verifica novamente). A função usa `verify_jwt=false` exclusivamente porque autentica com a assinatura Kick. URL: `https://wxhmdvbsktdtdtzeweru.supabase.co/functions/v1/kick-webhook-relay`. Não altere o OAuth Redirect URL. A confirmação real depende de receber um evento da Kick.
