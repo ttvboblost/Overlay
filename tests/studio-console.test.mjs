@@ -10,7 +10,7 @@ test("Studio layout opt-in does not attach itself to shared Web Source bytes",()
  assert.equal(renderStudioDocument(template),template);
  const studio=renderStudioDocument(template,{consoleEnabled:true});
  assert.match(studio,/<html data-studio-skin="carbon"/);
- assert.match(studio,/studio-console-deck\.css\?v=4/);
+ assert.match(studio,/studio-console-deck\.css\?v=5/);
  const appScript=/<script src="\/studio-app\.js\?v=\d+"><\/script>/;
  assert.match(template,appScript);
  assert.equal(studio.match(appScript)?.[0],template.match(appScript)?.[0]);

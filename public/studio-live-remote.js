@@ -7,6 +7,15 @@
   if (!root || !deck || window.BobLiveRemote) return;
   let snapshot = null, busy = false, disposed = false, timer = null, requests = new Set();
   const visible = () => !root.closest(".dashboard-page")?.classList.contains("hidden") || deck.closest("#chatDeckView")?.classList.contains("active");
+  const grid = document.documentElement?.dataset.studioSkin === "carbon" ? document.getElementById("chatDeckButtons") : null;
+  function deckKey(button, icon, shortLabel, fullLabel = button.textContent) {
+    button.classList.add("chatdeck-key");
+    button.dataset.sceneIcon = icon;
+    button.textContent = shortLabel;
+    button.setAttribute("aria-label", fullLabel);
+    button.title = fullLabel;
+    return button;
+  }
   const panels = [root, deck].map(host => {
     const status = document.createElement("p"); status.setAttribute("role", "status");
     const mute = document.createElement("button"); mute.type = "button"; mute.textContent = "Mutar mic do transmissor";
@@ -21,8 +30,12 @@
     mute.disabled = stop.disabled = true;
     mute.onclick = () => send("mute", !snapshot?.muted);
     stop.onclick = () => { if (window.confirm("Encerrar a transmissão no celular transmissor? O jogo continuará aberto.")) send("stop"); };
-    host.append(status, mute, stop, music, audioBuses);
-    return { status, mute, stop, music, audioBuses };
+    const placedInGrid = host === deck && Boolean(grid);
+    if (placedInGrid) {
+      host.append(status, audioBuses);
+      grid.append(deckKey(mute,"mute","Mutar live"), deckKey(stop,"end","Encerrar live"), deckKey(music,"music","Sem música"));
+    } else host.append(status, mute, stop, music, audioBuses);
+    return { status, mute, stop, music, audioBuses, placedInGrid };
   });
   const recording = document.createElement("div");
   recording.setAttribute("aria-label","Gravação no outro celular");
@@ -32,7 +45,11 @@
   const stopRecording = document.createElement("button");
   stopRecording.type = "button";
   stopRecording.textContent = "Parar gravação";
-  recording.append(recordingStatus, stopRecording);
+  if (grid) {
+    recording.append(recordingStatus);
+    stopRecording.hidden = true;
+    grid.append(deckKey(stopRecording,"end","Parar gravação"));
+  } else recording.append(recordingStatus, stopRecording);
   deck.append(recording);
   let rec = null, recBusy = false, viewing = false, recRequest = null, recExpectedUntil = 0, previewRevision = 0;
   const deckOpen = () => deck.closest("#chatDeckView")?.classList.contains("active") && document.visibilityState !== "hidden";
@@ -49,7 +66,7 @@
       : rec?.state === "saved" ? "Gravação salva no outro celular."
       : rec?.state === "failed" ? "O outro celular não conseguiu salvar a gravação."
       : rec?.state === "unconfirmed" ? "Sem confirmação. Confira a gravação na galeria do celular que gravou." : "";
-    stopRecording.hidden = !active && !stopping;
+    stopRecording.hidden = recording.hidden || (!active && !stopping);
     stopRecording.disabled = !active || recBusy;
   }
   async function refreshRecording() {
@@ -116,7 +133,11 @@
   }
   const recordingFacecam=window.BobLiveFacecam &&
     document.querySelector('meta[name="bls-studio-recording-facecam"][content="1"]')
-    ? window.BobLiveFacecam.mount({host:deck,api:(path,options={})=>{
+    ? window.BobLiveFacecam.mount({host:deck,placeControls:grid ? (start,stop)=>{
+      deckKey(start,"camera","Compartilhar cam");
+      deckKey(stop,"camera","Parar câmera");
+      grid.append(start,stop);
+    } : undefined,api:(path,options={})=>{
       const {signal,...init}=options;
       if(!path.startsWith("/api/live/recording/facecam/publisher"))throw new Error("facecam_endpoint_invalid");
       const ctrl=new AbortController();
@@ -146,7 +167,15 @@
         " · Call/P2: "+(snapshot.callP2Active === true ? "ATIVA" : snapshot.callViaV8 === true ? "VIA V8 (não medida separadamente)" : "SEM ROTA");
       panel.mute.disabled = !available;
       panel.stop.disabled = !available;
-      panel.mute.textContent = snapshot?.muted ? "Desmutar mic do transmissor" : "Mutar mic do transmissor";
+      const muteLabel = snapshot?.muted ? "Desmutar mic do transmissor" : "Mutar mic do transmissor";
+      if (panel.placedInGrid) {
+        const shortLabel = snapshot?.muted ? "Desmutar live" : "Mutar live";
+        if (panel.mute.textContent !== shortLabel) panel.mute.textContent = shortLabel;
+        panel.mute.setAttribute("aria-label", muteLabel);
+        panel.mute.setAttribute("aria-pressed", String(snapshot?.muted === true));
+        panel.mute.title = muteLabel;
+        panel.music.setAttribute("aria-pressed", String(musicState === "cut"));
+      } else panel.mute.textContent = muteLabel;
     }
   }
   async function refresh() {
@@ -173,7 +202,7 @@
   document.addEventListener("visibilitychange", wake);
   window.addEventListener("pagehide", suspend);
   window.addEventListener("pageshow", resume);
-  window.BobLiveRemote = { destroy() { disposed = true; recordingFacecam?.destroy(); suspend(); document.removeEventListener("visibilitychange", wake);
+  window.BobLiveRemote = { destroy() { disposed = true; recordingFacecam?.destroy(); suspend(); if(grid){const {mute,stop,music}=panels[1];[mute,stop,music,stopRecording].forEach(button=>button.remove());} document.removeEventListener("visibilitychange", wake);
     window.removeEventListener("pagehide", suspend); window.removeEventListener("pageshow", resume); window.removeEventListener("bls-live-panel-changed",wake);
     window.removeEventListener("bls-deck-recording-preview-choice", selectRecordingPreview); } };
   resume();

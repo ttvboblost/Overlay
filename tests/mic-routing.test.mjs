@@ -8,7 +8,7 @@ const audio=app.slice(app.indexOf("let micStream="),app.indexOf("async function 
 function mixer(){
   const calls=[], packets=[], elements={};
   const getElementById=id=>elements[id]??={
-    value:"",style:{},options:[],replaceChildren(){this.value="";this.options=[];},appendChild(option){this.options.push(option);},showModal(){this.open=true;}
+    value:"",style:{},options:[],setAttribute(key,value){this[key]=value;},replaceChildren(){this.value="";this.options=[];},appendChild(option){this.options.push(option);},showModal(){this.open=true;}
   };
   const track={enabled:true,getSettings:()=>({deviceId:"v8"}),stop(){this.stopped=true;},addEventListener(){}};
   const stream={active:true,getTracks:()=>[track],getAudioTracks:()=>[track]};

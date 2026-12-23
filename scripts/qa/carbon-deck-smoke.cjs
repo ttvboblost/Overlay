@@ -23,6 +23,7 @@ const ownMessages=[
  ...Array.from({length:18},(_,i)=>({provider_message_id:String(10+i),author_name:"Pessoa "+i,content:"Mensagem de teste "+i,received_at:"2026-12-21T05:16:00.000Z",platform:"twitch"})),
 ];
 let clipRequests=0,releaseClip,command=null,switches=[],unexpectedRequests=[];
+const deckCommands=[];
 const app=express();app.use(express.json());
 app.get("/studio/:room",(req,res)=>res.type("html").send(renderStudioDocument(untouched,{
  consoleEnabled:!req.query.legacy,activeLive:req.params.room==="pilot_room"
@@ -39,9 +40,9 @@ app.post("/api/clip",(_,res)=>{
  releaseClip=()=>res.json({ok:true,clipUrl:"https://fixture.invalid/clip"});
  switchEvents.emit("clip-request");
 });
-const session={ok:true,sessionId:"fixture_session",state:"live",live:true,muted:false};
+const session={ok:true,sessionId:"fixture_session",state:"live",live:true,muted:false,musicState:"active"};
 app.get("/api/live/status",(_,res)=>res.json({...session,command}));
-app.post("/api/live/command",(req,res)=>{assert.equal(req.body.sessionId,session.sessionId);command={...req.body,status:"pending"};res.status(202).json({ok:true,command});});
+app.post("/api/live/command",(req,res)=>{assert.equal(req.body.sessionId,session.sessionId);command={...req.body,status:"pending"};deckCommands.push(req.body.kind);res.status(202).json({ok:true,command});});
 app.use("/api",(_req,res)=>res.json({authenticated:true,user:{role:"user"},state,connections:[],channels:[],messages:[]}));
 app.use(express.static("public"));
 const server=createServer(app);
@@ -72,6 +73,7 @@ wss.on("connection", ws=>{
   const origin="http://127.0.0.1:"+server.address().port;
   const browser=await chromium.launch({...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{channel:"chrome"}),args:["--no-sandbox"]});
   const test=async({width,height,pilot=false,mobile=false,legacy=false,rotate=false})=>{
+    command=null;deckCommands.length=0;
     const page=await browser.newPage({viewport:{width,height},hasTouch:mobile,isMobile:mobile,serviceWorkers:"block"});
     const errors=[];
     page.setDefaultTimeout(8000);
@@ -126,6 +128,37 @@ wss.on("connection", ws=>{
       assert.equal(await deck.getByRole("heading",{name:"STREAM DECK"}).count(),1);
       assert.equal(await deck.locator("[data-scene-icon]").count(),0);
     }else{
+      const spec=await deck.evaluate(root=>{
+        const grid=root.querySelector("#chatDeckButtons");
+        const keys=[...grid.querySelectorAll(":scope > button:not([hidden])")];
+        const box=node=>node.getBoundingClientRect();
+        const rows=new Map();
+        for(const key of keys){
+          const rect=box(key);rows.set(rect.y,(rows.get(rect.y)||0)+1);
+        }
+        const mixer=root.querySelector("#studioMixerPane");
+        const heading=box(mixer.querySelector("h2"));
+        const panel=box(mixer.querySelector(".audio-control"));
+        return {
+          columns:getComputedStyle(grid).gridTemplateColumns.split(" ").length,
+          rows:[...rows.values()], heights:[...new Set(keys.map(key=>box(key).height))],
+          gap:[getComputedStyle(grid).rowGap,getComputedStyle(grid).columnGap],
+          localKeys:["micStart","micMute","micSettingsButton"].every(id=>document.getElementById(id).parentElement===grid),
+          outerButtons:[...root.querySelectorAll("#studioMixerPane button,#deckLiveControls button")]
+            .filter(button=>box(button).height>0).map(button=>button.id||button.textContent),
+          mixerClear:heading.width>0&&heading.height>0&&(matchMedia("(orientation: portrait)").matches
+            ? heading.bottom<=panel.top+1 : heading.right<=panel.left+1),
+          showsNotice:box(mixer.querySelector("#micStatus")).height>0,
+        };
+      });
+      assert.equal(spec.columns,width<height?4:width>=1280?3:2,JSON.stringify(spec));
+      assert.ok(spec.rows.every(row=>row<=spec.columns));
+      assert.deepEqual(spec.heights,[60]);
+      assert.deepEqual(spec.gap,["6px","6px"]);
+      assert.equal(spec.localKeys,true);
+      assert.deepEqual(spec.outerButtons,[]);
+      assert.equal(spec.mixerClear,true);
+      assert.equal(spec.showsNotice,true);
       const measures=await deck.evaluate(el=>{
         const elStyle=getComputedStyle(el);
         const box=(selector)=>{
@@ -231,6 +264,11 @@ wss.on("connection", ws=>{
     assert.equal(await clip.textContent(),clipLabel);
     assert.deepEqual(await selected.allTextContents(),selectedBefore);
     if(!legacy){
+      if(pilot&&process.env.CARBON_DECK_SCREENSHOTS==="1"){
+        await deck.locator('#chatDeckButtons > #micSettingsButton').scrollIntoViewIfNeeded();
+        if(width<height)await deck.evaluate(el=>{el.scrollTop+=el.querySelector("#chatDeckButtons").getBoundingClientRect().top-100;});
+        await page.screenshot({path:"/tmp/carbon-controles-"+width+".png"});
+      }
       await deck.locator("#micSettingsButton").click();
       const input=page.locator("dialog#micSettings");
       await input.waitFor();
@@ -243,7 +281,13 @@ wss.on("connection", ws=>{
       await deck.locator("#micStart").waitFor();
       await deck.locator("#micMute").waitFor();
       if(pilot){
-        const mute=deck.locator("#deckLiveControls").getByRole("button",{name:"Mutar mic do transmissor",exact:true});
+        const mute=deck.locator("#chatDeckButtons").getByRole("button",{name:"Mutar mic do transmissor",exact:true});
+        const stop=deck.locator("#chatDeckButtons").getByRole("button",{name:"Encerrar live",exact:true});
+        await stop.waitFor();
+        assert.equal(await deck.locator("#chatDeckButtons").getByRole("button",{name:"Sem Música (Manter Call)",exact:true}).isEnabled(),true);
+        page.once("dialog",dialog=>dialog.dismiss());
+        await stop.click();
+        assert.deepEqual(deckCommands,[]);
         await mute.click();
         await deck.locator("#deckLiveControls").getByText(/Comando enviado/).waitFor();
         assert.equal(command.kind,"mute");
@@ -259,7 +303,7 @@ wss.on("connection", ws=>{
     await test({width:1280,height:850});
     await test({width:800,height:360,pilot:true,mobile:true});
     await test({width:650,height:360,mobile:true});
-    await test({width:360,height:760,mobile:true,rotate:true});
+    await test({width:360,height:760,pilot:true,mobile:true,rotate:true});
     await test({width:1280,height:850,legacy:true});
     assert.deepEqual(switches,["s1","s1","s1","s1"]);
     assert.equal(clipRequests,5);

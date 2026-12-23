@@ -74,7 +74,7 @@
     }
     return {applyOffer,dispose};
   }
-  function mount({host, api, iceServers=DEFAULT_ICE, createPeer=defaultPeer}={}) {
+  function mount({host, api, placeControls, iceServers=DEFAULT_ICE, createPeer=defaultPeer}={}) {
     if (!host || typeof api !== "function") throw new Error("facecam_host_required");
     const freshId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2,"0")).join("");
     let publisherId = freshId(), pageActive = true;
@@ -86,7 +86,8 @@
     start.type=stop.type="button";
     start.textContent="Ativar câmera deste celular";
     stop.textContent="Parar de compartilhar câmera";
-    pane.append(status,start,stop);
+    if (placeControls) { pane.append(status); placeControls(start,stop); }
+    else pane.append(status,start,stop);
     host.append(pane);
     let closed=false, scheduled=null, polling=null, choice=null, working=null, notice="";
     const visible=()=>!closed && pageActive && document.visibilityState === "visible" && pane.isConnected &&
@@ -101,6 +102,7 @@
           : "Aguardando o outro celular escolher esta câmera para gravar.");
       if (status.textContent !== message) status.textContent=message;
       start.disabled=!runnable;
+      if (placeControls) start.hidden=pane.hidden;
       stop.hidden=!working;
     }
     function post(attempt,kind,payload) {
@@ -233,6 +235,7 @@
     return {refresh:sync,stop:stopCamera,destroy(){
       if(closed)return;
       closed=true;hide();pane.remove();
+      if (placeControls) {start.remove();stop.remove();}
       document.removeEventListener("visibilitychange",sync);
       root.removeEventListener("pagehide",hide);
       root.removeEventListener("pageshow",show);
