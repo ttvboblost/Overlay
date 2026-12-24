@@ -50,13 +50,13 @@ class Element {
 function renderer(api) {
   const code=ui.slice(ui.indexOf("function showVerificationError"),ui.indexOf("function renderDeckPreview()"));
   return vm.runInNewContext(code+"\nupdatePreview",{
-    api, state:{}, URLSearchParams, URL, location:{hostname:"example.com"}, setLiveStatus(){},
+    api, state:{}, renderDeckPreview(){}, URLSearchParams, URL, location:{hostname:"example.com"}, setLiveStatus(){},
     document:{createElement:tag=>new Element(tag)}
   });
 }
 const youtube={id:"a",platform:"youtube",display_name:"A"};
 const stage=host=>host.children.at(-1).children[1];
-test("Deck and MOD share requests; Deck retains its image on transient errors and removes it offline",async()=>{
+test("Deck and MOD share requests; Deck retains its player on transient errors and removes it offline",async()=>{
   let calls=0, result={status:"live",videoId:"one",privacy:"public",imageUrl:"https://i.ytimg.com/vi/one/hqdefault.jpg"};
   const render=renderer(async()=>{calls++;return result;});
   const mod=new Element(),deck=new Element();
@@ -64,10 +64,10 @@ test("Deck and MOD share requests; Deck retains its image on transient errors an
   await refresh();
   assert.equal(calls,1);
   const frame=stage(deck).firstChild;
-  assert.match(frame.src,/vi\/one/);
-  assert.equal(frame.tag,"img");
-  assert.equal(stage(deck).querySelector("iframe"),undefined);
-  assert.match(stage(mod).firstChild.src,/embed\/one/);
+  assert.equal(frame.tag,"iframe");
+  assert.match(frame.src,/embed\/one\?autoplay=1&mute=1&playsinline=1/);
+  assert.equal(stage(deck).querySelector("img"),undefined);
+  assert.match(stage(mod).firstChild.src,/embed\/one\?autoplay=0/);
   await refresh();
   assert.equal(stage(deck).firstChild,frame);
   result={};
@@ -76,7 +76,7 @@ test("Deck and MOD share requests; Deck retains its image on transient errors an
   assert.match(deck.children.at(-1).firstChild.textContent,/ERRO/);
   result={status:"live",videoId:"two",privacy:"public",imageUrl:"https://i.ytimg.com/vi/two/hqdefault.jpg"};
   await refresh();
-  assert.match(stage(deck).firstChild.src,/vi\/two/);
+  assert.match(stage(deck).firstChild.src,/embed\/two/);
   result={status:"offline"};
   await refresh();
   assert.equal(stage(deck).children.length,0);
@@ -137,7 +137,7 @@ test("An expired YouTube connection preserves Twitch and the user's saved YouTub
   assert.ok(result.every(c=>c.is_owner===true));
 });
 
-test("Deck does not render embeds or private images automatically",async()=>{
+test("Private YouTube streams have no Deck player or thumbnail",async()=>{
   const render=renderer(async()=>({status:"live",videoId:"private",privacy:"private",imageUrl:"https://i.ytimg.com/vi/private/hqdefault.jpg"}));
   const host=new Element();
   await render(host,[youtube],true);
@@ -145,11 +145,28 @@ test("Deck does not render embeds or private images automatically",async()=>{
   assert.equal(stage(host).querySelector("img"),undefined);
   assert.match(stage(host).firstChild.textContent,/Live privada/);
 });
-test("Twitch Deck uses only the official thumbnail host and never substitutes an iframe when no image is usable",async()=>{
+test("Twitch Deck opens muted, keeps its player across thumbnail changes and validates optional images",async()=>{
   const channel={id:"tw",platform:"twitch",login:"fixture"};
   let data={status:"live",login:"fixture",imageUrl:"https://static-cdn.jtvnw.net/previews-ttv/live_user_fixture-640x360.jpg"};
   const render=renderer(async()=>data);
   const host=new Element();
+  await render(host,[channel],true);
+  const frame=stage(host).querySelector("iframe");
+  const url=new URL(frame.src);
+  assert.equal(url.origin,"https://player.twitch.tv");
+  assert.equal(url.searchParams.get("channel"),"fixture");
+  assert.equal(url.searchParams.get("parent"),"example.com");
+  assert.equal(url.searchParams.get("muted"),"true");
+  assert.equal(url.searchParams.get("autoplay"),"true");
+  assert.equal(stage(host).querySelector("img"),undefined);
+  for(let i=0;i<20;i++){
+    data={...data,imageUrl:"https://static-cdn.jtvnw.net/preview-"+i+".jpg"};
+    await render(host,[channel],true);
+    assert.equal(stage(host).querySelector("iframe"),frame);
+  }
+  const toggle=host.firstChild.children.at(-1);
+  assert.equal(toggle.textContent,"Ver miniatura");
+  toggle.onclick();
   await render(host,[channel],true);
   assert.match(stage(host).querySelector("img").src,/bls_frame=/);
   assert.equal(stage(host).querySelector("iframe"),undefined);
@@ -157,4 +174,21 @@ test("Twitch Deck uses only the official thumbnail host and never substitutes an
   await render(host,[channel],true);
   assert.equal(stage(host).querySelector("img"),undefined);
   assert.equal(stage(host).querySelector("iframe"),undefined);
+});
+
+test("Kick starts muted in the Deck only and resets after offline",async()=>{
+  const channel={id:"k",platform:"kick",login:"fixture"};
+  let status="live";
+  const render=renderer(async()=>({status}));
+  const deck=new Element(),mod=new Element();
+  const refresh=()=>Promise.all([render(deck,[channel],true),render(mod,[channel],false)]);
+  await refresh();
+  assert.equal(stage(deck).firstChild.src,"https://player.kick.com/fixture?muted=true&autoplay=true");
+  assert.equal(stage(mod).querySelector("iframe"),undefined);
+  deck.firstChild.children.at(-1).onclick();
+  await refresh();
+  assert.equal(stage(deck).querySelector("iframe"),undefined);
+  status="offline";await refresh();
+  status="live";await refresh();
+  assert.equal(stage(deck).firstChild.tag,"iframe");
 });

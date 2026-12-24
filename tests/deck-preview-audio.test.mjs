@@ -83,3 +83,38 @@ test("The Mod Center YouTube player surfaces failure without replacing the ifram
   event.onError({data:153});
   assert.deepEqual(stage.children,[frame]);
 });
+
+for(const twitch of [true,false]){
+  test((twitch?"Twitch":"YouTube")+" resumes blocked autoplay from one tap without replacing the video",()=>{
+    const handlers={},controls=[];
+    let attempts=0,mounts=0;
+    class Player {
+      static READY="ready"; static PLAY="play"; static PLAYING="playing"; static PLAYBACK_BLOCKED="blocked";
+      constructor(target,options){
+        if(twitch){assert.equal(options.autoplay,true);assert.equal(options.muted,true);}
+        else Object.assign(handlers,options.events);
+      }
+      addEventListener(name,fn){handlers[name]=fn;}
+      play(){attempts++;}
+      playVideo(){attempts++;}
+    }
+    const ctx={document:{createElement:()=>({style:{},setAttribute(){},remove(){
+      const i=controls.indexOf(this);if(i>=0)controls.splice(i,1);
+    }})},location:{origin:"https://test.invalid",hostname:"test.invalid"},setTimeout(){return 1;},clearTimeout(){}};
+    const mount=vm.runInNewContext(mountCode+";fitDeckTwitch=()=>()=>{};mountDeckPlayer",ctx);
+    const heading={appendChild(node){controls.push(node);}};
+    const item={card:{parentNode:{querySelector:()=>heading}},label:{after(){}},stage:{replaceChildren(){mounts++;}}};
+    const release=mount(Player,{platform:twitch?"twitch":"youtube"},{login:"sample"},item,{style:{},src:"https://www.youtube.com/embed/id?mute=1"});
+    const blocked=twitch?handlers.blocked:handlers.onAutoplayBlocked;
+    const resume=()=>controls.filter(b=>b.textContent==="Reproduzir");
+    blocked();blocked();
+    assert.equal(resume().length,1);
+    resume()[0].onclick();
+    assert.equal(attempts,1);
+    if(twitch)handlers.playing();else handlers.onStateChange({data:1});
+    assert.equal(resume().length,0);
+    assert.equal(mounts,1);
+    blocked();release();blocked();
+    assert.equal(controls.length,0);
+  });
+}
