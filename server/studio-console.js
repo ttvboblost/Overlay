@@ -7,7 +7,7 @@ function renderStudioDocument(html,{activeLive=false,consoleEnabled=false,record
     (recordingFacecam?'<meta name="bls-studio-recording-facecam" content="1">':""):"";
   if(!consoleEnabled)return liveMarkup?html.replace("</head>",liveMarkup+"</head>"):html;
   const styles=["studio-carbon.css","studio-console.css","studio-console-deck.css"]
-    .map(name=>'<link rel="stylesheet" href="/'+name+(name==='studio-console-deck.css'?'?v=6':name==='studio-console.css'?'?v=5':'?v=4')+'">').join("");
+    .map(name=>'<link rel="stylesheet" href="/'+name+(name==='studio-console-deck.css'?'?v=7':name==='studio-console.css'?'?v=5':'?v=4')+'">').join("");
   return html.replace(/<html(?=\s|>)/i,'<html data-studio-skin="carbon"')
     .replace('/studio-app.js?v=54','/studio-app.js?v=58')
     .replace('/studio-experience.js?v=8','/studio-experience.js?v=9')

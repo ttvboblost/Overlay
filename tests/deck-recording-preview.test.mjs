@@ -50,7 +50,7 @@ function fixture(channels = []) {
     ...eventTarget, visibilityState:"visible", querySelector: () => ({}), getElementById: id => ids[id],
     createElement: tag => new Node(tag), createTextNode: value => { const node = new Node("#text"); node.textContent = value; return node; },
   };
-  const state = { deckPreviewHost:host, deckOptions:{ preview:String(channels[0]?.id || "") } };
+  const state = { deckVisible:true, deckPreviewHost:host, deckOptions:{ preview:String(channels[0]?.id || "") } };
   const window = { ...eventTarget, confirm: () => confirmed };
   const SandboxEvent = function(type, opts) { this.type=type; this.detail=opts?.detail; };
   const context = vm.createContext({

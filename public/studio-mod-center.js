@@ -349,15 +349,15 @@ function platformName(platform){
       return pendingLive.get(key);
     }
 
-    function previewSource(channel, data) {
+    function previewSource(channel, data, autoplay=false) {
       if (channel.platform==="kick" && /^[a-z0-9_-]{1,100}$/i.test(channel.login||""))
-        return "https://player.kick.com/" + encodeURIComponent(channel.login) + "?muted=true&autoplay=false";
+        return "https://player.kick.com/" + encodeURIComponent(channel.login) + "?muted=true&autoplay=" + autoplay;
       if (channel.platform === "youtube" && /^[\w-]{1,80}$/.test(data.videoId || ""))
-        return "https://www.youtube.com/embed/" + encodeURIComponent(data.videoId) + "?autoplay=0&mute=1&playsinline=1";
+        return "https://www.youtube.com/embed/" + encodeURIComponent(data.videoId) + "?autoplay=" + Number(autoplay) + "&mute=1&playsinline=1";
       const login = data.login || channel.login;
       if (channel.platform === "twitch" && /^[a-z0-9_]{1,25}$/i.test(login || ""))
         return "https://player.twitch.tv/?" + new URLSearchParams({
-          channel:login, parent:location.hostname, autoplay:"false", muted:"true"
+          channel:login, parent:location.hostname, autoplay:String(autoplay), muted:"true"
         });
       throw new Error("Canal ao vivo sem identificador para reprodução.");
     }
@@ -540,6 +540,20 @@ function platformName(platform){
       button.title="Aguardando o player da prévia";
       button.setAttribute("aria-label",button.title);
       let player,unlock,unfit,disposed=false,loaded=false,deadline;
+      // Keep the consent dialog and the player's own controls accessible on mobile.
+      const blocked=()=>{
+        if(disposed || !deck || item.resumeButton)return;
+        const resume=document.createElement("button");
+        resume.type="button";
+        resume.textContent="Reproduzir";
+        resume.onclick=()=>{
+          unlock?.sync();
+          if(twitch)player.play();else player.playVideo();
+        };
+        card.parentNode.querySelector(".live-switch").appendChild(resume);
+        item.resumeButton=resume;
+      };
+      const clearResume=()=>{item.resumeButton?.remove();item.resumeButton=null;};
       const fallback=()=>{
         if(disposed||loaded)return;
         // Keep the official dialog mounted when video works but control is unavailable.
@@ -549,7 +563,7 @@ function platformName(platform){
         button.setAttribute("aria-label",button.title);
         if(!stage.querySelector("iframe")){
           release();
-          frame.src=previewSource(channel,data);
+          frame.src=previewSource(channel,data,deck);
           stage.replaceChildren(frame);
           item.release=twitch?fitDeckTwitch(card,label,stage,frame):null;
           label.textContent+=" • Áudio pelo player";
@@ -569,6 +583,7 @@ function platformName(platform){
         clearTimeout(deadline);
         unlock?.();
         button.remove();
+        clearResume();
         unfit?.();
         try{player?.destroy?.();}catch{}
       };
@@ -578,25 +593,24 @@ function platformName(platform){
           slot.id="deck-player-"+(++playerSerial);
           slot.style.cssText=frame.style.cssText;
           stage.replaceChildren(slot);
-          player=new Player(slot.id,{channel:data.login||channel.login,parent:[location.hostname],width:"100%",height:"100%",autoplay:false,muted:true});
+          player=new Player(slot.id,{channel:data.login||channel.login,parent:[location.hostname],width:"100%",height:"100%",autoplay:deck,muted:true});
           player.addEventListener(Player.READY,ready);
           player.addEventListener(Player.PLAY,()=>unlock?.sync());
           player.addEventListener(Player.PLAYING,()=>{
             if(disposed)return;
+            clearResume();
             item.playbackProblem?.remove();item.playbackProblem=null;
             unlock?.sync();
           });
-          if(Player.PLAYBACK_BLOCKED)player.addEventListener(Player.PLAYBACK_BLOCKED,()=>{
-            if(!disposed)showPlaybackProblem(item,channel,data,"Toque em reproduzir para abrir a prévia da Twitch.",true);
-          });
+          if(Player.PLAYBACK_BLOCKED)player.addEventListener(Player.PLAYBACK_BLOCKED,blocked);
           if(deck){unfit=fitDeckTwitch(card,label,stage,slot);label.after(button);}
         }else{
           frame.src+="&enablejsapi=1&origin="+encodeURIComponent(location.origin);
           stage.replaceChildren(frame);
           unfit=fitPlayerViewport(stage,frame,200,200);
-          player=new Player(frame,{events:{onReady:ready,onStateChange:event=>{
+          player=new Player(frame,{events:{onReady:ready,onAutoplayBlocked:blocked,onStateChange:event=>{
             if(disposed)return;
-            if(event.data===1){item.playbackProblem?.remove();item.playbackProblem=null;}
+            if(event.data===1){clearResume();item.playbackProblem?.remove();item.playbackProblem=null;}
             unlock?.sync();
           },onError:event=>{
             if(!disposed)showPlaybackProblem(item,channel,data,youtubePlaybackError(Number(event.data)),true);
@@ -690,13 +704,17 @@ function platformName(platform){
         const cards = channels.map(() => {
           const card = document.createElement("div");
           card.style.cssText = "min-width:0;display:flex;flex-direction:column;gap:5px";
-          if (deck) card.style.marginTop = "0";
+          if (deck) {
+            card.style.cssText+=";margin-top:0;min-height:0;flex:1 1 0";
+            card.className="deck-preview-card";
+          }
           else card.className="single-live";
           const label = document.createElement("strong");
           label.className = "small";
           const stage = document.createElement("div");
           stage.style.cssText = "position:relative;width:100%;aspect-ratio:16/9;background:#050b0d;border-radius:10px;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:#91a2aa;font-size:12px;text-align:center;isolation:isolate";
-          if(!deck)stage.className="single-live-stage";
+          if(deck)stage.style.cssText+=";flex:1 1 0;min-height:0";
+          else stage.className="single-live-stage";
           stage.textContent = "Verificando transmissão…";
           card.append(label, stage);
           host.appendChild(card);
@@ -722,7 +740,7 @@ function platformName(platform){
           const data = await verifyLive(channel);
           if (!current()) return;
           if (data.status === "offline") {
-            item.playRequested=null;item.displayingImage=false;item.playControl?.remove();item.playControl=null;
+            item.watch=null;item.imageOnly=!deck;item.displayingImage=false;item.playControl?.remove();item.playControl=null;
             item.release?.();item.release=null;item.source=null;item.playbackProblem=null;
             label.textContent = name + " • OFFLINE";
             stage.textContent = "OFFLINE • ausência confirmada pela API.";
@@ -731,26 +749,38 @@ function platformName(platform){
           const restricted=channel.platform==="youtube" && (data.embeddable===false || data.privacy==="private");
           if(deck || channel.platform==="kick"){
             const watch=restricted?"":watchSource(channel,data);
-            if(!watch || item.playRequested!==watch)item.playRequested=null;
+            if(item.watch!==watch){
+              item.watch=watch;
+              item.imageOnly=!deck;
+            }
             if(watch && !item.playControl){
               const button=document.createElement("button");
               button.type="button";button.className="deck-twitch-size";
-              item.playControl=button;card.appendChild(button);
+              item.playControl=button;
+              if(deck){
+                const heading=view.first;
+                (heading.querySelector(".deck-preview-options")||heading).appendChild(button);
+              }else card.appendChild(button);
             } else if(!watch && item.playControl){
               item.playControl.remove();item.playControl=null;
             }
             if(item.playControl){
-              item.playControl.textContent=item.playRequested?(channel.platform==="kick"?"Fechar player":"Voltar à imagem"):"Abrir player";
-              item.playControl.onclick=()=>{item.playRequested=item.playRequested?null:watch;void (deck?renderDeckPreview():refreshLive());};
+              item.playControl.textContent=item.imageOnly?"Abrir player":deck?"Ver miniatura":"Fechar player";
+              item.playControl.onclick=()=>{
+                const picker=item.playControl.closest?.("details");
+                if(picker)picker.open=false;
+                item.imageOnly=!item.imageOnly;
+                void (deck?renderDeckPreview():refreshLive());
+              };
             }
-            if(!item.playRequested){
+            if(!watch || item.imageOnly){
               label.textContent=name+" • AO VIVO";
               showDeckImage(item,channel,data);
               return "live";
             }
           }
           item.displayingImage=false;
-          const src = previewSource(channel, data);
+          const src = previewSource(channel, data, deck);
           if(restricted){
             item.release?.();item.release=null;item.source=null;item.nativeAudio=false;
             label.textContent=name+" • AO VIVO";
@@ -845,7 +875,20 @@ function platformName(platform){
       });
       return updatePreview(player,active?[active]:[],false);
     }
+    function setDeckVisible(visible) {
+      if(state.deckVisible===visible)return;
+      state.deckVisible=visible;
+      if(visible){void renderDeckPreview();return;}
+      // Invalidate pending status/SDK responses before disposing the hidden player.
+      const host=state.deckPreviewHost;
+      const view=previews.get(host);
+      if(!view || view.recording)return;
+      previews.delete(host);
+      view.cards.forEach(item=>item.release?.());
+      host.replaceChildren();
+    }
     function renderDeckPreview() {
+      if(!state.deckVisible && !state.deckRecordingSelected)return;
       const channels=ownedChannels();
       const choices=state.deckRecordingChoice?[...channels,state.deckRecordingChoice]:channels;
       const selected=state.deckRecordingSelected&&state.deckRecordingChoice?[state.deckRecordingChoice]
@@ -1221,7 +1264,7 @@ function platformName(platform){
     }
     window.addEventListener("beforeunload",stopRealtime);
     function mountPreview(host){if(!host)return null;if(panel.parentNode===host)return panel;host.replaceChildren();host.appendChild(panel);if(host===liveView)host.appendChild(chatHost);return panel;}
-    return { page, mountChat, mountPreview, mountDeckPreview(host){state.deckPreviewHost=host;void renderDeckPreview();return host;}, chatHost, load:loadChannels, stop:disconnect, setPaused, getChannels:()=>state.channels.slice(), getDeckChannels:()=>ownedChannels(), getDeckRevision:()=>state.deckRevision??null, getDeckOptions:()=>deckOptions(state.deckOptions), deckKey, saveDeck, syncDeck, setLegacyDeckSelection };
+    return { page, mountChat, mountPreview, setDeckVisible, mountDeckPreview(host){state.deckPreviewHost=host;void renderDeckPreview();return host;}, chatHost, load:loadChannels, stop:disconnect, setPaused, getChannels:()=>state.channels.slice(), getDeckChannels:()=>ownedChannels(), getDeckRevision:()=>state.deckRevision??null, getDeckOptions:()=>deckOptions(state.deckOptions), deckKey, saveDeck, syncDeck, setLegacyDeckSelection };
   }
 
   global.BobLostStudioModCenter = { createWorkspace };

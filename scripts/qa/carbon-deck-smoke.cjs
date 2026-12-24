@@ -379,13 +379,13 @@ wss.on("connection", ws=>{
     await preview.locator("summary").click();
     await preview.getByRole("button",{name:"Kick",exact:true}).click();
     assert.equal(await preview.locator("details").getAttribute("open"),null);
-    await preview.getByText(/Live na Kick/).waitFor();
-    assert.equal(embeds.length,0);
-    await preview.getByRole("button",{name:"Abrir player",exact:true}).click();
     await preview.locator("iframe").waitFor();
-    assert.equal(await preview.locator("iframe").getAttribute("src"),"https://player.kick.com/kick-owner?muted=true&autoplay=false");
+    await preview.frameLocator("iframe").getByText("Player oficial simulado").waitFor();
+    assert.equal(embeds.length,1);
+    assert.equal(await preview.locator("iframe").getAttribute("src"),"https://player.kick.com/kick-owner?muted=true&autoplay=true");
     assert.equal(await deck.getByText("BiaPlay",{exact:true}).count(),1);
-    await preview.getByRole("button",{name:"Fechar player",exact:true}).click();
+    await preview.locator("summary").click();
+    await preview.getByRole("button",{name:"Ver miniatura",exact:true}).click();
     await preview.locator("iframe").waitFor({state:"detached"});
     await deck.getByRole("button",{name:"Abrir controles do chat"}).click();
     const mod=kickPage.locator("#page-modcenter");

@@ -5,7 +5,7 @@ import vm from "node:vm";
 const source=readFileSync(new URL("../public/studio-mod-center.js",import.meta.url),"utf8");
 const section=(from,to)=>source.slice(source.indexOf(from),source.indexOf(to,source.indexOf(from)));
 function deck(api){
-  const state={deckChannels:[{id:"t",platform:"twitch"},{id:"y",platform:"youtube"}]};
+  const state={deckVisible:true,deckChannels:[{id:"t",platform:"twitch"},{id:"y",platform:"youtube"}]};
   const data=new Map();
   const context={state,api,location:{pathname:"/studio/test"},renderMessages(){},
     localStorage:{getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)},
@@ -92,4 +92,13 @@ test("a draft keeps its original revision even after a workspace reload",async()
   await assert.rejects(a.syncDeck({preview:"y",chat:[]},a.deckKey(),initial),{status:409});
   assert.equal(a.state.deckRevision,"after");
   assert.equal(a.renderDeckPreview(),"t");
+});
+
+test("A hidden Deck keeps the selection without starting a background player",()=>{
+  const m=deck();
+  m.state.deckVisible=false;
+  m.saveDeck({preview:"y",chat:["t"]},m.deckKey());
+  assert.equal(m.renderDeckPreview(),undefined);
+  m.state.deckVisible=true;
+  assert.equal(m.renderDeckPreview(),"y");
 });
