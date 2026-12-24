@@ -62,6 +62,8 @@ async function main(){
   async function check(width,height,live=false){
    await page.setViewportSize({width,height});
    await page.waitForFunction(({w,h})=>window.innerWidth===w&&Math.abs(window.innerHeight-h)<2,{w:width,h:height});
+   // Measure after ResizeObserver has fitted the iframe to the new orientation.
+   if(live)await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
    const geometry=await view.evaluate(el=>{
     const b=sel=>{
      const {left,right,top,bottom,width,height}=el.querySelector(sel).getBoundingClientRect();

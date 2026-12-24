@@ -91,6 +91,7 @@ wss.on("connection", ws=>ws.send(JSON.stringify({type:"state",state})));
     await page.locator("#studioHamburgerButton").tap();
     await page.locator('#studioMenuDrawer [data-page="deck"]').tap();
     const recCard=page.locator('#deckLiveControls [aria-label="Gravação no outro celular"]');
+    await page.locator("#studioModCenterPreviewHost summary").click();
     const recPreview=page.getByRole("group",{name:"Prévia do Deck"}).getByRole("button",{name:"Gravação",exact:true});
     await recPreview.waitFor();
     assert.equal(recViews,0);
