@@ -7,7 +7,7 @@ const section=(from,to)=>source.slice(source.indexOf(from),source.indexOf(to,sou
 function deck(api){
   const state={deckVisible:true,deckChannels:[{id:"t",platform:"twitch"},{id:"y",platform:"youtube"}]};
   const data=new Map();
-  const context={state,api,location:{pathname:"/studio/test"},renderMessages(){},
+  const context={state,api,location:{pathname:"/studio/test"},renderMessages(){},refreshChatLive(){},loadHistory(){},
     localStorage:{getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)},
     updatePreview:(_,channels)=>channels.map(c=>c.id).join(",")};
   const methods=vm.runInNewContext(section("function deckKey(","function setLiveStatus")+

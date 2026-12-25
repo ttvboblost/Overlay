@@ -13,8 +13,9 @@ const secret="isolated-fake-secret-for-mod-center-efficiency-test";
 const channelId="70000000-0000-0000-0000-000000000001";
 const neighborId="70000000-0000-0000-0000-000000000002";
 const prefix="MOD CENTER CHAT "+channelId+" ";
+const twitchId="70000000-0000-0000-0000-000000000003";
 function cookie(sid){
- const payload=Buffer.from(JSON.stringify({sub:sid,email:sid+"@example.invalid",sid,role:"user",exp:Date.now()/1000+60})).toString("base64url");
+ const payload=Buffer.from(JSON.stringify({sub:sid,email:sid+"@example.invalid",sid,role:"user",exp:Date.now()/1000+3600})).toString("base64url");
  return "bob_studio_session="+payload+"."+createHmac("sha256",secret).update(payload).digest("base64url");
 }
 const initialMessages=Array.from({length:4},(_,i)=>({provider_message_id:"m"+i,author_name:"fixture",content:"x".repeat(950),author_platform_id:"u",received_at:new Date(Date.UTC(2026,0,1,0,0,i)).toISOString(),platform:"youtube",kind:"textMessageEvent",badges:[]}));
@@ -31,7 +32,7 @@ async function fixture(t){
    return listen.apply(this,args);
  };
  const secret=${JSON.stringify(secret)};
- const first=${JSON.stringify(channelId)}, neighbor=${JSON.stringify(neighborId)};
+ const first=${JSON.stringify(channelId)}, neighbor=${JSON.stringify(neighborId)}, twitchId=${JSON.stringify(twitchId)};
  function ciphertext(sid){
    const key=crypto.createHash("sha256").update("bob-lost-studio-connections-v1:"+secret).digest(),iv=crypto.randomBytes(12);
    const cipher=crypto.createCipheriv("aes-256-gcm",key,iv);
@@ -46,9 +47,13 @@ async function fixture(t){
      ...${JSON.stringify(initialMessages)}.map((message,index)=>({id:sid+"-page-"+index,kind:"other",label:"MOD CENTER CHAT "+id+" "+String(index+1).padStart(3,"0"),public_value:JSON.stringify([{...message,author_name:sid}]),notes:"{}"}))
    ]);
  }
- let counter=0, calls=[], reply=[], rejectWrites=false;
+ records.get("A").push({id:"oauth-tw",kind:"twitch",label:"Twitch",public_value:"123",secret_ciphertext:ciphertext("A"),notes:JSON.stringify({accountId:"123",accountName:"Fixture Twitch",accountLogin:"fixture"})},{id:"channel-tw",kind:"other",label:"MOD CENTER CHANNEL "+twitchId,public_value:"123",notes:JSON.stringify({id:twitchId,platform:"twitch",login:"fixture",display_name:"Fixture Twitch"})});
+ let counter=0, calls=[], reply=[], rejectWrites=false, live=true, video="fixture-video", nowOffset=0, twitchLive=true, twitchStream="tw-1", twitchStart="2026-01-01T00:00:00Z";
+ const originalNow=Date.now;Date.now=()=>originalNow()+nowOffset;
  process.on("message",m=>{
    if(m.type==="reply")reply=m.items;
+   if(m.type==="live"){live=m.live;video=m.video||video;nowOffset+=31000;}
+   if(m.type==="twitch"){twitchLive=m.live;twitchStream=m.stream||twitchStream;twitchStart=m.start||twitchStart;nowOffset+=16000;}
    if(m.type==="reset")calls=[];
    if(m.type==="rejectWrites")rejectWrites=m.value;
    if(m.type==="revoke")records.delete(m.sid);
@@ -58,7 +63,7 @@ async function fixture(t){
    const u=new URL(url);
    if(u.hostname==="edge.example.invalid"){
      const call=JSON.parse(options.body),rows=records.get(call.sessionToken);
-     calls.push({sid:call.sessionToken,action:call.action,label:call.label,id:call.id});
+     calls.push({sid:call.sessionToken,action:call.action,label:call.label,id:call.id,excludeChatHistory:call.excludeChatHistory});
      if(!rows)return Response.json({error:"invalid_session"},{status:403});
      if(call.action==="list-connections")return Response.json({connections:rows});
      if(call.action==="save-connection"){
@@ -75,10 +80,11 @@ async function fixture(t){
      }
      throw Error("Unexpected Edge action "+call.action);
    }
+   if(u.hostname==="api.twitch.tv"&&u.pathname.endsWith("/streams"))return Response.json({data:twitchLive?[{id:twitchStream,started_at:twitchStart,user_login:"fixture"}]:[]});
    if(u.hostname!=="www.googleapis.com")throw Error("Unexpected external host "+u.hostname);
    const token=options.headers.Authorization;
    if(!["Bearer fake-A","Bearer fake-B"].includes(token))throw Error("Unexpected provider token");
-   if(u.pathname.endsWith("/liveBroadcasts"))return Response.json({items:[{id:"fixture-video",snippet:{channelId:token.slice(-1),liveChatId:"fixture-chat"}}]});
+   if(u.pathname.endsWith("/liveBroadcasts"))return Response.json({items:live?[{id:video,snippet:{channelId:token.slice(-1),liveChatId:"fixture-chat"}}]:[]});
    if(u.pathname.endsWith("/liveChat/messages"))return Response.json(options.method==="DELETE"?{}:{items:reply,pollingIntervalMillis:5000});
    throw Error("Unexpected provider path "+u.pathname);
  };
@@ -105,68 +111,48 @@ async function fixture(t){
 function counts(calls){
  return {reads:calls.filter(c=>c.action==="list-connections").length,chatWrites:calls.filter(c=>c.action==="save-connection"&&c.label.startsWith(prefix)).length,chatDeletes:calls.filter(c=>c.action==="delete-connection").length};
 }
-test("actual HTTP Mod Center routes skip idle and unchanged chat writes, share only request-local reads, and preserve account isolation", {timeout:15000}, async t=>{
- const f=await fixture(t),poll="chat/poll?channelId="+channelId;
- const before=(await f.state()).records;
- const result={};
- const idle=await f.http(poll);
- assert.equal(idle.status,200);assert.equal(idle.data.live,true);assert.deepEqual(idle.data.messages,[]);
- result.empty=counts((await f.state()).calls);
- assert.deepEqual((await f.state()).records,before);
- await f.state("reset");await f.state("reply",{items:[newMessage]});
- const added=await f.http(poll);assert.equal(added.status,200);assert.equal(added.data.messages[0].id,"new");
- const changed=await f.state();result.newMessage=counts(changed.calls);
- assert.deepEqual(changed.records.B,before.B);
- assert.equal(changed.records.A.length,5);assert.deepEqual(changed.records.A.slice(0,4),before.A);
+test("actual HTTP routes never restore or persist prior chat; new YouTube live isolates and clears the previous buffer", {timeout:15000},async t=>{
+ const f=await fixture(t),poll="chat/poll?channelId="+channelId,history="chat/messages?channelId="+channelId;
+ const baseline=(await f.state()).records;
+ const initial=await f.http(history);
+ assert.equal(initial.status,200);assert.deepEqual(initial.data.messages,[]);
  await f.state("reset");assert.equal((await f.http(poll)).status,200);
- result.duplicate=counts((await f.state()).calls);
- await f.state("reset");const workspace=await f.http("workspace");
- assert.equal(workspace.status,200);assert.equal(workspace.data.channels[0].id,channelId);
- result.workspace=counts((await f.state()).calls);
- await f.state("reset");
- assert.equal((await f.http(poll,"B")).status,502);
- const foreign=await f.state();assert.ok(foreign.calls.length>0);assert.ok(foreign.calls.every(call=>call.sid==="B"));
- await f.state("reset");await f.state("reply",{items:[]});
- assert.equal((await f.http("chat/delete","A",{channelId,messageId:"new"})).status,200);
- const deleted=await f.state();assert.equal(deleted.records.A.length,4);
- assert.deepEqual(deleted.records.A,before.A);
- assert.deepEqual(deleted.records.B,before.B);
- await f.state("reset");await f.state("revoke",{sid:"A"});
- assert.notEqual((await f.http(poll)).status,200);
- assert.ok((await f.state()).calls.every(c=>c.sid==="A"));
- console.log("mod-center efficiency fixture:",JSON.stringify(result));
- assert.deepEqual(result,{empty:{reads:1,chatWrites:0,chatDeletes:0},newMessage:{reads:3,chatWrites:1,chatDeletes:0},duplicate:{reads:3,chatWrites:0,chatDeletes:0},workspace:{reads:1,chatWrites:0,chatDeletes:0}});
-});
-
-test("a failed page write does not start deleting obsolete history pages; the next request can retry", {timeout:15000}, async t=>{
- const f=await fixture(t),before=(await f.state()).records;
- await f.state("rejectWrites",{value:true});
- const failed=await f.http("chat/delete","A",{channelId,messageId:"m0"});
- assert.equal(failed.status,502);
- const snapshot=await f.state();
- assert.equal(counts(snapshot.calls).chatDeletes,0);
- assert.deepEqual(snapshot.records,before);
- await f.state("rejectWrites",{value:false});
- await f.state("reset");
- const retry=await f.http("chat/delete","A",{channelId,messageId:"m0"});
- assert.equal(retry.status,200);
+ assert.deepEqual(counts((await f.state()).calls),{reads:1,chatWrites:0,chatDeletes:0});
+ await f.state("reply",{items:[newMessage]});
+ const first=await f.http(poll);assert.equal(first.data.messages[0].id,"new");
+ assert.equal((await f.http(history)).data.messages[0].provider_message_id,"new");
+ assert.equal((await f.http(poll)).status,200);
+ assert.equal((await f.http(history)).data.messages.length,1);
+ assert.equal((await f.http(history,"B")).status,409);
+ await f.state("reply",{items:[]});
+ await f.state("live",{live:true,video:"second-video"});
+ assert.equal((await f.http(poll)).data.streamId,"second-video:fixture-chat");
+ assert.deepEqual((await f.http(history)).data.messages,[]);
+ await f.state("live",{live:false});
+ assert.equal((await f.http(poll)).data.live,false);
+ assert.deepEqual((await f.http(history)).data.messages,[]);
  const final=await f.state();
- assert.equal(final.records.A.length,3);
- assert.deepEqual(final.records.A.flatMap(row=>JSON.parse(row.public_value)).map(item=>item.provider_message_id),["m1","m2","m3"]);
- assert.equal(counts(final.calls).chatDeletes,1);
- assert.deepEqual(final.records.B,before.B);
+ assert.deepEqual(final.records,baseline);
+ assert.equal(final.calls.filter(c=>c.action==="save-connection").length,0);
+ assert.ok(final.calls.filter(c=>c.action==="list-connections").every(c=>c.excludeChatHistory===true));
+ await f.state("revoke",{sid:"A"});
+ assert.notEqual((await f.http(history)).status,200);
 });
-
-test("concurrent HTTP ingest retains both batches with the original per-owner/channel serialization", {timeout:15000},async t=>{
- const f=await fixture(t),before=(await f.state()).records;
- const messages=(id,time)=>[{id,author:"fixture",userId:"u",content:"new",time}];
- const sends=await Promise.all([
-  f.http("chat/ingest","A",{channelId,messages:messages("a-new","2026-01-01T02:00:00.000Z")}),
-  f.http("chat/ingest","A",{channelId,messages:messages("b-new","2026-01-01T02:00:01.000Z")})
- ]);
- assert.ok(sends.every(r=>r.status===200&&r.data.ok===true));
- const snapshot=await f.state();
- assert.equal(snapshot.records.A.flatMap(row=>JSON.parse(row.public_value)).length,6);
- assert.deepEqual(snapshot.records.A.flatMap(row=>JSON.parse(row.public_value)).slice(-2).map(item=>item.provider_message_id),["a-new","b-new"]);
- assert.deepEqual(snapshot.records.B,before.B);
+test("Twitch ingest accepts only current broadcast, never persists history, clears on restart and offline",{timeout:15000},async t=>{
+ const f=await fixture(t),history="chat/messages?channelId="+twitchId;
+ const before=(await f.state()).records;
+ const message=(id,time)=>({id,author:"fixture",userId:"u",content:"message",time});
+ const ingest=(streamId,messages)=>f.http("chat/ingest","A",{channelId:twitchId,streamId,messages});
+ const live=await f.http("live?channelId="+twitchId);assert.equal(live.data.streamId,"tw-1");
+ const sends=await Promise.all([ingest("tw-1",[message("one","2026-01-01T00:01:00Z")]),ingest("tw-1",[message("two","2026-01-01T00:02:00Z")])]);
+ assert.ok(sends.every(r=>r.status===200&&r.data.accepted));
+ assert.deepEqual((await f.http(history)).data.messages.map(m=>m.provider_message_id),["one","two"]);
+ await f.state("twitch",{live:true,stream:"tw-2",start:"2026-01-01T01:00:00Z"});
+ assert.equal((await ingest("tw-1",[message("late","2026-01-01T00:03:00Z")])).data.accepted,false);
+ assert.equal((await ingest("tw-2",[message("old","2026-01-01T00:03:00Z"),message("current","2026-01-01T01:01:00Z")])).data.accepted,true);
+ assert.deepEqual((await f.http(history)).data.messages.map(m=>m.provider_message_id),["current"]);
+ await f.state("twitch",{live:false});
+ assert.equal((await ingest("tw-2",[message("offline","2026-01-01T01:02:00Z")])).data.accepted,false);
+ assert.deepEqual((await f.http(history)).data.messages,[]);
+ const final=await f.state();assert.deepEqual(final.records,before);assert.equal(final.calls.filter(c=>c.action==="save-connection"||c.action==="delete-connection").length,0);
 });

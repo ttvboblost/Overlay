@@ -238,7 +238,15 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === "list-connections") {
-      const { data, error } = await db.from("studio_connections").select("id,kind,label,endpoint,public_value,secret_ciphertext,notes,created_at,updated_at").eq("owner_email", sessionEmail).order("updated_at", { ascending: false });
+      let query = db.from("studio_connections").select("id,kind,label,endpoint,public_value,secret_ciphertext,notes,created_at,updated_at").eq("owner_email", sessionEmail);
+      // Fixed, non-user-supplied predicates; older callers keep their original contract.
+      // Two OR groups combine with AND to retain all non-chat records, including
+      // credentials and settings, without transferring archived chat payloads.
+      if (body.excludeChatHistory === true) {
+        query = query.or("kind.neq.other,label.not.like.MOD CENTER CHAT *")
+          .or("kind.neq.other,label.not.like.MOD CENTER STAGING CHAT *");
+      }
+      const { data, error } = await query.order("updated_at", { ascending: false });
       if (error) throw error;
       return json({ connections: data || [] });
     }

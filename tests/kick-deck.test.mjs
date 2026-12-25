@@ -18,7 +18,7 @@ async function harness({configured=true}={}) {
   const app=express(), rows=new Map(), calls=[], notices=[];
   app.use((req,res,next)=>{req.headers.host="fixture.invalid";next();});
   app.use("/api/kick/repair-chat",express.json());
-  let time=Date.parse("2026-12-23T05:05:00Z"), seenVerifier, lastUid, live=true, subscriptionExists=false, hideSubscription=false;
+  let time=Date.parse("2026-12-23T05:05:00Z"), seenVerifier, lastUid, live=true, broadcastId="kick-live-1", startedAt=new Date(time-60000).toISOString(), subscriptionExists=false, hideSubscription=false;
   const k=installKickDeck(app,{
     origin:fixtureOrigin,
     env:{SESSION_SECRET:"protected-fixture-session-secret-00000",STUDIO_KICK_DECK:configured?"1":"0",
@@ -54,7 +54,7 @@ async function harness({configured=true}={}) {
       if(u.pathname==="/public/v1/channels")return j({data:u.searchParams.get("slug")==="outro"?[{broadcaster_user_id:9090,slug:"outro"}]:[{broadcaster_user_id:uid,slug:"boblost"}]});
       if(u.pathname==="/public/v1/users/livestreams"){
         lastUid=u.searchParams.get("user_id");assert.equal(config.headers.Authorization,"Bearer app-token");
-        return j({data:live?[{broadcaster_user:{id:uid},title:"Live de teste"}]:[]});
+        return j({data:live?[{broadcaster_user:{id:uid},id:broadcastId,started_at:startedAt,title:"Live de teste"}]:[]});
       }
       if(u.pathname==="/public/v1/events/subscriptions"){
         if(config.method==="DELETE"){
@@ -104,7 +104,7 @@ async function harness({configured=true}={}) {
     return {"content-type":"application/json","kick-event-message-id":id,"kick-event-message-timestamp":ts,
       "kick-event-type":"chat.message.sent","kick-event-version":"1","kick-event-signature":signature};
   };
-  return {call,close,login,event,k,rows,calls,notices,dropSubscription:()=>{subscriptionExists=false;},hideSubscription:()=>{hideSubscription=true;},getTime:()=>time,advance:ms=>{time+=ms;},offline:()=>{live=false;},lastUid:()=>lastUid};
+  return {call,close,login,event,k,rows,calls,notices,dropSubscription:()=>{subscriptionExists=false;},hideSubscription:()=>{hideSubscription=true;},getTime:()=>time,advance:ms=>{time+=ms;},offline:()=>{live=false;},newLive:()=>{live=true;broadcastId="kick-live-2";startedAt=new Date(time).toISOString();},lastUid:()=>lastUid};
 }
 test("Kick is off without explicit configuration",async()=>{
   const h=await harness({configured:false});
@@ -213,4 +213,27 @@ test("Kick reports a successful create receipt as unconfirmed when the subscript
     assert.deepEqual(await result.json(),{ok:true,subscription:"missing"});
     assert.equal((await (await h.call("/api/kick/status?check=1")).json()).subscription,"missing");
   }finally{h.close();}
+});
+
+test("Kick chat is discarded at a broadcast change and ignored while offline",async()=>{
+ const h=await harness();
+ try {
+  await h.login();
+  const row=h.k.channel(mainUser,h.rows.get(mainUser.sub));
+  const post=(id,t=h.getTime())=>{
+   const body=JSON.stringify({broadcaster:{user_id:uid},sender:{username:"qa",user_id:42},message_id:id,content:id,created_at:new Date(t).toISOString()});
+   return h.call(WEBHOOK,{method:"POST",headers:h.event("event-"+id,body),body});
+  };
+  assert.equal((await post("old")).status,204);
+  assert.equal(h.k.messages(uid).length,1);
+  h.advance(21000);h.newLive();await h.k.live(row);
+  assert.deepEqual(h.k.messages(uid),[]);
+  assert.equal((await post("late",h.getTime()-1000)).status,204);
+  assert.deepEqual(h.k.messages(uid),[]);
+  assert.equal((await post("new")).status,204);
+  assert.deepEqual(h.k.messages(uid).map(m=>m.content),["new"]);
+  h.advance(21000);h.offline();await h.k.live(row);
+  assert.equal((await post("offline")).status,204);
+  assert.deepEqual(h.k.messages(uid),[]);
+ }finally{h.close();}
 });

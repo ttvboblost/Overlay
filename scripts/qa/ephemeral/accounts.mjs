@@ -87,6 +87,22 @@ for (const room of rooms) {
   assert.deepEqual(connections.map(({ id, public_value }) => ({ id, public_value })),
     [{ id: room.connectionId, public_value: room.id }]);
 }
+// Real PostgREST/Edge check: old chat pages remain intact, but neither
+// production nor staging history is downloaded by current Studio servers.
+for (const room of rooms) {
+  for (const label of ["MOD CENTER CHAT fixture 001","MOD CENTER STAGING CHAT fixture 001"]) {
+    assert.equal((await request(room,"save-connection",{kind:"other",label,publicValue:room.id.repeat(1900)})).ok,true);
+  }
+  assert.equal((await request(room,"save-connection",{kind:"obs",label:"MOD CENTER CHAT custom connection",publicValue:room.id})).ok,true);
+  const all=(await request(room,"list-connections")).connections;
+  const filtered=(await request(room,"list-connections",{excludeChatHistory:true})).connections;
+  assert.equal(all.length,4);
+  assert.equal(filtered.length,2);
+  assert.ok(filtered.some(row=>row.id===room.connectionId));
+  assert.ok(filtered.some(row=>row.kind==="obs"));
+  assert.ok(filtered.every(row=>row.public_value===room.id));
+  assert.ok(JSON.stringify(filtered).length<JSON.stringify(all).length/3);
+}
 const [first, second] = rooms;
 assert.equal((await request(first, "save", { roomKey: first.roomKey, state: stateFor(first, 2) })).ok, true);
 await checkState(first, first.roomKey, 2);
@@ -96,4 +112,5 @@ await checkState(second, second.roomKey, 1, true);
 // Ordinary logout contract; second account stays usable.
 assert.equal((await request(first, "revoke-session")).ok, true);
 assert.equal((await request(first, "validate-session", {}, 401)).error, "session_invalid");
+assert.equal((await request(first,"list-connections",{excludeChatHistory:true},401)).error,"session_invalid");
 assert.equal((await request(second, "validate-session")).valid, true);
