@@ -38,10 +38,10 @@
    {title:null,ids:["overview","live"]},
    {title:"PRODUÇÃO",ids:["scenes","overlays","audio","deck"]},
    {title:"PLATAFORMAS",ids:["clips","modcenter","links"]},
-   {title:"PREFERÊNCIAS",ids:["settings","tutorials","report-bugs","about"]}
+   {title:"PREFERÊNCIAS",ids:["settings","tutorials","report-bugs","privacy-center","about"]}
   ];
-  const labels={live:"Live Stream",about:"Sobre",tutorials:"Tutoriais","overview":"Visão geral","scenes":"Cenas","overlays":"Overlays","audio":"Áudio / Mixer","deck":"Deck + Chat","clips":"CLIPS","modcenter":"MOD CENTER","links":"Conexões","settings":"Configurações","report-bugs":"Reportar bugs"};
-  const icons={about:"ⓘ",tutorials:"?","overview":"▦","scenes":"▣","overlays":"◫","audio":"≋","deck":"▤","clips":"✂","modcenter":"◉","links":"⌁","settings":"⚙","report-bugs":"⚑"};
+  const labels={live:"Live Stream",about:"Sobre",tutorials:"Tutoriais","overview":"Visão geral","scenes":"Cenas","overlays":"Overlays","audio":"Áudio / Mixer","deck":"Deck + Chat","clips":"CLIPS","modcenter":"MOD CENTER","links":"Conexões","settings":"Configurações","report-bugs":"Reportar bugs","privacy-center":"Central de Privacidade"};
+  const icons={about:"ⓘ",tutorials:"?","overview":"▦","scenes":"▣","overlays":"◫","audio":"≋","deck":"▤","clips":"✂","modcenter":"◉","links":"⌁","settings":"⚙","report-bugs":"⚑","privacy-center":"◈"};
   const groupedButtons=new Set();
   navGroups.forEach(group=>{
    const section=document.createElement("section");section.className="production-nav-group";
@@ -52,6 +52,7 @@
    group.ids.forEach(id=>{
     let button=nav.querySelector('[data-page="'+id+'"]');
     if(id==="report-bugs")button=Array.from(nav.querySelectorAll("button")).find(b=>/Reportar Bugs/i.test(b.textContent));
+    if(id==="privacy-center")button=nav.querySelector("[data-privacy-center]");
     if(!button||groupedButtons.has(button))return;
     groupedButtons.add(button);
     button.classList.add("production-nav-item");

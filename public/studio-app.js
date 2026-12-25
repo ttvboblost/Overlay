@@ -2102,6 +2102,7 @@
       pages.tutorials.appendChild(guide);
     }
     const reportBugTab=document.createElement("button");reportBugTab.type="button";reportBugTab.textContent="🐞 Reportar Bugs";reportBugTab.addEventListener("click",()=>location.href="/support");dashboardNav.appendChild(reportBugTab);
+    const privacyTab=document.createElement("button");privacyTab.type="button";privacyTab.textContent="Central de Privacidade";privacyTab.dataset.privacyCenter="true";privacyTab.addEventListener("click",()=>location.href="/privacy-center");dashboardNav.appendChild(privacyTab);
     // Navegação global em menu hambúrguer, acessível inclusive no Deck + Chat.
     const menuButton=document.createElement("button");menuButton.type="button";menuButton.id="studioHamburgerButton";menuButton.className="studio-hamburger-button";menuButton.setAttribute("aria-label","Abrir menu do Studio");menuButton.setAttribute("aria-controls","studioMenuDrawer");menuButton.setAttribute("aria-expanded","false");menuButton.title="Menu principal";menuButton.innerHTML='<span></span><span></span><span></span>';
     const menuBackdrop=document.createElement("button");menuBackdrop.type="button";menuBackdrop.className="studio-menu-backdrop";menuBackdrop.setAttribute("aria-label","Fechar menu");

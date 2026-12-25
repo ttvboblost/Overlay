@@ -316,6 +316,32 @@ Deno.serve(async (req: Request) => {
       const steps = String(body.steps || "").trim().slice(0, 5000);
       const area = String(body.area || "Geral").trim().slice(0, 80);
       if (!description || description.length > 6000) return json({ error: "invalid_description" }, 400);
+      // Privacy requests are text-only. The ticket description is the original
+      // message, so this intake has one canonical write rather than two
+      // independently fallible inserts. No schema or general support change.
+      if (area === "Privacidade") {
+        if (Array.isArray(body.attachmentPaths) && body.attachmentPaths.length) return json({ error: "privacy_text_only" }, 400);
+        const providedId = typeof body.privacyRequestId === "string" ? body.privacyRequestId : "";
+        if (providedId && !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(providedId)) return json({ error: "invalid_privacy_request_id" }, 400);
+        const id = providedId || crypto.randomUUID();
+        const { data, error } = await db.from("studio_support_tickets").insert({
+          id, user_email: sessionEmail, area, subject, description,
+          route: "/privacy-center", steps: "", device: "", browser: "", app_version: "", attachment_paths: []
+        }).select("id,status,created_at").single();
+        if (!error) return json({ ok: true, ticket: data });
+        // A retry after an uncertain network response is safe. Neither another
+        // account's receipt nor changed content may be returned or overwritten.
+        if (error.code === "23505") {
+          const { data: existing, error: lookupError } = await db.from("studio_support_tickets")
+            .select("id,status,created_at,area,subject,description,route")
+            .eq("id", id).eq("user_email", sessionEmail).maybeSingle();
+          if (lookupError) throw lookupError;
+          if (!existing || existing.area !== area || existing.route !== "/privacy-center" || existing.subject !== subject || existing.description !== description)
+            return json({ error: "privacy_request_conflict" }, 409);
+          return json({ ok: true, ticket: { id: existing.id, status: existing.status, created_at: existing.created_at } });
+        }
+        throw error;
+      }
       const rawAttachments = Array.isArray(body.attachmentPaths) ? body.attachmentPaths.slice(0, 3) : [];
       const prefix = await hashKey(sessionEmail) + "/";
       const attachmentPaths: string[] = rawAttachments.filter((path: unknown): path is string => typeof path === "string" && path.startsWith(prefix) && !path.includes(".."));
@@ -355,7 +381,11 @@ Deno.serve(async (req: Request) => {
         const { data: signed, error } = await db.storage.from(SUPPORT_BUCKET).createSignedUrl(path, 3600);
         if (!error && signed?.signedUrl) attachments.push({ path, url: signed.signedUrl });
       }
-      return json({ ticket, messages: messages || [], attachments });
+      const thread = messages || [];
+      if (ticket.area === "Privacidade" && ticket.route === "/privacy-center") {
+        thread.unshift({ id: "intake:" + ticket.id, sender_email: ticket.user_email, sender_role: "user", body: ticket.description, created_at: ticket.created_at });
+      }
+      return json({ ticket, messages: thread, attachments });
     }
     if (action === "reply-ticket") {
       const ticketId = String(body.ticketId || "");
