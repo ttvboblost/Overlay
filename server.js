@@ -17,6 +17,9 @@ const PRODUCTION_SYNC_URL="https://wxhmdvbsktdtdtzeweru.supabase.co/functions/v1
 const SUPABASE_SYNC_URL=process.env.STUDIO_STAGING==="true"?(process.env.SUPABASE_SYNC_URL||STAGING_SYNC_URL):(process.env.SUPABASE_SYNC_URL_V2||PRODUCTION_SYNC_URL);
 app.disable("x-powered-by");
 app.set("trust proxy",1);
+const sandbox=require("./server/stripe-sandbox").install(app,{
+ readStudioSession,validate:sid=>callSyncFunction({action:"validate-session"},sid)
+});
 app.use(express.json({limit:"1mb"}));
 app.use((req,res,next)=>{res.setHeader("X-Content-Type-Options","nosniff");res.setHeader("Referrer-Policy","strict-origin-when-cross-origin");res.setHeader("Permissions-Policy","camera=(self), microphone=(self), geolocation=()");next();});
 app.get("/healthz",(_req,res)=>res.status(200).type("text").send("ok"));
@@ -474,7 +477,12 @@ app.get("/api/chat/youtube/:handle",async(req,res)=>{
  return sendYoutubeChat(handle,requestedVideoId,String(req.query.continuation||""),res);
 });
 app.get("/countdown/:key",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"countdown.html")));
-app.get("/studio/:key",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.redirect(302,"/login?next="+encodeURIComponent(req.originalUrl));try{const roomKey=String(req.params.key||"");const access=await callSyncFunction({action:"authorize-room",roomKey},user.sid);if(access.authorized!==true)return res.status(403).type("text").send("Esta sala não pertence à sua conta ou seu acesso está desativado.");if(process.env.STUDIO_STAGING!=="true")await callSyncFunction({action:"store-room-key",roomKey,ciphertext:encryptConnectionSecret(roomKey)},user.sid);const refreshed=createStudioSession({...user,roomKey});res.cookie(GOOGLE_SESSION_COOKIE,refreshed,{httpOnly:true,secure:true,sameSite:"lax",path:"/",maxAge:7*24*60*60*1000});res.set("Cache-Control","no-store, no-cache, must-revalidate");res.set("Pragma","no-cache");return res.sendFile(path.join(PUBLIC_DIR,"index.html"));}catch(error){console.error("[AUTH] room access check failed:",error.message);return res.status(503).type("text").send("Não foi possível validar o acesso à sala. Tente novamente.");}});
+app.get("/studio/:key",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.redirect(302,"/login?next="+encodeURIComponent(req.originalUrl));try{const roomKey=String(req.params.key||"");const access=await callSyncFunction({action:"authorize-room",roomKey},user.sid);if(access.authorized!==true)return res.status(403).type("text").send("Esta sala não pertence à sua conta ou seu acesso está desativado.");if(process.env.STUDIO_STAGING!=="true")await callSyncFunction({action:"store-room-key",roomKey,ciphertext:encryptConnectionSecret(roomKey)},user.sid);const refreshed=createStudioSession({...user,roomKey});res.cookie(GOOGLE_SESSION_COOKIE,refreshed,{httpOnly:true,secure:true,sameSite:"lax",path:"/",maxAge:7*24*60*60*1000});res.set("Cache-Control","no-store, no-cache, must-revalidate");res.set("Pragma","no-cache");
+ if(sandbox){
+   const html=await require("fs/promises").readFile(path.join(PUBLIC_DIR,"index.html"),"utf8");
+   return res.type("html").send(html.replace("</head>",'<script src="/studio-billing.js" defer></script></head>'));
+ }
+ return res.sendFile(path.join(PUBLIC_DIR,"index.html"));}catch(error){console.error("[AUTH] room access check failed:",error.message);return res.status(503).type("text").send("Não foi possível validar o acesso à sala. Tente novamente.");}});
 
 app.get("/output/:key",async(req,res)=>{
  const key=String(req.params.key||"");
