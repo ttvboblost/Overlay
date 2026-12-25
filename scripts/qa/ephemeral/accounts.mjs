@@ -150,8 +150,8 @@ qaSql("insert into public.studio_users(email,google_sub,role) values ('"+staff.e
  "insert into public.studio_sessions(token_hash,email,expires_at) values ('"+sha256(staff.token)+"','"+staff.email+"',now()+interval '30 minutes');");
 // Fail every actual initial-message INSERT with this synthetic marker.
 // A privacy ticket uses its one canonical header and must remain readable.
-qaSql(`create function public.qa_fail_privacy_initial() returns trigger language plpgsql as $ begin
- if new.body='Synthetic privacy request' then raise exception 'synthetic second-write failure'; end if; return new; end $;
+qaSql(`create function public.qa_fail_privacy_initial() returns trigger language plpgsql as $qa$ begin
+ if new.body='Synthetic privacy request' then raise exception 'synthetic second-write failure'; end if; return new; end; $qa$;
  create trigger qa_fail_privacy_initial before insert on public.studio_support_messages for each row execute function public.qa_fail_privacy_initial();`);
 const privacyId=randomBytes(16);privacyId[6]=(privacyId[6]&15)|64;privacyId[8]=(privacyId[8]&63)|128;
 const hex=privacyId.toString("hex"),requestId=hex.slice(0,8)+"-"+hex.slice(8,12)+"-"+hex.slice(12,16)+"-"+hex.slice(16,20)+"-"+hex.slice(20);
