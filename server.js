@@ -10,11 +10,11 @@ const server=http.createServer(app);
 const wss=new WebSocketServer({noServer:true,maxPayload:5*1024*1024});
 const PORT=process.env.PORT||10000;
 const PUBLIC_DIR=path.join(__dirname,"public");
-const STAGING_SYNC_URL="https://wxhmdvbsktdtdtzeweru.supabase.co/functions/v1/studio-sync-staging";
-const PRODUCTION_SYNC_URL="https://wxhmdvbsktdtdtzeweru.supabase.co/functions/v1/studio-sync-v2";
-// Staging may override its isolated function URL; production is pinned to the versioned
-// session-auth endpoint so the legacy studio-sync function remains untouched during rollout.
-const SUPABASE_SYNC_URL=process.env.STUDIO_STAGING==="true"?(process.env.SUPABASE_SYNC_URL||STAGING_SYNC_URL):(process.env.SUPABASE_SYNC_URL_V2||PRODUCTION_SYNC_URL);
+const {resolveStudioEnvironment,blockedStagePath}=require("./studio-environment");
+const studioEnvironment=resolveStudioEnvironment(process.env);
+// Stage-only aliases are explicit and validated above; main/production keeps its existing env and fallbacks.
+if(studioEnvironment.staging)Object.assign(process.env,studioEnvironment.aliases);
+const SUPABASE_SYNC_URL=studioEnvironment.sync;
 const {productionRollout,createLiveAccess}=require("./server/live-production-rollout");
 const liveRollout=productionRollout(process.env,SUPABASE_SYNC_URL);
 app.disable("x-powered-by");
@@ -25,6 +25,12 @@ app.use((req,res,next)=>req.method==="POST" && req.path.toLowerCase().replace(/\
  ? next() : studioJson(req,res,next));
 app.use((req,res,next)=>{res.setHeader("X-Content-Type-Options","nosniff");res.setHeader("Referrer-Policy","strict-origin-when-cross-origin");res.setHeader("Permissions-Policy","camera=(self), microphone=(self), geolocation=()");next();});
 app.get(["/health","/healthz"],(_req,res)=>res.status(200).type("text").send("ok"));
+if(studioEnvironment.staging)app.use((req,res,next)=>{
+ if(!req.secure||req.get("host")!==new URL(studioEnvironment.origin).host)return res.sendStatus(403);
+ if(blockedStagePath(req.path)||(req.method==="POST"&&/^\/api\/connections\/?$/i.test(req.path)&&String(req.body?.kind||"").toLowerCase()==="clips"))return res.set("Cache-Control","no-store").sendStatus(404);
+ return next();
+});
+
 const {getVerifiedAndroidUpdate}=require("./server/android-update");
 const {projectSceneLayerFields}=require("./server/scene-layer-fields");
 const {renderStudioDocument}=require("./server/studio-console");
@@ -111,17 +117,18 @@ function readStudioSession(req){
   if(!safeEqual(parts[1],expected))return null;
   const payload=JSON.parse(Buffer.from(parts[0],"base64url").toString("utf8"));
   if(!payload.sub||!payload.email||!payload.sid||!["owner","user"].includes(payload.role)||!Number.isFinite(payload.exp)||payload.exp<=Math.floor(Date.now()/1000))return null;
+  if(studioEnvironment.staging&&!studioEnvironment.permitsSubject(payload.sub))return null;
   return payload;
  }catch{return null;}
 }
 const handoffKey=process.env.STUDIO_HANDOFF_SIGNING_KEY;
-const handoffStore=handoffKey?require("./native-handoff").remoteStore(handoffKey):undefined;
+const handoffStore=!studioEnvironment.staging&&handoffKey?require("./native-handoff").remoteStore(handoffKey,fetch,studioEnvironment.handoff):undefined;
 if(handoffStore)require("./native-handoff").check(handoffStore).then(
  ()=>console.log("[NATIVE AUTH] Shared store verified"),
  ()=>console.error("[NATIVE AUTH] Shared store verification failed")
 );
-const nativeAuth=require("./native-auth")(app,{store:handoffStore,cookieValue,readStudioSession,sessionCookie:GOOGLE_SESSION_COOKIE,kickEnabled:()=>kickDeck.enabled});
-require("./server/android-google-login")(app,{env:process.env,cookieValue,authorize:authorizeGoogleStudio,verify:async(idToken,audience)=>(await googleOAuth.verifyIdToken({idToken,audience})).getPayload()});
+const nativeAuth=studioEnvironment.staging?{flowFor:()=>null,finish:async()=>false}:require("./native-auth")(app,{store:handoffStore,cookieValue,readStudioSession,sessionCookie:GOOGLE_SESSION_COOKIE,kickEnabled:()=>kickDeck.enabled});
+if(!studioEnvironment.staging)require("./server/android-google-login")(app,{env:process.env,cookieValue,authorize:authorizeGoogleStudio,verify:async(idToken,audience)=>(await googleOAuth.verifyIdToken({idToken,audience})).getPayload()});
 app.get("/auth/google",(req,res)=>{
  res.set("Cache-Control","no-store");
  if(!process.env.GOOGLE_CLIENT_ID||!process.env.GOOGLE_CLIENT_SECRET||!process.env.SESSION_SECRET||process.env.SESSION_SECRET.length<32)return res.status(503).type("text").send("Login Google ainda não configurado no servidor.");
@@ -182,12 +189,13 @@ app.get("/auth/google/callback",async(req,res)=>{
 });
 
 async function authorizeGoogleStudio(identity,idToken,nextPath="/"){
+  if(typeof studioEnvironment!=="undefined"&&studioEnvironment.staging&&!studioEnvironment.permitsSubject(identity.sub))throw new Error("Staging account not authorized");
   const account=await callSyncFunction({action:"create-session",idToken});
   if(typeof account.sessionToken!=="string"||!account.sessionToken)throw new Error("A conta não foi autorizada para o Studio.");
   let destination=nextPath.startsWith("/")&&!nextPath.startsWith("//")?nextPath:"/";
   let roomKey=destination.match(/^\/studio\/([a-zA-Z0-9_-]{4,80})(?:[/?#]|$)/)?.[1]||"";
   // Never persist or route to a room supplied by a stale/deep link until ownership is verified.
-  if(roomKey&&process.env.STUDIO_STAGING!=="true"){
+  if(roomKey){
    try{const authorized=await callSyncFunction({action:"authorize-room",roomKey},account.sessionToken);if(authorized.authorized!==true)throw new Error("Room authorization was not confirmed.");}
    catch{
     const owned=await callSyncFunction({action:"get-my-room-key"},account.sessionToken);
@@ -200,7 +208,7 @@ async function authorizeGoogleStudio(identity,idToken,nextPath="/"){
    }
   }
   if(destination==="/"&&!roomKey){
-   if(account.role!=="owner"&&process.env.STUDIO_STAGING!=="true"){
+   if(account.role!=="owner"){
     // Provision the room and its encrypted recovery key together. This is safe
     // when Google redirects/callbacks race for the same newly-created account.
     const proposedRoomKey=crypto.randomBytes(24).toString("base64url");
@@ -225,7 +233,7 @@ async function authorizeGoogleStudio(identity,idToken,nextPath="/"){
    destination=roomKey?"/studio/"+encodeURIComponent(roomKey):"/welcome";
   }
   if(roomKey){
-   if(process.env.STUDIO_STAGING!=="true")await callSyncFunction({action:"store-room-key",roomKey,ciphertext:encryptConnectionSecret(roomKey)},account.sessionToken);
+   await callSyncFunction({action:"store-room-key",roomKey,ciphertext:encryptConnectionSecret(roomKey)},account.sessionToken);
   }
   const session=createStudioSession({sub:identity.sub,email:String(identity.email).toLowerCase(),name:identity.name,picture:identity.picture,sid:account.sessionToken,role:account.role,roomKey});
   return {destination,session,cookie:GOOGLE_SESSION_COOKIE};
@@ -252,7 +260,7 @@ const nativeModLabel=(suffix)=>"MOD CENTER "+MOD_CENTER_SCOPE+suffix;
 const nativePlatformLabel=(platform)=>(platform==="twitch"?"Twitch":"YouTube")+(MOD_CENTER_SCOPE?" [STAGING]":"");
 function platformOAuthCredentials(platform){if(platform==="twitch")return{clientId:process.env.TWITCH_CLIENT_ID||process.env.TWITCH_OAUTH_CLIENT_ID||process.env.TWITCH_APP_ID||"",clientSecret:process.env.TWITCH_CLIENT_SECRET||process.env.TWITCH_OAUTH_CLIENT_SECRET||process.env.TWITCH_APP_SECRET||""};return{clientId:process.env.YOUTUBE_CLIENT_ID||process.env.GOOGLE_CLIENT_ID||"",clientSecret:process.env.YOUTUBE_CLIENT_SECRET||process.env.GOOGLE_CLIENT_SECRET||""};}
 // Native Twitch + YouTube authorization and MOD CENTER API. All platform features run inside Studio.
-function platformRedirectUri(req,platform){const host=String(req.get("host")||"").toLowerCase(),path="/auth/platform/"+platform+"/callback",configured=platform==="twitch"?process.env.TWITCH_REDIRECT_URI:process.env.YOUTUBE_REDIRECT_URI;try{const candidate=new URL(configured||"");if(candidate.host.toLowerCase()===host&&candidate.pathname===path&&!candidate.search&&!candidate.hash)return candidate.toString();}catch{}return "https://"+host+path;}
+function platformRedirectUri(req,platform){if(studioEnvironment.staging)return platform==="twitch"?process.env.TWITCH_REDIRECT_URI:process.env.YOUTUBE_REDIRECT_URI;const host=String(req.get("host")||"").toLowerCase(),path="/auth/platform/"+platform+"/callback",configured=platform==="twitch"?process.env.TWITCH_REDIRECT_URI:process.env.YOUTUBE_REDIRECT_URI;try{const candidate=new URL(configured||"");if(candidate.host.toLowerCase()===host&&candidate.pathname===path&&!candidate.search&&!candidate.hash)return candidate.toString();}catch{}return "https://"+host+path;}
 function nativeStateBinding(req,platform){
  const binding=cookieValue(req,"__Host-bls-browser");
  return nativeAuth.flowFor(req,platform)?crypto.createHash("sha256").update(binding).digest("base64url"):"";
@@ -839,7 +847,7 @@ const countdownStates=new Map();
 async function callSyncFunction(payload,sessionToken){
  const queryPayload=payload.action==="list-connections"?{...payload,excludeChatHistory:true}:payload;
  const body=sessionToken?{...queryPayload,sessionToken}:queryPayload;
- const response=await fetch(SUPABASE_SYNC_URL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});
+ const response=await fetch(SUPABASE_SYNC_URL,{...(typeof studioEnvironment!=="undefined"&&studioEnvironment.staging?{redirect:"error"}:{}),method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});
  const raw=await response.text();let data={};try{data=raw?JSON.parse(raw):{};}catch{}
  if(payload.action==="validate-session"){
   if((response.status===401&&data?.error==="session_invalid")||
@@ -849,7 +857,7 @@ async function callSyncFunction(payload,sessionToken){
  if(payload.action==="revoke-session"&&response.status===401&&data?.error==="session_invalid")return {ok:true};
  if(!response.ok&&payload.action==="change-platform-connection")throw new Error(response.status===409?"A conexão mudou. Atualize e tente novamente.":"Não foi possível alterar a conexão.");
  if(!response.ok)throw new Error("Supabase "+payload.action+" failed: HTTP "+response.status);
- if(payload.action==="list-connections"&&Array.isArray(data.connections))data.connections=data.connections.filter(row=>!(row.kind==="other"&&/^MOD CENTER (?:STAGING )?CHAT /.test(String(row.label||""))));
+ if(payload.action==="list-connections"&&Array.isArray(data.connections))data.connections=data.connections.filter(row=>!(row.kind==="other"&&/^MOD CENTER (?:STAGING )?CHAT /.test(String(row.label||"")))&&!(typeof studioEnvironment!=="undefined"&&studioEnvironment.staging&&row.kind==="clips"));
  return data;
 }
 async function loadPersistentState(key){
@@ -950,6 +958,7 @@ wss.on("connection",ws=>{
  ws.on("pong",()=>{ws.isAlive=true;});
 });
 server.on("upgrade",async(request,socket,head)=>{
+ if(studioEnvironment.staging&&(request.headers.host!==new URL(studioEnvironment.origin).host||request.headers["x-forwarded-proto"]!=="https"))return socket.destroy();
  const url=new URL(request.url,"http://localhost"),match=url.pathname.match(/^\/ws\/([a-zA-Z0-9_-]{4,80})$/);
  if(!match)return socket.destroy();
  const key=match[1],requestedType=url.searchParams.get("type"),clientType=["output","audio","countdown"].includes(requestedType)?requestedType:"studio";if(clientType==="output"||clientType==="audio")console.log("[OUTPUT] websocket upgrade requested",clientType);
