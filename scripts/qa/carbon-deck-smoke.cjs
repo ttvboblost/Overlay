@@ -29,6 +29,8 @@ let kickLinked=false,kickMessages=[];
 const kickChannel={...person("kick-owner","kick"),chatWrite:true};
 const kickSends=[];
 const app=express();app.use(express.json());
+require("../../server/privacy-page")(app,"privacy@example.org");
+app.get("/support",(_req,res)=>res.type("html").send(fs.readFileSync("public/support.html","utf8")));
 app.get("/studio/:room",(req,res)=>res.type("html").send(renderStudioDocument(untouched,{
  consoleEnabled:!req.query.legacy,activeLive:req.params.room==="pilot_room"
 })));
@@ -119,6 +121,7 @@ wss.on("connection", ws=>{
       pilot ? ["overview","live"] : ["overview"]);
     if(pilot)assert.equal(await drawer.locator('[data-page="live"] .production-nav-icon').evaluate(icon=>getComputedStyle(icon,"::before").display),"none");
     assert.deepEqual(await drawer.locator(".production-nav-label").allTextContents(),["PRODUÇÃO","PLATAFORMAS","PREFERÊNCIAS"]);
+    assert.equal(await drawer.locator('section[aria-label="PREFERÊNCIAS"]').getByRole("button",{name:"Central de Privacidade",exact:true}).count(),1);
     const geometry=await drawer.evaluate(el=>{
       const title=el.querySelector(".studio-menu-heading-copy").getBoundingClientRect();
       const close=el.querySelector(".studio-menu-close").getBoundingClientRect();
@@ -348,6 +351,28 @@ wss.on("connection", ws=>{
     await test({width:1280,height:850,legacy:true});
     assert.deepEqual(switches,["s1","s1","s1","s1"]);
     assert.equal(clipRequests,5);
+    for(const viewport of [{width:360,height:760},{width:800,height:360}]){
+      const privacy=await browser.newPage({viewport,serviceWorkers:"block",hasTouch:true,isMobile:true});
+      const writes=[];
+      await privacy.route("**/*",r=>{
+        const u=new URL(r.request().url());
+        if(u.origin!==origin)return r.abort();
+        if(u.pathname==="/api/support"&&r.request().method()==="POST")writes.push(r.request().postDataJSON()?.action);
+        return r.continue();
+      });
+      await privacy.goto(origin+"/studio/normal_room");
+      await privacy.locator("#studioHamburgerButton").click();
+      await privacy.locator("#studioMenuDrawer").getByRole("button",{name:"Central de Privacidade",exact:true}).click();
+      await privacy.waitForURL(origin+"/privacy-center");
+      await privacy.getByRole("heading",{name:"Central de Privacidade",exact:true}).waitFor();
+      assert.equal(await privacy.locator('a[href="mailto:privacy@example.org"]').count(),1);
+      await privacy.getByRole("link",{name:"Abrir solicitação de privacidade"}).click();
+      await privacy.waitForURL(origin+"/support?area=privacidade");
+      assert.equal(await privacy.locator("#area").inputValue(),"Privacidade");
+      assert.equal(await privacy.locator("#description").inputValue(),"");
+      assert(!writes.includes("create-ticket"),"navigation must not submit a request");
+      await privacy.close();
+    }
     kickLinked=true;
     const kickPage=await browser.newPage({viewport:{width:360,height:760},isMobile:true,hasTouch:true,serviceWorkers:"block"});
     const embeds=[];
