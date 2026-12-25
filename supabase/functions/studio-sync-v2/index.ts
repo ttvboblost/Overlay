@@ -1,6 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { toPublicState } from "./public-state.mjs";
+import { projectGlobalCamera } from "./global-camera.mjs";
 import { projectSceneLayerFields } from "../_shared/scene-layer-fields.mjs";
 import { provisionGoogleAccount } from "./account-provisioning.mjs";
 import { publicChatConfig } from "./public-chat-config.mjs";
@@ -414,10 +415,15 @@ Deno.serve(async (req: Request) => {
       const sceneIds = new Set(scenes.map((scene: any) => scene.id));
       const requestedScene = String(state.currentScene || "");
       const currentScene = sceneIds.has(requestedScene) ? requestedScene : null;
+      const screenScenes = new Set<string>();
       const layers = scenes.length ? state.layers.slice(0, 80).map((l: any, i: number) => {
         const sceneId = String(l?.sceneId || "");
         if (!sceneIds.has(sceneId)) return null;
-        const type = ["image", "iframe", "text", "camera", "countdown"].includes(l?.type) ? l.type : "image";
+        const type = ["image", "iframe", "text", "camera", "countdown", "screen"].includes(l?.type) ? l.type : "image";
+        if (type === "screen") {
+          if (screenScenes.has(sceneId)) return null;
+          screenScenes.add(sceneId);
+        }
         const rawSrc = typeof l?.src === "string" ? l.src : "";
         const imageData = type === "image" && rawSrc.length <= 700000 && /^data:image\/(?:webp|png|jpeg|gif);base64,[A-Za-z0-9+/=]+$/.test(rawSrc);
         let src = "";
@@ -426,7 +432,7 @@ Deno.serve(async (req: Request) => {
           try { const parsed = new URL(rawSrc); if (parsed.protocol === "https:") src = rawSrc.slice(0, 700000); } catch {}
         }
         const text = typeof l?.text === "string" ? l.text.slice(0, 500) : "";
-        if (!["text", "camera", "countdown"].includes(type) && !src) return null;
+        if (!["text", "camera", "countdown", "screen"].includes(type) && !src) return null;
         if (type === "text" && !text.trim()) return null;
         const durationMinutes = type === "countdown" ? Math.max(1, Math.min(1440, Number(l?.durationMinutes) || 5)) : undefined;
         const timerStatus = type === "countdown" && ["idle", "running", "paused", "finished"].includes(l?.timerStatus) ? l.timerStatus : "idle";
@@ -434,13 +440,13 @@ Deno.serve(async (req: Request) => {
         const endsAt = type === "countdown" && timerStatus === "running" && Number.isFinite(Number(l?.endsAt)) ? Math.max(0, Math.min(Date.now() + 86400000, Number(l.endsAt))) : null;
         const finishedAt = type === "countdown" && timerStatus === "finished" && Number.isFinite(Number(l?.finishedAt)) ? Math.max(0, Math.min(Date.now(), Number(l.finishedAt))) : null;
         return {
-          id: String(l?.id || "layer-" + i).slice(0, 50), type, sceneId, src, text,
+          id: String(l?.id || "layer-" + i).slice(0, 50), type, sceneId, src, text: type === "screen" ? "" : text,
           ...(type === "countdown" ? { durationMinutes, timerStatus, remainingSeconds, endsAt, finishedAt } : {}),
           name: String(l?.name || "Camada").slice(0, 100), color: /^#[0-9a-f]{6}$/i.test(l?.color || "") ? l.color : "#ffffff",
           fontSize: Math.max(8, Math.min(240, Number(l?.fontSize) || 56)),
           cameraDeviceId: type === "camera" ? String(l?.cameraDeviceId || "").slice(0, 256) : "",
           cameraStreamId: type === "camera" ? String(l?.cameraStreamId || "camera").slice(0, 64) : "",
-          mirror: type === "camera" && l?.mirror === true, visible: l?.visible !== false, locked: l?.locked === true,
+          mirror: type === "camera" && l?.mirror === true, visible: type === "screen" || l?.visible !== false, locked: l?.locked === true,
           ...projectSceneLayerFields(l, type),
           x: Math.max(0, Math.min(100, Number(l?.x) || 0)), y: Math.max(0, Math.min(100, Number(l?.y) || 0)),
           width: Math.max(1, Math.min(100, Number(l?.width) || 30)), height: Math.max(1, Math.min(200, Number(l?.height) || 20))
@@ -457,7 +463,8 @@ Deno.serve(async (req: Request) => {
       const stinger = { type: ["slide", "wipe", "flash"].includes(rawStinger.type) ? rawStinger.type : "slide", duration: entryMs + holdMs + exitMs, entryMs, holdMs, exitMs, cut: Math.max(10, Math.min(90, Number(rawStinger.cut) || 50)), volume: Math.max(0, Math.min(1, Number(rawStinger.volume ?? 0.7))), imageUrl: safeHttps(rawStinger.imageUrl), audioUrl: safeHttps(rawStinger.audioUrl) };
       const countdownStatus = ["idle", "running", "paused", "finished"].includes(rawCountdown.status) ? rawCountdown.status : "idle";
       const countdown = { status: countdownStatus, remainingSeconds: Math.max(0, Math.min(86400, Math.floor(Number(rawCountdown.remainingSeconds ?? 300) || 0))), endsAt: countdownStatus === "running" && Number.isFinite(Number(rawCountdown.endsAt)) ? Math.max(0, Math.min(Date.now() + 86400000, Number(rawCountdown.endsAt))) : null, finishedAt: countdownStatus === "finished" && Number.isFinite(Number(rawCountdown.finishedAt)) ? Math.max(0, Math.min(Date.now(), Number(rawCountdown.finishedAt))) : null };
-      const safeState = { currentScene, scenes, deck, cameraUrl: safeHttps(state.cameraUrl), layers, settings: { stinger, countdown }, updatedAt: Date.now() };
+      const globalCamera = projectGlobalCamera(rawSettings.globalCamera);
+      const safeState = { currentScene, scenes, deck, cameraUrl: safeHttps(state.cameraUrl), layers, settings: { stinger, countdown, ...(globalCamera ? { globalCamera } : {}) }, updatedAt: Date.now() };
       const { error } = await db.from("studio_rooms").upsert({ room_key_hash, state: safeState }, { onConflict: "room_key_hash" });
       if (error) throw error;
       return json({ ok: true, updatedAt: safeState.updatedAt });

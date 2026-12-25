@@ -125,13 +125,16 @@ assert.equal((await request(null,"get-public-chat-config",{roomKey:"no-such-room
 // output and stays isolated by room. Neither preference nor media is exposed.
 const composed=stateFor(first,3);
 composed.layers.push({id:"screen-qa",sceneId:composed.currentScene,type:"screen",x:25,y:70,width:40,height:35,src:"https://not-a-screen.invalid/private",visible:true});
+composed.layers.push({id:"duplicate-screen-qa",sceneId:composed.currentScene,type:"screen",x:50,y:50,width:100,height:100,visible:false});
 composed.settings.globalCamera={enabled:true,x:70,y:65,width:24,height:30,mirror:true,deviceRole:"private-device-preference"};
 assert.equal((await request(first,"save",{roomKey:first.roomKey,state:composed})).ok,true);
 const publicComposition=(await request(null,"load",{roomKey:first.roomKey})).state;
 const screen=publicComposition.layers.find(x=>x.type==="screen");
-assert.ok(screen);assert.equal(screen.src,"");assert.equal(screen.x,25);assert.equal(screen.width,40);
+assert.ok(screen);assert.equal(publicComposition.layers.filter(x=>x.type==="screen").length,1);assert.equal(screen.src,"");assert.equal(screen.x,25);assert.equal(screen.width,40);
 assert.deepEqual(publicComposition.settings.globalCamera,{enabled:true,x:70,y:65,width:24,height:30,mirror:true});
 assert.equal(JSON.stringify(publicComposition).includes("private-device-preference"),false);
+const ownerComposition=(await request(first,"load",{roomKey:first.roomKey})).state;
+assert.deepEqual(ownerComposition,publicComposition);
 const otherComposition=(await request(null,"load",{roomKey:second.roomKey})).state;
 assert.equal(otherComposition.settings.globalCamera,undefined);
 assert.equal(otherComposition.layers.some(x=>x.type==="screen"),false);

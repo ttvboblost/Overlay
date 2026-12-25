@@ -22,11 +22,32 @@ replace(manifest,'<uses-permission android:name="android.permission.INTERNET" />
   '<uses-permission android:name="android.permission.INTERNET" tools:node="remove" />');
 replace(manifest,'android:scheme="com.boblost.studio"','android:scheme="com.boblost.studio.recordingqa"');
 replace(app+"/java/com/boblost/studio/MainActivity.java","        registerPlugin(StudioGoogleSignInPlugin.class);","");
-replace(app+"/java/com/boblost/studio/live/OverlayLayer.kt", "        wv.loadUrl(url)",
-  `        // Exact test scene, served from assets. This QA app has no Internet permission.
-        check(url == "https://bob-lost-studio.onrender.com/output/recording-qa?native=1")
-        val scene = ctx.assets.open("recording-qa-overlay.html").bufferedReader().use { it.readText() }
-        wv.loadDataWithBaseURL(url, scene, "text/html", "UTF-8", null)`);
+// Serve the fixture at the real pinned URL, via WebView's request interception.
+// loadDataWithBaseURL with a null history URL can report about:blank to getUrl(),
+// which is intentionally rejected by the production native placement reader.
+replace(app+"/java/com/boblost/studio/live/OverlayLayer.kt",
+  "        private val ref = WeakReference(owner)",
+  `        private val ref = WeakReference(owner)
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): android.webkit.WebResourceResponse? {
+            if (request.isForMainFrame && request.url.toString() == "https://bob-lost-studio.onrender.com/output/recording-qa?native=1") {
+                val scene = view.context.assets.open("recording-qa-overlay.html")
+                return android.webkit.WebResourceResponse("text/html", "UTF-8", scene)
+            }
+            return super.shouldInterceptRequest(view, request)
+        }`);
+replace(app+"/java/com/boblost/studio/live/OverlayLayer.kt",
+  "        // Legacy web bundles have no screen layer at all;",
+  `        android.util.Log.i("BLSRecorderQA", "Pinned screen fixture URL verified")
+        // Legacy web bundles have no screen layer at all;`);
+replace(app+"/java/com/boblost/studio/live/OverlayLayer.kt",
+  "            onPlacement(placement)\n        }\n    }\n\n    @MainThread\n    internal fun awaitScreenPlacement",
+  `            android.util.Log.i("BLSRecorderQA", "Screen fixture geometry: " + placement)
+            onPlacement(placement)
+        }
+    }
+
+    @MainThread
+    internal fun awaitScreenPlacement`);
 const engine=app+"/java/com/boblost/studio/live/LiveEngine.kt";
 replace(engine, "        for ((p, codec) in attempts) {", `        for ((p, codec) in attempts) {
             android.util.Log.i("BLSRecorderQA", "Trying " + p.label + " via " + codec)
