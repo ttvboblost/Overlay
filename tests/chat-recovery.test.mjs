@@ -13,9 +13,9 @@ function fixture(){
   close(){this.readyState=3;this.onclose?.();}
  }
  const channels=[{id:"tw",login:"studio",platform:"twitch"},{id:"yt",platform:"youtube"}];
- const state={channels,queue:[],mounts:[],kickStreams:new Map(),kickHealth:new Map(),pollTimers:new Map(),pageTokens:new Map(),paused:false,stopped:false};
+ const state={channels,queue:[],messages:[],chatLives:new Map(),chatChecks:new Map(),mounts:[],kickStreams:new Map(),kickHealth:new Map(),pollTimers:new Map(),pageTokens:new Map(),paused:false,stopped:false};
  const env={state,WebSocket:Socket,URLSearchParams,channelRevision:0,previews:new Map(),pendingLive:new Map(),
-  setChatStatus(){},flushTwitchQueue(){},parseTwitch:()=>null,addMessages:rows=>messages.push(...rows),
+  setChatStatus(){},chatChannels:()=>channels,refreshChatLive(){},renderMessages(){},applyChatSession:(_,data)=>data.live?{id:data.streamId}:null,messageInLive:()=>true,flushTwitchQueue(){},parseTwitch:()=>null,addMessages:rows=>messages.push(...rows),
   api:()=>new Promise(resolve=>pending.push(resolve)),
   setInterval(fn){intervals.add(fn);return fn;},clearInterval(fn){intervals.delete(fn);},
   setTimeout(fn,ms){const timer={fn,ms};timeouts.add(timer);return timer;},clearTimeout(t){timeouts.delete(t);}};
@@ -41,7 +41,7 @@ test("IRC reconnect request retires the old socket and logout cancels retries",(
 test("A delayed YouTube response after pause cannot replace the new cursor or start another timer",async()=>{
  const s=fixture(),channel=s.state.channels[1];
  const first=s.pollYouTube(channel);s.setPaused(true);s.setPaused(false);
- const result=id=>({nextPageToken:id,videoId:"v",messages:[{id,content:id}]});
+ const result=id=>({live:true,streamId:"v:chat",nextPageToken:id,videoId:"v",messages:[{id,content:id}]});
  s.pending[1](result("fresh"));await new Promise(r=>setImmediate(r));
  s.pending[0](result("stale"));await first;
  assert.equal(s.state.pageTokens.get("yt").token,"fresh");

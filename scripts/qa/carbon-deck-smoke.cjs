@@ -35,15 +35,15 @@ app.get("/studio/:room",(req,res)=>res.type("html").send(renderStudioDocument(un
 app.get("/output/:room",(_,res)=>res.type("html").send(untouched.replace("</head>",'<script>window.__BOB_LOST_OUTPUT_BOOT__='+JSON.stringify(state)+'</script></head>')));
 app.get("/api/mod-center/channels",(_,res)=>res.json({channels:kickLinked?[a,b,others,kickChannel]:[a,b,others]}));
 app.get("/api/mod-center/channels/owned",(_,res)=>res.json({scope:"fixture-user",channels:kickLinked?[a,b,kickChannel]:[a,b],deck:{options:{preview:a.id,chat:[a.id],time:true},revision:1}}));
-app.get("/api/mod-center/chat/messages",(req,res)=>res.json({messages:req.query.channelId==="own"?ownMessages:
+app.get("/api/mod-center/chat/messages",(req,res)=>res.json({live:req.query.channelId!=="youtubeown",streamId:"live-"+req.query.channelId,startedAt:"2026-12-21T00:00:00Z",messages:req.query.channelId==="own"?ownMessages:
  req.query.channelId==="moderated"?[{...ownMessages[0],provider_message_id:"a",author_name:"Canal Alheio"}]:req.query.channelId===kickChannel.id?kickMessages:[]}));
 app.get("/api/mod-center/live",(req,res)=>res.json(req.query.channelId===kickChannel.id?
- {status:"live",login:kickChannel.login}:{status:"offline"}));
+ {status:"live",login:kickChannel.login,streamId:"live-"+kickChannel.id,startedAt:"2026-12-21T00:00:00Z"}:req.query.channelId==="youtubeown"?{status:"offline"}:{status:"live",login:req.query.channelId,streamId:"live-"+req.query.channelId,startedAt:"2026-12-21T00:00:00Z"}));
 app.post("/api/mod-center/chat/send",(req,res)=>{kickSends.push(req.body);res.json({sent:true});});
 app.get("/api/kick/chat/stream",(req,res)=>{
  if(!kickLinked||req.query.channelId!==kickChannel.id)return res.sendStatus(403);
  res.set({"Content-Type":"text/event-stream","Cache-Control":"no-cache"});res.flushHeaders();
- const tick=()=>res.write("event: messages\ndata: "+JSON.stringify({messages:kickMessages,lastDelivery:kickMessages.at(-1)?.received_at||null})+"\n\n");tick();
+ const tick=()=>res.write("event: messages\ndata: "+JSON.stringify({live:true,streamId:"live-"+kickChannel.id,startedAt:"2026-12-21T00:00:00Z",messages:kickMessages,lastDelivery:kickMessages.at(-1)?.received_at||null})+"\n\n");tick();
  const timer=setInterval(tick,500);res.on("close",()=>clearInterval(timer));
 });
 app.get("/api/kick/status",(_,res)=>res.json({configured:kickLinked,connected:kickLinked,channel:kickChannel.login}));

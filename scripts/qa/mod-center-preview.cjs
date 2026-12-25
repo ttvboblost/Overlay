@@ -15,14 +15,15 @@ const owned=[{id:"tw",platform:"twitch",provider_id:"tw",custom_name:"Principal"
  {id:"yt",platform:"youtube",provider_id:"yt",custom_name:"Principal",display_name:"YouTube de teste"}];
 const message={provider_message_id:"fixture_msg",content:"Chat de teste",received_at:"2026-01-01T14:00:00Z",author_name:"Participante"};
 const mime={".js":"text/javascript",".css":"text/css",".webmanifest":"application/manifest+json",".svg":"image/svg+xml"};
-let goLive=false;
+let goLive=false,streamId="current-live",startedAt="2026-01-01T13:00:00Z";
+const newMessage={...message,provider_message_id:"fixture_msg2",content:"Mensagem da nova live",received_at:"2026-01-01T16:00:00Z"};
 const server=createServer((req,res)=>{
  const url=new URL(req.url,"http://localhost");
  const json=(data)=>{res.setHeader("Content-Type","application/json");res.end(JSON.stringify(data));};
  if(url.pathname==="/studio/fixture"){res.setHeader("Content-Type","text/html");res.end(html);return;}
  if(url.pathname==="/api/mod-center/channels"||url.pathname==="/api/mod-center/channels/owned"){json({channels:owned,scope:"fixture"});return;}
- if(url.pathname==="/api/mod-center/live"){json(goLive?{status:"live",videoId:"fixture_video",login:"fixture"}:{status:"offline"});return;}
- if(url.pathname==="/api/mod-center/chat/messages"){json({messages:[message]});return;}
+ if(url.pathname==="/api/mod-center/live"){json(goLive?{status:"live",streamId,startedAt,videoId:"fixture_video",login:"fixture"}:{status:"offline"});return;}
+ if(url.pathname==="/api/mod-center/chat/messages"){json({live:goLive,streamId:goLive?streamId:"",startedAt,messages:streamId==="current-live"?[message]:[message,newMessage]});return;}
  if(url.pathname.startsWith("/api/")){json({authenticated:true,user:{role:"user"},state:studioState,connections:[],channels:[],messages:[]});return;}
  const path=resolve(publicDir,"."+url.pathname);
  if(!path.startsWith(publicDir+sep)){res.writeHead(404).end();return;}
@@ -58,7 +59,7 @@ async function main(){
   const view=page.locator('#page-modcenter [data-mod-panel="live"]');
   const player=view.locator("#modCenterPlayer");
   await player.getByText("OFFLINE • ausência confirmada pela API.",{exact:true}).waitFor();
-  await view.locator(".modcenter-chat-host").getByText(message.content,{exact:true}).first().waitFor();
+  assert.equal(await view.locator(".modcenter-chat-host").getByText(message.content,{exact:true}).count(),0);
   async function check(width,height,live=false){
    await page.setViewportSize({width,height});
    await page.waitForFunction(({w,h})=>window.innerWidth===w&&Math.abs(window.innerHeight-h)<2,{w:width,h:height});
@@ -93,6 +94,7 @@ async function main(){
   goLive=true;
   await view.locator("#modCenterRefresh").click();
   await player.locator("iframe").waitFor();
+  await view.locator(".modcenter-chat-host").getByText(message.content,{exact:true}).first().waitFor();
   await check(800,360,true);
   await check(360,800,true);
   assert.equal(await player.locator("iframe").count(),1);
@@ -100,6 +102,15 @@ async function main(){
   await page.waitForFunction(()=>document.querySelector("#modCenterPlayer iframe")?.src.includes("youtube.com"));
   await check(915,412,true);
   assert.equal(await player.locator("iframe").count(),1);
+  // Simulate a new broadcast without an observed offline gap; the fixture
+  // deliberately returns an old message too. It must not reappear.
+  streamId="next-live";startedAt="2026-01-01T15:00:00Z";
+  await view.locator("[data-mod-chat-refresh]").click();
+  await view.locator(".modcenter-chat-host").getByText(newMessage.content,{exact:true}).first().waitFor();
+  assert.equal(await view.locator(".modcenter-chat-host").getByText(message.content,{exact:true}).count(),0);
+  goLive=false;
+  await view.locator("[data-mod-chat-refresh]").click();
+  await view.locator(".modcenter-chat-host").getByText(newMessage.content,{exact:true}).first().waitFor({state:"detached"});
   assert.equal(await page.evaluate(()=>window.previewCaptureCount),0);
   assert.deepEqual(errors,[]);
   console.log("PASS Mod Center → Prévia / Chat: 16:9 without crop; chat alongside landscape/below portrait; offline and live provider switching without extra capture.");

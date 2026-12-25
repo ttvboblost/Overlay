@@ -17,10 +17,10 @@ function fixture(platform,reply){
     },
     nativeFetch:async(provider,tokens,path,options)=>{calls.push({path,options});return reply;},
     findNativeYouTubeLive:async()=>({liveChatId:"livechat",videoId:"new"}),
-    recordNativeEvent:async(...args)=>events.push(args),nativeChatHistory:new Map(),persistNativeChat:async()=>{}
+    recordNativeEvent:async(...args)=>events.push(args),youtubeChatIdentity:active=>({id:active.videoId+":"+active.liveChatId,startedAt:""}),nativeChatHistory:{read(){},append(){}},nativeYouTubeSearchCache:new Map()
   });
   async function run(route,extra={},user={email:"owner"}){
-    const res={code:200,status(code){this.code=code;return this;},json(data){this.data=data;return this;}};
+    const res={code:200,set(){return this;},status(code){this.code=code;return this;},json(data){this.data=data;return this;}};
     await routes[route]({body:{channelId:id,message:" olá ",...extra},query:{channelId:id,...extra},user},res);
     return res;
   }

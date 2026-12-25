@@ -332,20 +332,29 @@ function installKickDeck(app, options) {
         typeof event.content!=="string" || !event.sender || typeof event.sender!=="object"){diagnostic("payload_rejected");return res.sendStatus(400);}
     // Retain only a short bounded window of text and display names, never tokens or raw deliveries.
     if (seen.has(id)){diagnostic("event_ignored_duplicate");return res.sendStatus(204);}
-    seen.set(id, received);trim(seen,5000,WINDOW_MS,received);
     const history=histories.get(channelId)||new Map();
     if(history.has(event.message_id)){diagnostic("event_ignored_duplicate_message");return res.sendStatus(204);}
-    history.set(event.message_id,{
+    // Verify the current broadcast before retaining a signed chat delivery.
+    // The provider status cache coalesces calls; offline messages are ignored.
+    let broadcast;
+    try{broadcast=await live({provider_id:channelId,login:""});}catch{diagnostic("live_status_unavailable");return res.sendStatus(503);}
+    const started=Date.parse(broadcast.startedAt||"");
+    const eventTime=Number.isFinite(Date.parse(event.created_at||""))?Date.parse(event.created_at):t;
+    if(broadcast.status!=="live"||!broadcast.streamId||!Number.isFinite(started)||eventTime<started){diagnostic("event_ignored_not_current_live");return res.sendStatus(204);}
+    seen.set(id, received);trim(seen,5000,WINDOW_MS,received);
+    const currentHistory=histories.get(channelId)||new Map();
+    if(currentHistory.has(event.message_id))return res.sendStatus(204);
+    currentHistory.set(event.message_id,{
       at:received,
       provider_message_id:event.message_id,
       author_name:event.sender.is_anonymous ? "Anônimo" : String(event.sender.username||"Usuário").slice(0,100),
       author_platform_id:!event.sender.is_anonymous&&DIGITS.test(String(event.sender.user_id||""))?String(event.sender.user_id):"",
       content:event.content.slice(0,2048),
       platform:"kick", kind:"chat",
-      received_at:new Date(received).toISOString(),
+      received_at:new Date(eventTime).toISOString(),
     });
-    trim(history,HISTORY_LIMIT,HISTORY_MS,received,row=>row.at);
-    histories.delete(channelId);histories.set(channelId,history);
+    trim(currentHistory,HISTORY_LIMIT,HISTORY_MS,received,row=>row.at);
+    histories.delete(channelId);histories.set(channelId,currentHistory);
     while(histories.size>64) histories.delete(histories.keys().next().value);
     deliveryCounts.delete(channelId);deliveryCounts.set(channelId,received);
     while(deliveryCounts.size>64)deliveryCounts.delete(deliveryCounts.keys().next().value);
@@ -355,12 +364,12 @@ function installKickDeck(app, options) {
     }catch{diagnostic("event_internal_error");if(!res.headersSent)return res.sendStatus(503);res.end();}
   });
   function messages(channelId) {
-    const history=histories.get(String(channelId));
-    if (!history) return [];
+    const history=histories.get(String(channelId)),broadcast=liveCache.get(String(channelId))?.value;
+    if (!history||broadcast?.status!=="live"||!broadcast.streamId) return [];
     trim(history,HISTORY_LIMIT,HISTORY_MS,now(),row=>row.at);
     return Array.from(history.values(),({at,...entry})=>entry);
   }
-  function snapshot(id){const at=deliveryCounts.get(id);return {messages:messages(id),lastDelivery:at?new Date(at).toISOString():null};}
+  function snapshot(id){const at=deliveryCounts.get(id),broadcast=liveCache.get(id)?.value;return {messages:messages(id),live:broadcast?.status==="live",streamId:broadcast?.streamId||"",startedAt:broadcast?.startedAt||"",lastDelivery:at?new Date(at).toISOString():null};}
   function writeSnapshot(listener,id){
     if(listener.res.writableEnded||listener.res.destroyed){listener.close();return false;}
     try{if(!listener.res.write("event: messages\ndata: "+JSON.stringify(snapshot(id))+"\n\n")){listener.close();return false;}return true;}
@@ -376,6 +385,7 @@ function installKickDeck(app, options) {
       const c=connection(user,await listConnections(user));
       const id=c?.record.accountId;
       if(!id||req.query.channelId!==channelUuid("kick",id))return res.sendStatus(403);
+      await live({provider_id:id,login:c.record.login||""});
       const set=listeners.get(id)||new Set();
       if(set.size>=4||Array.from(listeners.values()).reduce((n,group)=>n+group.size,0)>=128)return res.status(429).set("Retry-After","15").end();
       res.status(200).set({"Content-Type":"text/event-stream; charset=utf-8","Cache-Control":"no-cache, no-transform","Connection":"keep-alive","X-Accel-Buffering":"no"});
@@ -389,7 +399,7 @@ function installKickDeck(app, options) {
       // Automatic EventSource reconnection periodically revalidates Studio session and ownership.
       res.write("retry: 5000\n\n");writeSnapshot(listener,id);diagnostic("stream_open");
       if(closed)return;
-      heartbeat=setInterval(()=>{try{if(!res.write(": heartbeat\n\n"))listener.close();}catch{listener.close();}},15000);
+      heartbeat=setInterval(()=>{void live({provider_id:id,login:c.record.login||""}).then(()=>{if(!res.write(": heartbeat\n\n"))listener.close();}).catch(()=>listener.close());},15000);
       deadline=setTimeout(listener.close,90000);heartbeat.unref();deadline.unref();
     }catch{if(!res.headersSent)return res.sendStatus(503);res.end();}
   });
@@ -481,16 +491,20 @@ function installKickDeck(app, options) {
   async function live(channel) {
     const id=String(channel.provider_id);
     const cached=liveCache.get(id);
-    if(cached && now()-cached.at<20_000)return cached.value;
-    if(pendingLive.has(id))return pendingLive.get(id);
+    if(cached && now()-cached.at<20_000)return cached.value.status==="live"?{...cached.value,login:channel.login||cached.value.login}:cached.value;
+    if(pendingLive.has(id)){const value=await pendingLive.get(id);return value.status==="live"?{...value,login:channel.login||value.login}:value;}
     const pending=(async()=>{
       const result=await request(API+"/users/livestreams?"+new URLSearchParams({user_id:id}), {headers:bearer(await monitorToken())});
       if (!result.r.ok || !Array.isArray(result.body.data)) throw new Error("kick_live_status_unavailable");
       if(result.body.data.some(row=>!DIGITS.test(String(row?.broadcaster_user?.id||""))))
         throw new Error("kick_live_status_unavailable");
       const match=result.body.data.find(row=>String(row.broadcaster_user.id)===id);
-      const value=match ? {status:"live",login:channel.login,title:String(match.title||"").slice(0,250),imageUrl:typeof match.thumbnail==="string"?match.thumbnail.slice(0,2048):null} : {status:"offline"};
+      const startedAt=match&&Number.isFinite(Date.parse(match.started_at||""))?match.started_at:"";
+      const value=match ? {status:"live",login:channel.login,title:String(match.title||"").slice(0,250),imageUrl:typeof match.thumbnail==="string"?match.thumbnail.slice(0,2048):null,streamId:startedAt?String(match.id||startedAt):"",startedAt} : {status:"offline"};
+      const previous=liveCache.get(id)?.value;
+      if(value.status!=="live"||!value.streamId||previous?.streamId!==value.streamId){histories.delete(id);deliveryCounts.delete(id);}
       liveCache.set(id,{at:now(),value});trim(liveCache,128,60000,now(),row=>row.at);
+      if(previous?.streamId!==value.streamId||previous?.status!==value.status)publish(id);
       return value;
     })();
     pendingLive.set(id,pending);

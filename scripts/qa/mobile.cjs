@@ -23,14 +23,14 @@ app.post("/api/mod-center/deck",express.json(),(req,res)=>{
 });
 app.get("/api/mod-center/channels",(_,res)=>res.json({channels:[...owned,{id:"third",platform:"youtube",provider_id:"third",display_name:"Moderado"}]}));
 app.get("/api/mod-center/live",(req,res)=>res.json({
-  status:"live",videoId:"test_video",privacy:"public",
+  status:"live",streamId:"live-"+req.query.channelId,startedAt:"2026-01-01T00:00:00Z",videoId:"test_video",privacy:"public",
   imageUrl:req.query.channelId==="yt"?"https://i.ytimg.com/vi/test_video/hqdefault.jpg":
     "https://static-cdn.jtvnw.net/previews-ttv/live_user_test-640x360.jpg"
 }));
 const deckImageSvg='<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><path fill="#23b" d="M0 0h640v360H0z"/></svg>';
 const mockYoutubePreview=page=>page.route("https://i.ytimg.com/**",r=>r.fulfill({contentType:"image/svg+xml",body:deckImageSvg}));
 
-app.get("/api/mod-center/chat/messages",(req,res)=>res.json({messages:[{
+app.get("/api/mod-center/chat/messages",(req,res)=>res.json({live:true,streamId:"live-"+req.query.channelId,startedAt:"2026-01-01T00:00:00Z",messages:[{
   emotes:req.query.channelId==="tw"?"25:12-16":"",provider_message_id:"1",content:"Mensagem "+req.query.channelId+" Kappa",received_at:"2026-01-01T10:00:00Z"
 }]}));
 app.use("/api",(_,res)=>res.json({authenticated:true,user:{role:"user"},connections:[],channels:[],messages:[],state}));
@@ -39,7 +39,7 @@ const server=app.listen(0,"127.0.0.1",async()=>{
   let browser;
   try{
     const origin="http://127.0.0.1:"+server.address().port;
-    browser=await chromium.launch({channel:"chrome",args:["--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream"]});
+    browser=await chromium.launch({...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{channel:"chrome"}),args:["--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream"]});
     const page=await browser.newPage({viewport:{width:360,height:800},hasTouch:true,isMobile:true});
     page.setDefaultTimeout(15000);
     const errors=[];
