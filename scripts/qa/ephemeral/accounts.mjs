@@ -109,6 +109,18 @@ await checkState(first, first.roomKey, 2);
 await checkState(second, second.roomKey, 1);
 await checkState(second, second.roomKey, 1, true);
 
+// Public room capability projects only its own configured production IDs.
+for (const room of rooms) {
+  const login="fixture_"+room.id,accountId=room.id==="a"?"101":"202",channelId="UC"+room.id.repeat(22);
+  const save=async input=>assert.equal((await request(room,"save-connection",input)).ok,true);
+  await save({kind:"twitch",label:"Twitch",publicValue:accountId,notes:JSON.stringify({accountId,accountLogin:login,privateExample:"never returned"})});
+  await save({kind:"youtube",label:"YouTube",publicValue:channelId,notes:JSON.stringify({accountId:channelId})});
+  await save({kind:"twitch",label:"Twitch [STAGING]",publicValue:"999",notes:JSON.stringify({accountId:"999",accountLogin:"wrong"})});
+  const config=await request(null,"get-public-chat-config",{roomKey:room.roomKey});
+  assert.deepEqual(config,{twitchChannel:login,youtubeHandle:"",youtubeChannelId:channelId,youtubeVideoId:""});
+}
+assert.equal((await request(null,"get-public-chat-config",{roomKey:"no-such-room"},404)).error,"room_not_found");
+
 // Ordinary logout contract; second account stays usable.
 assert.equal((await request(first, "revoke-session")).ok, true);
 assert.equal((await request(first, "validate-session", {}, 401)).error, "session_invalid");

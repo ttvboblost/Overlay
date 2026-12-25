@@ -280,7 +280,7 @@ app.get("/auth/platform/:platform",(req,res)=>{const platform=String(req.params.
 app.get("/auth/platform/:platform/callback",async(req,res)=>{res.set("Cache-Control","no-store");const platform=String(req.params.platform||"");if(!["twitch","youtube"].includes(platform))return res.status(404).end();const user=readStudioSession(req);if(!user)return res.status(401).send("Sessão do Studio não encontrada. Entre novamente no Studio.");
 if(!readPlatformState(req.query.state,platform,user,nativeStateBinding(req,platform)))return res.status(400).send("Solicitação OAuth inválida ou expirada. Volte ao Studio e tente novamente.");
 if(req.query.error)return platformOAuthPopupResult(res,platform,"cancelled","Autorização cancelada pelo usuário.");
-const code=String(req.query.code||"");if(!code)return platformOAuthPopupResult(res,platform,"error","A plataforma não retornou o código de autorização.");try{const redirectUri=platformRedirectUri(req,platform),clientId=platform==="twitch"?platformOAuthCredentials("twitch").clientId:platformOAuthCredentials("youtube").clientId,clientSecret=platform==="twitch"?platformOAuthCredentials("twitch").clientSecret:platformOAuthCredentials("youtube").clientSecret,params=new URLSearchParams({client_id:clientId,client_secret:clientSecret,code,grant_type:"authorization_code",redirect_uri:redirectUri});const tokenUrl=platform==="twitch"?"https://id.twitch.tv/oauth2/token":"https://oauth2.googleapis.com/token";const tokenResponse=await fetch(tokenUrl,{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:params,signal:AbortSignal.timeout(15000)}),rawTokenBody=await tokenResponse.text();let tokens={};try{tokens=JSON.parse(rawTokenBody)}catch{}if(!tokenResponse.ok||!tokens.access_token)throw new Error("Troca OAuth falhou.");let account;if(platform==="twitch"){const response=await fetch("https://api.twitch.tv/helix/users",{headers:{"Client-ID":clientId,Authorization:"Bearer "+tokens.access_token},signal:AbortSignal.timeout(15000)}),result=await response.json();account=result.data?.[0]?{id:result.data[0].id,name:result.data[0].display_name||result.data[0].login,login:String(result.data[0].login||"").toLowerCase()}:null;}else{const response=await fetch("https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true",{headers:{Authorization:"Bearer "+tokens.access_token},signal:AbortSignal.timeout(15000)}),result=await response.json();account=result.items?.[0]?{id:result.items[0].id,name:result.items[0].snippet?.title||"YouTube"}:null;}if(!account?.id)throw new Error("Não foi possível identificar o canal autorizado.");if(platform==="twitch"&&nativeAuth.flowFor(req,"twitch")?.twitchBroadcast===true){const scopes=Array.isArray(tokens.scope)?tokens.scope:String(tokens.scope||"").split(/\s+/);const previous=(await allStudioConnections(user)).find(row=>row.kind==="twitch"&&row.label===nativePlatformLabel("twitch")&&row.secret_ciphertext);if(!scopes.includes("channel:read:stream_key")||(previous&&String(previous.public_value)!==String(account.id)))return platformOAuthPopupResult(res,platform,"error","Autorize a transmissão respeitando a mesma conta Twitch já conectada.");}await saveNativePlatformConnection(user,platform,account,{...tokens,refresh_token:tokens.refresh_token||"",expires_at:Date.now()+Number(tokens.expires_in||3600)*1000,scope:tokens.scope||[],token_type:tokens.token_type||"Bearer"});await recordNativeEvent(user,platform,"connection","Conta "+platform+" conectada ao Bob Lost Studio.");return platformOAuthPopupResult(res,platform,"connected");}catch{console.error("[PLATFORM OAUTH]",platform,"authorization_failed");return platformOAuthPopupResult(res,platform,"error","Falha ao conectar a conta. Tente novamente.");}});
+const code=String(req.query.code||"");if(!code)return platformOAuthPopupResult(res,platform,"error","A plataforma não retornou o código de autorização.");try{const redirectUri=platformRedirectUri(req,platform),clientId=platform==="twitch"?platformOAuthCredentials("twitch").clientId:platformOAuthCredentials("youtube").clientId,clientSecret=platform==="twitch"?platformOAuthCredentials("twitch").clientSecret:platformOAuthCredentials("youtube").clientSecret,params=new URLSearchParams({client_id:clientId,client_secret:clientSecret,code,grant_type:"authorization_code",redirect_uri:redirectUri});const tokenUrl=platform==="twitch"?"https://id.twitch.tv/oauth2/token":"https://oauth2.googleapis.com/token";const tokenResponse=await fetch(tokenUrl,{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:params,signal:AbortSignal.timeout(15000)}),rawTokenBody=await tokenResponse.text();let tokens={};try{tokens=JSON.parse(rawTokenBody)}catch{}if(!tokenResponse.ok||!tokens.access_token)throw new Error("Troca OAuth falhou.");let account;if(platform==="twitch"){const response=await fetch("https://api.twitch.tv/helix/users",{headers:{"Client-ID":clientId,Authorization:"Bearer "+tokens.access_token},signal:AbortSignal.timeout(15000)}),result=await response.json();account=result.data?.[0]?{id:result.data[0].id,name:result.data[0].display_name||result.data[0].login,login:String(result.data[0].login||"").toLowerCase()}:null;}else{const response=await fetch("https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true",{headers:{Authorization:"Bearer "+tokens.access_token},signal:AbortSignal.timeout(15000)}),result=await response.json();account=result.items?.[0]?{id:result.items[0].id,name:result.items[0].snippet?.title||"YouTube"}:null;}if(!account?.id)throw new Error("Não foi possível identificar o canal autorizado.");if(platform==="twitch"&&nativeAuth.flowFor(req,"twitch")?.twitchBroadcast===true){const scopes=Array.isArray(tokens.scope)?tokens.scope:String(tokens.scope||"").split(/\s+/);const previous=(await allStudioConnections(user)).find(row=>row.kind==="twitch"&&row.label===nativePlatformLabel("twitch")&&row.secret_ciphertext);if(!scopes.includes("channel:read:stream_key")||(previous&&String(previous.public_value)!==String(account.id)))return platformOAuthPopupResult(res,platform,"error","Autorize a transmissão respeitando a mesma conta Twitch já conectada.");}await saveNativePlatformConnection(user,platform,account,{...tokens,refresh_token:tokens.refresh_token||"",expires_at:Date.now()+Number(tokens.expires_in||3600)*1000,scope:tokens.scope||[],token_type:tokens.token_type||"Bearer"});if(user.roomKey)publicChatConfigCache.delete(user.roomKey);await recordNativeEvent(user,platform,"connection","Conta "+platform+" conectada ao Bob Lost Studio.");return platformOAuthPopupResult(res,platform,"connected");}catch{console.error("[PLATFORM OAUTH]",platform,"authorization_failed");return platformOAuthPopupResult(res,platform,"error","Falha ao conectar a conta. Tente novamente.");}});
 app.get("/api/platform-connections",async(req,res)=>{res.set("Cache-Control","no-store");const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});try{const data=await callSyncFunction({action:"list-connections"},user.sid);return res.json({connections:(data.connections||[]).filter(row=>["twitch","youtube"].includes(row.kind)&&row.label===nativePlatformLabel(row.kind)).map(row=>{let meta={};try{meta=JSON.parse(row.notes||"{}");}catch{}return {platform:row.kind,connected:Boolean(row.secret_ciphertext),accountId:meta.accountId||row.public_value||"",accountName:meta.accountName||row.label||""};})});}catch{return res.status(502).json({error:"platform_connections_unavailable"});}});
 app.delete("/api/platform-connections/:platform",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});const platform=String(req.params.platform||"");if(!["twitch","youtube"].includes(platform))return res.status(400).json({error:"invalid_platform"});try{const data=await callSyncFunction({action:"list-connections"},user.sid),row=(data.connections||[]).find(item=>item.kind===platform&&item.label===nativePlatformLabel(platform));if(row?.secret_ciphertext){try{const tokens=JSON.parse(decryptConnectionSecret(row.secret_ciphertext));if(tokens.access_token){const url=platform==="twitch"?"https://id.twitch.tv/oauth2/revoke":"https://oauth2.googleapis.com/revoke";const params=new URLSearchParams({token:tokens.refresh_token||tokens.access_token});if(platform==="twitch")params.set("client_id",platformOAuthCredentials("twitch").clientId);await fetch(url,{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:params,signal:AbortSignal.timeout(10000)});}}catch(error){console.warn("[PLATFORM REVOKE]",platform,"request_failed");}}if(row)await changePlatformConnection(user,row,"disconnect");await recordNativeEvent(user,platform,"connection","Conta "+platform+" desconectada do Studio.");return res.json({disconnected:true});}catch{return res.status(502).json({error:"platform_disconnect_failed"});}});
 const nativeChatHistory=require("./server/transient-chat").createTransientChat();
@@ -290,6 +290,7 @@ async function changePlatformConnection(user,row,operation,fields={}){
  const result=await callSyncFunction({action:"change-platform-connection",operation,id:row.id,
   kind:row.kind,label:row.label,accountId:String(row.public_value||""),revision:row.updated_at,...fields},user.sid);
  if(result?.ok!==true||result.id!==row.id)throw new Error("Alteração da conexão não confirmada.");
+ if(user.roomKey)publicChatConfigCache.delete(user.roomKey);
 }
 async function persistNativePlatformTokens(user,platform,row,accountId,currentTokens,next){
  const tokens={...currentTokens,...next,refresh_token:next.refresh_token||currentTokens.refresh_token||"",expires_at:Date.now()+Number(next.expires_in||3600)*1000};
@@ -701,6 +702,7 @@ app.post("/api/clip",async(req,res)=>{
 app.get("/chat-view-room/:key",async(req,res)=>{const key=String(req.params.key||"");if(!/^[a-zA-Z0-9_-]{4,80}$/.test(key))return res.status(400).type("text").send("Chave de sala inválida.");try{await getPublicChatConfig(key);res.set("Cache-Control","no-store, no-cache, must-revalidate");res.set("X-Frame-Options","SAMEORIGIN");return res.sendFile(path.join(PUBLIC_DIR,"chat.html"));}catch{return res.status(404).type("text").send("Sala de chat não encontrada.");}});
 app.get("/chat-view/:channel",(req,res)=>{const channel=String(req.params.channel||"").toLowerCase();if(!/^[a-z0-9_]{1,25}$/.test(channel))return res.status(400).type("text").send("Canal inválido.");res.set("Cache-Control","no-store, no-cache, must-revalidate");res.set("X-Frame-Options","SAMEORIGIN");return res.sendFile(path.join(PUBLIC_DIR,"chat.html"));});
 const youtubeChatCache=new Map();
+function cachePublicYoutube(key,value){youtubeChatCache.delete(key);youtubeChatCache.set(key,value);while(youtubeChatCache.size>128)youtubeChatCache.delete(youtubeChatCache.keys().next().value);}
 function extractJsonObject(source,marker){
  const at=source.indexOf(marker);if(at<0)return null;const start=source.indexOf("{",at+marker.length);if(start<0)return null;
  let depth=0,inString=false,escaped=false;
@@ -718,7 +720,7 @@ function findLiveChatContinuation(value,inChat=false){
 }
 function collectYoutubeMessages(actions){
  const out=[];
- for(const action of actions||[]){const item=action?.addChatItemAction?.item||action?.addChatItemAction?.replacementItem||action?.replayChatItemAction?.actions?.[0]?.addChatItemAction?.item;
+ for(const action of actions||[]){const item=action?.addChatItemAction?.item||action?.addChatItemAction?.replacementItem;
   const r=item?.liveChatTextMessageRenderer||item?.liveChatPaidMessageRenderer||item?.liveChatMembershipItemRenderer;
   if(!r)continue;
   const text=Array.isArray(r.message?.runs)?r.message.runs.map(x=>x.text||x.emoji?.shortcuts?.[0]||"").join(""):(r.message?.simpleText||r.headerSubtext?.simpleText||"");
@@ -726,35 +728,51 @@ function collectYoutubeMessages(actions){
  }
  return out;
 }
-async function sendYoutubeChat(handle,requestedVideoId,continuation,res){
+async function sendYoutubeChat({handle="",channelId="",videoId:requestedVideoId=""},continuation,cursorVideoId,res){
  try{
-  const cacheKey=handle+":"+(requestedVideoId||"live");
+  if((handle&&!/^[A-Za-z0-9._-]{1,100}$/.test(handle))||(channelId&&!/^UC[A-Za-z0-9_-]{22}$/.test(channelId))||(requestedVideoId&&!/^[A-Za-z0-9_-]{11}$/.test(requestedVideoId))||(!handle&&!channelId&&!requestedVideoId))return res.status(400).json({status:"error",error:"invalid_channel"});
+  const cacheKey=JSON.stringify([handle,channelId,requestedVideoId]);
   let meta=youtubeChatCache.get(cacheKey);
-  if(!meta||Date.now()-meta.at>45000){
-   const pageUrl=requestedVideoId?"https://www.youtube.com/watch?v="+encodeURIComponent(requestedVideoId):"https://www.youtube.com/@"+handle+"/live";
+  if(!meta||Date.now()-meta.at>(meta.status==="offline"||meta.chatAvailable===false?30000:45000)){
+   const pageUrl=requestedVideoId?"https://www.youtube.com/watch?v="+encodeURIComponent(requestedVideoId):channelId?"https://www.youtube.com/channel/"+encodeURIComponent(channelId)+"/live":"https://www.youtube.com/@"+encodeURIComponent(handle)+"/live";
    const page=await fetch(pageUrl,{redirect:"follow",headers:{"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36","Accept-Language":"pt-BR,pt;q=0.9,en;q=0.8"},signal:AbortSignal.timeout(15000),cache:"no-store"});
-   const pageText=await page.text(),videoId=requestedVideoId||new URL(page.url).searchParams.get("v")||pageText.match(/"videoId":"([A-Za-z0-9_-]{11})"/)?.[1];
-   if(!page.ok||!videoId)throw new Error("Não consegui abrir a página da live do YouTube (HTTP "+page.status+").");
+   const pageText=await page.text();
+   if(!page.ok)throw new Error("Não consegui abrir a página da live do YouTube (HTTP "+page.status+").");
+   const playerResponse=extractJsonObject(pageText,"ytInitialPlayerResponse =")||extractJsonObject(pageText,'"ytInitialPlayerResponse":');
+   const details=playerResponse?.microformat?.playerMicroformatRenderer?.liveBroadcastDetails,video=playerResponse?.videoDetails;
+   const videoId=String(video?.videoId||new URL(page.url).searchParams.get("v")||requestedVideoId||"");
+   // No evidence is not an offline result. Replay/upcoming/non-live
+   // responses must never create a live chat session.
+   const liveConfirmed=details?.isLiveNow===true||video?.isLive===true;
+   if(liveConfirmed&&(details?.isLiveNow===false||playerResponse?.playabilityStatus?.status==="LIVE_STREAM_OFFLINE"))throw new Error("O YouTube devolveu sinais contraditórios de transmissão.");
+   if(details?.isLiveNow===false||playerResponse?.playabilityStatus?.status==="LIVE_STREAM_OFFLINE"||(video?.isLiveContent===false&&!liveConfirmed)){
+    meta={at:Date.now(),status:"offline",live:false,videoId:"",continuation:"",messages:[],pollingIntervalMillis:15000};cachePublicYoutube(cacheKey,meta);
+    const {at,...result}=meta;return res.json(result);
+   }
+   if(!liveConfirmed||!videoId||!/^[A-Za-z0-9_-]{11}$/.test(videoId))throw new Error("Não foi possível confirmar uma transmissão ao vivo do YouTube.");
+   if(channelId&&video?.channelId!==channelId)throw new Error("O YouTube retornou uma transmissão de outro canal.");
    const key=pageText.match(/"INNERTUBE_API_KEY":"([^"]+)"/)?.[1];
    const context=extractJsonObject(pageText,'"INNERTUBE_CONTEXT":');
    const initial=extractJsonObject(pageText,"ytInitialData =")||extractJsonObject(pageText,'"ytInitialData":');
    const nextContinuation=findLiveChatContinuation(initial);
    if(!pageText.includes("liveChatRenderer")||!key||!context||!nextContinuation){
-    youtubeChatCache.delete(cacheKey);
-    return res.json({live:false,messages:[],message:"A live foi encontrada, mas o YouTube não disponibilizou um chat público ativo para leitura."});
+    meta={at:Date.now(),status:"live",live:true,chatAvailable:false,videoId,continuation:"",messages:[],pollingIntervalMillis:15000,message:"A live está ativa, mas não disponibiliza chat público."};cachePublicYoutube(cacheKey,meta);
+    const {at,...result}=meta;return res.json(result);
    }
-   meta={at:Date.now(),live:true,videoId,key,context,continuation:nextContinuation};youtubeChatCache.set(cacheKey,meta);
+   meta={at:Date.now(),status:"live",live:true,chatAvailable:true,videoId,key,context,continuation:nextContinuation};cachePublicYoutube(cacheKey,meta);
   }
-  const nextToken=String(continuation||meta.continuation).slice(0,5000);
+  if(meta.status==="offline"||meta.chatAvailable===false){const {at,...result}=meta;return res.json(result);}
+  const nextToken=String(cursorVideoId===meta.videoId&&continuation?continuation:meta.continuation).slice(0,5000);
   const response=await fetch("https://www.youtube.com/youtubei/v1/live_chat/get_live_chat?key="+encodeURIComponent(meta.key),{method:"POST",headers:{"Content-Type":"application/json","User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36","Origin":"https://www.youtube.com","Referer":"https://www.youtube.com/watch?v="+meta.videoId},body:JSON.stringify({context:meta.context,continuation:nextToken}),signal:AbortSignal.timeout(15000),cache:"no-store"});
   if(!response.ok)throw new Error("YouTube respondeu HTTP "+response.status);
-  const data=await response.json(),live=data.continuationContents?.liveChatContinuation||{};
+  const data=await response.json(),live=data.continuationContents?.liveChatContinuation;
+  if(!live){youtubeChatCache.delete(cacheKey);throw new Error("O YouTube não confirmou a continuidade do chat ao vivo.");}
   const next=(live.continuations||[]).map(x=>x.invalidationContinuationData?.continuation||x.timedContinuationData?.continuation||x.reloadContinuationData?.continuation).find(Boolean)||nextToken;
-  return res.json({live:true,continuation:next,messages:collectYoutubeMessages(live.actions)});
- }catch(error){console.error("[YOUTUBE CHAT]");return res.status(502).json({error:"youtube_chat_unavailable",message:error.message||"Chat do YouTube indisponível."});}
+  return res.json({status:"live",live:true,chatAvailable:true,videoId:meta.videoId,continuation:next,messages:collectYoutubeMessages(live.actions)});
+ }catch(error){console.error("[YOUTUBE CHAT]");return res.status(502).json({status:"error",error:"youtube_chat_unavailable",message:error.message||"Chat do YouTube indisponível."});}
 }
 const publicChatConfigCache=new Map();
-async function getPublicChatConfig(roomKey){const cached=publicChatConfigCache.get(roomKey);if(cached&&Date.now()-cached.at<30000)return cached.data;const data=await callSyncFunction({action:"get-public-chat-config",roomKey});publicChatConfigCache.set(roomKey,{at:Date.now(),data});return data;}
+async function getPublicChatConfig(roomKey){const cached=publicChatConfigCache.get(roomKey);if(cached&&Date.now()-cached.at<30000)return cached.data;const data=await callSyncFunction({action:"get-public-chat-config",roomKey});publicChatConfigCache.delete(roomKey);publicChatConfigCache.set(roomKey,{at:Date.now(),data});while(publicChatConfigCache.size>256)publicChatConfigCache.delete(publicChatConfigCache.keys().next().value);return data;}
 app.get("/api/chat/config/:key",async(req,res)=>{
  res.set("Cache-Control","no-store");const key=String(req.params.key||"");
  if(!/^[a-zA-Z0-9_-]{4,80}$/.test(key))return res.status(400).json({error:"invalid_room_key"});
@@ -766,10 +784,13 @@ app.get("/api/chat/youtube-room/:key",async(req,res)=>{
  if(!/^[a-zA-Z0-9_-]{4,80}$/.test(key))return res.status(400).json({error:"invalid_room_key"});
  try{
   const config=await getPublicChatConfig(key);
-  const handle=String(config.youtubeHandle||"");
-  const videoId=String(config.youtubeVideoId||"");
-  if(!handle&&!videoId)return res.json({live:false,messages:[],message:"Canal do YouTube não configurado para esta conta."});
-  return sendYoutubeChat(handle||(videoId?"video":""),videoId,String(req.query.continuation||""),res);
+  let handle=String(config.youtubeHandle||""),channelId=String(config.youtubeChannelId||"");const videoId=String(config.youtubeVideoId||"");
+  // Accept the old Edge schema during the web-first rollout: an OAuth UC ID
+  // mislabeled as a handle must still be resolved through /channel/.
+  if(!channelId&&/^UC[A-Za-z0-9_-]{22}$/.test(handle)){channelId=handle;handle="";}
+  if(!handle&&!channelId&&!videoId)return res.json({status:"unconfigured",live:false,messages:[],message:"Canal do YouTube não configurado para esta conta."});
+  // The room capability selects the provider, never a caller-supplied target.
+  return sendYoutubeChat({handle,channelId,videoId},String(req.query.continuation||""),String(req.query.cursorVideoId||""),res);
  }catch(error){return res.status(404).json({error:"chat_config_not_found",message:"Não foi possível localizar a configuração de chat desta sala."});}
 });
 app.get("/api/chat/youtube/:handle",async(req,res)=>{
@@ -777,7 +798,8 @@ app.get("/api/chat/youtube/:handle",async(req,res)=>{
  const handle=String(req.params.handle||"").toLowerCase(),requestedVideoId=String(req.query.videoId||"").trim();
  if(handle!=="ttv_boblost")return res.status(400).json({error:"invalid_channel"});
  if(requestedVideoId&&!/^[A-Za-z0-9_-]{11}$/.test(requestedVideoId))return res.status(400).json({error:"invalid_video_id"});
- return sendYoutubeChat(handle,requestedVideoId,String(req.query.continuation||""),res);
+ // Keep the existing explicitly allowlisted legacy URL, without opening an unrestricted public proxy.
+ return sendYoutubeChat({handle,videoId:requestedVideoId},String(req.query.continuation||""),String(req.query.cursorVideoId||""),res);
 });
 app.get("/countdown/:key",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"countdown.html")));
 app.get("/studio/:key",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.redirect(302,"/login?next="+encodeURIComponent(req.originalUrl));const roomKey=String(req.params.key||"");if(!/^[a-zA-Z0-9_-]{4,80}$/.test(roomKey))return res.status(400).type("text").send("Sala inválida.");res.set("Cache-Control","no-store, no-cache, must-revalidate");res.set("Pragma","no-cache");const activeLive=Boolean(liveRollout?.accepts(req)&&liveRollout.permits(user));
