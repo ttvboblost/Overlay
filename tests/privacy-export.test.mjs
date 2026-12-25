@@ -76,7 +76,10 @@ test("download entry point requires enabled setting, same-origin POST and fresh 
   const origin="http://127.0.0.1:"+server.address().port;
   const get=await fetch(origin+"/privacy/export",{redirect:"manual"});
   assert.equal(get.status,302);assert.equal(get.headers.get("location"),"/login?next=%2Fprivacy%2Fexport");
-  assert.equal((await fetch(origin+"/privacy/export",{headers:{"x-fixture":"valid"}})).status,200);
+  const identity=await fetch(origin+"/privacy/export",{headers:{"x-fixture":"valid"}});
+  assert.equal(identity.status,200);assert.match(await identity.text(),/<strong>a@example.invalid<\/strong>/);
+  assert.equal(identity.headers.get("x-frame-options"),"DENY");
+  assert.match(identity.headers.get("content-security-policy"),/form-action 'self'/);
   assert.equal(calls.length,0);
   const post=(headers={},path="",body)=>fetch(origin+"/privacy/export"+path,{method:"POST",headers,...(body?{body:JSON.stringify(body)}:{})});
   assert.equal((await post()).status,401);
@@ -95,7 +98,71 @@ test("disabled privacy export route does not consult the session or backend",asy
   registerPrivacyExport(app,{enabled:false,readStudioSession:()=>assert.fail("must not read session"),callSyncFunction:()=>assert.fail("must not call backend")});
   const server=app.listen(0,"127.0.0.1");t.after(()=>{server.closeAllConnections();server.close();});await once(server,"listening");
   for (const method of ["GET","POST"]) {
-    const response=await fetch("http://127.0.0.1:"+server.address().port+"/privacy/export",{method});
+    const response=await fetch("http://127.0.0.1:"+server.address().port+"/privacy/export",{method,headers:{host:"bob-lost-studio-staging.onrender.com","user-agent":"Mozilla/5.0 (Linux; Android 13) Chrome/130"}});
     assert.equal(response.status,404);
   }
+});
+
+test("native Android opens only the fixed browser page on user tap; no WebView POST or file bridge",async()=>{
+  function fixture({native=true,userAgent="Android WebView; wv)",plugin=true,reject=false,serverHidden=false,origin="https://bob-lost-studio-staging.onrender.com"}={}){
+    const elements=Object.fromEntries(["form","submit","browser","open","address","status"].map(name=>["privacy-export-"+name,{
+      hidden:name==="form"?serverHidden:name==="browser"||name==="open",disabled:false,handlers:{},textContent:"",
+      addEventListener(type,handler){this.handlers[type]=handler;}
+    }]));
+    const opened=[];
+    const win={navigator:{userAgent},location:{origin,href:origin+"/privacy/export?ignored=private",search:"?ignored=private"},
+      Capacitor:{isNativePlatform:()=>native,Plugins:plugin?{Browser:{open:async data=>{opened.push(data);if(reject)throw Error("fixture");}}}:{}}};
+    registerPrivacyExport.configureDownload(win,{getElementById:id=>elements[id]});
+    return {elements,opened};
+  }
+  const n=fixture();
+  const el=id=>n.elements["privacy-export-"+id];
+  assert.equal(el("form").hidden,true);assert.equal(el("submit").disabled,true);
+  assert.equal(el("browser").hidden,false);assert.equal(el("open").hidden,false);
+  assert.equal(n.opened.length,0);
+  let prevented=0;
+  el("form").handlers.submit({preventDefault:()=>prevented++});
+  assert.equal(prevented,1);
+  await el("open").handlers.click();
+  assert.deepEqual(n.opened,[{url:"https://bob-lost-studio-staging.onrender.com/privacy/export"}]);
+  assert.match(el("status").textContent,/Confira a conta/);
+  const missing=fixture({plugin:false,native:false,serverHidden:true});
+  assert.equal(missing.elements["privacy-export-form"].hidden,true);
+  assert.equal(missing.elements["privacy-export-open"].hidden,true);
+  assert.equal(missing.elements["privacy-export-address"].textContent,"https://bob-lost-studio-staging.onrender.com/privacy/export");
+  const failed=fixture({reject:true});
+  await failed.elements["privacy-export-open"].handlers.click();
+  assert.match(failed.elements["privacy-export-status"].textContent,/Chrome manualmente/);
+  for(const origin of ["http://localhost","https://localhost","https://bob-lost-studio.onrender.com.attacker.invalid","https://bob-lost-studio-staging.onrender.com:9999","https://example.invalid"]){
+    const blocked=fixture({origin});
+    assert.equal(blocked.elements["privacy-export-open"].hidden,true);
+    assert.equal(blocked.elements["privacy-export-address"].textContent,"");
+    assert.equal(blocked.opened.length,0);
+    assert.match(blocked.elements["privacy-export-status"].textContent,/Origem .* não reconhecida/);
+  }
+  const prod=fixture({origin:"https://bob-lost-studio.onrender.com"});
+  await prod.elements["privacy-export-open"].handlers.click();
+  assert.deepEqual(prod.opened,[{url:"https://bob-lost-studio.onrender.com/privacy/export"}]);
+  const browser=fixture({native:false,userAgent:"Mozilla Android Chrome"});
+  assert.equal(browser.elements["privacy-export-form"].hidden,false);
+  assert.equal(browser.elements["privacy-export-browser"].hidden,true);
+  let duplicate=0;
+  browser.elements["privacy-export-form"].handlers.submit({preventDefault:()=>duplicate++});
+  browser.elements["privacy-export-form"].handlers.submit({preventDefault:()=>duplicate++});
+  assert.equal(duplicate,1);assert.equal(browser.opened.length,0);
+});
+
+test("recognised native WebView gets browser instructions and cannot start export even with a stale form",async t=>{
+  const app=express();
+  registerPrivacyExport(app,{enabled:true,readStudioSession:()=>({email:"a@example.invalid",sid:"fixture"}),
+    callSyncFunction:()=>assert.fail("native WebView must not request an export")});
+  const server=app.listen(0,"127.0.0.1");t.after(()=>{server.closeAllConnections();server.close();});await once(server,"listening");
+  const origin="http://127.0.0.1:"+server.address().port;
+  const headers={"user-agent":"Mozilla/5.0 (Linux; Android 13; Pixel Build/QA; wv) AppleWebKit/537.36",origin};
+  const response=await fetch(origin+"/privacy/export",{headers});
+  assert.equal(response.status,200);
+  assert.match(await response.text(),/<form id="privacy-export-form"[^>]* hidden>/);
+  const blocked=await fetch(origin+"/privacy/export",{headers,method:"POST"});
+  assert.equal(blocked.status,409);assert.deepEqual(await blocked.json(),{error:"external_browser_required"});
+  assert.match(blocked.headers.get("cache-control"),/no-store/);
 });
