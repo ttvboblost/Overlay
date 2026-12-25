@@ -318,6 +318,25 @@ app.delete("/api/platform-connections/:platform",async(req,res)=>{
   return res.status(502).json({error:"platform_disconnect_failed",message:"Não foi possível confirmar a desconexão local. Atualize o status e tente novamente."});
  }
  const stagingTwitch=platform==="twitch"&&row.label==="Twitch [STAGING]";
+ // CAS protects the removed revision, but OAuth callbacks/refreshes can overlap
+ // after deletion. Recheck the owner/provider namespace before any provider call.
+ if(platform==="twitch"&&!stagingTwitch){
+  let connectionReplaced;
+  try{
+   const {connections:latest}=await callSyncFunction({action:"list-connections"},user.sid);
+   if(!Array.isArray(latest))throw new Error("Invalid connection list");
+   connectionReplaced=latest.some(item=>item.kind===platform&&item.label===nativePlatformLabel(platform));
+  }catch{
+   const message="Conexão anterior da Twitch removida do Studio, mas não foi possível verificar se houve reconexão. Revogação externa não solicitada; atualize o status.";
+   await recordNativeEvent(user,platform,"connection",message);
+   return res.json({disconnected:true,providerRevoked:null,providerRevocation:"not_attempted",message});
+  }
+  if(connectionReplaced){
+   const message="Conexão anterior da Twitch removida, mas uma nova conexão foi detectada. Revogação externa não solicitada; confira a nova conexão.";
+   await recordNativeEvent(user,platform,"connection",message);
+   return res.json({disconnected:true,connectionReplaced:true,providerRevoked:null,providerRevocation:"not_attempted",message});
+  }
+ }
  const providerRevoked=platform==="twitch"&&!stagingTwitch?await revokeTwitchAccessToken(row):null;
  const providerRevocation=stagingTwitch?"not_attempted":platform==="youtube"?"manual_required":providerRevoked?"confirmed":"unconfirmed";
  const message=stagingTwitch
