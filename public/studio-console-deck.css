@@ -322,3 +322,90 @@ html[data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #cha
 @media (orientation:portrait) {
   html[data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView #chatDeckButtons {grid-template-columns:repeat(4,minmax(0,1fr))!important;}
 }
+
+/* Phone Deck: keep the workspace and chat reachable without reducing the
+   60px keys. The Deck is an independent scrolling panel when all actions
+   cannot physically fit. The player keeps its own consent/expand controls. */
+@media (orientation:portrait) and (max-width:600px) {
+  html[data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView {
+    grid-template-rows:44px minmax(176px,1.25fr) minmax(104px,1fr) auto minmax(120px,1.05fr)!important;
+    padding-bottom:env(safe-area-inset-bottom,0px)!important;
+    align-content:stretch!important;
+    scroll-padding-top:48px;
+  }
+  html[data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView > .studio-workspace-topbar {
+    min-height:44px!important;height:44px!important;
+  }
+  html[data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #studio #studioHamburgerButton {
+    inset:calc(3px + env(safe-area-inset-top,0px)) auto auto max(8px,env(safe-area-inset-left,0px))!important;
+    width:38px!important;height:38px!important;
+  }
+  html[data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #studio #chatDeckView > .chatdeck-pane > h2 {
+    font-size:13px!important;min-height:30px!important;
+  }
+  html[data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView > .chatdeck-pane {
+    padding-bottom:5px!important;
+  }
+  html[data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView .studio-preview-card,
+  html[data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView #studioModCenterPreviewHost {
+    display:flex!important;flex:1 1 0!important;flex-direction:column!important;min-height:0!important;height:auto!important;
+  }
+  html[data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView .studio-preview-card {padding-top:5px!important;}
+  html[data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView #studioModCenterPreviewHost .live-switch {
+    flex:none!important;margin-bottom:3px!important;
+  }
+  /* The compact stage may letterbox. Do not crop or restyle the Twitch iframe
+     or apply this sizing to its expanded popover. */
+  html[data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView #studioModCenterPreviewHost .deck-preview-card:not(.deck-twitch-expanded),
+  html[data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView #studioModCenterPreviewHost .deck-preview-card:not(.deck-twitch-expanded) > div:last-child {
+    flex:1 1 0!important;min-height:0!important;aspect-ratio:auto!important;
+  }
+  html[data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView > .studio-main-chat-pane .studio-mod-chat {
+    flex:1 1 0!important;min-height:0!important;max-height:none!important;overflow:hidden!important;
+  }
+  html[data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView > .studio-main-chat-pane [data-mod-chat-list] {
+    min-height:0!important;max-height:none!important;overflow:auto!important;overscroll-behavior:contain;
+  }
+  html[data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView .carbon-deck-mod-link {
+    flex:none!important;margin-top:4px!important;
+  }
+  html[data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView > #studioMixerPane {
+    grid-template-columns:80px minmax(0,1fr)!important;grid-template-rows:auto!important;
+    overflow:visible!important;padding:0!important;
+  }
+  html[data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView #studioMixerPane .audio-control {
+    grid-area:1/2/2/3!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;
+    grid-template-rows:auto auto!important;gap:3px 8px!important;padding:3px 0!important;
+  }
+  html[data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView #studioMixerPane .audio-control .audio-device:has(#micGain) {grid-area:1/1!important;}
+  html[data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView #studioMixerPane .audio-control .audio-meter {grid-area:1/2!important;}
+  html[data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView #studioMixerPane .audio-control #micStatus {grid-area:2/1/3/-1!important;}
+}
+@media (orientation:landscape) and (max-height:540px) {
+  html[data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView {
+    /* Reserve the mixer's intrinsic text height rather than clipping a line
+       when the landscape viewport is especially short. */
+    grid-template-rows:44px minmax(180px,1fr) auto!important;
+  }
+  html[data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView > #studioMixerPane {
+    overflow:visible!important;
+  }
+}
+@media (orientation:portrait) and (max-width:600px), (orientation:landscape) and (max-height:540px) {
+  html[data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView > .chatdeck-pane:has(#chatDeckButtons) {
+    overflow:auto!important;overscroll-behavior:contain;scroll-padding-top:34px;
+  }
+  html[data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #studio #chatDeckView > .chatdeck-pane:has(#chatDeckButtons) > h2 {
+    position:sticky!important;top:0!important;z-index:2;background:var(--deck-bg);
+  }
+}
+/* A long provider error must not cut off the real retry/link in a compact
+   stage. Scroll its status content instead; video frames keep their fit. */
+@media (orientation:portrait) and (max-width:600px), (orientation:landscape) and (max-height:540px) {
+  html[data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView #studioModCenterPreviewHost .deck-preview-card:not(.deck-twitch-expanded) > div:last-child:has(button, a):not(:has(iframe)) {
+    justify-content:flex-start!important;overflow-y:auto!important;overscroll-behavior:contain;
+  }
+  html[data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView #studioModCenterPreviewHost .deck-preview-card:not(.deck-twitch-expanded) > div:last-child:has(button, a):not(:has(iframe)) > * {
+    flex-shrink:0;
+  }
+}

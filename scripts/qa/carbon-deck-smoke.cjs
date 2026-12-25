@@ -24,7 +24,7 @@ const ownMessages=[
 ];
 let clipRequests=0,releaseClip,command=null,switches=[],unexpectedRequests=[];
 const deckCommands=[];
-let recordPhase="idle";
+let recordPhase="idle",previewError=false;
 let kickLinked=false,kickMessages=[];
 const kickChannel={...person("kick-owner","kick"),chatWrite:true};
 const kickSends=[];
@@ -37,7 +37,8 @@ app.get("/api/mod-center/channels",(_,res)=>res.json({channels:kickLinked?[a,b,o
 app.get("/api/mod-center/channels/owned",(_,res)=>res.json({scope:"fixture-user",channels:kickLinked?[a,b,kickChannel]:[a,b],deck:{options:{preview:a.id,chat:[a.id],time:true},revision:1}}));
 app.get("/api/mod-center/chat/messages",(req,res)=>res.json({live:req.query.channelId!=="youtubeown",streamId:"live-"+req.query.channelId,startedAt:"2026-12-21T00:00:00Z",messages:req.query.channelId==="own"?ownMessages:
  req.query.channelId==="moderated"?[{...ownMessages[0],provider_message_id:"a",author_name:"Canal Alheio"}]:req.query.channelId===kickChannel.id?kickMessages:[]}));
-app.get("/api/mod-center/live",(req,res)=>res.json(req.query.channelId===kickChannel.id?
+app.get("/api/mod-center/live",(req,res)=>previewError&&req.query.channelId==="youtubeown"?
+ res.status(502).json({status:"error",message:"Não foi possível confirmar o status da plataforma. Confira a conexão e tente novamente."}):res.json(req.query.channelId===kickChannel.id?
  {status:"live",login:kickChannel.login,streamId:"live-"+kickChannel.id,startedAt:"2026-12-21T00:00:00Z"}:req.query.channelId==="youtubeown"?{status:"offline"}:{status:"live",login:req.query.channelId,streamId:"live-"+req.query.channelId,startedAt:"2026-12-21T00:00:00Z"}));
 app.post("/api/mod-center/chat/send",(req,res)=>{kickSends.push(req.body);res.json({sent:true});});
 app.get("/api/kick/chat/stream",(req,res)=>{
@@ -84,9 +85,9 @@ wss.on("connection", ws=>{
   server.listen(0,"127.0.0.1");
   await once(server,"listening");
   const origin="http://127.0.0.1:"+server.address().port;
-  const browser=await chromium.launch({...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{channel:"chrome"}),args:["--no-sandbox"]});
+  const browser=await chromium.launch({...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{channel:"chrome"}),args:["--no-sandbox","--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"]});
   const test=async({width,height,pilot=false,mobile=false,legacy=false,rotate=false})=>{
-    command=null;recordPhase=null;deckCommands.length=0;
+    command=null;recordPhase=null;deckCommands.length=0;previewError=false;
     const page=await browser.newPage({viewport:{width,height},hasTouch:mobile,isMobile:mobile,serviceWorkers:"block"});
     const errors=[];
     page.setDefaultTimeout(8000);
@@ -96,6 +97,9 @@ wss.on("connection", ws=>{
       if(req.origin!==origin){unexpectedRequests.push(req.href);return route.abort();}
       return route.continue();
     });
+    await page.routeWebSocket(u=>u.host!==new URL(origin).host,ws=>ws.close());
+    const tiny=(width===592&&height===320)||(width===320&&height===592);
+    if(tiny)await require("./deck-twitch.cjs").fixture(page);
     await page.goto(origin+"/studio/"+(pilot?"pilot_room":"normal_room")+(legacy?"?legacy=1":""));
     assert.equal(await page.locator(".carbon-console-nav,[data-console-page]").count(),0);
     if(!legacy){
@@ -160,7 +164,7 @@ wss.on("connection", ws=>{
           localKeys:["micStart","micMute",document.getElementById("deckLiveRecord")?"deckLiveRecord":"micSettingsButton"].every(id=>document.getElementById(id).parentElement===grid),
           outerButtons:[...root.querySelectorAll("#studioMixerPane button,#deckLiveControls button")]
             .filter(button=>box(button).height>0).map(button=>button.id||button.textContent),
-          mixerClear:heading.width>0&&heading.height>0&&(matchMedia("(orientation: portrait)").matches
+          mixerClear:heading.width>0&&heading.height>0&&(matchMedia("(orientation: portrait) and (min-width:601px)").matches
             ? heading.bottom<=panel.top+1 : heading.right<=panel.left+1),
           showsNotice:box(mixer.querySelector("#micStatus")).height>0,
         };
@@ -197,8 +201,84 @@ wss.on("connection", ws=>{
       assert.equal(measures.keyBg,"rgb(198, 248, 9)");
       assert.equal(measures.keyFx,"none");
       assert.equal(await deck.getByRole("button",{name:"Volto já",exact:true}).getAttribute("aria-pressed"),"true");
+      if(mobile){
+        const fit=await deck.evaluate(root=>{
+          const box=el=>el.getBoundingClientRect();
+          const r=box(root);
+          const fullyVisible=el=>{const b=box(el);return b.width>0&&b.height>0&&b.top>=r.top-1&&b.bottom<=r.bottom+1&&b.left>=r.left-1&&b.right<=r.right+1;};
+          const chat=root.querySelector("[data-mod-chat-list]");
+          const mix=root.querySelector("#studioMixerPane"),status=mix.querySelector("#micStatus");
+          const controls=root.querySelector(".chatdeck-pane:has(#chatDeckButtons)");
+          return {outer:[root.clientHeight,root.scrollHeight,root.clientWidth,root.scrollWidth],
+            visible:[root.querySelector(".studio-preview-pane"),controls,mix,root.querySelector(".studio-main-chat-pane"),chat,root.querySelector(".carbon-deck-mod-link"),status].every(fullyVisible),
+            chatH:box(chat).height, mixer:[mix.clientHeight,mix.scrollHeight],
+            controlPane:[controls.clientHeight,controls.scrollHeight]};
+        });
+        assert.ok(fit.outer[1]<=fit.outer[0]+1&&fit.outer[3]<=fit.outer[2]+1,JSON.stringify(fit));
+        assert.ok(fit.visible&&fit.chatH>=50&&fit.mixer[0]+1>=fit.mixer[1],JSON.stringify(fit));
+        if(tiny){
+          // The 60px keys cannot all fit in a phone viewport. Verify controls
+          // can scroll into reach in their own panel without moving the
+          // preview, mixer, chat or root.
+          const grid=deck.locator("#chatDeckButtons");
+          const last=grid.locator(":scope > button:not([hidden])").last();
+          assert.ok(fit.controlPane[1]>fit.controlPane[0]);
+          await last.scrollIntoViewIfNeeded();
+          const after=await last.evaluate(last=>{
+            const root=last.closest("#chatDeckView"),panel=last.closest(".chatdeck-pane");
+            const r=last.getBoundingClientRect(),p=panel.getBoundingClientRect(),head=panel.querySelector("h2").getBoundingClientRect();
+            const center=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+            return {visible:r.top>=head.bottom-1&&r.bottom<=p.bottom+1&&last.contains(center),outer:root.scrollTop,inner:panel.scrollTop,height:r.height};
+          });
+          assert.ok(after.visible&&after.outer===0&&after.inner>0&&after.height===60,JSON.stringify(after));
+          await grid.evaluate(el=>{el.closest(".chatdeck-pane").scrollTop=0;});
+          const chatScroll=await deck.evaluate(root=>{
+            const chat=root.querySelector("[data-mod-chat-list]"),control=root.querySelector(".chatdeck-pane:has(#chatDeckButtons)");
+            chat.scrollTop=60;
+            const r=[chat.scrollTop,control.scrollTop,root.scrollTop];
+            chat.scrollTop=0;return r;
+          });
+          assert.ok(chatScroll[0]>0&&chatScroll[1]===0&&chatScroll[2]===0,JSON.stringify(chatScroll));
+
+          const preview=deck.locator("#studioModCenterPreviewHost");
+          const toggle=preview.getByRole("button",{name:"Expandir prévia",exact:true});
+          const iframe=preview.locator('iframe[src*="player.twitch.tv"]');
+          const player=preview.frameLocator('iframe[src*="player.twitch.tv"]');
+          await player.getByRole("button",{name:"Aceitar",exact:true}).waitFor();
+          await iframe.evaluate(el=>{window.__twitchFixtureFrame=el;});
+          await toggle.tap();
+          const expanded=preview.getByRole("button",{name:"Voltar ao Deck",exact:true});
+          await expanded.waitFor();
+          const frameBounds=await iframe.boundingBox();
+          const relative=await player.getByRole("button",{name:"Aceitar",exact:true}).evaluate(el=>{
+            const b=el.getBoundingClientRect();
+            return {x:b.x/innerWidth,y:b.y/innerHeight,w:b.width/innerWidth,h:b.height/innerHeight};
+          });
+          const button={x:frameBounds.x+relative.x*frameBounds.width,y:frameBounds.y+relative.y*frameBounds.height,w:relative.w*frameBounds.width,h:relative.h*frameBounds.height};
+          assert.ok(button.h>=38&&button.x>=0&&button.y>=0&&button.x+button.w<=width+1&&button.y+button.h<=height+1,JSON.stringify(button));
+          await page.touchscreen.tap(button.x+button.w/2,button.y+button.h/2);
+          await player.getByText("VÍDEO DE TESTE",{exact:true}).waitFor();
+          await expanded.tap();
+          await toggle.waitFor();
+          assert.equal(await iframe.evaluate(el=>el===window.__twitchFixtureFrame),true);
+          assert.equal(await deck.getByRole("button",{name:"Volto já",exact:true}).getAttribute("aria-pressed"),"true");
+          await page.waitForFunction(()=>document.querySelector("#chatDeckView").scrollTop===0);
+          previewError=true;
+        }
+      }
       await deck.locator("#studioModCenterPreviewHost summary").click();
       await deck.locator("#studioModCenterPreviewHost").getByRole("button",{name:"YouTube",exact:true}).click();
+      if(tiny){
+        const retry=deck.locator("#studioModCenterPreviewHost").getByRole("button",{name:"↻ Tentar novamente",exact:true});
+        await retry.waitFor();
+        await retry.scrollIntoViewIfNeeded();
+        assert.ok(await retry.evaluate(el=>{
+          const b=el.getBoundingClientRect(),root=document.getElementById("chatDeckView"),r=root.getBoundingClientRect();
+          return b.top>=r.top&&b.bottom<=r.bottom+1&&el.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2))&&root.scrollTop===0;
+        }));
+        previewError=false;
+        await retry.tap();
+      }
       await deck.locator("#studioModCenterPreviewHost").getByText(/youtubeown.*OFFLINE/i).waitFor();
       if(process.env.CARBON_DECK_SCREENSHOTS==="1")await page.screenshot({path:"/tmp/carbon-deck-"+width+".png"});
     }
@@ -345,9 +425,11 @@ wss.on("connection", ws=>{
     await test({width:800,height:360,pilot:true,mobile:true});
     await test({width:650,height:360,mobile:true});
     await test({width:360,height:760,pilot:true,mobile:true,rotate:true});
+    await test({width:592,height:320,pilot:true,mobile:true});
+    await test({width:320,height:592,pilot:true,mobile:true});
     await test({width:1280,height:850,legacy:true});
-    assert.deepEqual(switches,["s1","s1","s1","s1"]);
-    assert.equal(clipRequests,5);
+    assert.deepEqual(switches,["s1","s1","s1","s1","s1","s1"]);
+    assert.equal(clipRequests,7);
     kickLinked=true;
     const kickPage=await browser.newPage({viewport:{width:360,height:760},isMobile:true,hasTouch:true,serviceWorkers:"block"});
     const embeds=[];
@@ -357,6 +439,7 @@ wss.on("connection", ws=>{
       if(u.hostname==="files.kick.com")return r.fulfill({contentType:"image/gif",body:Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7","base64")});
       return u.origin===origin?r.continue():r.abort();
     });
+    await kickPage.routeWebSocket(u=>u.host!==new URL(origin).host,ws=>ws.close());
     await kickPage.goto(origin+"/studio/pilot_room");
     await kickPage.locator("#studioHamburgerButton").click();
     await kickPage.locator('#studioMenuDrawer [data-page="deck"]').click();
@@ -415,7 +498,7 @@ wss.on("connection", ws=>{
     await page.waitForFunction(()=>getComputedStyle(document.body).backgroundColor==="rgba(0, 0, 0, 0)");
     const output=await page.evaluate(()=>[document.documentElement.dataset.studioSkin,getComputedStyle(document.body).backgroundColor,Array.from(document.styleSheets).some(sheet=>sheet.href?.endsWith("studio-console-deck.css"))]);
     assert.deepEqual(output,[undefined,"rgba(0, 0, 0, 0)",false]);
-    console.log("PASS real Studio menu: Carbon Deck landscape 1280/800/650, portrait 360, same-session rotation, owned chat, channel switch, scene command, Clips, mic input/gain, pilot remote mute, Mod Center, legacy fallback and transparent output.");
+    console.log("PASS real Studio menu: Carbon Deck landscape 1280/800/650, portrait 360/320, landscape 592, internal Deck/chat scroll, compact Twitch consent and retry, same-session rotation, owned chat, channel switch, scene command, Clips, mic input/gain, pilot remote mute, Mod Center, legacy fallback and transparent output.");
   }finally{
     await browser.close();
     for(const ws of wss.clients)ws.terminate();
