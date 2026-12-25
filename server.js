@@ -10,11 +10,8 @@ const server=http.createServer(app);
 const wss=new WebSocketServer({noServer:true,maxPayload:5*1024*1024});
 const PORT=process.env.PORT||10000;
 const PUBLIC_DIR=path.join(__dirname,"public");
-const STAGING_SYNC_URL="https://wxhmdvbsktdtdtzeweru.supabase.co/functions/v1/studio-sync-staging";
-const PRODUCTION_SYNC_URL="https://wxhmdvbsktdtdtzeweru.supabase.co/functions/v1/studio-sync-v2";
-// Staging may override its isolated function URL; production is pinned to the versioned
-// session-auth endpoint so the legacy studio-sync function remains untouched during rollout.
-const SUPABASE_SYNC_URL=process.env.STUDIO_STAGING==="true"?(process.env.SUPABASE_SYNC_URL||STAGING_SYNC_URL):(process.env.SUPABASE_SYNC_URL_V2||PRODUCTION_SYNC_URL);
+const {resolveStudioEnvironment}=require("./server/studio-environment");
+const {syncUrl:SUPABASE_SYNC_URL,googleRedirectUri:GOOGLE_REDIRECT_URI}=resolveStudioEnvironment(process.env);
 app.disable("x-powered-by");
 app.set("trust proxy",1);
 const sandbox=require("./server/stripe-sandbox").install(app,{
@@ -28,7 +25,6 @@ app.use(express.static(PUBLIC_DIR,{etag:true,maxAge:"1h",index:false,setHeaders:
 app.get("/login",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"login.html")));
 app.get("/welcome",(req,res)=>{if(!readStudioSession(req))return res.redirect(302,"/login?next=/welcome");return res.sendFile(path.join(PUBLIC_DIR,"welcome.html"));});
 
-const GOOGLE_REDIRECT_URI=process.env.GOOGLE_REDIRECT_URI||"https://bob-lost-studio.onrender.com/auth/google/callback";
 const GOOGLE_SESSION_COOKIE="bob_studio_session";
 const GOOGLE_STATE_COOKIE="bob_google_oauth_state";
 const GOOGLE_NEXT_COOKIE="bob_google_oauth_next";
