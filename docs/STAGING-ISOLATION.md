@@ -17,3 +17,16 @@ Preparado somente em branch isolada, sem merge/deploy. O servidor recusa subir n
 4. Em uma manutenção coordenada com a homologação Premium, configurar `STUDIO_STAGING=true`, `STUDIO_STAGING_SUPABASE_REF=<ref separado>`, `SUPABASE_SYNC_URL=https://<ref separado>.supabase.co/functions/v1/studio-sync-v2`, `GOOGLE_REDIRECT_URI=https://bob-lost-studio-staging.onrender.com/auth/google/callback`, segredo próprio, credenciais de teste. Não imprimir valores secretos.
 5. Testar falha de configuração, 401 sem sessão, duas salas isoladas, OAuth Google e checkout/webhook Stripe em modo teste, sem live nem escrita no projeto de produção. Só então integrar esta proteção à branch ativa de homologação (não à main nesta etapa).
 6. Quando o novo ambiente estiver validado e nenhum cliente depender da função antiga, avaliar desativação do staging compartilhado com autorização à parte. Nenhuma exclusão automática.
+
+
+## Fronteira adicional: Bob Lost Clips (verificada em 25/12)
+
+Separar a URL do Supabase Studio não separa o serviço externo de Clips. Nesta branch, as rotas `/auth/clips` e `/auth/clips/callback` ainda permitem o host de homologação e encaminham a autorização e a troca de ticket para o serviço de Clips de produção. As rotas de gerenciamento também conservam o endpoint padrão de produção. O Clips ativo já utiliza o banco do Studio; portanto, um teste autenticado dessas rotas pode atingir serviços/dados reais mesmo depois de trocar o Supabase da homologação. Não há evidência de que essa operação tenha ocorrido durante os testes.
+
+**Gate antes de ligar a proteção no staging:**
+- Em homologação somente Premium/privacidade, mantenha OAuth Clips, troca de ticket, criação de clipes e gestão/revelação/rotação de chaves Clips desabilitados ou apontados a um serviço de teste sintético. Não reutilize tokens nem chaves de integração reais.
+- Verifique, em fixture isolada, que tentar esses caminhos não faz nenhuma chamada de saída ao origin de produção `https://bob-lost-clip.onrender.com` (inclusive callback e endpoints de gestão). Falha deve ser explícita, sem fallback a produção.
+- Só habilite Clips em homologação completa com serviço e armazenamento de teste cuja separação tenha sido verificada. Isto também vale para as demais integrações externas que possam gerar efeitos reais.
+- A PR antiga #80 usava `STUDIO_STAGING_PROJECT_REF`; este guard usa `STUDIO_STAGING_SUPABASE_REF`. Reconciliar nomes, não combinar os guards antigos automaticamente. O ambiente Stripe atual deve continuar intacto; R$ 9,90 foi aprovado somente como preço fictício de teste, não de produção.
+
+Este adendo documenta uma condição de aceite adicional. Não implementa nem ativa o bloqueio de Clips, não altera o projeto Clips antigo, a branch ativa de staging, os dados, os custos ou as credenciais.
