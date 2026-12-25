@@ -8,12 +8,12 @@ h1{font-size:25px} p{line-height:1.4} button,select{font:inherit;padding:10px;ma
 button{min-height:44px} button:disabled{opacity:.55} #status{min-height:3.5em}
 </style>
 <h1>Teste de gravação do Studio</h1>
-<p>Separado do Studio instalado. Não transmite, não usa sua conta e funciona sem internet. A faixa “TESTE DE OVERLAY” deve aparecer no vídeo salvo.</p>
+<p>Separado do Studio instalado. Não transmite, não usa sua conta e funciona sem internet. O marcador roxo “QA” deve aparecer no vídeo salvo.</p>
 <label>Fonte <select id="source"><option value="camera">Câmera + microfone</option><option value="screen">Tela + microfone</option><option value="screen-mix">Tela + microfone + áudio interno</option></select></label>
 <div><button id="overlay">Permitir overlay no modo Tela</button></div>
 <button id="start">Gravar teste</button><button id="stop" disabled>Parar e salvar</button>
 <p id="status" role="status">Carregando…</p>
-<p>Grave uns 15 segundos falando e, no modo Tela, abra um jogo. Pare pela notificação ou volte aqui. Abra <strong>Galeria → Vídeos → Bob Lost Studio</strong> e confira imagem, faixa de teste e áudio.</p>
+<p>Grave uns 15 segundos falando e, no modo Tela, abra um jogo. Pare pela notificação ou volte aqui. Abra <strong>Galeria → Vídeos → Bob Lost Studio</strong> e confira imagem, marcador de teste e áudio.</p>
 <script>
 const $=id=>document.getElementById(id);
 const say=text=>{$("status").textContent=text;};

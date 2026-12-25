@@ -77,7 +77,7 @@ public class StudioScreenPlacementMp4Test {
                 try{
                     // Fixture geometry is x=25%, y=70%, w=40%, h=35%.
                     // Inspect the actual MP4 pixels, not the editor or a GL mock.
-                    int greenInside=0,greenOutside=0,greenOutsideRect=0,outsideDark=0,outside=0,purple=0,greenTotal=0,minGreenX=frame.getWidth(),maxGreenX=0,minGreenY=frame.getHeight(),maxGreenY=0;
+                    int greenInside=0,greenOutside=0,greenOutsideRect=0,outsideDark=0,outside=0,bottomDark=0,bottom=0,purple=0,greenTotal=0,minGreenX=frame.getWidth(),maxGreenX=0,minGreenY=frame.getHeight(),maxGreenY=0;
                     for(int y=0;y<frame.getHeight();y+=4)for(int x=0;x<frame.getWidth();x+=4){
                         int color=frame.getPixel(x,y),red=Color.red(color),g=Color.green(color),blue=Color.blue(color);
                         boolean green=g>130&&g-red>65&&g-blue>65;
@@ -86,12 +86,13 @@ public class StudioScreenPlacementMp4Test {
                         if(u>.07&&u<.43&&v>.55&&v<.85&&green)greenInside++;
                         if(green&&(u<.04||u>.46||v<.515||v>.885))greenOutsideRect++;
                         if(u>.60&&v<.42){outside++;if(green)greenOutside++;if(red<30&&g<30&&blue<30)outsideDark++;}
+                        if(u>.6&&v>.6){bottom++;if(red<30&&g<30&&blue<30)bottomDark++;}
                         if(red>=30&&red<=66&&g>=30&&g<=66&&blue>=96&&blue<=145&&Math.abs(red-g)<=10&&blue-red>45)purple++;
                     }
-                    android.util.Log.i("BLSRecorderQA","Screen geometry pixels at "+sampleTime+" greenTotal="+greenTotal+" bbox="+minGreenX+","+minGreenY+"-"+maxGreenX+","+maxGreenY+" greenInside="+greenInside+" greenOutside="+greenOutside+" darkOutside="+outsideDark+"/"+outside+" overlay="+purple+" dimensions="+frame.getWidth()+"x"+frame.getHeight());
+                    android.util.Log.i("BLSRecorderQA","Screen geometry pixels at "+sampleTime+" greenTotal="+greenTotal+" bbox="+minGreenX+","+minGreenY+"-"+maxGreenX+","+maxGreenY+" greenInside="+greenInside+" greenOutside="+greenOutside+" darkOutside="+outsideDark+"/"+outside+" bottomDark="+bottomDark+"/"+bottom+" overlay="+purple+" dimensions="+frame.getWidth()+"x"+frame.getHeight());
                     assertTrue("real green source missing inside the authored rectangle",greenInside>=20);
                     assertTrue("screen source escaped rectangle",greenOutside<=2&&greenOutsideRect<=2);
-                    assertTrue("black margin missing",(float)outsideDark/outside>.9);
+                    assertTrue("black margin missing",(float)outsideDark/outside>.9&&(float)bottomDark/bottom>.9);
                     assertTrue("overlay not composited over screen",purple>=16);
                 }finally{frame.recycle();}
                 }
