@@ -283,7 +283,72 @@ if(!readPlatformState(req.query.state,platform,user,nativeStateBinding(req,platf
 if(req.query.error)return platformOAuthPopupResult(res,platform,"cancelled","Autorização cancelada pelo usuário.");
 const code=String(req.query.code||"");if(!code)return platformOAuthPopupResult(res,platform,"error","A plataforma não retornou o código de autorização.");try{const redirectUri=platformRedirectUri(req,platform),clientId=platform==="twitch"?platformOAuthCredentials("twitch").clientId:platformOAuthCredentials("youtube").clientId,clientSecret=platform==="twitch"?platformOAuthCredentials("twitch").clientSecret:platformOAuthCredentials("youtube").clientSecret,params=new URLSearchParams({client_id:clientId,client_secret:clientSecret,code,grant_type:"authorization_code",redirect_uri:redirectUri});const tokenUrl=platform==="twitch"?"https://id.twitch.tv/oauth2/token":"https://oauth2.googleapis.com/token";const tokenResponse=await fetch(tokenUrl,{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:params,signal:AbortSignal.timeout(15000)}),rawTokenBody=await tokenResponse.text();let tokens={};try{tokens=JSON.parse(rawTokenBody)}catch{}if(!tokenResponse.ok||!tokens.access_token)throw new Error("Troca OAuth falhou.");let account;if(platform==="twitch"){const response=await fetch("https://api.twitch.tv/helix/users",{headers:{"Client-ID":clientId,Authorization:"Bearer "+tokens.access_token},signal:AbortSignal.timeout(15000)}),result=await response.json();account=result.data?.[0]?{id:result.data[0].id,name:result.data[0].display_name||result.data[0].login,login:String(result.data[0].login||"").toLowerCase()}:null;}else{const response=await fetch("https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true",{headers:{Authorization:"Bearer "+tokens.access_token},signal:AbortSignal.timeout(15000)}),result=await response.json();account=result.items?.[0]?{id:result.items[0].id,name:result.items[0].snippet?.title||"YouTube"}:null;}if(!account?.id)throw new Error("Não foi possível identificar o canal autorizado.");if(platform==="twitch"&&nativeAuth.flowFor(req,"twitch")?.twitchBroadcast===true){const scopes=Array.isArray(tokens.scope)?tokens.scope:String(tokens.scope||"").split(/\s+/);const previous=(await allStudioConnections(user)).find(row=>row.kind==="twitch"&&row.label===nativePlatformLabel("twitch")&&row.secret_ciphertext);if(!scopes.includes("channel:read:stream_key")||(previous&&String(previous.public_value)!==String(account.id)))return platformOAuthPopupResult(res,platform,"error","Autorize a transmissão respeitando a mesma conta Twitch já conectada.");}await saveNativePlatformConnection(user,platform,account,{...tokens,refresh_token:tokens.refresh_token||"",expires_at:Date.now()+Number(tokens.expires_in||3600)*1000,scope:tokens.scope||[],token_type:tokens.token_type||"Bearer"});if(user.roomKey)publicChatConfigCache.delete(user.roomKey);await recordNativeEvent(user,platform,"connection","Conta "+platform+" conectada ao Bob Lost Studio.");return platformOAuthPopupResult(res,platform,"connected");}catch{console.error("[PLATFORM OAUTH]",platform,"authorization_failed");return platformOAuthPopupResult(res,platform,"error","Falha ao conectar a conta. Tente novamente.");}});
 app.get("/api/platform-connections",async(req,res)=>{res.set("Cache-Control","no-store");const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});try{const data=await callSyncFunction({action:"list-connections"},user.sid);return res.json({connections:(data.connections||[]).filter(row=>["twitch","youtube"].includes(row.kind)&&row.label===nativePlatformLabel(row.kind)).map(row=>{let meta={};try{meta=JSON.parse(row.notes||"{}");}catch{}return {platform:row.kind,connected:Boolean(row.secret_ciphertext),accountId:meta.accountId||row.public_value||"",accountName:meta.accountName||row.label||""};})});}catch{return res.status(502).json({error:"platform_connections_unavailable"});}});
-app.delete("/api/platform-connections/:platform",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});const platform=String(req.params.platform||"");if(!["twitch","youtube"].includes(platform))return res.status(400).json({error:"invalid_platform"});try{const data=await callSyncFunction({action:"list-connections"},user.sid),row=(data.connections||[]).find(item=>item.kind===platform&&item.label===nativePlatformLabel(platform));if(row?.secret_ciphertext){try{const tokens=JSON.parse(decryptConnectionSecret(row.secret_ciphertext));if(tokens.access_token){const url=platform==="twitch"?"https://id.twitch.tv/oauth2/revoke":"https://oauth2.googleapis.com/revoke";const params=new URLSearchParams({token:tokens.refresh_token||tokens.access_token});if(platform==="twitch")params.set("client_id",platformOAuthCredentials("twitch").clientId);await fetch(url,{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:params,signal:AbortSignal.timeout(10000)});}}catch(error){console.warn("[PLATFORM REVOKE]",platform,"request_failed");}}if(row)await changePlatformConnection(user,row,"disconnect");await recordNativeEvent(user,platform,"connection","Conta "+platform+" desconectada do Studio.");return res.json({disconnected:true});}catch{return res.status(502).json({error:"platform_disconnect_failed"});}});
+// Only the specific Twitch access token is eligible for automatic revocation.
+// Google may invalidate every grant for a Cloud project, including Studio login.
+async function revokeTwitchAccessToken(row){
+ if(!row?.secret_ciphertext)return false;
+ try{
+  const tokens=JSON.parse(decryptConnectionSecret(row.secret_ciphertext));
+  const clientId=platformOAuthCredentials("twitch").clientId;
+  if(typeof tokens.access_token!=="string"||!tokens.access_token||!clientId)return false;
+  const response=await fetch("https://id.twitch.tv/oauth2/revoke",{
+   method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},
+   body:new URLSearchParams({client_id:clientId,token:tokens.access_token}),
+   redirect:"error",signal:AbortSignal.timeout(10000)
+  });
+  return response.status===200;
+ }catch{return false;}
+}
+app.delete("/api/platform-connections/:platform",async(req,res)=>{
+ res.set("Cache-Control","no-store");
+ const user=readStudioSession(req);
+ if(!user)return res.status(401).json({error:"authentication_required"});
+ const platform=String(req.params.platform||"");
+ if(!["twitch","youtube"].includes(platform))return res.status(400).json({error:"invalid_platform"});
+ let row;
+ try{
+  const rows=await allStudioConnections(user);
+  row=rows.find(item=>item.kind===platform&&item.label===nativePlatformLabel(platform));
+  if(!row)return res.json({disconnected:true,providerRevoked:null,providerRevocation:"not_attempted",
+   message:"Conexão local já ausente. Confira as permissões na conta da plataforma."});
+  // Only delete the owner-scoped revision just read. Never call a provider if it changed.
+  await changePlatformConnection(user,row,"disconnect");
+ }catch(error){
+  if(error?.code==="connection_changed")return res.status(409).json({error:"connection_changed",message:"A conexão mudou. Atualize e tente novamente."});
+  return res.status(502).json({error:"platform_disconnect_failed",message:"Não foi possível confirmar a desconexão local. Atualize o status e tente novamente."});
+ }
+ const stagingTwitch=platform==="twitch"&&row.label==="Twitch [STAGING]";
+ // CAS protects the removed revision, but OAuth callbacks/refreshes can overlap
+ // after deletion. Recheck the owner/provider namespace before any provider call.
+ if(platform==="twitch"&&!stagingTwitch){
+  let connectionReplaced;
+  try{
+   const {connections:latest}=await callSyncFunction({action:"list-connections"},user.sid);
+   if(!Array.isArray(latest))throw new Error("Invalid connection list");
+   connectionReplaced=latest.some(item=>item.kind===platform&&item.label===nativePlatformLabel(platform));
+  }catch{
+   const message="Conexão anterior da Twitch removida do Studio, mas não foi possível verificar se houve reconexão. Revogação externa não solicitada; atualize o status.";
+   await recordNativeEvent(user,platform,"connection",message);
+   return res.json({disconnected:true,providerRevoked:null,providerRevocation:"not_attempted",message});
+  }
+  if(connectionReplaced){
+   const message="Conexão anterior da Twitch removida, mas uma nova conexão foi detectada. Revogação externa não solicitada; confira a nova conexão.";
+   await recordNativeEvent(user,platform,"connection",message);
+   return res.json({disconnected:true,connectionReplaced:true,providerRevoked:null,providerRevocation:"not_attempted",message});
+  }
+ }
+ const providerRevoked=platform==="twitch"&&!stagingTwitch?await revokeTwitchAccessToken(row):null;
+ const providerRevocation=stagingTwitch?"not_attempted":platform==="youtube"?"manual_required":providerRevoked?"confirmed":"unconfirmed";
+ const message=stagingTwitch
+  ?"Twitch desconectada da homologação somente no Studio. Revogação externa não solicitada para evitar afetar a produção."
+  :platform==="youtube"
+  ?"YouTube desconectado somente do Studio. Para revogar o acesso no Google, confira as permissões da conta Google; isso pode remover também a autorização de login do Studio."
+  :providerRevoked
+   ?"Twitch desconectada do Studio. A Twitch confirmou a revogação do token de acesso. Confira as conexões da Twitch se quiser remover a autorização do aplicativo."
+   :"Twitch desconectada do Studio, mas a revogação do token de acesso não foi confirmada. Confira as conexões da sua conta Twitch.";
+ await recordNativeEvent(user,platform,"connection",message);
+ return res.json({disconnected:true,providerRevoked,providerRevocation,message});
+});
 const nativeChatHistory=require("./server/transient-chat").createTransientChat();
 function stableChannelUuid(platform,providerId){const h=crypto.createHash("sha256").update(platform+":"+providerId).digest("hex").slice(0,32);return h.slice(0,8)+"-"+h.slice(8,12)+"-5"+h.slice(13,16)+"-a"+h.slice(17,20)+"-"+h.slice(20,32);}
 async function allStudioConnections(user){const data=await callSyncFunction({action:"list-connections"},user.sid);return data.connections||[];}
@@ -847,7 +912,12 @@ async function callSyncFunction(payload,sessionToken){
   if(response.ok&&typeof data?.valid!=="boolean")throw new Error("Invalid session validation response");
  }
  if(payload.action==="revoke-session"&&response.status===401&&data?.error==="session_invalid")return {ok:true};
- if(!response.ok&&payload.action==="change-platform-connection")throw new Error(response.status===409?"A conexão mudou. Atualize e tente novamente.":"Não foi possível alterar a conexão.");
+ if(!response.ok&&payload.action==="change-platform-connection"){
+  const changed=response.status===409&&data?.error==="connection_changed";
+  const error=new Error(changed?"A conexão mudou. Atualize e tente novamente.":"Não foi possível alterar a conexão.");
+  if(changed)error.code="connection_changed";
+  throw error;
+ }
  if(!response.ok)throw new Error("Supabase "+payload.action+" failed: HTTP "+response.status);
  if(payload.action==="list-connections"&&Array.isArray(data.connections))data.connections=data.connections.filter(row=>!(row.kind==="other"&&/^MOD CENTER (?:STAGING )?CHAT /.test(String(row.label||""))));
  return data;
