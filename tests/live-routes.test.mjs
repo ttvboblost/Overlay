@@ -784,3 +784,31 @@ test("gravação paralela no Deck requer APK compatível e não encerra a live",
     assert.equal((await post("command",{...again,id:"parallel_record_004"})).status,409);
   } finally { h.close(); }
 });
+
+test("Home live encoder preview is opt-in, account-isolated, short-lived and never returned by ordinary status",async()=>{
+ const h=harness();
+ try{
+  assert.equal((await saveKick(h)).status,200);
+  const started=await startKick(h);assert.equal(started.status,200);assert.equal(started.json.remotePreview,true);
+  const {sessionId,nativeToken}=started.json;
+  const beat=extra=>h.call("/api/live/heartbeat",{method:"POST",native:true,body:{sessionId,nativeToken,state:"live",previewAvailable:true,...extra}});
+  const jpeg=Buffer.from([0xff,0xd8,0xff,0xc0,0,8,8,0,120,0,160,0,0xff,0xd9]).toString("base64");
+  assert.equal((await beat({previewFrame:jpeg})).json.wantPreviewFrame,false);
+  assert.equal((await h.call("/api/live/status")).json.frame,undefined);
+  assert.equal((await h.call("/api/live/status?preview=1",{user:"other"})).json.frame,undefined);
+  assert.equal((await h.call("/api/live/status?preview=1",{origin:"https://foreign.invalid"})).status,403);
+  assert.equal((await h.call("/api/live/status?preview=1")).json.previewAvailable,true);
+  assert.equal((await beat({})).json.wantPreviewFrame,true);
+  assert.equal((await beat({previewFrame:jpeg})).status,200);
+  assert.equal((await h.call("/api/live/status?preview=1")).json.frame,jpeg);
+  assert.equal((await h.call("/api/live/status")).json.frame,undefined);
+  assert.equal((await h.call("/api/live/status?preview=1",{user:"other"})).json.frame,undefined);
+  assert.equal((await h.call("/api/live/heartbeat",{method:"POST",native:true,user:"other",body:{sessionId,nativeToken,previewFrame:jpeg}})).status,404);
+  h.tick(7500);assert.equal((await beat({})).json.wantPreviewFrame,false);
+  assert.equal((await h.call("/api/live/status?preview=1")).json.frame,undefined);
+  await beat({previewFrame:jpeg});
+  assert.equal((await h.call("/api/live/stop",{method:"POST",native:true,body:{sessionId,nativeToken}})).status,200);
+  assert.equal((await h.call("/api/live/status?preview=1")).json.frame,undefined);
+  assert.ok(!JSON.stringify(h.logs).includes(jpeg));
+ }finally{h.close();}
+});

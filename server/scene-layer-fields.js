@@ -7,8 +7,17 @@ const numberInRange = (value, min, max) => (
 );
 
 function projectSceneLayerFields(layer, type = layer?.type) {
-  if (!layer || !["image", "camera", "iframe", "text", "countdown"].includes(type)) return {};
+  if (!layer || !["image", "camera", "iframe", "text", "countdown", "screen"].includes(type)) return {};
   const fields = {};
+  // The native MediaProjection is always the bottom input. The first release
+  // supports its actual rectangular geometry only, not crop/rotation/opacity.
+  if (type === "screen") {
+    return {
+      scaleX: numberInRange(layer.scaleX, .01, 10) ?? 1,
+      scaleY: numberInRange(layer.scaleY, .01, 10) ?? 1,
+      keepAspectRatio: layer.keepAspectRatio !== false,
+    };
+  }
   const rotation = numberInRange(layer.rotation, -Infinity, Infinity);
   if (rotation !== undefined) fields.rotation = ((rotation % 360 + 540) % 360) - 180;
 

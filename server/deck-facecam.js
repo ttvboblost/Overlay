@@ -1,8 +1,10 @@
 "use strict";
+const {updateGlobalCamera}=require("./global-camera");
 
 // The Deck only changes visibility on the camera layer of the current scene.
 // Never accept a scene snapshot from a remote Deck, which can be stale.
 function updateDeckFacecam(state, command) {
+  if(command?.scope==="global")return updateGlobalCamera(state,command.visible);
   if (!state || typeof command?.visible !== "boolean" ||
       typeof command.sceneId !== "string" || command.sceneId !== state.currentScene ||
       typeof command.layerId !== "string") return null;

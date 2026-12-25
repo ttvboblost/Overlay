@@ -318,6 +318,7 @@
       else if (entry.kind === "image") startImage(entry);
       else if (entry.kind === "text") startText(entry);
       else if (entry.kind === "camera") status(entry,"idle","Prévia da câmera desligada.");
+      else if (entry.kind === "screen") status(entry,"idle","Captura de tela Android · somente geometria, sem prévia de vídeo.");
       else status(entry,"idle","Fonte sem prévia no editor.");
     }
 

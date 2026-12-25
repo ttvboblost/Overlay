@@ -115,6 +115,69 @@ class LiveEngine(
     private var recordingRemote: RecordingRemote? = null
     val isLocalRecording get() = cfg?.localRecording == true && state != State.IDLE
     private var overlay: OverlayLayer? = null
+    private var screenPlacementFilter: NativeScreenPlacementFilter? = null
+    private var screenPlacement = ScreenPlacement.FULLSCREEN
+    private var screenPlacementEpoch = 0
+
+    /** No additional GPU pass for fullscreen legacy scenes. */
+    @MainThread
+    private fun applyScreenPlacement(s: StreamBase, next: ScreenPlacement) {
+        if (stream !== s) return
+        screenPlacement = next
+        val previous = screenPlacementFilter
+        if (next == ScreenPlacement.FULLSCREEN) {
+            if (previous != null) {
+                s.getGlInterface().removeFilter(previous)
+                screenPlacementFilter = null
+            }
+        } else if (previous == null) {
+            val filter = NativeScreenPlacementFilter(next)
+            // Always below overlays, stinger and local native facecam.
+            s.getGlInterface().addFilter(0, filter)
+            screenPlacementFilter = filter
+        } else previous.placement = next
+    }
+
+    @MainThread
+    private fun withInitialScreenPlacement(s: StreamBase, ready: () -> Unit) {
+        if (stream !== s || state != State.STARTING) return
+        val layer = overlay
+        if (source != LiveConfig.SOURCE_SCREEN || layer == null || cfg?.competitive == true) {
+            ready(); return
+        }
+        val generation = gen
+        layer.awaitScreenPlacement { placement ->
+            if (generation != gen || stream !== s || state != State.STARTING) return@awaitScreenPlacement
+            if (placement == null) {
+                fail("Não foi possível confirmar a geometria da captura de tela.")
+                return@awaitScreenPlacement
+            }
+            applyScreenPlacement(s, placement)
+            ready()
+        }
+    }
+
+    @MainThread
+    private fun startScreenPlacementPoll() {
+        val epoch = ++screenPlacementEpoch
+        val generation = gen
+        fun poll() {
+            val s = stream ?: return
+            val layer = overlay ?: return
+            if (epoch != screenPlacementEpoch || generation != gen ||
+                source != LiveConfig.SOURCE_SCREEN || cfg?.competitive == true ||
+                state == State.IDLE || state == State.STOPPING) return
+            layer.readScreenPlacement { placement ->
+                if (epoch != screenPlacementEpoch || generation != gen || stream !== s || overlay !== layer) return@readScreenPlacement
+                // Keep the last confirmed geometry on transient renderer failure.
+                // During an explicit source switch it stays black until a valid result.
+                if (placement != null && placement != screenPlacement) applyScreenPlacement(s, placement)
+                main.postDelayed({ poll() }, 500)
+            }
+        }
+        poll()
+    }
+
     private var screenFacecam: NativeScreenFacecam? = null
     private var facecamArmed = false
     private var facecamForeground = false
@@ -166,6 +229,7 @@ class LiveEngine(
             else { facecamStatus = result; emitState() }
         }
         screenFacecam = facecam
+        if (overlayUrl?.contains("facecam=g42") == true) facecam.setVisible(false)
         facecamStatus = "opening"
         facecam.mount(facecamPlacement)
         try { s.getGlInterface().addFilter(facecam.filter) }
@@ -376,6 +440,7 @@ class LiveEngine(
                     fail("Não foi possível carregar as overlays antes de gravar.")
                     return@awaitScene
                 }
+                withInitialScreenPlacement(s) {
                 try {
                     s.startRecord(file.name, listener = object : RecordController.Listener {
                         override fun onStatusChange(status: RecordController.Status) {
@@ -399,12 +464,14 @@ class LiveEngine(
                     applyMute()
                     registerThermal()
                     startTicker()
+                    startScreenPlacementPoll()
                     main.postDelayed({
                         if (generation == gen && state == State.STARTING) fail("Nenhum quadro ficou pronto para gravar.")
                     }, 8_000)
                 } catch (_: Exception) {
                     fail(if (LiveConfig.isWiredMixer(c.audio)) "A gravação não conseguiu abrir a entrada da mesa V8. O microfone interno não foi usado."
                         else "Não foi possível iniciar a gravação local.")
+                }
                 }
             } ?: fail("Não foi possível montar as overlays.")
         } catch (_: Exception) {
@@ -423,6 +490,8 @@ class LiveEngine(
         acknowledgedCommand = null
         recordRejected = null
         sessionId = res.sessionId
+        remotePreviewSupported = res.remotePreview
+        remotePreviewFrame.set(null)
         watchUrl = res.watchUrl
         ingestUrls = res.ingests.toMap()
 
@@ -443,6 +512,7 @@ class LiveEngine(
             }
         }
 
+        withInitialScreenPlacement(s) {
         mountScreenFacecam()
         setState(State.STARTING, "Conectando à plataforma…")
         try {
@@ -450,12 +520,14 @@ class LiveEngine(
             if (source == LiveConfig.SOURCE_SCREEN) projectionScreenUsed = true
         } catch (e: Exception) {
             fail(if (LiveConfig.isWiredMixer(c.audio)) "Não foi possível iniciar com a mesa V8. O microfone interno não foi usado." else "Falha ao abrir câmera/microfone.")
-            return
+            return@withInitialScreenPlacement
         }
         applyMute()
         registerThermal()
         if (s is StudioDualRtmpStream) startHeartbeat()
         startTicker()
+        startScreenPlacementPoll()
+        }
     }
 
     /** Ajustes que valem para cada stream novo (início e troca de resolução). */
@@ -644,6 +716,11 @@ class LiveEngine(
             if (code == "overlay_fatal") main.post { if (stream === s) fail(msg) } else warn(code, msg)
         }
         overlay = layer
+        // Queue the input transform before the overlay so the first composed
+        // frames cannot momentarily resize the already-painted overlay.
+        if (source == LiveConfig.SOURCE_SCREEN && screenPlacementFilter == null) {
+            applyScreenPlacement(s, ScreenPlacement.BLACK)
+        }
         layer.load(url)
         s.getGlInterface().addFilter(layer.filter)
     }
@@ -669,7 +746,12 @@ class LiveEngine(
         val s = stream ?: return false
         if (src == LiveConfig.SOURCE_SCREEN && !canUseScreen) return false
         return try {
-            if (src != LiveConfig.SOURCE_SCREEN) suspendScreenFacecam("A facecam local foi encerrada ao sair da captura de tela.")
+            ++screenPlacementEpoch
+            if (src != LiveConfig.SOURCE_SCREEN) {
+                suspendScreenFacecam("A facecam local foi encerrada ao sair da captura de tela.")
+                applyScreenPlacement(s, ScreenPlacement.FULLSCREEN)
+            }
+            if (src == LiveConfig.SOURCE_SCREEN && overlay != null) applyScreenPlacement(s, ScreenPlacement.BLACK)
             s.changeVideoSource(buildVideo(src, cfg?.cameraFacing ?: "back"))
             source = src
             if (src == LiveConfig.SOURCE_SCREEN) projectionScreenUsed = true
@@ -677,10 +759,14 @@ class LiveEngine(
                 overlayUrl = newOverlayUrl
                 overlay?.load(newOverlayUrl)
             }
+            if (src == LiveConfig.SOURCE_SCREEN && overlay != null) startScreenPlacementPoll()
             s.requestKeyframe()
             emitState()
             true
         } catch (e: Exception) {
+            // A failed source switch must not leave the wrong geometry on the old input.
+            if (source != LiveConfig.SOURCE_SCREEN) applyScreenPlacement(s, ScreenPlacement.FULLSCREEN)
+            else startScreenPlacementPoll()
             warn("source_failed", "Não deu para trocar a fonte.")
             false
         }
@@ -742,7 +828,7 @@ class LiveEngine(
         if (layer == null) {
             // Overlay foi desligado por falta de memória: recria só se pedirem.
             val url = overlayUrl ?: return
-            if (visible) { overlaySuspended = false; mountOverlay(s, url); emitState() }
+            if (visible) { overlaySuspended = false; mountOverlay(s, url); startScreenPlacementPoll(); emitState() }
             return
         }
         runCatching { s.getGlInterface().removeFilter(layer.filter) }
@@ -840,6 +926,8 @@ class LiveEngine(
         val myGen = ++gen // callbacks do stream antigo deixam de valer
         setState(State.ADJUSTING, "Ajustando a qualidade para ${target.label}…")
         stopTicker()
+        ++screenPlacementEpoch
+        screenPlacementFilter = null
         overlay?.let { runCatching { old.getGlInterface().removeFilter(it.filter) } }
         old.setEncoderErrorCallback(null)
         runCatching { if (old.isStreaming) old.stopStream() }
@@ -852,6 +940,7 @@ class LiveEngine(
         if (gen != myGen) { runCatching { s.release() }; return false }
         stream = s
         configureStream(s)
+        if (source == LiveConfig.SOURCE_SCREEN && overlay != null) applyScreenPlacement(s, screenPlacement)
         overlay?.let { layer ->
             layer.setBaseFps(overlayFpsFor())
             s.getGlInterface().addFilter(layer.rebindFilter())
@@ -865,6 +954,7 @@ class LiveEngine(
         applyMute()
         resetMonitor()
         startTicker()
+        startScreenPlacementPoll()
         emitState()
         return true
     }
@@ -934,6 +1024,7 @@ class LiveEngine(
         liveRecordingTap = null
         stopTicker()
         heartbeat?.cancel(true); heartbeat = null
+        remotePreviewSupported = false; remotePreviewFrame.set(null)
         unregisterThermal()
         val oldAudio=currentDestinationAudio
         currentDestinationAudio=null
@@ -950,6 +1041,9 @@ class LiveEngine(
             runCatching { s.release() }
         }
         stream = null
+        ++screenPlacementEpoch
+        screenPlacementFilter = null
+        screenPlacement = ScreenPlacement.FULLSCREEN
         AudioInputManager.get(app).clearInternalSelection()
         overlay?.release(); overlay = null
         overlayUrl = null
@@ -1010,13 +1104,18 @@ class LiveEngine(
     @MainThread
     private fun tick() {
         val s = stream ?: return
-        if (isLocalRecording) {
-            if (screenFacecam != null) overlay?.readRecordingFacecamPlacement { position ->
-                if (position != null && screenFacecam != null && position != facecamPlacement) {
-                    facecamPlacement = position
-                    screenFacecam?.place(position)
-                }
+        val camera = screenFacecam
+        if (camera != null) overlay?.readNativeFacecamPresentation { position, visible ->
+            if (screenFacecam !== camera) return@readNativeFacecamPresentation
+            if (position != null && position != facecamPlacement) {
+                facecamPlacement = position
+                camera.place(position)
             }
+            // This changes only composited visibility after explicit local
+            // Camera2 authorization; it cannot start a new capture.
+            camera.setVisible(visible ?: true)
+        }
+        if (isLocalRecording) {
             if (freeRecordingBytes() < 64L * 1024 * 1024) {
                 stopRecording("Pouco armazenamento. Gravação encerrada para salvar o vídeo.")
             } else {
@@ -1200,14 +1299,16 @@ class LiveEngine(
         } finally { if (small !== photo) small.recycle() }
     }
 
+    @Volatile private var remotePreviewSupported = false
+    private val remotePreviewFrame = java.util.concurrent.atomic.AtomicReference<String?>()
     private var livePreviewBusy = false
     private var lastLivePreviewAt = -4_000L
 
-    /** A single sampled frame of the encoder composition. Never stored or sent to a server. */
+    /** A single sampled frame of the encoder composition. No disk/storage; only an authorized remote subscriber may receive it. */
     @MainThread
     internal fun sampleLivePreview(callback: (String, String?) -> Unit) {
         val s = stream
-        if (state != State.LIVE || s == null || released) {
+        if (state !in listOf(State.LIVE,State.RECORDING) || s == null || released) {
             callback("idle", null)
             return
         }
@@ -1233,7 +1334,7 @@ class LiveEngine(
             finished = true
             main.removeCallbacks(timeout)
             livePreviewBusy = false
-            val current = gen == generation && state == State.LIVE && stream === s && !released
+            val current = gen == generation && state in listOf(State.LIVE,State.RECORDING) && stream === s && !released
             callback(if (current) result else "idle", if (current) jpeg else null)
         }
         timeout = Runnable { finish("waiting", null) }
@@ -1266,7 +1367,18 @@ class LiveEngine(
                 runCatching {
                     val response = api?.heartbeat(id, state.js, lastBitrate, thermalStatus, source, muted, acknowledgedCommand, audioPeak.getAndSet(-1).takeIf { it >= 0 },
                         currentDestinationAudio?.let { if (it.musicOnWire) "active" else "cut" },
-                        currentDestinationAudio?.voiceViaUsb == true, liveRecordingStatus(), recordRejected)
+                        currentDestinationAudio?.voiceViaUsb == true, liveRecordingStatus(), recordRejected,
+                        remotePreviewSupported,remotePreviewFrame.getAndSet(null))
+                    if (remotePreviewSupported && response?.optBoolean("wantPreviewFrame") == true) {
+                        main.post {
+                            if (sessionId == id && state == State.LIVE && remotePreviewSupported) {
+                                sampleLivePreview { status,jpeg ->
+                                    if (sessionId == id && state == State.LIVE && remotePreviewSupported && status == "ready")
+                                        remotePreviewFrame.set(jpeg)
+                                }
+                            }
+                        }
+                    }
                     val command = response?.optJSONObject("command") ?: return@runCatching
                     val commandId = command.optString("id")
                     val ttl = command.optLong("ttlMs", 0).coerceIn(0, 15_000)

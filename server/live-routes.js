@@ -158,6 +158,8 @@ const SCHEMAS = {
     callViaV8: { type: "boolean" },
     nativeToken: { type: "string", required: true, pattern: SESSION_ID },
     ackId: { type: "string", pattern: SESSION_ID },
+    previewAvailable: { type: "boolean" },
+    previewFrame: { type: "string", max: 12_000, pattern: /^\/9j\/[A-Za-z0-9+/]+={0,2}$/ },
   },
   stop: {
     sessionId: { type: "string", required: true, pattern: SESSION_ID },
@@ -316,7 +318,10 @@ function createLiveRouter(deps, options = {}) {
 
   const sweeper = setInterval(() => {
     const t = now();
-    for (const [id, s] of sessions) if (t - s.lastSeen > 24 * 60 * 60 * 1000) dropSession(id, s);
+    for (const [id, s] of sessions) {
+      if (t - s.lastSeen > 24 * 60 * 60 * 1000) dropSession(id, s);
+      else if(t >= (s.previewUntil || 0) || t - (s.previewAt || 0) >= 7_000) s.previewFrame=null;
+    }
     for (const [sub, r] of recordings) if (t - r.lastSeen >= RECORD_WINDOW) recordings.delete(sub);
     for (const [sub, at] of lastStart) if (t - at > LIMITS.startIntervalMs) lastStart.delete(sub);
   }, 30_000);
@@ -582,10 +587,10 @@ function createLiveRouter(deps, options = {}) {
       const sessionId = crypto.randomBytes(16).toString("base64url");
       const nativeToken = crypto.randomBytes(24).toString("base64url");
       sessions.set(sessionId, { sub: user.sub, sid: user.sid, email: user.email, destination: body.destination, targets: body.targets, broadcastId,
-        state: "starting", startedAt: t, lastSeen: t, nativeToken, commands: [], muted: false });
+        state: "starting", startedAt: t, lastSeen: t, nativeToken, commands: [], muted: false, previewUntil:0, previewAt:0 });
       recordNativeEvent(user, body.destination, "live", "Live iniciada pelo app Android.").catch(() => {});
       log("info", "start " + body.destination + " sessão " + sessionId.slice(0, 6));
-      res.json({ ok: true, sessionId, nativeToken, ...(ingests ? { ingests } : { rtmpUrl }), watchUrl });
+      res.json({ ok: true, sessionId, nativeToken, ...(ingests ? { ingests } : { rtmpUrl }), watchUrl, remotePreview:true });
     } finally { preparing.delete(user.sub); }
   }));
 
@@ -623,9 +628,15 @@ function createLiveRouter(deps, options = {}) {
     if (body.bitrate !== undefined) s.bitrate = Math.round(body.bitrate);
     if (body.thermal !== undefined) s.thermal = body.thermal;
     if (body.source) s.source = body.source;
+    if(body.previewAvailable!==undefined)s.previewAvailable=body.previewAvailable===true;
+    const t=now(),viewing=s.previewAvailable===true&&s.state==="live"&&t<(s.previewUntil||0);
+    if(viewing&&body.previewFrame&&t-(s.previewAt||0)>=FRAME_INTERVAL-500&&validPreviewJpeg(body.previewFrame)){
+      s.previewFrame=body.previewFrame;s.previewAt=t;
+    }
+    if(!viewing)s.previewFrame=null;
     const command = s.commands.find(c => c.status === "pending" && c.expiresAt > now() &&
       (c.kind !== "music-cut" || s.musicState));
-    res.json({ ok: true, command: command ? { id: command.id, kind: command.kind, muted: command.muted, ttlMs: command.expiresAt - now() } : null });
+    res.json({ ok: true, command: command ? { id: command.id, kind: command.kind, muted: command.muted, ttlMs: command.expiresAt - now() } : null, ...(s.previewAvailable?{wantPreviewFrame:viewing&&t-(s.previewAt||0)>=FRAME_INTERVAL}: {}) });
   }));
 
   router.post("/stop", wrap("stop", async (req, res) => {
@@ -638,6 +649,7 @@ function createLiveRouter(deps, options = {}) {
     // Treat an authenticated retry as an acknowledgement, not another stop event.
     if (s.state === "stopped") return res.json({ ok: true });
     s.state = "stopped";
+    s.previewFrame=null;s.previewUntil=0;
     s.lastSeen = now();
     for (const c of s.commands) if (c.status === "pending") c.status = c.kind === "stop" ? "executed" : "cancelled";
     await finishYouTube(s).catch((e) => log("warn", "YouTube não finalizou: " + e?.message));
@@ -686,10 +698,17 @@ function createLiveRouter(deps, options = {}) {
 
   router.get("/status", (req, res) => {
     const user = auth(req, res); if (!user) return;
+    if(req.query.preview==="1"){
+      if(req.get("sec-fetch-site")==="cross-site")return fail(res,403,"foreign_origin");
+      if(req.get("origin")){let host;try{host=new URL(req.get("origin")).host;}catch{}if(host!==req.get("host"))return fail(res,403,"foreign_origin");}
+    }
     const pair = [...sessions.entries()].find(([, x]) => x.sub === user.sub);
     if (!pair) return res.json({ ok: true, live: null, state: "unknown" });
     const [sessionId, s] = pair;
     const fresh = now() - s.lastSeen < LIMITS.activeWindowMs;
+    const previewRequested=req.query.preview==="1",canPreview=fresh&&s.state==="live"&&s.previewAvailable===true;
+    if(previewRequested&&canPreview)s.previewUntil=now()+7_000;
+    const previewFrame=previewRequested&&canPreview&&s.previewFrame&&now()-(s.previewAt||0)<7_000?s.previewFrame:null;
     for (const c of s.commands) if (c.status === "pending" && c.expiresAt <= now()) c.status = "expired";
     res.json({ ok: true, sessionId, live: s.state === "stopped" ? false : fresh ? true : null,
       state: s.state === "stopped" ? "stopped" : fresh ? s.state : "unknown",
@@ -700,6 +719,7 @@ function createLiveRouter(deps, options = {}) {
       ...(fresh && s.state !== "stopped" && now() - s.lastSeen < 6500 && Number.isInteger(s.audioPeak) ? {audioPeak:s.audioPeak} : {}),
       ...(fresh && s.state !== "stopped" && now() - s.lastSeen < 6500 && s.liveRecordingState ?
         { liveRecordingState: s.liveRecordingState } : {}),
+      ...(previewRequested?{previewAvailable:canPreview,...(previewFrame?{frame:previewFrame}:{})}:{}),
       command: s.commands.at(-1) || null });
   });
 

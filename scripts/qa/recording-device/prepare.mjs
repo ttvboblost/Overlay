@@ -26,7 +26,7 @@ replace(app+"/java/com/boblost/studio/live/OverlayLayer.kt", "        wv.loadUrl
   `        // Exact test scene, served from assets. This QA app has no Internet permission.
         check(url == "https://bob-lost-studio.onrender.com/output/recording-qa?native=1")
         val scene = ctx.assets.open("recording-qa-overlay.html").bufferedReader().use { it.readText() }
-        wv.loadDataWithBaseURL(null, scene, "text/html", "UTF-8", null)`);
+        wv.loadDataWithBaseURL(url, scene, "text/html", "UTF-8", null)`);
 const engine=app+"/java/com/boblost/studio/live/LiveEngine.kt";
 replace(engine, "        for ((p, codec) in attempts) {", `        for ((p, codec) in attempts) {
             android.util.Log.i("BLSRecorderQA", "Trying " + p.label + " via " + codec)
