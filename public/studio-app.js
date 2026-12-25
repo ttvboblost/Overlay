@@ -1044,14 +1044,24 @@
     return data;
   }
 
+  // Only the library page needs its metadata and image previews. Keep the
+  // last successful list for the session; manual refresh and mutations still
+  // request the latest list. A late response must not replace a newer one.
+  let assetLibraryLoaded=false, assetLibraryLoading=false, assetRefreshGeneration=0;
   async function refreshAssets() {
     const list = document.getElementById("assetList");
     if (!list) return;
+    const generation=++assetRefreshGeneration;
+    assetLibraryLoading=true;
+    assetLibraryLoaded=false;
     list.innerHTML = '<p class="small">Carregando arquivos…</p>';
     try {
-      await assetApi("load");
+      // list-assets already validates this session and room ownership.
+      // Loading the entire scene state here was redundant.
       const data = await assetApi("list-assets");
+      if(generation!==assetRefreshGeneration)return;
       list.innerHTML = "";
+      assetLibraryLoaded=true;
       if (!data.assets || !data.assets.length) {
         list.innerHTML = '<p class="small">Nenhum arquivo enviado ainda.</p>';
         return;
@@ -1059,7 +1069,25 @@
       data.assets.forEach(asset => {
         const row = document.createElement("div");
         row.className = "asset";
-        const img = document.createElement("img"); img.src = asset.url; img.alt = asset.name;
+        const audioAsset=/^audio\//i.test(asset.mime||"")||/\.(?:mp3|wav|ogg|m4a|aac|webm)$/i.test(asset.name||"");
+        let preview;
+        if(audioAsset){
+          // Audio from the transition library is not an image. A local icon
+          // avoids downloading it merely to make a failed image preview.
+          preview=document.createElement("span");
+          preview.textContent="♪";
+          preview.setAttribute("role","img");
+          preview.setAttribute("aria-label","Arquivo de áudio");
+          preview.style.cssText="width:76px;height:56px;flex:0 0 auto;display:grid;place-items:center;background:#080d16;border-radius:8px";
+        }else{
+          preview=document.createElement("img");
+          preview.loading="lazy";
+          preview.decoding="async";
+          preview.width=76;
+          preview.height=56;
+          preview.alt=asset.name;
+          preview.src=asset.url;
+        }
         const info = document.createElement("div"); info.className = "asset-info";
         const title = document.createElement("strong"); title.textContent = asset.name;
         const meta = document.createElement("div"); meta.className = "small"; meta.textContent = asset.size ? (Math.round(asset.size/1024) + " KB") : "Imagem/GIF";
@@ -1082,10 +1110,15 @@
             await refreshAssets(); document.getElementById("assetStatus").textContent = "Arquivo excluído.";
           } catch (error) { remove.disabled = false; alert(error.message); }
         };
-        actions.append(use,remove); row.append(img,info,actions); list.appendChild(row);
+        actions.append(use,remove); row.append(preview,info,actions); list.appendChild(row);
       });
     } catch (error) {
-      list.innerHTML = '<p class="small">Não foi possível carregar a biblioteca: ' + esc(error.message) + '</p>';
+      if(generation===assetRefreshGeneration){
+        assetLibraryLoaded=false;
+        list.innerHTML = '<p class="small">Não foi possível carregar a biblioteca: ' + esc(error.message) + '</p>';
+      }
+    }finally{
+      if(generation===assetRefreshGeneration)assetLibraryLoading=false;
     }
   }
 
@@ -2174,7 +2207,7 @@
     fetch("/api/clip/status",{cache:"no-store",credentials:"same-origin"}).then(response=>response.json()).then(data=>{const target=document.getElementById("clipApiStatus");if(target)target.textContent=data.configured?(data.source==="custom"?"Configurada • URL personalizada":"Configurada • Bob Lost Clips padrão"):"Pendente • verifique a configuração do serviço padrão";}).catch(()=>{const target=document.getElementById("clipApiStatus");if(target)target.textContent="Não foi possível verificar a integração.";});
     document.getElementById("dashboardRoomKey").textContent=key;
     const connectionObserver=new MutationObserver(()=>{const value=document.getElementById("connection")?.textContent||"Aguardando conexão…";const target=document.getElementById("dashboardConnection");if(target)target.textContent=value;const workspace=document.getElementById("workspaceConnection");if(workspace)workspace.textContent=value;});connectionObserver.observe(document.getElementById("connection"),{childList:true,subtree:true,characterData:true});
-    function navigateDashboard(id){if(!pages[id])return;placeMixer(id);menuDrawer.classList.toggle("studio-menu-modcenter-active",id==="modcenter");if(id!=="modcenter"&&modCenterNav)modCenterNav.querySelectorAll("[data-mod-view]").forEach(button=>{button.classList.remove("active");button.setAttribute("aria-current","false");});else if(id==="modcenter"&&modCenterWorkspace.activateView)modCenterWorkspace.activateView(modCenterWorkspace.getActiveView?.()||"live",false);const wasDeck=chatDeckView.classList.contains("active");if(id==="deck"&&!wasDeck)history.pushState({bobLostDeckGuard:true},"",location.href);if(id!=="deck"&&wasDeck){deckBackPressedAt=0;history.replaceState({bobLostStudioGuard:true},"",location.href);}Object.entries(pages).forEach(([key,page])=>page.classList.toggle("hidden",key!==id));dashboardNav.querySelectorAll("button[data-page]").forEach(button=>button.classList.toggle("active",button.dataset.page===id));chatDeckView.classList.toggle("active",id==="deck");modCenterWorkspace.setDeckVisible(id==="deck");document.body.classList.toggle("deck-chat-fullscreen",id==="deck");document.getElementById("openChatDeck").textContent=id==="deck"?"VOLTAR AO STUDIO":"CHAT / DECK";if(id==="deck"){renderChatDeck();}else if(id==="modcenter"){modCenterWorkspace.mountPreview(modCenterPreviewHost);}if(id==="audio")refreshMicrophoneDevices();if(id==="clips")clipsWorkspace.loadHistory();if(carbonLayout)updateHomeCompositionPreview();if(nativeLiveEnabled){updateNativeLivePreview();window.dispatchEvent(new Event("bls-live-panel-changed"));}}
+    function navigateDashboard(id){if(!pages[id])return;placeMixer(id);menuDrawer.classList.toggle("studio-menu-modcenter-active",id==="modcenter");if(id!=="modcenter"&&modCenterNav)modCenterNav.querySelectorAll("[data-mod-view]").forEach(button=>{button.classList.remove("active");button.setAttribute("aria-current","false");});else if(id==="modcenter"&&modCenterWorkspace.activateView)modCenterWorkspace.activateView(modCenterWorkspace.getActiveView?.()||"live",false);const wasDeck=chatDeckView.classList.contains("active");if(id==="deck"&&!wasDeck)history.pushState({bobLostDeckGuard:true},"",location.href);if(id!=="deck"&&wasDeck){deckBackPressedAt=0;history.replaceState({bobLostStudioGuard:true},"",location.href);}Object.entries(pages).forEach(([key,page])=>page.classList.toggle("hidden",key!==id));dashboardNav.querySelectorAll("button[data-page]").forEach(button=>button.classList.toggle("active",button.dataset.page===id));chatDeckView.classList.toggle("active",id==="deck");modCenterWorkspace.setDeckVisible(id==="deck");document.body.classList.toggle("deck-chat-fullscreen",id==="deck");document.getElementById("openChatDeck").textContent=id==="deck"?"VOLTAR AO STUDIO":"CHAT / DECK";if(id==="deck"){renderChatDeck();}else if(id==="modcenter"){modCenterWorkspace.mountPreview(modCenterPreviewHost);}if(id==="audio")refreshMicrophoneDevices();if(id==="overlays")loadVisibleAssetLibrary();if(id==="clips")clipsWorkspace.loadHistory();if(carbonLayout)updateHomeCompositionPreview();if(nativeLiveEnabled){updateNativeLivePreview();window.dispatchEvent(new Event("bls-live-panel-changed"));}}
     // Android/PWA: um único toque em Voltar sai do Deck + Chat e retorna ao Studio.
     let deckBackPressedAt=0;
     window.addEventListener("popstate",()=>{
@@ -2282,7 +2315,12 @@
     document.addEventListener("keydown",event=>{if(event.key==="Escape"){if(document.body.classList.contains("deck-chat-fullscreen")){navigateDashboard("overview");return;}exitEditorView();closeLayerDrawer();}});
 
     refreshMicrophoneDevices();
-    refreshAssets();
+    // The dashboard calls this when navigating to Overlays. Also check the
+    // opening page, in case initial navigation has already made it visible.
+    function loadVisibleAssetLibrary(){
+      if(!pages.overlays.classList.contains("hidden")&&!assetLibraryLoaded&&!assetLibraryLoading)void refreshAssets();
+    }
+    loadVisibleAssetLibrary();
     document.getElementById("addCurrentToDeck").onclick=()=>{
       if(!state.currentScene)return alert("Crie uma cena antes de adicioná-la ao Deck.");
       if(!state.deck)state.deck=[];
