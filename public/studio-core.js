@@ -205,8 +205,24 @@
     return width+" × "+height+(frameRate>0?" · "+Math.round(frameRate)+" fps":"");
   }
 
+  // The global camera is a single virtual render layer; authoring layers are
+  // never duplicated or deleted. Its local permission/role is separate.
+  function globalCameraLayer(state, sceneId) {
+    const config=state?.settings?.globalCamera;
+    if (!config || config.enabled!==true) return null;
+    return {id:"@studio-global-camera",sceneId:String(sceneId||""),type:"camera",name:"Câmera frontal global",
+      cameraStreamId:"camera",visible:true,mirror:config.mirror!==false,fit:"cover",
+      x:config.x,y:config.y,width:config.width,height:config.height};
+  }
+  function visibleCompositionLayers(state, sceneId) {
+    const layers=(state?.layers||[]).filter(l=>String(l.sceneId)===String(sceneId||"")&&l.visible!==false);
+    if(typeof state?.settings?.globalCamera?.enabled!=="boolean")return layers;
+    const without=layers.filter(l=>l.type!=="camera"),camera=globalCameraLayer(state,sceneId);
+    return camera?[...without,camera]:without;
+  }
+
   global.BobLostStudioCore = Object.freeze({
-    sceneCameraConstraints, cameraResolution,
+    sceneCameraConstraints, cameraResolution, globalCameraLayer, visibleCompositionLayers,
     safeStorageGet, safeStorageSet, esc, validHttps, validImageSource,
     isAnimatedGifSource, formatNativeCountdown, calculateOutputCanvasGeometry, calculateLayerResize, startLayerResize, preserveStreamlabsChatTransparency, resetChatPreviewFrames, fitChatPreviewFrame
   });

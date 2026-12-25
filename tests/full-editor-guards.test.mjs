@@ -7,7 +7,7 @@ const src=readFileSync(new URL("../public/scene-editor.js",import.meta.url),"utf
 const block=(start,end)=>src.slice(src.indexOf(start),src.indexOf(end,src.indexOf(start)));
 test("Dedicated editor loads the new transform, source and save modules, not the old workspace",()=>{
  for(const name of ["scene-transform-controller","scene-editor-sources","scene-editor-sync","scene-editor"]){
-  assert.ok(html.includes('/'+name+'.js?v=1'));
+  assert.match(html,new RegExp('/'+name+'\\.js\\?v=\\d+'));
  }
  assert.doesNotMatch(html,/mobile-tabs|footer-actions|<script>/);
  assert.ok(html.indexOf('id="notice"')<html.indexOf('id="quick"'));

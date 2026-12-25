@@ -284,7 +284,9 @@
       el("option",{value:"back"},"Deste celular · traseira"));
     const liveFacecamLabel=el("label",{class:"hidden"},"Facecam da live",liveFacecamSource);
     const liveFacecamHint=el("p",{class:"note hidden"},"Escolha Tela e uma câmera deste celular antes de iniciar. A facecam acompanha a live ao trocar de cena.");
-    let liveFacecamFacing=null;
+    let liveFacecamFacing=null,liveFacecamChosen=false,recordFacecamChosen=false;
+    liveFacecamSource.addEventListener("change",()=>{liveFacecamChosen=true;});
+    facecamSource.addEventListener("change",()=>{recordFacecamChosen=true;});
     const facecamPilot=Boolean(document.querySelector('meta[name="bls-studio-recording-facecam"][content="1"]'));
     const recordingDeckInput = el("input",{type:"checkbox"});
     const recordingDeckLabel = el("label",{class:"check hidden"},recordingDeckInput,
@@ -412,6 +414,9 @@
       liveFacecamLabel.classList.toggle("hidden",!showLiveFacecam);
       liveFacecamHint.classList.toggle("hidden",!showLiveFacecam);
       liveFacecamSource.disabled=competitiveInput.checked;
+      const localFront=window.BobStudioGlobalCamera?.isLocalEnabled?.()===true;
+      if(!liveFacecamChosen&&showLiveFacecam)liveFacecamSource.value=localFront&&!competitiveInput.checked?"front":"off";
+      if(!recordFacecamChosen&&showFacecam)facecamSource.value=localFront&&caps.nativeScreenFacecam===true?"g42":"off";
       if(showLiveFacecam)liveFacecamHint.textContent=competitiveInput.checked
         ?"Desative o modo competitivo para usar a câmera deste celular."
         :"Ative a facecam antes de iniciar. Ela continua na live ao trocar de cena.";
@@ -638,6 +643,15 @@
       if(!document.hasFocus())throw new Error("Volte para o Studio neste celular para ativar a facecam.");
     }
 
+    function requireScreenComposition(source, overlays) {
+      if(source!=="screen")return;
+      const detail={hasScreenLayer:false};
+      window.dispatchEvent(new CustomEvent("bls-live-check-screen-composition",{detail}));
+      if(!detail.hasScreenLayer)return;
+      if(caps?.screenComposition!==true)throw new Error("Atualize o APK para redimensionar a captura de tela; ou retire a geometria da captura para usar tela cheia.");
+      if(!overlays)throw new Error("Para usar a geometria da captura, ligue as overlays e desligue o modo competitivo.");
+    }
+
     async function goLive() {
       const chosen = maxTargets ? selectedRows() : destinations.filter(x => x.id === destSel.value);
       const d = chosen[0];
@@ -660,9 +674,12 @@
         const competitive = caps?.competitiveMode === true && source === "screen" && competitiveInput.checked;
         say("Preparando…");
         activeOverlay = !competitive && overlayToggle.checked;
+        requireScreenComposition(source,activeOverlay);
         await requireWiredMixer();
+        const preferFront=!liveFacecamChosen&&window.BobStudioGlobalCamera?.isLocalEnabled?.()===true;
+        const chosenFacing=preferFront?"front":liveFacecamSource.value;
         const facecamFacing=!competitive && source==="screen" && caps?.nativeScreenFacecam===true &&
-          ["front","back"].includes(liveFacecamSource.value) ? liveFacecamSource.value : null;
+          ["front","back"].includes(chosenFacing) ? chosenFacing : null;
         let facecamRequested=false, mediaReleased=false;
         liveFacecamFacing=null;
         try {
@@ -702,7 +719,9 @@
       await guarded(goBtn, async () => {
         const source = srcSel.value;
         say("Preparando a gravação…");
-        const chosen=facecamPilot && source==="screen" ? facecamSource.value : "off";
+        requireScreenComposition(source,true);
+        const preferFront=!recordFacecamChosen&&caps?.nativeScreenFacecam===true&&window.BobStudioGlobalCamera?.isLocalEnabled?.()===true;
+        const chosen=facecamPilot && source==="screen" ? (preferFront?"g42":facecamSource.value) : "off";
         const mode=chosen==="g42"&&caps?.nativeScreenFacecam===true ? "g42" :
           chosen==="a01"&&caps?.recordingFacecamA01===true ? "a01" : "off";
         if(mode!==chosen)throw new Error("Atualize o Studio para usar essa facecam.");
@@ -737,6 +756,7 @@
     function switchSource() {
       return guarded(swapBtn, async () => {
         const next = swapBtn.dataset.source === "screen" ? "camera" : "screen";
+        requireScreenComposition(next,activeOverlay);
         if (next === "camera") await releaseWebMedia("camera", activeOverlay);
         render(await plugin("setSource", {source:next,
           ...(activeOverlay ? {overlayUrl:overlayUrl(next,next==="screen"&&liveFacecamFacing?"g42":"off")} : {})},120_000));

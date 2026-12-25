@@ -1,7 +1,7 @@
 (() => {
   "use strict";
   /** @typedef {{x:number,y:number,width:number,height:number,rotation:number,scaleX:number,scaleY:number,keepAspectRatio:boolean,crop:{left:number,right:number,top:number,bottom:number}}} SceneTransform */
-  /** @typedef {{id:string,sceneId:string,name:string,type:"image"|"camera"|"iframe"|"text"|"countdown",src?:string,text?:string,color?:string,fontSize?:number,visible?:boolean,locked?:boolean,opacity?:number,fit?:"contain"|"cover"|"fill",facingMode?:"user"|"environment",cameraDeviceId?:string,mirror?:boolean,viewportWidth?:number,viewportHeight?:number} & Partial<SceneTransform>} SceneLayer */
+  /** @typedef {{id:string,sceneId:string,name:string,type:"image"|"camera"|"iframe"|"text"|"countdown"|"screen",src?:string,text?:string,color?:string,fontSize?:number,visible?:boolean,locked?:boolean,opacity?:number,fit?:"contain"|"cover"|"fill",facingMode?:"user"|"environment",cameraDeviceId?:string,mirror?:boolean,viewportWidth?:number,viewportHeight?:number} & Partial<SceneTransform>} SceneLayer */
   /** @typedef {{id:string,name:string,orientation?:"landscape"|"portrait"}} Scene */
   /** @typedef {{scene:Scene,layers:SceneLayer[]}} SceneSnapshot */
   const $ = id => document.getElementById(id);
@@ -9,14 +9,14 @@
   const room = new URLSearchParams(location.search).get("room") || "boblost-demo";
   const idOK = /^[\w-]{4,80}$/.test(room);
   const copy = value => structuredClone(value);
-  const types = {image:"Imagem",camera:"Câmera",iframe:"Web Widget",text:"Texto",countdown:"Contagem"};
+  const types = {image:"Imagem",camera:"Câmera",iframe:"Web Widget",text:"Texto",countdown:"Contagem",screen:"Captura de tela"};
   const LIMIT = 80;
   let state, sceneId, selected, panel, preview = false, mode = "move", allowRotate = true;
   let statusText = "", deferredState, gesture, orderDrag, leaving = false;
   const parts = new Map(), history = new Map(), sourceMessages = new Map(), pointers = new Map();
   const stage = $("stage");
   const active = () => state?.scenes?.find(s => s.id === sceneId);
-  const layers = () => state?.layers?.filter(l => l.sceneId === sceneId) || [];
+  const layers = () => (state?.layers?.filter(l => l.sceneId === sceneId) || []).sort((a,b)=>Number(b.type==="screen")-Number(a.type==="screen"));
   const selectionLayer = () => layers().find(l => l.id === selected);
   const logical = () => active()?.orientation === "portrait" ? [1080,1920] : [1920,1080];
   const stack = () => {
@@ -165,6 +165,7 @@
     $("resolution").textContent=logical().join(" × ");
     $("preview").setAttribute("aria-pressed",String(preview));
     $("preview").textContent=preview?"Editar":"Prévia";
+    if(selectionLayer()?.type==="screen"&&mode==="crop")mode="move";
     $("mode").dataset.kind=mode;
     $("mode").textContent=preview?"PRÉVIA LIMPA":mode==="crop"?"RECORTE":"MOVER / ESCALA";
     $("undo").disabled=!active()||!stack().past.length;
@@ -178,7 +179,7 @@
         if(act==="visible")el.textContent=layer.visible===false?"Mostrar":"Ocultar";
         if(act==="lock")el.textContent=layer.locked?"Desbloquear":"Bloquear";
         if(["move","crop"].includes(act))el.setAttribute("aria-pressed",String(mode===act));
-        el.disabled=layer.locked&&!["lock","visible"].includes(act);
+        el.disabled=(layer.locked&&!["lock","visible"].includes(act))||(layer.type==="screen"&&["visible","crop","forward","backward","duplicate"].includes(act));
       }
     }
     if (drawer) renderPanel();
@@ -229,7 +230,7 @@
   function choosePanel(name){panel=name;statusText="";render();}
   function reorder(id,into,after=false) {
     const s=basis(), i=s.layers.findIndex(l=>l.id===id);
-    if (i<0 || s.layers[i].locked || id===into) return;
+    if (i<0 || s.layers[i].locked || id===into || s.layers[i].type==="screen" || (s.layers.find(l=>l.id===into)?.type==="screen"&&!after)) return;
     const [layer]=s.layers.splice(i,1), t=s.layers.findIndex(l=>l.id===into);
     if(t<0)return;
     s.layers.splice(t+(after?1:0),0,layer);commit(s);
@@ -256,11 +257,11 @@
     const ul=document.createElement("ul");ul.className="list";
     for(const l of [...layers()].reverse()) {
       const li=document.createElement("li");li.className="row"+(selected===l.id?" current":"");li.dataset.row=l.id;
-      const grip=document.createElement("span");grip.className="grip";grip.textContent=l.locked?"·":"⠿";grip.setAttribute("aria-hidden","true");
-      if(!l.locked)grip.addEventListener("pointerdown",e=>{orderDrag={id:l.id,pointer:e.pointerId};grip.setPointerCapture(e.pointerId);});
+      const grip=document.createElement("span");grip.className="grip";grip.textContent=l.locked||l.type==="screen"?"·":"⠿";grip.setAttribute("aria-hidden","true");
+      if(!l.locked&&l.type!=="screen")grip.addEventListener("pointerdown",e=>{orderDrag={id:l.id,pointer:e.pointerId};grip.setPointerCapture(e.pointerId);});
       li.append(grip,button(l.name+" · "+(types[l.type]||"Fonte"),()=>{selected=l.id;statusText="";render();},{className:"label"}),
-        button("↑",()=>order(l.id,1),{aria:"Mover "+l.name+" para frente",disabled:l.locked||l===layers().at(-1)}),
-        button("↓",()=>order(l.id,-1),{aria:"Mover "+l.name+" para trás",disabled:l.locked||l===layers()[0]}));
+        button("↑",()=>order(l.id,1),{aria:"Mover "+l.name+" para frente",disabled:l.locked||l.type==="screen"||l===layers().at(-1)}),
+        button("↓",()=>order(l.id,-1),{aria:"Mover "+l.name+" para trás",disabled:l.locked||l.type==="screen"||l===layers()[0]||layers()[layers().indexOf(l)-1]?.type==="screen"}));
       ul.append(li);
     }
     if(!layers().length)paragraph(body,"A cena ainda não tem fontes.");
@@ -303,14 +304,18 @@
     title(host,types[l.type]+" · "+l.name);
     field(host,"Nome",l.name,v=>{if(v.trim())update("name",v.trim());else return false;},{disabled,maxLength:100});
     const grid=document.createElement("div");grid.className="grid";host.append(grid);
-    for(const [key,label] of [["x","Centro X (%)"],["y","Centro Y (%)"],["width","Largura (%)"],["height","Altura (%)"],["rotation","Rotação (°)"]]) {
+    for(const [key,label] of [["x","Centro X (%)"],["y","Centro Y (%)"],["width","Largura (%)"],["height","Altura (%)"],["rotation","Rotação (°)"]].filter(([key])=>l.type!=="screen"||key!=="rotation")) {
       field(grid,label,t[key],v=>geometry(key,v),{numeric:true,disabled,read:()=>geom.read(selectionLayer()||l)[key]});
     }
-    field(grid,"Opacidade (%)",(l.opacity??1)*100,v=>update("opacity",Math.max(0,Math.min(1,v/100))),{numeric:true,disabled,read:()=>(selectionLayer()?.opacity??1)*100});
+    if(l.type!=="screen")field(grid,"Opacidade (%)",(l.opacity??1)*100,v=>update("opacity",Math.max(0,Math.min(1,v/100))),{numeric:true,disabled,read:()=>(selectionLayer()?.opacity??1)*100});
     field(host,"Manter proporção",t.keepAspectRatio,v=>geometry("keepAspectRatio",v),{type:"checkbox",disabled});
-    field(host,"Girar com dois dedos",allowRotate,v=>{allowRotate=v;},{type:"checkbox",disabled});
+    if(l.type!=="screen")field(host,"Girar com dois dedos",allowRotate,v=>{allowRotate=v;},{type:"checkbox",disabled});
     const actions=document.createElement("div");actions.className="actions";host.append(actions);
     actions.append(button("Resetar transformação",()=>layerEdit(l.id,d=>geom.write(d,geom.reset(d))),{disabled}));
+    if(l.type==="screen"){
+      actions.append(button("Tela cheia",()=>layerEdit(l.id,d=>geom.write(d,{...geom.reset(d),width:100,height:100})),{disabled}));
+      paragraph(host,"A captura já autorizada no Android usa esta posição e escala antes das overlays. Exige APK com composição de tela, modo Tela e overlays ligados. O retângulo no editor mostra somente a geometria; o vídeo real aparece no retorno do encoder. Sem iniciar captura aqui.");
+    }
     if (l.type==="image") actions.append(
       button("Trocar imagem",()=>gallery(l.id),{disabled}),
       button("Preencher a cena",()=>layerEdit(l.id,d=>geom.write({...d,fit:"cover"},{...geom.reset(d),width:100,height:100})),{disabled})
@@ -346,7 +351,8 @@
   function addLayers(newLayers,expectedScene) {
     if (!active()||sceneId!==expectedScene){communicate("A cena mudou. Adicione a fonte novamente.");return;}
     const next=basis(), prev=selected;
-    next.layers.push(...newLayers);
+    if(newLayers.some(l=>l.type==="screen")){if(next.layers.some(l=>l.type==="screen"))return;next.layers.unshift(...newLayers);}
+    else next.layers.push(...newLayers);
     selected=newLayers.at(-1)?.id;panel="props";
     if(!commit(next)){selected=prev;render();}
   }
@@ -355,6 +361,7 @@
     title(host,"Adicionar fonte");
     const bar=document.createElement("div");bar.className="actions";
     bar.append(button("Imagem da galeria",()=>gallery()),button("Câmera",()=>addLayers([newLayer("camera","Câmera",{keepAspectRatio:true})],expected)),button("Texto",()=>addLayers([newLayer("text","Texto",{text:"Seu texto",color:"#ffffff",fontSize:56})],expected)));
+    bar.append(button("Captura de tela (Android)",()=>addLayers([newLayer("screen","Captura de tela",{width:100,height:100,keepAspectRatio:true})],expected),{disabled:layers().some(l=>l.type==="screen")}));
     host.append(bar);
     const form=document.createElement("form");form.autocomplete="off";
     title(form,"Web Widget");
@@ -415,7 +422,7 @@
   }
   async function remove(id) {
     const expected=sceneId, l=layers().find(x=>x.id===id);
-    if(!l||l.locked||!await dialog("Excluir fonte","A fonte será removida desta cena. Você pode desfazer.","Excluir"))return;
+    if(!l||l.locked||!await dialog("Excluir fonte",l.type==="screen"?"Retirar esta geometria volta à captura em tela cheia no Android. Você pode desfazer.":"A fonte será removida desta cena. Você pode desfazer.","Excluir"))return;
     if(sceneId!==expected||!layers().some(x=>x.id===id&&!x.locked))return;
     const next=basis();next.layers=next.layers.filter(x=>x.id!==id);
     if(id===selected)selected=next.layers.at(-1)?.id||null;
@@ -423,6 +430,7 @@
   }
   function action(act) {
     const l=selectionLayer();if(!l)return;
+    if(l.type==="screen"&&["visible","crop","forward","backward","duplicate"].includes(act))return;
     statusText="";
     if(act==="move"||act==="crop"){mode=act;render();}
     if(act==="visible")layerEdit(l.id,d=>{d.visible=d.visible===false;},true);
@@ -440,7 +448,7 @@
   }
   function options(g,rect){
     const [sceneWidth,sceneHeight]=logical();
-    return {sceneWidth,sceneHeight,viewportWidth:rect.width,viewportHeight:rect.height,layers:layers(),excludeId:g.id,snap:!g.noSnap,lockAspectRatio:g.base.keepAspectRatio,allowRotate};
+    return {sceneWidth,sceneHeight,viewportWidth:rect.width,viewportHeight:rect.height,layers:layers(),excludeId:g.id,snap:!g.noSnap,lockAspectRatio:g.base.keepAspectRatio,allowRotate:allowRotate&&layers().find(l=>l.id===g.id)?.type!=="screen"};
   }
   let raf=0;
   function tick() {

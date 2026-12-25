@@ -31,7 +31,7 @@ class LiveApi(baseUrl: String) {
         override fun toString() = "ApiException($status, $code)"
     }
 
-    data class StartResult(val sessionId: String, val ingests: Map<String, String>, val watchUrl: String?) {
+    data class StartResult(val sessionId: String, val ingests: Map<String, String>, val watchUrl: String?, val remotePreview: Boolean = false) {
         override fun toString() = "StartResult(sessionId=$sessionId, ingests=<ocultos>)"
     }
 
@@ -66,11 +66,11 @@ class LiveApi(baseUrl: String) {
             nativeTokens.remove(id)
             throw ApiException(502, "invalid_ingest", "O servidor devolveu um endereço de transmissão inválido ou não autorizado.")
         }
-        return StartResult(id, ingests, watch)
+        return StartResult(id, ingests, watch, o.optBoolean("remotePreview",false))
     }
 
     fun heartbeat(sessionId: String, state: String, bitrate: Long, thermal: Int, source: String,
-                  muted: Boolean, ackId: String?, audioPeak: Int? = null, musicState:String? = null, callViaV8:Boolean = false, liveRecordingState:String? = null, recordRejected:String? = null): JSONObject {
+                  muted: Boolean, ackId: String?, audioPeak: Int? = null, musicState:String? = null, callViaV8:Boolean = false, liveRecordingState:String? = null, recordRejected:String? = null, previewAvailable:Boolean = false, previewFrame:String? = null): JSONObject {
         val body = JSONObject().put("sessionId", sessionId).put("state", state)
             .put("nativeToken", nativeTokens[sessionId])
             .put("bitrate", bitrate.coerceIn(0, 100_000_000)).put("thermal", thermal.coerceIn(0, 6))
@@ -80,6 +80,10 @@ class LiveApi(baseUrl: String) {
         musicState?.let { body.put("musicState", it).put("callViaV8",callViaV8) }
         liveRecordingState?.let { body.put("liveRecordingState", it) }
         recordRejected?.let { body.put("recordRejected", it) }
+        if (previewAvailable) {
+            body.put("previewAvailable",true)
+            previewFrame?.let { body.put("previewFrame",it) }
+        }
         return post("/api/live/heartbeat", body)
     }
 

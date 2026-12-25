@@ -2,7 +2,7 @@
 
 const {createHash}=require("node:crypto");
 const versionsByState=new WeakMap();
-const layerTypes=new Set(["image","camera","iframe","text","countdown"]);
+const layerTypes=new Set(["image","camera","iframe","text","countdown","screen"]);
 const MAX_STATE_BYTES=5*1024*1024;
 
 const isId=(value,max)=>typeof value==="string"&&value.length>0&&value.length<=max&&!/[\u0000-\u001f\u007f]/u.test(value);
@@ -42,6 +42,7 @@ function applySceneEdit(current,message,sanitize,now=Date.now){
   const outside=current.layers.filter(layer=>layer.sceneId!==sceneId);
   if(outside.length+layers.length>80)return {error:"scene_layer_limit"};
   const ids=new Set(outside.map(item=>item.id));
+  if(layers.filter(layer=>layer?.type==="screen").length>1||(layers.some(layer=>layer?.type==="screen")&&layers[0]?.type!=="screen"))return {error:"invalid_screen_layer"};
   for(const layer of layers){
     if(!isObject(layer)||layer.sceneId!==sceneId||!isId(layer.id,50)||ids.has(layer.id)||!layerTypes.has(layer.type))return {error:"invalid_scene_edit"};
     ids.add(layer.id);

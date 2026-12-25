@@ -1,0 +1,67 @@
+"use strict";
+const path=require("node:path"),fs=require("node:fs"),assert=require("node:assert/strict"),express=require("express"),{WebSocketServer}=require("ws"),{chromium}=require("playwright-core"),{createServer}=require("node:http"),{once}=require("node:events");
+const {renderStudioDocument}=require("../../server/studio-console"),{updateDeckFacecam}=require("../../server/deck-facecam");
+let state={currentScene:"A",scenes:[{id:"A",name:"Scene A",orientation:"landscape"},{id:"B",name:"Scene B",orientation:"landscape"}],layers:[],deck:["A","B"],settings:{}};
+const app=express();app.get("/studio/:room",(_,res)=>res.type("html").send(renderStudioDocument(fs.readFileSync("public/index.html","utf8"),{consoleEnabled:true})));
+app.use("/api",(req,res)=>res.json({authenticated:true,user:{role:"user"},state,connections:[],channels:[],messages:[]}));
+app.use(express.static("public"));
+const server=createServer(app),wss=new WebSocketServer({server});let publisher=null;
+const broadcast=()=>{for(const w of wss.clients)if(w.readyState===1)w.send(JSON.stringify({type:"state",state}));};
+wss.on("connection",w=>{
+ w.send(JSON.stringify({type:"state",state}));
+ w.on("message",raw=>{const m=JSON.parse(raw);
+ if(m.type==="camera-publisher-claim"){const ok=!publisher||publisher===w;if(ok)publisher=w;w.send(JSON.stringify({type:"camera-publisher-result",ok,requestId:m.requestId}));}
+ if(m.type==="camera-publisher-release"&&publisher===w)publisher=null;
+ if(m.type==="deck-facecam"){const updated=updateDeckFacecam(state,m);if(updated){state=updated;broadcast();}w.send(JSON.stringify({type:"deck-facecam-result",requestId:m.requestId,ok:Boolean(updated)}));}
+ });
+ w.on("close",()=>{if(publisher===w)publisher=null;});
+});
+(async()=>{
+ server.listen(0,"127.0.0.1");await once(server,"listening");const origin="http://127.0.0.1:"+server.address().port;
+ const browser=await chromium.launch({...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{channel:"chrome"}),args:["--no-sandbox"]});
+ try{
+  async function newContext(){
+   const ctx=await browser.newContext({viewport:{width:360,height:800},hasTouch:true,isMobile:true,serviceWorkers:"block"});
+   await ctx.route("**/*",r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+   await ctx.addInitScript(()=>{
+     window.cameraCalls=[];
+     window.Capacitor={isNativePlatform:()=>true,getPlatform:()=>"android",Plugins:{BobLive:{getStatus:async()=>({state:"idle"}),getCapabilities:async()=>({cameraPermissionGranted:true})}}};
+     navigator.permissions.query=async()=>({state:"granted"});
+     navigator.mediaDevices.getUserMedia=async opts=>{
+      if(!opts.video||opts.audio!==false)throw Error("fixture disallows non-camera acquisition");
+      cameraCalls.push(opts);
+      const canvas=document.createElement("canvas");canvas.width=320;canvas.height=240;
+      const ctx=canvas.getContext("2d");ctx.fillStyle="#0f0";ctx.fillRect(0,0,320,240);
+      const stream=canvas.captureStream(10);window.fixtureCamera=stream;
+      setInterval(()=>{ctx.fillStyle="#00f";ctx.fillRect(0,0,320,240);},100);
+      return stream;
+     };
+     window.RTCPeerConnection=class {constructor(){this.senders=[];}getSenders(){return this.senders;}addTrack(track){this.senders.push({track,replaceTrack:async t=>{this.senders[0].track=t;}})}close(){}};
+   });
+   return ctx;
+  }
+  const camera=await newContext(),page=await camera.newPage();
+  await page.goto(origin+"/studio/roomA");const role=page.locator("#globalCameraLocalToggle");
+  await role.waitFor();await page.waitForFunction(()=>!document.getElementById("globalCameraLocalToggle").disabled);
+  assert.equal(await page.evaluate(()=>cameraCalls.length),0);
+  await role.click();await page.waitForFunction(()=>document.getElementById("globalCameraLocalToggle").getAttribute("aria-pressed")==="true");
+  assert.equal(await page.evaluate(()=>cameraCalls.length),1);assert.equal(state.settings.globalCamera.enabled,true);
+  assert.equal(await page.evaluate(()=>cameraCalls[0].video.facingMode.exact),"user");
+  assert.equal(await page.evaluate(()=>localStorage.getItem("bls.frontCamera.v1:roomA")),"1");
+  await page.waitForFunction(()=>document.querySelector("#carbonHomePreview video")?.srcObject===window.fixtureCamera);
+  const ctrl=await newContext(),control=await ctrl.newPage();await control.goto(origin+"/studio/roomA");
+  await control.locator("#globalCameraLocalToggle").waitFor();await control.waitForTimeout(400);
+  assert.equal(await control.evaluate(()=>cameraCalls.length),0);
+  state={...state,currentScene:"B"};broadcast();await page.waitForTimeout(100);
+  assert.equal(await page.evaluate(()=>fixtureCamera.getVideoTracks()[0].readyState),"live");
+  assert.equal(await page.evaluate(()=>cameraCalls.length),1);
+  await page.close();await new Promise(r=>setTimeout(r,100));
+  const reopened=await camera.newPage();await reopened.goto(origin+"/studio/roomA");
+  await reopened.waitForFunction(()=>document.getElementById("globalCameraLocalToggle")?.getAttribute("aria-pressed")==="true");
+  assert.equal(await reopened.evaluate(()=>cameraCalls.length),1);
+  await reopened.locator("#globalCameraLocalToggle").click();
+  await reopened.waitForFunction(()=>fixtureCamera.getVideoTracks()[0].readyState==="ended");
+  assert.equal(await reopened.evaluate(()=>localStorage.getItem("bls.frontCamera.v1:roomA")),"0");
+  console.log("PASS Home camera-role button, local permission marker, scene-independent capture, automatic reopen, controller no acquisition and stop.");
+ }finally{await browser.close();for(const w of wss.clients)w.terminate();wss.close();server.close();}
+})().catch(e=>{console.error(e);process.exit(1);});

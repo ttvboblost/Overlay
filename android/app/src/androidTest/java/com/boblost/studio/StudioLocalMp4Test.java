@@ -120,7 +120,7 @@ public class StudioLocalMp4Test {
                 retriever.setDataSource(app, file);
                 long duration = Long.parseLong(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
                 assertTrue("unexpected MP4 duration: " + duration, duration >= 23_000 && Math.abs(duration - nativeElapsedMs) < 3_000);
-                Bitmap frame = retriever.getFrameAtTime(2_000_000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                Bitmap frame = retriever.getFrameAtTime(2_000_000, MediaMetadataRetriever.OPTION_CLOSEST);
                 assertNotNull("video frame could not decode", frame);
                 try {
                     int marked = 0;
@@ -129,6 +129,25 @@ public class StudioLocalMp4Test {
                         int red=Color.red(px),green=Color.green(px),blue=Color.blue(px);
                         if(red>=30 && red<=66 && green>=30 && green<=66 && blue>=96 && blue<=145 &&
                            Math.abs(red-green)<=10 && blue-red>45) marked++;
+                    }
+                    android.util.Log.i("BLSRecorderQA", "Camera MP4 overlay marker at 2s="+marked+" dimensions="+frame.getWidth()+"x"+frame.getHeight());
+                    if (marked<16) {
+                        for (long time : new long[]{10_000_000L, 20_000_000L}) {
+                            Bitmap diagnostic=retriever.getFrameAtTime(time,MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                            if(diagnostic==null)continue;
+                            try {
+                                int purple=0, nonBlack=0;
+                                java.util.Map<Integer,Integer> colors=new java.util.HashMap<>();
+                                for(int y=0;y<diagnostic.getHeight();y+=8)for(int x=0;x<diagnostic.getWidth();x+=8){
+                                    int pixel=diagnostic.getPixel(x,y),r=Color.red(pixel),g=Color.green(pixel),b=Color.blue(pixel);
+                                    if(r>=30&&r<=66&&g>=30&&g<=66&&b>=96&&b<=145&&Math.abs(r-g)<=10&&b-r>45)purple++;
+                                    if(r+g+b>90)nonBlack++;
+                                    int bucket=(r/16)*256+(g/16)*16+b/16;
+                                    colors.put(bucket,colors.getOrDefault(bucket,0)+1);
+                                }
+                                android.util.Log.i("BLSRecorderQA","Diagnostic frame "+time+" purple="+purple+" nonBlack="+nonBlack+" commonRGB16="+colors.entrySet().stream().sorted((a,b)->Integer.compare(b.getValue(),a.getValue())).limit(6).collect(java.util.stream.Collectors.toList()));
+                            } finally { diagnostic.recycle(); }
+                        }
                     }
                     assertTrue("synthetic purple overlay was not composited", marked>=16);
                 } finally { frame.recycle(); }

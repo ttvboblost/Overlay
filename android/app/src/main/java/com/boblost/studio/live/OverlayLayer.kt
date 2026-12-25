@@ -113,28 +113,85 @@ class OverlayLayer(
     }
 
     @MainThread
-    internal fun readRecordingFacecamPlacement(onPlacement: (FacecamPlacement?) -> Unit) {
+    internal fun readNativeFacecamPresentation(onPlacement: (FacecamPlacement?, Boolean?) -> Unit) {
         val view = webView ?: return
         val url = view.url ?: return
         if (released || runCatching { requireAllowed(url) }.isFailure ||
             url.toUri().getQueryParameter("facecam") != "g42") return
-        view.evaluateJavascript("JSON.stringify(window.BobNativeFacecamPlacement || null)") { encoded ->
+        view.evaluateJavascript("JSON.stringify({placement:window.BobNativeFacecamPlacement || null, visible:window.BobNativeFacecamVisible ?? null,ready:typeof window.BobNativeFacecamVisible!=='undefined'})") { encoded ->
             if (released || view !== webView || url != view.url || encoded == null || encoded.length > 512) return@evaluateJavascript
+            val presentation = runCatching {
+                val value = org.json.JSONTokener(encoded).nextValue() as? String ?: return@runCatching null
+                org.json.JSONObject(value)
+            }.getOrNull() ?: return@evaluateJavascript
+            if (!presentation.optBoolean("ready")) return@evaluateJavascript
+            val placement = presentation.optJSONObject("placement")?.let { FacecamPlacement.from(it) }
+            val visible = presentation.opt("visible") as? Boolean
+            onPlacement(placement, visible)
+        }
+    }
+
+    /** Read projected native input geometry from the pinned output document only. */
+    @MainThread
+    internal fun readScreenPlacement(onPlacement: (ScreenPlacement?) -> Unit) {
+        val view = webView ?: run { onPlacement(null); return }
+        val url = view.url ?: run { onPlacement(null); return }
+        if (released || url != lastUrl || runCatching { requireAllowed(url) }.isFailure ||
+            url.toUri().getQueryParameter("native") != "1") {
+            onPlacement(null); return
+        }
+        // Legacy web bundles have no screen layer at all; keep their fullscreen
+        // behavior. Never use a legacy default if stored geometry is present.
+        view.evaluateJavascript(
+            "JSON.stringify(window.BobNativeScreenPlacement || " +
+                "(!window.BobLostSceneOutput?.nativeScreenPlacement && " +
+                "Array.isArray(window.__BOB_LOST_OUTPUT_BOOT__?.layers) && " +
+                "!window.__BOB_LOST_OUTPUT_BOOT__.layers.some(l=>l?.type==='screen') " +
+                "? {x:50,y:50,width:100,height:100,visible:true} : null))"
+        ) { encoded ->
+            if (released || view !== webView || url != view.url || url != lastUrl || encoded == null || encoded.length > 512) {
+                onPlacement(null); return@evaluateJavascript
+            }
             val placement = runCatching {
                 val value = org.json.JSONTokener(encoded).nextValue() as? String ?: return@runCatching null
-                FacecamPlacement.from(org.json.JSONObject(value))
+                ScreenPlacement.from(org.json.JSONObject(value))
             }.getOrNull()
             onPlacement(placement)
         }
     }
 
-    /** Wait for real Studio scene data and the visible image assets before starting local capture. */
+    @MainThread
+    internal fun awaitScreenPlacement(done: (ScreenPlacement?) -> Unit) {
+        val view = webView ?: run { done(null); return }
+        val deadline = SystemClock.elapsedRealtime() + 12_000
+        fun check() {
+            if (released || view !== webView) { done(null); return }
+            readScreenPlacement { placement ->
+                if (placement != null || SystemClock.elapsedRealtime() >= deadline) done(placement)
+                else view.postDelayed({ check() }, 250)
+            }
+        }
+        check()
+    }
+
+    /** Wait for scene data AND WebView's visual state, not only a ready DOM.
+     * A ready DOM may still be waiting for its first compositor frame; recording
+     * immediately afterwards can produce an MP4 without the authored overlay.
+     */
     @MainThread
     fun awaitScene(done: (Boolean) -> Unit) {
         val view = webView ?: run { done(false); return }
         val deadline = SystemClock.elapsedRealtime() + 12_000
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        var finished = false
+        fun finish(ready: Boolean) {
+            if (finished) return
+            finished = true
+            if (!released && view === webView) done(ready)
+        }
+        handler.postDelayed({ finish(false) }, 12_000)
         fun check() {
-            if (released || view !== webView) return
+            if (finished || released || view !== webView) return
             view.evaluateJavascript(
                 "Boolean(document.documentElement.classList.contains('output-mode') && " +
                 "(window.__BOB_LOST_OUTPUT_BOOT__ || {}).currentScene && " +
@@ -142,10 +199,15 @@ class OverlayLayer(
                 "Array.from(document.querySelectorAll('#output .layer-out img, #output img.layer-out'))" +
                 ".every(img => img.complete && img.naturalWidth > 0))"
             ) { result ->
-                if (released || view !== webView) return@evaluateJavascript
-                if (result == "true") done(true)
-                else if (SystemClock.elapsedRealtime() >= deadline) done(false)
-                else view.postDelayed({ check() }, 250)
+                if (finished || released || view !== webView) return@evaluateJavascript
+                if (result == "true") {
+                    // The next draw after this callback includes DOM updates up
+                    // to this point. Keep the existing timeout; fail closed.
+                    view.postVisualStateCallback(deadline, object : WebView.VisualStateCallback() {
+                        override fun onComplete(requestId: Long) { finish(true) }
+                    })
+                } else if (SystemClock.elapsedRealtime() >= deadline) finish(false)
+                else handler.postDelayed({ check() }, 250)
             }
         }
         check()

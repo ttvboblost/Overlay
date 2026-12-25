@@ -65,5 +65,16 @@
     return {x:t.x, y:t.y, width:Math.max(5,Math.min(100,t.width*t.scaleX)), height:Math.max(5,Math.min(100,t.height*t.scaleY))};
   }
 
-  return Object.freeze({ geometry, applyFrame, applyMediaFit, compatibleNativeFacecamPlacement });
+  /**
+   * Actual Android MediaProjection input geometry: percent of the output canvas.
+   * Old scenes have no screen layer; their existing fullscreen behavior remains.
+   * Only a native encoder consumes this metadata. No browser capture is started.
+   */
+  function nativeScreenPlacement(layers, sceneId) {
+    const layer=(Array.isArray(layers)?layers:[]).find(l=>l.type==="screen"&&String(l.sceneId)===String(sceneId));
+    if(!layer)return {x:50,y:50,width:100,height:100,visible:true};
+    const t=geometry(layer);
+    return {x:t.x,y:t.y,width:t.width*t.scaleX,height:t.height*t.scaleY,visible:true};
+  }
+  return Object.freeze({ geometry, applyFrame, applyMediaFit, compatibleNativeFacecamPlacement, nativeScreenPlacement });
 });

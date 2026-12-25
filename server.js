@@ -29,6 +29,7 @@ const {getVerifiedAndroidUpdate}=require("./server/android-update");
 const {projectSceneLayerFields}=require("./server/scene-layer-fields");
 const {renderStudioDocument}=require("./server/studio-console");
 const {updateDeckFacecam}=require("./server/deck-facecam");
+const {preserveGlobalCamera}=require("./server/global-camera");
 const {sceneVersions,applySceneEdit}=require("./server/scene-edit");
 const {platformPreviewImage}=require("./server/platform-preview-image");
 const androidUpdate=getVerifiedAndroidUpdate(process.env);
@@ -904,24 +905,26 @@ function sanitizeState(incoming){
   try{const url=new URL(exact);if(url.protocol!=="https:")return "";return url.toString().slice(0,4096);}catch{return "";}
  };
  const cameraUrl=safeHttps(incoming.cameraUrl);
- const seenLayers=new Set();
+ const seenLayers=new Set(),screenScenes=new Set();
  const layers=(Array.isArray(incoming.layers)?incoming.layers.slice(0,80):[]).map((layer,index)=>{
   let id=String(layer?.id||"layer-"+index).slice(0,50);
   if(seenLayers.has(id))id=(id.slice(0,38)+"-"+index).slice(0,50);
   seenLayers.add(id);
-  const type=["image","iframe","text","camera","countdown"].includes(layer?.type)?layer.type:"image";
+  const type=["image","iframe","text","camera","countdown","screen"].includes(layer?.type)?layer.type:"image";
   const sceneId=String(layer?.sceneId||"");
   if(!sceneIds.has(sceneId))return null;
-  const rawSrc=typeof layer?.src==="string"?layer.src:"";const isImageData=type==="image"&&rawSrc.length<=700000&&/^data:image\/(?:webp|png|jpeg|gif);base64,[A-Za-z0-9+/=]+$/.test(rawSrc);const src=(type==="text"||type==="camera")?"":(isImageData?rawSrc:(type==="iframe"?safeChatHttps(rawSrc):safeHttps(rawSrc)));
+  if(type==="screen"){if(screenScenes.has(sceneId))return null;screenScenes.add(sceneId);}
+  const rawSrc=typeof layer?.src==="string"?layer.src:"";const isImageData=type==="image"&&rawSrc.length<=700000&&/^data:image\/(?:webp|png|jpeg|gif);base64,[A-Za-z0-9+/=]+$/.test(rawSrc);const src=(type==="text"||type==="camera"||type==="screen")?"":(isImageData?rawSrc:(type==="iframe"?safeChatHttps(rawSrc):safeHttps(rawSrc)));
   const text=typeof layer?.text==="string"?layer.text.slice(0,500):"";
-  if(!["text","camera","countdown"].includes(type)&&!src)return null;
+  if(!["text","camera","countdown","screen"].includes(type)&&!src)return null;
   if(type==="text"&&!text.trim())return null;
-  const durationMinutes=type==="countdown"?Math.max(1,Math.min(1440,Number(layer?.durationMinutes)||5)):undefined;const timerStatus=type==="countdown"&&["idle","running","paused","finished"].includes(layer?.timerStatus)?layer.timerStatus:"idle";const remainingSeconds=type==="countdown"?Math.max(0,Math.min(86400,Math.floor(Number(layer?.remainingSeconds??(durationMinutes*60))||0))):undefined;const endsAt=type==="countdown"&&timerStatus==="running"&&Number.isFinite(Number(layer?.endsAt))?Math.max(0,Math.min(Date.now()+86400000,Number(layer.endsAt))):null;const finishedAt=type==="countdown"&&timerStatus==="finished"&&Number.isFinite(Number(layer?.finishedAt))?Math.max(0,Math.min(Date.now(),Number(layer.finishedAt))):null;return {id,type,sceneId,src,text,...(type==="countdown"?{durationMinutes,timerStatus,remainingSeconds,endsAt,finishedAt}:{}),name:String(layer?.name||"Camada").slice(0,100),color:/^#[0-9a-f]{6}$/i.test(layer?.color||"")?layer.color:"#ffffff",fontSize:Math.max(8,Math.min(240,Number(layer?.fontSize)||56)),cameraDeviceId:type==="camera"?String(layer?.cameraDeviceId||"").slice(0,256):"",cameraStreamId:type==="camera"?String(layer?.cameraStreamId||"camera").slice(0,64):"",mirror:type==="camera"&&layer?.mirror===true,visible:layer?.visible!==false,locked:layer?.locked===true,...projectSceneLayerFields(layer,type),x:Math.max(0,Math.min(100,Number(layer?.x)||0)),y:Math.max(0,Math.min(100,Number(layer?.y)||0)),width:Math.max(1,Math.min(100,Number(layer?.width)||30)),height:Math.max(1,Math.min(200,Number(layer?.height)||20))};
+  const durationMinutes=type==="countdown"?Math.max(1,Math.min(1440,Number(layer?.durationMinutes)||5)):undefined;const timerStatus=type==="countdown"&&["idle","running","paused","finished"].includes(layer?.timerStatus)?layer.timerStatus:"idle";const remainingSeconds=type==="countdown"?Math.max(0,Math.min(86400,Math.floor(Number(layer?.remainingSeconds??(durationMinutes*60))||0))):undefined;const endsAt=type==="countdown"&&timerStatus==="running"&&Number.isFinite(Number(layer?.endsAt))?Math.max(0,Math.min(Date.now()+86400000,Number(layer.endsAt))):null;const finishedAt=type==="countdown"&&timerStatus==="finished"&&Number.isFinite(Number(layer?.finishedAt))?Math.max(0,Math.min(Date.now(),Number(layer.finishedAt))):null;return {id,type,sceneId,src,text:type==="screen"?"":text,...(type==="countdown"?{durationMinutes,timerStatus,remainingSeconds,endsAt,finishedAt}:{}),name:String(layer?.name||"Camada").slice(0,100),color:/^#[0-9a-f]{6}$/i.test(layer?.color||"")?layer.color:"#ffffff",fontSize:Math.max(8,Math.min(240,Number(layer?.fontSize)||56)),cameraDeviceId:type==="camera"?String(layer?.cameraDeviceId||"").slice(0,256):"",cameraStreamId:type==="camera"?String(layer?.cameraStreamId||"camera").slice(0,64):"",mirror:type==="camera"&&layer?.mirror===true,visible:type==="screen"?true:layer?.visible!==false,locked:layer?.locked===true,...projectSceneLayerFields(layer,type),x:Math.max(0,Math.min(100,Number(layer?.x)||0)),y:Math.max(0,Math.min(100,Number(layer?.y)||0)),width:Math.max(1,Math.min(100,Number(layer?.width)||30)),height:Math.max(1,Math.min(200,Number(layer?.height)||20))};
  }).filter(Boolean);
  const rawDeck=Array.isArray(incoming.deck)?incoming.deck:[];
  const deck=[...new Set(rawDeck.map(id=>String(id)).filter(id=>sceneIds.has(id)))].slice(0,20);
  const rawSettings=incoming.settings&&typeof incoming.settings==="object"?incoming.settings:{};const rawStinger=rawSettings.stinger&&typeof rawSettings.stinger==="object"?rawSettings.stinger:{};const rawCountdown=rawSettings.countdown&&typeof rawSettings.countdown==="object"?rawSettings.countdown:{};const entryMs=Math.max(250,Math.min(3000,Number(rawStinger.entryMs)||850)),holdMs=Math.max(1000,Math.min(10000,Number(rawStinger.holdMs)||2500)),exitMs=Math.max(250,Math.min(3000,Number(rawStinger.exitMs)||850));const stinger={type:["slide","wipe","flash"].includes(rawStinger.type)?rawStinger.type:"slide",duration:entryMs+holdMs+exitMs,entryMs,holdMs,exitMs,cut:Math.max(10,Math.min(90,Number(rawStinger.cut)||50)),volume:Math.max(0,Math.min(1,Number(rawStinger.volume??0.7))),imageUrl:safeHttps(rawStinger.imageUrl),audioUrl:safeHttps(rawStinger.audioUrl)};const countdownStatus=["idle","running","paused","finished"].includes(rawCountdown.status)?rawCountdown.status:"idle";const countdown={status:countdownStatus,remainingSeconds:Math.max(0,Math.min(86400,Math.floor(Number(rawCountdown.remainingSeconds??300)||0))),endsAt:countdownStatus==="running"&&Number.isFinite(Number(rawCountdown.endsAt))?Math.max(0,Math.min(Date.now()+86400000,Number(rawCountdown.endsAt))):null,finishedAt:countdownStatus==="finished"&&Number.isFinite(Number(rawCountdown.finishedAt))?Math.max(0,Math.min(Date.now(),Number(rawCountdown.finishedAt))):null};return {currentScene,scenes,deck,cameraUrl,layers:scenes.length?layers:[],settings:{stinger,countdown},updatedAt:Date.now()};
 }
+const cameraPublishers=new Map();
 function send(ws,payload){if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify(payload));}
 function sendRoomState(ws,state){
  send(ws,ws.sceneEditor?{type:"state",state,sceneVersions:sceneVersions(state)}:{type:"state",state});
@@ -1015,12 +1018,31 @@ wss.on("connection",ws=>{
    return;
   }
 
+  if(ws.clientType==="studio"&&message.type==="camera-publisher-claim"){
+   const requestId=typeof message.requestId==="string"?message.requestId.slice(0,64):"";
+   if(!requestId)return;
+   const current=cameraPublishers.get(key);
+   const ok=!current||current===ws||current.readyState!==WebSocket.OPEN;
+   if(ok)cameraPublishers.set(key,ws);
+   send(ws,{type:"camera-publisher-result",requestId,ok});
+   return;
+  }
+  if(ws.clientType==="studio"&&message.type==="camera-publisher-release"){
+   if(cameraPublishers.get(key)===ws)cameraPublishers.delete(key);
+   return;
+  }
   if(message.type==="rtc"&&["studio","output"].includes(ws.clientType)){
-   for(const peer of clients.get(key)||[])if(peer!==ws&&["studio","output"].includes(peer.clientType)&&peer.readyState===WebSocket.OPEN)send(peer,{type:"rtc",from:ws.clientType,signal:message.signal});
+   let publisher=cameraPublishers.get(key);
+   if(ws.clientType==="studio"){
+    if(!publisher&&message.signal?.description?.type==="offer"){cameraPublishers.set(key,ws);publisher=ws;}
+    if(publisher!==ws)return;
+    for(const peer of clients.get(key)||[])if(peer.clientType==="output"&&peer.readyState===WebSocket.OPEN)send(peer,{type:"rtc",from:"studio",signal:message.signal});
+   }else if(publisher?.readyState===WebSocket.OPEN)send(publisher,{type:"rtc",from:"output",signal:message.signal});
    return;
   }
   if(message.type==="rtc-ready"&&ws.clientType==="output"){
-   for(const peer of clients.get(key)||[])if(peer.clientType==="studio"&&peer.readyState===WebSocket.OPEN)send(peer,{type:"rtc-ready",from:"output"});
+   const current=cameraPublishers.get(key);
+   for(const peer of clients.get(key)||[])if(peer.clientType==="studio"&&(!current||peer===current)&&peer.readyState===WebSocket.OPEN)send(peer,{type:"rtc-ready",from:"output"});
    return;
   }
   if(ws.clientType==="studio"&&message.type==="deck-facecam"){
@@ -1054,7 +1076,7 @@ wss.on("connection",ws=>{
    const previous=updateQueues.get(key)||Promise.resolve();
    const next=previous.catch(()=>{}).then(async()=>{
     await ready;
-    const nextState=sanitizeState(incoming);
+    const nextState=preserveGlobalCamera(sanitizeState(incoming),rooms.get(key));
     if(nextState.currentScene!==nextSceneId||!nextState.scenes.some(scene=>scene.id===nextSceneId))throw new Error("Invalid target scene");
     const entryMs=Math.max(250,Math.min(3000,Number(cfg.entryMs)||850));
     const holdMs=Math.max(1000,Math.min(10000,Number(cfg.holdMs)||2500));
@@ -1110,7 +1132,7 @@ wss.on("connection",ws=>{
   const previous=updateQueues.get(key)||Promise.resolve();
   const next=previous.catch(()=>{}).then(async()=>{
    await ready;
-   const state=sanitizeState(incoming);
+   const state=preserveGlobalCamera(sanitizeState(incoming),rooms.get(key));
    await savePersistentState(key,state,ws.sessionToken);
    rooms.set(key,state);
    broadcast(key);
@@ -1119,6 +1141,6 @@ wss.on("connection",ws=>{
   updateQueues.set(key,next);
   next.catch(error=>{console.error("Persistent save error");send(ws,{type:"error",error:"save_failed"});if(rooms.has(key))send(ws,{type:"state",state:rooms.get(key)});}).finally(()=>{if(updateQueues.get(key)===next)updateQueues.delete(key);});
  });
- ws.on("close",()=>{console.log("[WS] disconnected",ws.clientType);clients.get(key)?.delete(ws);if(clients.get(key)?.size===0)clients.delete(key);if(audioPublishers.get(key)===ws)audioPublishers.delete(key);if(audioReceivers.get(key)===ws)audioReceivers.delete(key);if(ws.clientType==="audio")broadcastAudioListeners(key);});
+ ws.on("close",()=>{console.log("[WS] disconnected",ws.clientType);clients.get(key)?.delete(ws);if(clients.get(key)?.size===0)clients.delete(key);if(cameraPublishers.get(key)===ws)cameraPublishers.delete(key);if(audioPublishers.get(key)===ws)audioPublishers.delete(key);if(audioReceivers.get(key)===ws)audioReceivers.delete(key);if(ws.clientType==="audio")broadcastAudioListeners(key);});
 });
 server.listen(PORT,"0.0.0.0",()=>console.log("Bob Lost Studio listening on "+PORT));

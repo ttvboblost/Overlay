@@ -51,11 +51,12 @@ internal class NativeScreenFacecam(
     private var session: CameraCaptureSession? = null
     @Volatile private var canDraw = false
     @Volatile private var firstFrame = false
+    @Volatile private var shown = true
     private var closed = false
     private val timeout = Runnable { if (!closed && !firstFrame) problem() }
     val filter: SurfaceFilterRender = object : SurfaceFilterRender({ texture -> handler.post { open(texture) } }) {
         override fun drawFilter() {
-            alpha = if (firstFrame && canDraw) 1f else 0f
+            alpha = if (firstFrame && canDraw && shown) 1f else 0f
             super.drawFilter()
             if (canDraw && !firstFrame && (surfaceTexture?.timestamp ?: 0L) > 0L) {
                 firstFrame = true
@@ -74,6 +75,8 @@ internal class NativeScreenFacecam(
         place(placement)
         handler.postDelayed(timeout, 7000L)
     }
+
+    fun setVisible(visible: Boolean) { shown = visible }
 
     fun place(placement: FacecamPlacement) {
         filter.setScale(placement.width, placement.height)
