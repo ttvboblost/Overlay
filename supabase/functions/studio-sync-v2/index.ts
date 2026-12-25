@@ -3,6 +3,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { toPublicState } from "./public-state.mjs";
 import { projectSceneLayerFields } from "../_shared/scene-layer-fields.mjs";
 import { provisionGoogleAccount } from "./account-provisioning.mjs";
+import { publicChatConfig } from "./public-chat-config.mjs";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -67,44 +68,15 @@ Deno.serve(async (req: Request) => {
       const { data: room, error: roomError } = await db.from("studio_rooms").select("owner_email").eq("room_key_hash", roomHash).maybeSingle();
       if (roomError) throw roomError;
       if (!room?.owner_email) return json({ error: "room_not_found" }, 404);
-      const { data: connections, error: connectionError } = await db.from("studio_connections").select("kind,endpoint,public_value").eq("owner_email", room.owner_email).in("kind", ["twitch","youtube"]).order("updated_at", { ascending: false });
-      if (connectionError) throw connectionError;
-      const twitch = (connections || []).find((item: any) => item.kind === "twitch");
-      const youtube = (connections || []).find((item: any) => item.kind === "youtube");
-      const channelFrom = (item: any, kind: string) => {
-        const direct = String(item?.public_value || "").trim().replace(/^@/, "");
-        if (direct) return direct;
-        try {
-          const parts = new URL(String(item?.endpoint || "")).pathname.split("/").filter(Boolean);
-          if (kind === "youtube") return parts.find((part: string) => part.startsWith("@"))?.replace(/^@/, "") || "";
-          return parts[parts.length - 1]?.replace(/^@/, "") || "";
-        } catch { return ""; }
-      };
-      let twitchChannel = channelFrom(twitch, "twitch").toLowerCase();
-      let youtubeHandle = channelFrom(youtube, "youtube");
-      let youtubeVideoId = "";
-      try {
-        const endpoint = new URL(String(youtube?.endpoint || ""));
-        youtubeVideoId = endpoint.searchParams.get("v") || (endpoint.hostname === "youtu.be" ? endpoint.pathname.slice(1) : "");
-        if (!youtubeVideoId) {
-          const parts = endpoint.pathname.split("/").filter(Boolean);
-          if (parts[0] === "live" && parts[1]) youtubeVideoId = parts[1];
-        }
-      } catch {}
-      if (!youtubeVideoId && /^[A-Za-z0-9_-]{11}$/.test(youtubeHandle)) { youtubeVideoId = youtubeHandle; youtubeHandle = ""; }
-      const { data: ownerAccount, error: ownerError } = await db.from("studio_users").select("role").eq("email", room.owner_email).maybeSingle();
+      const { data: ownerAccount, error: ownerError } = await db.from("studio_users").select("is_active").eq("email", room.owner_email).maybeSingle();
       if (ownerError) throw ownerError;
-      if (ownerAccount?.role === "owner") {
-        if (!twitch) twitchChannel = "ttv_boblost_";
-        if (!youtube) {
-          youtubeHandle = "ttv_boblost";
-          youtubeVideoId = "2MQJyQAgG3k";
-        }
-      }
-      if (!/^[a-z0-9_]{1,30}$/.test(twitchChannel)) twitchChannel = "";
-      if (!/^[A-Za-z0-9._-]{1,100}$/.test(youtubeHandle)) youtubeHandle = "";
-      if (!/^[A-Za-z0-9_-]{11}$/.test(youtubeVideoId)) youtubeVideoId = "";
-      return json({ twitchChannel, youtubeHandle, youtubeVideoId });
+      if (ownerAccount?.is_active !== true) return json({ error: "room_not_found" }, 404);
+      const { data: connections, error: connectionError } = await db.from("studio_connections")
+        .select("kind,label,endpoint,public_value,notes").eq("owner_email", room.owner_email)
+        .in("kind", ["twitch","youtube"]).not("label","like","% [STAGING]").order("updated_at", { ascending: false });
+      if (connectionError) throw connectionError;
+      return json(publicChatConfig(connections));
+
     }
 
     const sessionToken = typeof body.sessionToken === "string" ? body.sessionToken : "";
