@@ -21,6 +21,25 @@ replace(manifest,'<manifest xmlns:android="http://schemas.android.com/apk/res/an
 replace(manifest,'<uses-permission android:name="android.permission.INTERNET" />',
   '<uses-permission android:name="android.permission.INTERNET" tools:node="remove" />');
 replace(manifest,'android:scheme="com.boblost.studio"','android:scheme="com.boblost.studio.recordingqa"');
+// This native, full-screen source exists ONLY in the isolated recordingqa APK.
+replace(manifest,"    </application>",
+  '        <activity android:name="com.boblost.studio.QaGreenActivity" android:exported="false" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" />\n    </application>');
+writeFileSync(app+"/java/com/boblost/studio/QaGreenActivity.java", `package com.boblost.studio;
+public final class QaGreenActivity extends android.app.Activity {
+  @Override protected void onCreate(android.os.Bundle state) {
+    super.onCreate(state);
+    int green=android.graphics.Color.rgb(0,239,0);
+    getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(green));
+    getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    android.widget.FrameLayout view=new android.widget.FrameLayout(this);
+    view.setBackgroundColor(green);
+    setContentView(view);
+  }
+  @Override protected void onResume() {
+    super.onResume();
+    android.util.Log.i("BLSRecorderQA","Native green source activity resumed");
+  }
+}`);
 replace(app+"/java/com/boblost/studio/MainActivity.java","        registerPlugin(StudioGoogleSignInPlugin.class);","");
 // Serve the fixture at the real pinned URL, via WebView's request interception.
 // loadDataWithBaseURL with a null history URL can report about:blank to getUrl(),

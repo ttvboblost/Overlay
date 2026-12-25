@@ -13,8 +13,8 @@ import android.net.Uri;
 import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.view.accessibility.AccessibilityNodeInfo;
-import android.view.View;
-import android.view.ViewGroup;
+import android.content.Intent;
+import android.accessibilityservice.AccessibilityService;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -40,22 +40,25 @@ public class StudioScreenPlacementMp4Test {
             await(scenario,"Gravando.",40_000);
             // Actual handset display, not the overlay WebView or a synthetic GL input.
             // Keep it on-screen while the real MediaProjection encoder records.
-            final AtomicReference<View> target=new AtomicReference<>();
-            scenario.onActivity(a->{
-                View solid=new View(a);solid.setBackgroundColor(Color.rgb(0,239,0));
-                a.addContentView(solid,new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT));
-                target.set(solid);
-            });
-            SystemClock.sleep(1800);
-            Bitmap display=InstrumentationRegistry.getInstrumentation().getUiAutomation().takeScreenshot();
-            assertNotNull("no real emulator display screenshot",display);
+            scenario.onActivity(a->a.startActivity(new Intent().setClassName(app.getPackageName(),"com.boblost.studio.QaGreenActivity")));
+            boolean displayVerified=false;
+            long displayDeadline=SystemClock.elapsedRealtime()+6000;
             try{
-                int px=display.getPixel(display.getWidth()/2,display.getHeight()/2);
-                assertTrue("physical emulator display is not the green test source",Color.green(px)>130&&Color.green(px)-Color.red(px)>65&&Color.green(px)-Color.blue(px)>65);
-            }finally{display.recycle();}
-            SystemClock.sleep(8500);
-            js(scenario,"document.querySelector('#stop').click()");
-            scenario.onActivity(a->{View v=target.get();if(v!=null&&v.getParent() instanceof ViewGroup)((ViewGroup)v.getParent()).removeView(v);});
+                while(SystemClock.elapsedRealtime()<displayDeadline){
+                    Bitmap display=InstrumentationRegistry.getInstrumentation().getUiAutomation().takeScreenshot();
+                    if(display!=null)try{
+                        int px=display.getPixel(display.getWidth()/2,display.getHeight()/2);
+                        android.util.Log.i("BLSRecorderQA","Real display center RGB="+Color.red(px)+","+Color.green(px)+","+Color.blue(px));
+                        if(Color.green(px)>130&&Color.green(px)-Color.red(px)>65&&Color.green(px)-Color.blue(px)>65){displayVerified=true;break;}
+                    }finally{display.recycle();}
+                    SystemClock.sleep(350);
+                }
+                if(displayVerified)SystemClock.sleep(13_000);
+            }finally{
+                InstrumentationRegistry.getInstrumentation().getUiAutomation().performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
+                await(scenario,"Gravando.",15_000);
+                js(scenario,"document.querySelector('#stop').click()");
+            }
             await(scenario,"Gravação salva",25_000);
             Uri table=MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
             try(Cursor c=resolver.query(table,new String[]{"_id","is_pending","_size"},
@@ -64,10 +67,11 @@ public class StudioScreenPlacementMp4Test {
                 file=ContentUris.withAppendedId(table,c.getLong(0));
                 assertEquals(0,c.getInt(1));assertTrue(c.getLong(2)>4096);
             }
+            assertTrue("physical emulator display is not the green test source",displayVerified);
             MediaMetadataRetriever r=new MediaMetadataRetriever();
             try{
                 r.setDataSource(app,file);
-                for(long sampleTime : new long[]{5_000_000L,7_000_000L}){
+                for(long sampleTime : new long[]{9_000_000L,11_000_000L}){
                 Bitmap frame=r.getFrameAtTime(sampleTime,MediaMetadataRetriever.OPTION_CLOSEST);
                 assertNotNull("no decoded captured picture",frame);
                 try{
