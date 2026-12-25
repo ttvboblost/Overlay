@@ -1,0 +1,27 @@
+"use strict";
+
+// Shared room setting controls visibility/layout, not permission or capture.
+function projectGlobalCamera(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value) || typeof value.enabled !== "boolean") return undefined;
+  const bound=(n,min,max,fallback)=>typeof n==="number"&&Number.isFinite(n)?Math.min(max,Math.max(min,n)):fallback;
+  const width=bound(value.width,5,100,28),height=bound(value.height,5,100,30);
+  return {enabled:value.enabled,x:bound(value.x,width/2,100-width/2,Math.min(100-width/2,68)),
+    y:bound(value.y,height/2,100-height/2,Math.min(100-height/2,65)),width,height,mirror:value.mirror!==false};
+}
+
+function updateGlobalCamera(state,enabled) {
+  if (!state||typeof enabled!=="boolean") return null;
+  const current=state.settings?.globalCamera;
+  const legacy=state.layers?.find(l=>l.type==="camera"&&l.sceneId===state.currentScene&&l.visible!==false);
+  const camera=projectGlobalCamera({...legacy,...current,enabled});
+  return {...state,settings:{...state.settings,globalCamera:camera},updatedAt:Date.now()};
+}
+// Whole-state writes from a stale scene editor or remote controller may
+// never overwrite the independently commanded room-wide camera setting.
+function preserveGlobalCamera(next,current) {
+  const globalCamera=projectGlobalCamera(current?.settings?.globalCamera);
+  if(globalCamera)next.settings.globalCamera=globalCamera;
+  else delete next.settings.globalCamera;
+  return next;
+}
+module.exports={projectGlobalCamera,updateGlobalCamera,preserveGlobalCamera};

@@ -1,5 +1,5 @@
-const CACHE_NAME = "bob-lost-studio-pwa-v125";
-const APP_SHELL = ["/manifest.webmanifest", "/icon.svg", "/scene-editor.html", "/startup.html", "/pwa-update.js"];
+const CACHE_NAME = "bob-lost-studio-pwa-v137";
+const APP_SHELL = ["/manifest.webmanifest", "/icon.svg", "/scene-editor.html", "/startup.html", "/pwa-update.js", "/studio-loading-logo.webp"];
 const NEVER_CACHE = /^\/(?:api\/|auth\/|login(?:\/|$)|logout(?:\/|$)|ws\/)/;
 
 self.addEventListener("message", event => {

@@ -22,8 +22,15 @@ app.post("/api/mod-center/deck",express.json(),(req,res)=>{
   res.json({saved:true,deck:savedDeck});
 });
 app.get("/api/mod-center/channels",(_,res)=>res.json({channels:[...owned,{id:"third",platform:"youtube",provider_id:"third",display_name:"Moderado"}]}));
-app.get("/api/mod-center/live",(_,res)=>res.json({status:"live",videoId:"test_video"}));
-app.get("/api/mod-center/chat/messages",(req,res)=>res.json({messages:[{
+app.get("/api/mod-center/live",(req,res)=>res.json({
+  status:"live",streamId:"live-"+req.query.channelId,startedAt:"2026-01-01T00:00:00Z",videoId:"test_video",privacy:"public",
+  imageUrl:req.query.channelId==="yt"?"https://i.ytimg.com/vi/test_video/hqdefault.jpg":
+    "https://static-cdn.jtvnw.net/previews-ttv/live_user_test-640x360.jpg"
+}));
+const deckImageSvg='<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><path fill="#23b" d="M0 0h640v360H0z"/></svg>';
+const mockYoutubePreview=page=>page.route("https://i.ytimg.com/**",r=>r.fulfill({contentType:"image/svg+xml",body:deckImageSvg}));
+
+app.get("/api/mod-center/chat/messages",(req,res)=>res.json({live:true,streamId:"live-"+req.query.channelId,startedAt:"2026-01-01T00:00:00Z",messages:[{
   emotes:req.query.channelId==="tw"?"25:12-16":"",provider_message_id:"1",content:"Mensagem "+req.query.channelId+" Kappa",received_at:"2026-01-01T10:00:00Z"
 }]}));
 app.use("/api",(_,res)=>res.json({authenticated:true,user:{role:"user"},connections:[],channels:[],messages:[],state}));
@@ -32,7 +39,7 @@ const server=app.listen(0,"127.0.0.1",async()=>{
   let browser;
   try{
     const origin="http://127.0.0.1:"+server.address().port;
-    browser=await chromium.launch({channel:"chrome",args:["--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream"]});
+    browser=await chromium.launch({...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{channel:"chrome"}),args:["--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream"]});
     const page=await browser.newPage({viewport:{width:360,height:800},hasTouch:true,isMobile:true});
     page.setDefaultTimeout(15000);
     const errors=[];
@@ -40,6 +47,7 @@ const server=app.listen(0,"127.0.0.1",async()=>{
     page.on("framenavigated",f=>{if(f===page.mainFrame())console.log("Navigation",f.url());});
     await page.route("https://**/*",r=>r.abort());
     await require("./deck-twitch.cjs").fixture(page);
+    await mockYoutubePreview(page);
     await page.route("https://static-cdn.jtvnw.net/**",r=>r.fulfill({contentType:"image/svg+xml",body:'<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"></svg>'}));
     // Redirect only Twitch to a local IRC fixture. Keep native WebSocket lifecycle for Studio.
     const installTwitchFixture=async target=>target.addInitScript(({endpoint})=>{
@@ -113,7 +121,7 @@ const server=app.listen(0,"127.0.0.1",async()=>{
     assert.equal(response.status(),200);
     assert.equal(savedDeck.options.preview,"yt");
     try{
-      await page.waitForFunction(()=>document.querySelector("#studioModCenterPreviewHost iframe")?.src.includes("youtube.com/embed/test_video"));
+      await page.waitForFunction(()=>document.querySelector("#deckPreviewChannel")?.value==="yt" && !document.querySelector("#studioModCenterPreviewHost iframe"));
     }catch(error){
       console.error("Deck preview diagnostics",await page.locator("#studioModCenterPreviewHost").innerHTML(),JSON.stringify(savedDeck));
       await page.screenshot({path:"mobile-deck-failure.png"});
@@ -123,6 +131,11 @@ const server=app.listen(0,"127.0.0.1",async()=>{
     assert.equal(await deckMessages.count(),1);
     assert.match(await deckMessages.first().textContent(),/Mensagem tw/);
     assert.equal(await deckMessages.locator('img[alt="Kappa"]').count(),1);
+    assert.equal(await deckMessages.locator("button").count(),0);
+    assert.equal(await page.locator('[data-scope="deck"] [data-mod-chat-form]').count(),0);
+    const modMessages=page.locator('[data-scope="modcenter"] article');
+    await modMessages.first().waitFor({state:"attached",timeout:5000});
+    assert.ok(await modMessages.locator('button[title="Excluir mensagem na plataforma"]').count());
     // Only one browser is open here. Require a new JOIN and a PONG on a new socket.
     const waitForPong=async previous=>{
       for(let i=0;i<100;i++){
@@ -140,9 +153,10 @@ const server=app.listen(0,"127.0.0.1",async()=>{
     const other=await browser.newPage({viewport:{width:800,height:360},isMobile:true,hasTouch:true});
     other.on("pageerror",error=>{errors.push(error.message);console.error("[secondary browser page]",error.stack||error.message);});
     await other.route("https://**/*",r=>r.abort());
+    await mockYoutubePreview(other);
     await installTwitchFixture(other);
     await other.goto(origin+room,{waitUntil:"domcontentloaded"});
-    await other.waitForFunction(()=>document.querySelector("#studioModCenterPreviewHost iframe")?.src.includes("youtube.com/embed/test_video"));
+    await other.waitForFunction(()=>document.querySelector("#deckPreviewChannel")?.value==="yt" && !document.querySelector("#studioModCenterPreviewHost iframe"));
     assert.equal(await other.locator('[data-scope="deck"] article').count(),1);
     assert.match(await other.locator('[data-scope="deck"] article').textContent(),/Mensagem tw/);
     for(const [width,height] of [[800,360],[360,800],[320,568],[568,320],[412,915],[915,412]]){
@@ -168,7 +182,7 @@ const server=app.listen(0,"127.0.0.1",async()=>{
       assert.ok(await control.evaluate(el=>Array.from(el.labels||[]).some(l=>l.textContent.trim())),id);
     }
     await other.evaluate(()=>window.dispatchEvent(new Event("pageshow")));
-    await other.waitForFunction(()=>document.querySelector("#studioModCenterPreviewHost iframe")?.src.includes("youtube.com/embed/test_video"));
+    await other.waitForFunction(()=>document.querySelector("#deckPreviewChannel")?.value==="yt" && !document.querySelector("#studioModCenterPreviewHost iframe"));
     await other.locator('#studioMenuDrawer [data-page="scenes"]').evaluate(el=>el.click());
     for(const id of ["layerValue","layerX","layerY","layerW","layerH"]){
       const field=other.locator("#"+id);
@@ -225,23 +239,31 @@ const server=app.listen(0,"127.0.0.1",async()=>{
     await page.locator("#micStart").click();
     await page.locator("#micStart").click();
     await page.waitForFunction(()=>!document.getElementById("micMute").disabled);
-    assert.equal(await page.locator("#micMute").innerText(),"ATIVAR MIC");
+    assert.equal(await page.locator("#micMute").innerText(),"DESMUTAR");
     assert.match(await page.locator("#micStatus").textContent(),/MUTADO/);
     await hamburger.click();
     await page.locator('#studioMenuDrawer [data-page="overview"]').click();
     await page.locator("#productionOpenDeck").click();
     await page.locator("#chatDeckView").waitFor();
-    assert.equal(await page.locator("#chatDeckView #micMute").innerText(),"ATIVAR MIC");
+    assert.equal(await page.locator("#chatDeckView #micMute").innerText(),"DESMUTAR");
     await page.locator("#micMute").click();
-    await switchLive("#studioModCenterPreviewHost","#studioModCenterPreviewHost","twitch");
+    const deckPreview=page.locator("#studioModCenterPreviewHost");
+    await deckPreview.locator('iframe[src*="youtube.com/embed/test_video?autoplay=1&mute=1"]').waitFor();
+    await deckPreview.locator("summary").click();
+    await deckPreview.locator('button[data-platform="twitch"]').click();
+    await deckPreview.locator('iframe[src*="player.twitch.tv"][src*="autoplay=true"]').waitFor();
     await require("./deck-twitch.cjs").check(page);
+    await deckPreview.locator("summary").click();
+    await deckPreview.getByRole("button",{name:"Ver miniatura",exact:true}).click();
+    await page.waitForFunction(()=>document.querySelector("#studioModCenterPreviewHost img")?.naturalWidth>0 &&
+      !document.querySelector("#studioModCenterPreviewHost iframe"));
     assert.equal(await deckMessages.count(),1);
     assert.match(await deckMessages.first().textContent(),/Mensagem tw/);
     await page.waitForFunction(()=>!document.getElementById("micMute").disabled);
     for(const [width,height] of [[360,800],[800,360],[412,915],[915,412]]){
       await page.setViewportSize({width,height});
       await page.locator("#micMute").click();
-      assert.equal(await page.locator("#micMute").innerText(),"ATIVAR MIC");
+      assert.equal(await page.locator("#micMute").innerText(),"DESMUTAR");
       await page.locator("#micMute").click();
       assert.equal(await page.locator("#micMute").innerText(),"MUTAR");
       assert.equal(await page.locator("#micGainValue").textContent(),await page.locator("#micGain").inputValue()+"%");
@@ -250,6 +272,28 @@ const server=app.listen(0,"127.0.0.1",async()=>{
       const result=await page.evaluate(()=>{
         const rect=id=>document.getElementById(id).getBoundingClientRect();
         const a=rect("micMute"),b=rect("micGain");
+        for(const id of ["micStart","micMute","micGain","micMeter"]){
+          const box=id==='micMeter'?document.getElementById(id).parentElement.getBoundingClientRect():rect(id);
+          if(!box.width||!box.height||box.left<0||box.right>innerWidth+1||box.bottom>innerHeight+1)throw Error("Offscreen: "+id);
+        }
+        if(!document.querySelector("#studioMixerPane #micStart")||!document.querySelector("#deckMicKeys #micMute")||
+          ["micStop","micStatus","micLowCut"].some(id=>rect(id).height>0)||
+          document.querySelector("#studioMixerPane #micSettingsButton")||
+          document.getElementById("micStart").closest(".audio-control").scrollHeight>document.getElementById("micStart").closest(".audio-control").clientHeight+1)throw Error("Deck microphone placement");
+        for(const id of ["micStart","micMute","micGain","micSettingsButton"]){
+          const box=rect(id);
+          if(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2)?.id!==id)throw Error("Blocked control: "+id);
+        }
+        for(const id of ["micStart","micMute"]){
+          const key=document.getElementById(id),text=key.firstChild;
+          for(const match of text.textContent.matchAll(/\S+/g)){
+            const range=document.createRange();
+            range.setStart(text,match.index);
+            range.setEnd(text,match.index+match[0].length);
+            if(range.getClientRects().length>1)throw Error("Split microphone label: "+id);
+          }
+          if(key.scrollWidth>key.clientWidth+1)throw Error("Overflowing microphone label: "+id);
+        }
         const overlap=a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
         const x=a.left+a.width/2,y=a.top+a.height/2;
         return {gainVisible:b.width>0&&b.height>0&&b.bottom<=innerHeight,overlap,visible:a.width>0&&a.height>0&&x>=0&&y>=0&&x<innerWidth&&y<innerHeight,

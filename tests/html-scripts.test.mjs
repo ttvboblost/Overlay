@@ -83,7 +83,7 @@ test("Studio core storage module guards unavailable browser storage", async () =
 test("PWA service worker version is explicit and cache contains only static assets", async () => {
   const sw = await readFile(new URL("sw.js", root), "utf8");
   assert.match(sw, /const CACHE_NAME = "bob-lost-studio-pwa-v\d+"/);
-  assert.match(sw, /const APP_SHELL = \["\/manifest\.webmanifest", "\/icon\.svg", "\/scene-editor\.html", "\/startup\.html", "\/pwa-update\.js"\]/);
+  assert.match(sw, /const APP_SHELL = \["\/manifest\.webmanifest", "\/icon\.svg", "\/scene-editor\.html", "\/startup\.html", "\/pwa-update\.js", "\/studio-loading-logo\.webp"\]/);
   assert.match(sw, /if \(request\.mode === "navigate"\)/);
   assert.match(sw, /return await cache\.match\("\/startup\.html"\)/);
   assert.match(sw, /response\.status >= 500/);
@@ -122,7 +122,7 @@ test("menu hambúrguer do Studio permanece acessível em todas as orientações 
   assert.match(app, /id="studioHamburgerButton"/);
   assert.match(app, /id="studioMenuDrawer"/);
   assert.match(app, /aria-controls/);
-  assert.match(app, /document\.body\.classList\.toggle\("studio-menu-open",open\)/);
+  assert.match(app, /document\.body\.classList\.add\("studio-menu-open"\)/);
   assert.match(css, /z-index:2147483647!important/);
   assert.match(css, /body\.deck-chat-fullscreen #studio>#studioHamburgerButton:not\(#chatDeckView\)\{display:flex!important\}/);
   assert.match(css, /body\.deck-chat-fullscreen\.studio-menu-open #studio>\.studio-menu-backdrop:not\(#chatDeckView\)\{display:block!important\}/);

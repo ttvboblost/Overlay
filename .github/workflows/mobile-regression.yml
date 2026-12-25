@@ -3,7 +3,7 @@ on:
   push:
     branches: [fix/mobile-studio-tests]
   pull_request:
-    branches: [main]
+    branches: [main, feat/studio-native-live-controlled-rollout]
 permissions:
   contents: read
 jobs:
@@ -17,7 +17,26 @@ jobs:
           node-version: 22
       - run: npm ci --ignore-scripts
       - run: npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts playwright-core@1.56.1
+      - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/qa/scene-editor-sheet.cjs
+      - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/qa/editor-resize.cjs
+      - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROME_PATH="$(which google-chrome)" node scripts/qa/editor-layer-order.cjs
+      - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROME_PATH="$(which google-chrome)" node scripts/qa/streamlabs-widget.cjs
+      - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROME_PATH="$(which google-chrome)" node scripts/qa/mic-cut.cjs
+      - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/qa/output-clock.cjs
+      - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROME_PATH="$(which google-chrome)" node scripts/qa/output-fit.cjs
       - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/qa/mobile.cjs
+      - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROME_PATH="$(which google-chrome)" node scripts/qa/live-release.cjs
+      - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROME_PATH="$(which google-chrome)" node scripts/qa/studio-console.cjs
+      - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROME_PATH="$(which google-chrome)" node scripts/qa/carbon-deck-smoke.cjs
+      - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROME_PATH="$(which google-chrome)" node scripts/qa/mod-chat-scroll.cjs
+      - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROME_PATH="$(which google-chrome)" node scripts/qa/mod-center-preview.cjs
+      - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROME_PATH="$(which google-chrome)" node scripts/qa/studio-opening-select.cjs
+      - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROME_PATH="$(which google-chrome)" node scripts/qa/assets-egress.cjs
+      - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROME_PATH="$(which google-chrome)" node scripts/qa/public-chat-room.cjs
+      - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROME_PATH="$(which google-chrome)" node scripts/qa/home-encoder-monitor.cjs
+      - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROME_PATH="$(which google-chrome)" node scripts/qa/camera-global-role.cjs
+      - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROME_PATH="$(which google-chrome)" node scripts/qa/screen-layer-editor.cjs
+      - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROME_PATH="$(which google-chrome)" node scripts/qa/native-screen-geometry.cjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:

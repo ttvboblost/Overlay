@@ -6,8 +6,8 @@
   // Shared helpers are provided by studio-core.js, loaded synchronously before this app.
   const studioCore = window.BobLostStudioCore;
   if (!studioCore) throw new Error("Módulo central do Studio não foi carregado.");
-  const { safeStorageSet, esc, validHttps, validImageSource, isAnimatedGifSource, formatNativeCountdown, calculateOutputCanvasGeometry } = studioCore;
-  let adminToken="";
+  const { safeStorageSet, esc, validHttps, validImageSource, isAnimatedGifSource, formatNativeCountdown, calculateOutputCanvasGeometry, startLayerResize, preserveStreamlabsChatTransparency, resetChatPreviewFrames, fitChatPreviewFrame } = studioCore;
+  const nativeLiveEnabled=Boolean(document.querySelector('meta[name="bls-studio-native-live"][content="1"]'));
   const studio = document.getElementById("studio");
   const output = document.getElementById("output");
   const outputCanvas = document.createElement("div");
@@ -31,24 +31,33 @@
     // Em Browser Sources móveis, o viewport interno pode mudar sem window.innerWidth
     // refletir imediatamente o novo tamanho.
     const bounds = output.getBoundingClientRect();
-    const width = Math.max(1, Math.round(bounds.width || document.documentElement.clientWidth || window.innerWidth || 1));
-    const height = Math.max(1, Math.round(bounds.height || document.documentElement.clientHeight || window.innerHeight || 1));
+    // Do not install a bogus 1px layout while a host temporarily hides its source.
+    if (!(bounds.width > 0 && bounds.height > 0)) return;
+    const width = bounds.width;
+    const height = bounds.height;
     const scene = mode === "output" && state?.scenes?.find(item => String(item.id) === String(state.currentScene));
     const portrait = scene?.orientation === "portrait";
-    // Mantém a proporção original e dimensiona a composição para cobrir a área real.
-    const { baseWidth, baseHeight, scale } = calculateOutputCanvasGeometry(width, height, portrait);
+    // Preenche exatamente o retângulo da fonte, sem cortar nenhuma borda da cena.
+    const { baseWidth, baseHeight, scaleX, scaleY } = calculateOutputCanvasGeometry(width, height, portrait);
     outputCanvas.style.width = baseWidth + "px";
     outputCanvas.style.height = baseHeight + "px";
-    outputCanvas.style.left = "50%";
-    outputCanvas.style.top = "50%";
-    outputCanvas.style.transform = "translate(-50%,-50%) scale(" + scale + ")";
-    outputCanvas.style.transformOrigin = "center center";
-    outputCanvas.style.setProperty("--canvas-scale", String(scale));
+    outputCanvas.style.left = "0";
+    outputCanvas.style.top = "0";
+    outputCanvas.style.transform = "scale(" + scaleX + "," + scaleY + ")";
+    outputCanvas.style.transformOrigin = "0 0";
   }
   if (mode === "output" || mode === "audio") {
     fitOutputCanvas();
     window.addEventListener("resize", fitOutputCanvas, {passive:true});
     window.addEventListener("orientationchange", fitOutputCanvas, {passive:true});
+    // Embedded hosts may restore a WebView without a window resize event.
+    const refitRestoredOutput = () => {
+      if (document.hidden) return;
+      fitOutputCanvas();
+      requestAnimationFrame(fitOutputCanvas);
+    };
+    window.addEventListener("pageshow", refitRestoredOutput, {passive:true});
+    document.addEventListener("visibilitychange", refitRestoredOutput);
     if (window.visualViewport) window.visualViewport.addEventListener("resize", fitOutputCanvas, {passive:true});
     if ("ResizeObserver" in window) {
       const outputSizeObserver = new ResizeObserver(() => fitOutputCanvas());
@@ -68,7 +77,7 @@
   let cameraFrame = null;
 
   let cameraFrameUrl = "";
-  let micStream=null,micAnalyser=null,micAudioContext=null,micSourceNode=null,micPcmProcessor=null,micSilentGain=null,micDevices=[],audioListenerCount=0,audioBytesSent=0,audioStatsTimer=null,micMeterRaf=null,micInputGain=3;
+  let micStream=null,micAnalyser=null,micAudioContext=null,micSourceNode=null,micPcmProcessor=null,micSilentGain=null,micDevices=[],audioListenerCount=0,audioBytesSent=0,audioStatsTimer=null,micMeterRaf=null,micInputGain=1;
   let micMutedByUser=false, micOpening=false, micNeedsSelection=false, micRevision=0, micRefreshId=0;
   const micPref=name=>"studio.mic."+key+"."+name;
   function readMicPref(name){
@@ -78,7 +87,46 @@
   const gainPref=()=>externalMic()?"externalGain":"gain";
   function restoreMicGain(){
     const saved=Number(readMicPref(gainPref()));
-    micInputGain=saved>=0.5&&saved<=4?saved:(externalMic()?1:3);
+    micInputGain=saved>=0.5&&saved<=4?saved:1;
+  }
+  let micSkipped=0,rxUnderruns=0;
+  let micCutEnabled=false,micCutGraph=null,micCutButton=null;
+  function renderMicCut(){
+    if(!micCutButton)return;
+    const unavailable=!!micAudioContext&&!micCutGraph;
+    micCutButton.disabled=unavailable;
+    micCutButton.setAttribute("aria-pressed",String(!unavailable&&micCutEnabled));
+    micCutButton.textContent="Corte de graves · "+(unavailable?"Indisponível":micCutEnabled?"80 Hz":"Desligado");
+  }
+  function setMicCut(enabled){
+    micCutEnabled=enabled;
+    if(micCutGraph){
+      const {dry,wet,ctx}=micCutGraph,now=ctx.currentTime;
+      // Complementary envelopes share a clock and continue from their current values.
+      dry.gain.setTargetAtTime(enabled?0:1,now,0.008);
+      wet.gain.setTargetAtTime(enabled?1:0,now,0.008);
+    }
+    renderMicCut();
+  }
+  function micVoicePath(ctx,source){
+    micCutGraph=null;
+    let filter,dry,wet,sum;
+    try{
+      filter=ctx.createBiquadFilter();
+      filter.type="highpass";
+      filter.frequency.value=80;
+      filter.Q.value=20*Math.log10(Math.SQRT1_2); // Web Audio highpass Q in dB, Butterworth response.
+      dry=ctx.createGain();wet=ctx.createGain();sum=ctx.createGain();
+      dry.gain.value=micCutEnabled?0:1;
+      wet.gain.value=micCutEnabled?1:0;
+      dry.connect(sum);filter.connect(wet);wet.connect(sum);
+      source.connect(filter);source.connect(dry);
+      micCutGraph={ctx,dry,wet};
+    }catch{
+      for(const node of [filter,dry,wet,sum])try{node?.disconnect();}catch{}
+    }
+    renderMicCut();
+    return micCutGraph?sum:source;
   }
   let audioRxContext=null,audioRxGain=null,audioRxNextTime=0,audioRxBytes=0,audioRxPackets=0;
   const AUDIO_PCM_RATE=24000;
@@ -116,6 +164,7 @@
     if(micAnalyser){try{micAnalyser.disconnect();}catch{}micAnalyser=null;}
     if(micSilentGain){try{micSilentGain.disconnect();}catch{}micSilentGain=null;}
     if(micAudioContext){const old=micAudioContext;micAudioContext=null;try{old.close().catch(()=>{});}catch{}}
+    micCutGraph=null;renderMicCut();
   }
   function pcm16FromFloat(input,inputRate){
     const ratio=inputRate/AUDIO_PCM_RATE;
@@ -147,7 +196,7 @@
     const filters=[["Eco",settings.echoCancellation],["Ruído",settings.noiseSuppression]]
       .filter(([,value])=>typeof value==="boolean")
       .map(([name,value])=>name+": "+(value?"filtro ligado":"filtro desligado"));
-    status.textContent= "MIC: "+name+" • GANHO "+Math.round(micInputGain*100)+"% • "+transport+" • "+(audioBytesSent/1024).toFixed(1)+" KB enviados • "+listenerText+" • "+socketText+(filters.length?" • "+filters.join(" • "):"");
+    status.textContent= "MIC: "+name+" • GANHO "+Math.round(micInputGain*100)+"% • "+transport+" • "+(audioBytesSent/1024).toFixed(1)+" KB enviados • "+micSkipped+" blocos não enviados • "+listenerText+" • "+socketText+(filters.length?" • "+filters.join(" • "):"");
   }
   function startMicPcmTransport(){
     if(!micStream)throw new Error("A entrada de áudio não está ativa.");
@@ -157,20 +206,21 @@
     const resume=micAudioContext.resume();
     micSourceNode=micAudioContext.createMediaStreamSource(micStream);
     micAnalyser=micAudioContext.createAnalyser();micAnalyser.fftSize=256;
-    micSourceNode.connect(micAnalyser);
+    const voice=micVoicePath(micAudioContext,micSourceNode);
+    voice.connect(micAnalyser);
     if(typeof micAudioContext.createScriptProcessor!=="function")throw new Error("O navegador não oferece o processador de áudio necessário.");
     micPcmProcessor=micAudioContext.createScriptProcessor(2048,1,1);
     micSilentGain=micAudioContext.createGain();micSilentGain.gain.value=0;
-    micSourceNode.connect(micPcmProcessor);
+    voice.connect(micPcmProcessor);
     micPcmProcessor.connect(micSilentGain);micSilentGain.connect(micAudioContext.destination);
     const sourceStream=micStream;
     micPcmProcessor.onaudioprocess=event=>{
       if(micStream!==sourceStream||!sourceStream.getAudioTracks()[0]?.enabled)return;
-      if(!micStream||!ws||ws.readyState!==WebSocket.OPEN||ws.bufferedAmount>48*1024)return;
+      if(!micStream||!ws||ws.readyState!==WebSocket.OPEN||ws.bufferedAmount>48*1024){micSkipped++;return;}
       const input=event.inputBuffer.getChannelData(0);
       const pcm=pcm16FromFloat(input,micAudioContext.sampleRate);
       if(!pcm.length)return;
-      try{ws.send(pcm.buffer);audioBytesSent+=pcm.byteLength;}catch{}
+      try{ws.send(pcm.buffer);audioBytesSent+=pcm.byteLength;}catch{micSkipped++;}
     };
     return resume;
   }
@@ -189,13 +239,13 @@
       }
       const devices=await navigator.mediaDevices.enumerateDevices();
       if(refreshId!==micRefreshId)return;
-      micDevices=devices.filter(d=>d.kind==="audioinput");
+      micDevices=devices.filter(d=>d.kind==="audioinput"&&d.label?.trim()&&!/^(speakerphone|headset earpiece)$/i.test(d.label.trim()));
       const previous=select.value;
       select.replaceChildren();
       const placeholder=document.createElement("option");placeholder.value="";placeholder.textContent="Selecione a entrada de áudio";select.appendChild(placeholder);
-      micDevices.forEach((device,index)=>{
+      micDevices.forEach(device=>{
         const option=document.createElement("option");option.value=device.deviceId;
-        option.textContent=(isExternalAudioInput(device)?"🎧 ":"")+(device.label||("Entrada de áudio "+(index+1)+" (nome oculto pelo Android)"));
+        option.textContent=(isExternalAudioInput(device)?"🎧 ":"")+device.label;
         option.dataset.external=isExternalAudioInput(device)?"true":"false";select.appendChild(option);
       });
       if(previous&&micDevices.some(d=>d.deviceId===previous))select.value=previous;
@@ -212,10 +262,33 @@
       if(status)status.textContent="Não foi possível atualizar as entradas: "+(error.name==="NotAllowedError"?"permissão de microfone negada. Autorize o microfone para este site nas permissões do Chrome.":error.message);
     }
   }
-  function stopStudioMicrophone(message="Microfone desconectado."){micRevision++;const status=document.getElementById("micStatus"),start=document.getElementById("micStart"),mute=document.getElementById("micMute"),stop=document.getElementById("micStop");if(micStream){micStream.getTracks().forEach(track=>track.stop());micStream=null;}stopMicPcmTransport();if(start){start.disabled=false;start.textContent="ATIVAR MIC";}if(mute){mute.disabled=true;mute.textContent="MUTAR";}if(stop)stop.disabled=true;["micMeter","deckMicMeter"].forEach(id=>{const bar=document.getElementById(id);if(bar)bar.style.width="0%";});["micLevelText","deckMicLevelText"].forEach(id=>{const el=document.getElementById(id);if(el)el.textContent="SEM SINAL • "+message;});if(status)status.textContent=message;}
+  let deckTransmitterPeak=null;
+  globalThis.window?.addEventListener?.("bls-deck-transmitter-peak",event=>{
+    const level=Number.isInteger(event.detail)?Math.max(0,Math.min(100,event.detail)):null;
+    if(level===null&&deckTransmitterPeak===null)return;
+    deckTransmitterPeak=level;
+    const bar=document.getElementById("micMeter"),text=document.getElementById("micLevelText");
+    const label=level===null?"MIC LOCAL":("ÁUDIO DO TRANSMISSOR • "+level+"%");
+    if(bar){bar.style.width=(level??0)+"%";bar.parentElement?.classList.toggle("mic-clipping",level!==null&&level>=98);bar.parentElement?.setAttribute("aria-label",label);bar.parentElement?.setAttribute("title",label);}
+    if(text)text.textContent=label;
+  });
+  function stopStudioMicrophone(message="Microfone desconectado."){micRevision++;const status=document.getElementById("micStatus"),start=document.getElementById("micStart"),mute=document.getElementById("micMute"),stop=document.getElementById("micStop");if(micStream){micStream.getTracks().forEach(track=>track.stop());micStream=null;}stopMicPcmTransport();if(start){start.disabled=false;start.textContent="ATIVAR MIC";start.setAttribute("aria-pressed","false");}if(mute){mute.disabled=true;mute.textContent="MUTAR";mute.setAttribute("aria-pressed","false");}if(stop)stop.disabled=true;(deckTransmitterPeak===null?["micMeter","deckMicMeter"]:[]).forEach(id=>{const bar=document.getElementById(id);if(bar){bar.style.width="0%";bar.parentElement?.classList?.remove("mic-clipping");bar.parentElement?.setAttribute?.("aria-label","Sem sinal");}});(deckTransmitterPeak===null?["micLevelText","deckMicLevelText"]:[]).forEach(id=>{const el=document.getElementById(id);if(el)el.textContent="SEM SINAL • "+message;});if(status)status.textContent=message;}
   async function startStudioMicrophone(){
     const status=document.getElementById("micStatus"),start=document.getElementById("micStart"),mute=document.getElementById("micMute"),stop=document.getElementById("micStop"),select=document.getElementById("micDevice");
     if(micOpening)return;
+    if(window.Capacitor?.getPlatform?.()==="android"&&window.Capacitor?.Plugins?.BobLive){
+      // Re-check at the entry point: visibility of the browser relay is not the safety gate.
+      try{
+        const caps=await window.Capacitor.Plugins.BobLive.getCapabilities();
+        if(caps?.externalMicOnly===true){
+          status.textContent="No APK, use a entrada externa do Mixer nativo. O envio de microfone pelo navegador fica separado.";
+          return;
+        }
+      }catch{
+        status.textContent="Não foi possível confirmar a entrada de áudio do APK.";
+        return;
+      }
+    }
     if(micStream?.active){stopStudioMicrophone("Microfone desativado pelo controle do mixer.");return;}
     if(!navigator.mediaDevices?.getUserMedia){status.textContent="Captura de áudio indisponível. Abra o Studio em HTTPS no Chrome.";return;}
     const chosen=select?.value||"";
@@ -248,7 +321,7 @@
       },{once:true});
       await refreshMicrophoneDevices();
       if(revision!==micRevision)return;
-      audioBytesSent=0;
+      audioBytesSent=0;micSkipped=0;
       await startMicPcmTransport();
       if(revision!==micRevision)return;
       const data=new Uint8Array(micAnalyser.frequencyBinCount);
@@ -256,11 +329,15 @@
         if(!micAnalyser||!micStream?.active){micMeterRaf=null;return;}
         micAnalyser.getByteTimeDomainData(data);let sum=0;
         for(const value of data){const n=(value-128)/128;sum+=n*n;}
-        const rms=Math.sqrt(sum/data.length)*micInputGain;let peak=0;for(const value of data)peak=Math.max(peak,Math.abs((value-128)/128)*micInputGain);const level=Math.max(rms,peak*.72);const percent=Math.min(100,Math.round(level*100));const label=peak>=.98?"PICO / CLIP":level<.06?"SINAL BAIXO":level<.45?"NÍVEL BOM":level<.75?"ALTO — REDUZA":"MUITO ALTO";["micMeter","deckMicMeter"].forEach(id=>{const bar=document.getElementById(id);if(bar)bar.style.width=percent+"%";});["micLevelText","deckMicLevelText"].forEach(id=>{const el=document.getElementById(id);if(el)el.textContent=label+" • "+Math.round(percent)+"%";});
+        const rms=Math.sqrt(sum/data.length)*micInputGain;let peak=0;for(const value of data)peak=Math.max(peak,Math.abs((value-128)/128)*micInputGain);const level=Math.max(rms,peak*.72);const percent=Math.min(100,Math.round(level*100));const label=peak>=.98?"PICO / CLIP":level<.06?"SINAL BAIXO":level<.45?"NÍVEL BOM":level<.75?"ALTO — REDUZA":"MUITO ALTO";(deckTransmitterPeak===null?["micMeter","deckMicMeter"]:[]).forEach(id=>{const bar=document.getElementById(id);if(bar){
+          bar.style.width=percent+"%";
+          bar.parentElement?.classList?.toggle("mic-clipping",peak>=.98);
+          bar.parentElement?.setAttribute?.("aria-label",label+" "+percent+"%");
+        }});(deckTransmitterPeak===null?["micLevelText","deckMicLevelText"]:[]).forEach(id=>{const el=document.getElementById(id);if(el)el.textContent=label+" • "+Math.round(percent)+"%";});
         micMeterRaf=requestAnimationFrame(meter);
       };
       meter();
-      start.disabled=false;start.textContent="DESATIVAR MIC";mute.disabled=false;mute.textContent=activeTrack.enabled?"MUTAR":"ATIVAR MIC";if(stop)stop.disabled=false;
+      start.disabled=false;start.textContent="DESATIVAR MIC";start.setAttribute("aria-pressed","true");mute.disabled=false;mute.textContent=activeTrack.enabled?"MUTAR":"DESMUTAR";mute.setAttribute("aria-pressed",String(!activeTrack.enabled));if(stop)stop.disabled=false;
       status.textContent="Microfone ativo.";
       if(audioStatsTimer)clearInterval(audioStatsTimer);
       audioStatsTimer=setInterval(updateMicAudioStatus,800);
@@ -277,7 +354,8 @@
     const track=micStream.getAudioTracks()[0];if(!track)return;
     track.enabled=!track.enabled;micMutedByUser=!track.enabled;resetDynamics();
     const button=document.getElementById("micMute");
-    button.textContent=track.enabled?"MUTAR":"ATIVAR MIC";
+    button.textContent=track.enabled?"MUTAR":"DESMUTAR";
+    button.setAttribute("aria-pressed",String(!track.enabled));
     updateMicAudioStatus();
   }
   async function ensureAudioReceiverRunning(){
@@ -325,6 +403,7 @@
     }
     audioRxLastArrival=arrival;audioRxLastFrameMs=frameMs;
     const now=audioRxContext.currentTime,targetSeconds=audioRxTargetMs/1000;
+    if(audioRxNextTime>0&&audioRxNextTime<now)rxUnderruns++;
     if(!audioRxNextTime||audioRxNextTime<now+0.015||audioRxNextTime>now+targetSeconds+0.30){
       resetAudioRxBuffer(true);
       audioRxNextTime=now+targetSeconds;
@@ -334,7 +413,7 @@
     source.start(audioRxNextTime);audioRxNextTime+=audioBuffer.duration;
     if(audioRxPackets===1||audioRxPackets%12===0){
       const status=document.getElementById("audioOutputStatus");
-      if(status)status.textContent="ÁUDIO AO VIVO • "+(audioRxBytes/1024).toFixed(1)+" KB recebidos pelo servidor • reprodução ativa.";
+      if(status)status.textContent="ÁUDIO AO VIVO • "+(audioRxBytes/1024).toFixed(1)+" KB recebidos pelo servidor • reprodução ativa • "+rxUnderruns+" lacunas de reprodução.";
     }
   }
 
@@ -352,8 +431,8 @@
   if(stingerImageUrl&&stingerShape)stingerShape.style.backgroundImage="url("+JSON.stringify(stingerImageUrl)+")";
   async function uploadStingerAsset(file){if(!file)throw new Error("Arquivo não selecionado.");const signed=await assetApi("create-upload",{name:file.name,mime:file.type,size:file.size});const safePath=signed.path.split("/").map(encodeURIComponent).join("/");const uploadUrl=signed.projectUrl+"/storage/v1/object/upload/sign/"+encodeURIComponent(signed.bucket)+"/"+safePath+"?token="+encodeURIComponent(signed.token);const response=await fetch(uploadUrl,{method:"PUT",headers:{"Content-Type":file.type,"x-upsert":"false"},body:file});if(!response.ok)throw new Error("Falha no envio do arquivo (HTTP "+response.status+").");return assetPublicBase+safePath;}
   async function uploadStingerImage(file){if(!file||!["image/png","image/jpeg","image/webp","image/gif"].includes(file.type))throw new Error("Escolha PNG, JPG, WEBP ou GIF.");if(file.size>50*1024*1024)throw new Error("A imagem/GIF deve ter até 50 MB.");return uploadStingerAsset(file);}
-  function stingerConfig(){const saved=state?.settings?.stinger||{};const holdMs=Math.max(1000,Math.min(10000,Number(document.getElementById("stingerHold")?.value)*1000||Number(saved.holdMs)||2500));const entryMs=850,exitMs=850;return{type:document.getElementById("stingerType")?.value||saved.type||"slide",entryMs,holdMs,exitMs,duration:entryMs+holdMs+exitMs,cut:Math.max(10,Math.min(90,Number(document.getElementById("stingerCut")?.value)||Number(saved.cut)||50)),volume:Math.max(0,Math.min(1,Number(document.getElementById("stingerVolume")?.value??saved.volume??.7))),imageUrl:stingerImageUrl||saved.imageUrl||"",audioUrl:stingerAudioUrl||saved.audioUrl||""};}
-  function applySharedSettings(){if(!state)return;const cfg=state.settings?.stinger||{};const type=document.getElementById("stingerType"),hold=document.getElementById("stingerHold"),cut=document.getElementById("stingerCut"),volume=document.getElementById("stingerVolume");if(type)type.value=cfg.type||"slide";if(hold)hold.value=String((Number(cfg.holdMs)||2500)/1000);if(cut)cut.value=String(cfg.cut||50);if(volume)volume.value=String(cfg.volume??.7);stingerImageUrl=cfg.imageUrl||"";stingerAudioUrl=cfg.audioUrl||"";const shape=document.querySelector("#sceneTransitionOverlay .stinger-shape");if(shape)shape.style.backgroundImage=stingerImageUrl?"url("+JSON.stringify(stingerImageUrl)+")":"";}
+  function stingerConfig(){const saved=state?.settings?.stinger||{};const holdMs=Math.max(1000,Math.min(10000,document.getElementById("stingerHold")?.value ? Math.round(Number(document.getElementById("stingerHold").value)*1000)-1700 : Number(saved.holdMs)||2500));const entryMs=850,exitMs=850;return{type:document.getElementById("stingerType")?.value||saved.type||"slide",entryMs,holdMs,exitMs,duration:entryMs+holdMs+exitMs,cut:Math.max(10,Math.min(90,Number(document.getElementById("stingerCut")?.value)||Number(saved.cut)||50)),volume:Math.max(0,Math.min(1,Number(document.getElementById("stingerVolume")?.value??saved.volume??.7))),imageUrl:stingerImageUrl||saved.imageUrl||"",audioUrl:stingerAudioUrl||saved.audioUrl||""};}
+  function applySharedSettings(){if(!state)return;const cfg=state.settings?.stinger||{};const type=document.getElementById("stingerType"),hold=document.getElementById("stingerHold"),cut=document.getElementById("stingerCut"),volume=document.getElementById("stingerVolume");if(type)type.value=cfg.type||"slide";if(hold)hold.value=String(((Number(cfg.holdMs)||2500)+1700)/1000);if(cut)cut.value=String(cfg.cut||50);if(volume)volume.value=String(cfg.volume??.7);stingerImageUrl=cfg.imageUrl||"";stingerAudioUrl=cfg.audioUrl||"";const shape=document.querySelector("#sceneTransitionOverlay .stinger-shape");if(shape)shape.style.backgroundImage=stingerImageUrl?"url("+JSON.stringify(stingerImageUrl)+")":"";}
   function persistSharedSettings(){if(!state)return;state.settings=state.settings||{};const cfg=stingerConfig();state.settings.stinger={type:cfg.type,duration:cfg.duration,entryMs:cfg.entryMs,holdMs:cfg.holdMs,exitMs:cfg.exitMs,cut:cfg.cut,volume:cfg.volume,imageUrl:stingerImageUrl||"",audioUrl:stingerAudioUrl||""};send();}
   ["stingerType","stingerHold","stingerCut","stingerVolume"].forEach(id=>{const el=document.getElementById(id);el?.addEventListener("change",persistSharedSettings);el?.addEventListener("input",()=>{if(id==="stingerVolume")persistSharedSettings();});});
   function playStingerSound(){const cfg=stingerConfig();if(stingerAudioUrl){const a=new Audio(stingerAudioUrl);a.volume=cfg.volume;a.play().catch(()=>{});return;}try{const C=window.AudioContext||window.webkitAudioContext;if(!C)return;const ctx=new C(),osc=ctx.createOscillator(),gain=ctx.createGain();osc.type="sawtooth";osc.frequency.setValueAtTime(620,ctx.currentTime);osc.frequency.exponentialRampToValueAtTime(95,ctx.currentTime+.42);gain.gain.setValueAtTime(.0001,ctx.currentTime);gain.gain.linearRampToValueAtTime(.22*cfg.volume,ctx.currentTime+.025);gain.gain.exponentialRampToValueAtTime(.0001,ctx.currentTime+.48);osc.connect(gain);gain.connect(ctx.destination);osc.start();osc.stop(ctx.currentTime+.5);osc.onended=()=>ctx.close();}catch(e){console.warn("Stinger audio unavailable");}}
@@ -370,25 +449,90 @@
   });
   document.getElementById("testStinger")?.addEventListener("click",()=>runStinger(state.currentScene,false));
   function isStreamlabsChatUrl(value){try{const host=new URL(value,location.href).hostname.toLowerCase();return host==="streamlabs.com"||host.endsWith(".streamlabs.com");}catch{return false;}}
-  function renderStudioPreview(){
-    const stage=document.getElementById("studioLivePreview"),label=document.getElementById("studioPreviewLabel");
+  const studioPreviewWidgetObservers=new WeakMap();
+  function renderStudioPreview(stage=document.getElementById("studioLivePreview"),label=document.getElementById("studioPreviewLabel"),compositionOnly=false){
     if(!stage||!state)return;
     const scene=state.scenes.find(item=>String(item.id)===String(state.currentScene));
+    studioPreviewWidgetObservers.get(stage)?.disconnect();
+    studioPreviewWidgetObservers.delete(stage);
     stage.replaceChildren();
     if(!scene){if(label)label.textContent="Crie ou selecione uma cena para visualizar.";return;}
     if(label)label.textContent="PRÉVIA • "+scene.name+" • "+(scene.orientation==="portrait"?"VERTICAL":"HORIZONTAL");
     stage.classList.toggle("portrait",scene.orientation==="portrait");
-    const layers=state.layers.filter(layer=>String(layer.sceneId)===String(scene.id)&&layer.visible!==false);
+    const layers=studioCore.visibleCompositionLayers(state,scene.id);
+    // The captured texture lives in the native encoder. The idle layout
+    // shows its authored rectangle, never a simulated gameplay image.
+    layers.sort((a,b)=>Number(b.type==="screen")-Number(a.type==="screen"));
     if(!layers.length){const empty=document.createElement("div");empty.className="studio-preview-empty";empty.textContent="Esta cena ainda não tem elementos.";stage.append(empty);return;}
-    layers.forEach(layer=>{
-      const item=document.createElement("div");item.className="studio-preview-layer";item.style.left=Number(layer.x||0)+"%";item.style.top=Number(layer.y||0)+"%";item.style.width=Number(layer.width||30)+"%";item.style.height=Number(layer.height||20)+"%";
-      if(layer.type==="image"&&validImageSource(layer.src)){const img=document.createElement("img");img.alt="";img.loading="lazy";img.decoding="async";prepareSceneImage(img,layer);item.append(img);}
-      else if(layer.type==="iframe"&&validHttps(layer.src)){const frame=document.createElement("iframe");frame.src=layer.src;frame.title="Prévia do widget";frame.loading="eager";frame.referrerPolicy=isStreamlabsChatUrl(layer.src)?"no-referrer":"strict-origin-when-cross-origin";if(!isStreamlabsChatUrl(layer.src))frame.sandbox="allow-scripts allow-same-origin allow-forms allow-popups";item.append(frame);}
-      else if(layer.type==="text"){const text=document.createElement("span");text.textContent=layer.text||"";text.style.color="#fff";text.style.fontSize=Math.max(8,Math.min(72,stage.clientWidth*56/(scene.orientation==="portrait"?1080:1920)))+"px";text.style.textShadow="0 2px 8px #000";item.append(text);}
+    const visuals=window.BobLostSceneOutput;
+    const portrait=scene.orientation==="portrait";
+    const resizeHandlers=new Map();
+    const observer=typeof ResizeObserver==="function"?new ResizeObserver(entries=>{
+      for(const entry of entries)resizeHandlers.get(entry.target)?.(entry.contentRect.width,entry.contentRect.height);
+    }):null;
+    layers.forEach((layer,index)=>{
+      const item=document.createElement("div");item.className="studio-preview-layer";
+      const t=visuals.applyFrame(item,layer,index);
+      if(layer.type==="screen"){const placeholder=document.createElement("span");placeholder.className="studio-preview-empty";placeholder.textContent="Captura de tela · aguardando retorno real";item.style.background="#0c121b";item.style.border="1px dashed #5b738c";item.append(placeholder);}
+      else if(layer.type==="image"&&validImageSource(layer.src)){
+        const img=document.createElement("img");img.alt="";img.loading="lazy";img.decoding="async";
+        if(t.edited)img.src=layer.src;
+        else prepareSceneImage(img,layer);
+        visuals.applyMediaFit(img,layer,t);
+        item.append(img);
+      }
+      else if(compositionOnly&&(layer.type==="iframe"||(layer.type==="camera"&&!nativeCameraStream?.getVideoTracks().some(track=>track.readyState==="live")))){const placeholder=document.createElement("span");placeholder.className="studio-preview-empty";placeholder.textContent=layer.type==="camera"?"Câmera (não capturada)":compositionOnly==="home"?"Widget · visível no retorno real":"Widget (não carregado)";item.append(placeholder);}
+      else if(layer.type==="iframe"&&validHttps(layer.src)){
+        const widget=window.BobLostSceneSources;
+        const frame=document.createElement("iframe");
+        const url=widget.configureWidgetFrame(frame,layer.src);
+        if(!url)return;
+        frame.title="Prévia do widget";frame.loading="eager";
+        const {width,height}=widget.widgetViewport(layer,portrait);
+        Object.assign(frame.style,{position:"absolute",left:"0",top:"0",width:width+"px",height:height+"px",transformOrigin:"0 0"});
+        const resize=(w,h)=>{if(w>0&&h>0)frame.style.transform="scale("+w/width+","+h/height+")";};
+        resizeHandlers.set(item,resize);
+        frame.addEventListener("load",()=>widget.applyOwnedTransparency(frame,url));
+        frame.src=url.href;
+        item.append(frame);
+      }
+      else if(layer.type==="text"){const text=document.createElement("span");text.textContent=layer.text||"";text.style.color=layer.color||"#fff";text.style.fontSize=Math.max(4,stage.clientWidth*Math.max(8,Math.min(240,Number(layer.fontSize)||56))/(portrait?1080:1920))+"px";text.style.textShadow="0 2px 8px #000";item.append(text);}
       else if(layer.type==="countdown"){const timer=document.createElement("div");timer.className="native-countdown";timer.dataset.status=layer.timerStatus||"idle";timer.dataset.endsAt=layer.endsAt||"";timer.dataset.remaining=layer.remainingSeconds??(Number(layer.durationMinutes||5)*60);timer.dataset.finishedAt=layer.finishedAt||"";timer.dataset.fontSize=layer.fontSize||110;timer.textContent=layer.timerStatus==="finished"?"PREPARANDO TRANSMISSÃO...":"05:00";timer.style.cssText="width:100%;height:100%;display:grid;place-items:center;overflow:hidden;box-sizing:border-box;background:transparent;color:"+(layer.color||"#ffffff")+";font-weight:900;font-size:"+Math.max(12,Number(layer.fontSize)||110)*Math.max(.08,stage.clientWidth/1920)+"px;border:0;border-radius:0;text-shadow:0 2px 8px #000";item.append(timer);}
-      else if(layer.type==="camera"){const camera=document.createElement("video");camera.className="studio-preview-camera";camera.autoplay=true;camera.muted=true;camera.playsInline=true;camera.style.width="100%";camera.style.height="100%";camera.style.objectFit="cover";camera.srcObject=nativeCameraStream||null;if(layer.mirror)camera.style.transform="scaleX(-1)";item.append(camera);}
+      else if(layer.type==="camera"){const camera=document.createElement("video");camera.className="studio-preview-camera";camera.autoplay=true;camera.muted=true;camera.playsInline=true;camera.style.width="100%";camera.style.height="100%";camera.srcObject=nativeCameraStream||null;visuals.applyMediaFit(camera,layer,t);item.append(camera);}
       stage.append(item);
+      if(resizeHandlers.has(item)){
+        resizeHandlers.get(item)(item.clientWidth,item.clientHeight);
+        observer?.observe(item);
+      }
     });
+    if(observer&&resizeHandlers.size)studioPreviewWidgetObservers.set(stage,observer);
+  }
+
+  let localLiveMonitor=null;
+  function updateNativeLivePreview(){
+    const stage=document.getElementById("liveCompositionPreview"),page=document.getElementById("page-live");
+    if(!stage||!page)return;
+    void localLiveMonitor?.sync();
+    if(page.classList.contains("hidden")){if(stage.hasChildNodes())stage.replaceChildren();return;}
+    renderStudioPreview(stage,document.getElementById("liveCompositionLabel"),true);
+  }
+
+  let homePreviewSignature="",homeLiveMonitor=null;
+  function updateHomeCompositionPreview(){
+    const stage=document.getElementById("carbonHomePreview"),page=document.getElementById("page-overview");
+    if(!stage||!page||!state)return;
+    homeLiveMonitor?.sync();
+    if(page.classList.contains("hidden")){
+      if(stage.hasChildNodes())stage.replaceChildren();
+      homePreviewSignature="";
+      return;
+    }
+    const scene=state.scenes?.find(item=>String(item.id)===String(state.currentScene));
+    const layers=studioCore.visibleCompositionLayers(state,state.currentScene);
+    const signature=JSON.stringify([scene?.id,scene?.name,scene?.orientation,layers,state.settings?.globalCamera,nativeCameraStream?.getVideoTracks().map(track=>[track.id,track.readyState])||"off"]);
+    if(signature===homePreviewSignature)return;
+    homePreviewSignature=signature;
+    renderStudioPreview(stage,document.getElementById("carbonHomeSceneLabel"),"home");
   }
 
   function renderStudio() {
@@ -411,6 +555,8 @@
       }catch(error){console.warn("[STUDIO] cache local indisponível");}
     }
     if(state.scenes.length&&!state.scenes.some(scene=>scene.id===state.currentScene)){state.currentScene=state.scenes[0].id;if(!studioStateFromCache)send();}
+    scheduleIntentionalSceneCamera();
+    syncGlobalCamera();
     applySharedSettings();
     document.getElementById("outputUrl").textContent = outputUrl;
     const audioUrlNode=document.getElementById("audioOutputUrl");if(audioUrlNode)audioUrlNode.textContent=audioUrl;
@@ -485,6 +631,8 @@
     });
     updateSceneCountdownControls();
     renderStudioPreview();
+    updateNativeLivePreview();
+    updateHomeCompositionPreview();
   }
 
   let selectedSceneCountdownId="";
@@ -514,32 +662,110 @@
   document.getElementById("sceneCountdownStop")?.addEventListener("click",()=>controlSceneCountdown("stop"));
   setInterval(updateSceneCountdownControls,250);
 
+  // Clipping is a momentary action, separate from the selected scene.
+  let deckClipPending=false;
+  function syncDeckClipButton(button){
+    if(!button)return;
+    button.disabled=deckClipPending;
+    if(deckClipPending)button.setAttribute("aria-busy","true");
+    else button.removeAttribute("aria-busy");
+  }
   async function createLiveClip(){
-    const status=document.getElementById("chatDeckStatus");const button=document.querySelector("#chatDeckButtons .clip");
-    if(button?.disabled)return;
-    if(button){button.disabled=true;button.textContent="⏳ CRIANDO CLIP…";}
+    if(deckClipPending)return;
+    deckClipPending=true;
+    const status=document.getElementById("chatDeckStatus");
+    const currentButton=()=>document.querySelector("#chatDeckButtons [data-deck-action=clip]");
+    syncDeckClipButton(currentButton());
     if(status)status.textContent="Solicitando um clipe pela API configurada…";
     try{
       const response=await fetch("/api/clip",{method:"POST",headers:{"Accept":"application/json"}});
       const data=await response.json().catch(()=>({}));
       if(!response.ok||!data.ok)throw new Error(data.message||"Não foi possível criar o clipe.");
       if(status){status.textContent=(data.status==="processing"?"✓ Clip solicitado: ":"✓ Clip criado: ")+data.clipUrl;const link=document.createElement("a");link.href=data.clipUrl;link.target="_blank";link.rel="noopener noreferrer";link.textContent=" Abrir clip";link.style.marginLeft="8px";status.appendChild(link);}
-      if(button)button.textContent=data.status==="processing"?"✓ CLIP SOLICITADO":"✓ CLIP CRIADO";
-    }catch(error){if(status)status.textContent="Falha ao criar clip: "+(error.message||"erro desconhecido");if(button)button.textContent="✂ TENTAR CLIP NOVAMENTE";}
-    finally{if(button){button.disabled=false;button.onclick=createLiveClip;}}
+    }catch(error){if(status)status.textContent="Falha ao criar clip: "+(error.message||"erro desconhecido");}
+    finally{
+      deckClipPending=false;
+      syncDeckClipButton(currentButton());
+    }
   }
 
+  const carbonDeck = mode==="studio"&&document.documentElement.dataset.studioSkin==="carbon";
+  function carbonSceneIcon(label) {
+    const name=String(label).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+    if(/game|jogo/.test(name))return "game";
+    if(/volto|pausa|intervalo|brb/.test(name))return "pause";
+    if(/chat|conversa/.test(name))return "chat";
+    if(/fim|encerr|offline/.test(name))return "end";
+    if(/camera|cam\b/.test(name))return "camera";
+    if(/inicio|inici|intro|start/.test(name))return "start";
+    return "scene";
+  }
+  let pendingDeckFacecam=null;
+  function finishDeckFacecam(requestId,ok){
+    if(pendingDeckFacecam?.requestId!==requestId)return;
+    const pending=pendingDeckFacecam;
+    clearTimeout(pending.timer);
+    pendingDeckFacecam=null;
+    const status=document.getElementById("chatDeckStatus");
+    if(status&&!ok)status.textContent="Não foi possível mudar a facecam. Confira a conexão.";
+    pending.resolve?.(ok);
+    renderChatDeck();
+  }
+  function setGlobalCameraVisibility(visible){
+    const status=document.getElementById("chatDeckStatus");
+    if(pendingDeckFacecam||ws?.readyState!==WebSocket.OPEN||pendingSave){
+      if(status)status.textContent="Aguarde a sincronização antes de mudar a facecam.";
+      return Promise.resolve(false);
+    }
+    const requestId=crypto.randomUUID?.()||String(Date.now());
+    return new Promise(resolve=>{
+      pendingDeckFacecam={requestId,resolve,timer:setTimeout(()=>finishDeckFacecam(requestId,false),8000)};
+      try{
+        ws.send(JSON.stringify({type:"deck-facecam",requestId,scope:"global",visible}));
+        renderChatDeck();
+      }catch{finishDeckFacecam(requestId,false);}
+    });
+  }
   function renderChatDeck() {
     const host=document.getElementById("chatDeckButtons"); if(!host||!state)return;
-    host.innerHTML="";
+    // Rebuild only scene keys; permanent audio/remote controls keep their nodes and listeners.
+    host.querySelectorAll(":scope > [data-deck-scene-content]").forEach(node=>node.remove());
+    const keys=document.createDocumentFragment();
     const deck=(Array.isArray(state.deck)?state.deck:[]).filter(id=>state.scenes.some(scene=>scene.id===id));
-    if(!deck.length){const empty=document.createElement("p");empty.className="chatdeck-note";empty.textContent="Adicione cenas ao Deck para criar seus botões de troca.";host.appendChild(empty);}
+    if(!deck.length){const empty=document.createElement("p");empty.className="chatdeck-note";empty.textContent="Adicione cenas ao Deck para criar seus botões de troca.";keys.appendChild(empty);}
     deck.forEach(sceneId=>{
       const scene=state.scenes.find(item=>item.id===sceneId);if(!scene)return;
       const button=document.createElement("button");button.className="chatdeck-key"+(state.currentScene===sceneId?" active":"");button.textContent=scene.name;button.title="Ativar cena "+scene.name;
-      button.onclick=()=>switchSceneWithTransition(sceneId);host.appendChild(button);
+      if(carbonDeck){button.dataset.sceneIcon=carbonSceneIcon(scene.name);button.setAttribute("aria-pressed",String(state.currentScene===sceneId));}
+      button.onclick=()=>switchSceneWithTransition(sceneId);keys.appendChild(button);
     });
-    const clip=document.createElement("button");clip.className="chatdeck-key clip";clip.textContent="✂ CLIPAR LIVE";clip.title="Criar um clipe usando Bob Lost Clips";clip.onclick=createLiveClip;host.appendChild(clip);
+    const clip=document.createElement("button");
+    clip.type="button";
+    clip.className="chatdeck-key clip";
+    clip.dataset.deckAction="clip";
+    clip.textContent=carbonDeck?"CLIPAR LIVE":"✂ CLIPAR LIVE";
+    clip.title="Criar um clipe usando Bob Lost Clips";
+    clip.addEventListener("click",createLiveClip);
+    syncDeckClipButton(clip);
+    keys.appendChild(clip);
+
+    if(carbonDeck){
+      const configured=state.settings?.globalCamera;
+      const layer=state.layers.find(l=>l.sceneId===state.currentScene&&l.type==="camera");
+      const on=typeof configured?.enabled==="boolean"?configured.enabled:Boolean(layer&&layer.visible!==false);
+      const facecam=document.createElement("button");
+      facecam.type="button";
+      facecam.className="chatdeck-key deck-facecam";
+      facecam.dataset.deckAction="facecam";
+      facecam.textContent=on?"Desligar facecam":"Ligar facecam";
+      facecam.title="Mostra ou oculta a câmera frontal global em todas as cenas. Para capturar neste celular, use Câmera frontal no Início.";
+      facecam.setAttribute("aria-pressed",String(on));
+      facecam.disabled=Boolean(pendingDeckFacecam);
+      facecam.addEventListener("click",()=>void setGlobalCameraVisibility(!on));
+      keys.appendChild(facecam);
+    }
+    for(const node of keys.children)node.dataset.deckSceneContent="";
+    host.prepend(keys);
   }
 
 
@@ -555,6 +781,7 @@
     return pc;
   }
   async function handleCameraSignal(message){
+    if(mode==="studio"&&!nativeCameraStream?.getVideoTracks().some(track=>track.readyState==="live"))return;
     if(message.type==="rtc-ready"&&mode==="studio"){if(cameraPeer){try{cameraPeer.close();}catch{}cameraPeer=null;cameraPendingCandidates=[];}createCameraPeer();return;}
     if(message.type!=="rtc"||!message.signal)return;
     const pc=createCameraPeer(),signal=message.signal;
@@ -567,6 +794,134 @@
         if(pc.remoteDescription)await pc.addIceCandidate(signal.candidate);else cameraPendingCandidates.push(signal.candidate);
       }
     }catch(error){console.warn("[CAMERA] Sinalização WebRTC falhou");}
+  }
+  // Device-local opt-in: stored only on the chosen Android installation,
+  // scoped to this room. No camera permission/role belongs in shared state.
+  let cameraRoomAuthorized=false,globalLocalActive=false,globalRestoreAttempted=false,globalCameraClaim=null;
+  let globalCameraClaimSocket=null,globalCameraEpoch=0;
+  const isAndroidCameraDevice=()=>window.Capacitor?.isNativePlatform?.()===true&&window.Capacitor.getPlatform?.()==="android";
+  const globalCameraPreferenceKey="bls.frontCamera.v1:"+key;
+  const optedIn=()=>isAndroidCameraDevice()&&studioCore.safeStorageGet(globalCameraPreferenceKey)==="1";
+  function setCameraNote(message){
+    const note=document.getElementById("globalCameraStatus");if(note)note.textContent=message;
+  }
+  function refreshGlobalCameraControl(){
+    const button=document.getElementById("globalCameraLocalToggle");if(!button)return;
+    button.disabled=cameraOpening||!cameraRoomAuthorized||cameraBlockedByNative;
+    button.textContent=globalLocalActive||optedIn()?"Desativar câmera neste aparelho":"Ativar câmera frontal neste aparelho";
+    button.setAttribute("aria-pressed",String(globalLocalActive));
+    const start=document.getElementById("globalCameraRetry");if(start)start.hidden=globalLocalActive||!optedIn();
+  }
+  function settleCameraClaim(requestId,ok){
+    if(globalCameraClaim?.requestId!==requestId)return;
+    const request=globalCameraClaim;globalCameraClaim=null;clearTimeout(request.timer);
+    if(ok&&request.socket===ws)globalCameraClaimSocket=request.socket;
+    request.resolve(ok&&request.socket===ws);
+  }
+  function releaseCameraPublisher(){
+    if(globalCameraClaim)settleCameraClaim(globalCameraClaim.requestId,false);
+    if(ws?.readyState===WebSocket.OPEN)try{ws.send(JSON.stringify({type:"camera-publisher-release"}));}catch{}
+    globalCameraClaimSocket=null;
+  }
+  function claimCameraPublisher(){
+    if(!cameraRoomAuthorized||ws?.readyState!==WebSocket.OPEN||globalCameraClaim)return Promise.resolve(false);
+    if(globalCameraClaimSocket===ws)return Promise.resolve(true);
+    const requestId=crypto.randomUUID?.()||String(Date.now()),socket=ws;
+    return new Promise(resolve=>{
+      globalCameraClaim={requestId,socket,resolve,timer:setTimeout(()=>{settleCameraClaim(requestId,false);releaseCameraPublisher();},5000)};
+      try{socket.send(JSON.stringify({type:"camera-publisher-claim",requestId}));}catch{settleCameraClaim(requestId,false);}
+    });
+  }
+  function stopGlobalLocalCamera(forget=false){
+    ++globalCameraEpoch;
+    if(forget)studioCore.safeStorageSet(globalCameraPreferenceKey,"0");
+    if(globalLocalActive||globalCameraClaimSocket||globalCameraClaim){
+      globalLocalActive=false;intentionalCamera=null;
+      nativeCameraStream?.getTracks().forEach(track=>track.stop());nativeCameraStream=null;
+      if(cameraPeer){try{cameraPeer.close();}catch{}cameraPeer=null;cameraPendingCandidates=[];}
+      releaseCameraPublisher();
+    }
+    refreshGlobalCameraControl();
+  }
+  async function grantedCameraPermission(){
+    try{if((await navigator.permissions?.query({name:"camera"}))?.state==="granted")return true;}catch{}
+    // New native APK exposes a read-only Android permission state. This
+    // check never invokes a permission prompt or starts native capture.
+    try{return (await window.Capacitor?.Plugins?.BobLive?.getCapabilities?.())?.cameraPermissionGranted===true;}catch{return false;}
+  }
+  async function requestGlobalFront(automatic=false){
+    if(cameraOpening||cameraBlockedByNative||!cameraRoomAuthorized||!navigator.mediaDevices?.getUserMedia||
+       (automatic&&(!optedIn()||state?.settings?.globalCamera?.enabled!==true||document.hidden)))return false;
+    const epoch=++globalCameraEpoch,socket=ws,eligible=()=>epoch===globalCameraEpoch&&socket===ws&&cameraRoomAuthorized&&!cameraBlockedByNative&&(!automatic||state?.settings?.globalCamera?.enabled===true);
+    cameraOpening=true;refreshGlobalCameraControl();let stream=null;
+    try{
+      if(isAndroidCameraDevice()&&window.Capacitor?.Plugins?.BobLive?.getStatus){
+        const nativeStatus=await window.Capacitor.Plugins.BobLive.getStatus();
+        if(nativeStatus?.state!=="idle"){setCameraNote("A câmera está reservada pela sessão nativa deste aparelho.");return false;}
+      }
+      if(automatic&&!await grantedCameraPermission()){setCameraNote("Permissão da câmera precisa ser confirmada neste aparelho.");return false;}
+      if(!eligible()||!await claimCameraPublisher())throw Error("camera_role_busy");
+      if(!eligible())throw Error("camera_role_changed");
+      // Never open another producer while the previous lens is running.
+      const previous=nativeCameraStream,track=previous?.getVideoTracks().find(t=>t.readyState==="live");
+      if(track&&(globalLocalActive||track.getSettings?.().facingMode==="user"))stream=previous;
+      else{
+        previous?.getTracks().forEach(t=>t.stop());nativeCameraStream=null;
+        stream=await navigator.mediaDevices.getUserMedia({video:studioCore.sceneCameraConstraints({facingMode:{exact:"user"}}),audio:false});
+      }
+      const front=stream?.getVideoTracks()[0];
+      if(!front||front.readyState!=="live"||(front.getSettings?.().facingMode&&front.getSettings().facingMode!=="user")||!eligible())throw Error("camera_role_changed");
+      nativeCameraStream=stream;globalLocalActive=true;intentionalCamera=null;
+      const peer=createCameraPeer(),sender=peer.getSenders().find(s=>s.track?.kind==="video");
+      if(sender&&sender.track!==front)await sender.replaceTrack(front);
+      else if(!sender)peer.addTrack(front,stream);
+      if(!eligible())throw Error("camera_role_changed");
+      if(state?.settings?.globalCamera?.enabled!==true&&!await setGlobalCameraVisibility(true))throw Error("camera_room_update_failed");
+      if(!eligible())throw Error("camera_role_changed");
+      if(isAndroidCameraDevice())studioCore.safeStorageSet(globalCameraPreferenceKey,"1");
+      setCameraNote("Câmera frontal ativa neste aparelho • global em todas as cenas.");
+      front.addEventListener?.("ended",()=>{if(nativeCameraStream===stream){stopGlobalLocalCamera();setCameraNote("Câmera desconectada. Reative neste aparelho.");renderStudio();}},{once:true});
+      renderStudio();return true;
+    }catch(error){
+      if(stream&&stream!==nativeCameraStream)stream.getTracks().forEach(t=>t.stop());
+      if(epoch===globalCameraEpoch){
+        stopGlobalLocalCamera();
+        setCameraNote(error.message==="camera_role_busy"?"Outro aparelho já fornece a câmera, ou o servidor ainda não confirmou esta conexão.":
+          error.name==="NotAllowedError"?"Autorize a câmera frontal neste aparelho.":"Não foi possível ativar a câmera frontal. Confira a permissão e a conexão.");
+      }
+      return false;
+    }finally{cameraOpening=false;refreshGlobalCameraControl();}
+  }
+  function syncGlobalCamera(){
+    refreshGlobalCameraControl();
+    if(state?.settings?.globalCamera?.enabled!==true){
+      // Do not cancel an explicit first activation while its shared update is
+      // in flight or forget the device's local consent on a remote hide.
+      if(globalLocalActive&&!cameraOpening)stopGlobalLocalCamera();
+      globalRestoreAttempted=false;
+      return;
+    }
+    if(!cameraRoomAuthorized||cameraBlockedByNative||globalLocalActive||cameraOpening||globalRestoreAttempted||!optedIn()||document.hidden)return;
+    globalRestoreAttempted=true;void requestGlobalFront(true);
+  }
+  function mountGlobalCameraControl(page){
+    const panel=document.createElement("section");panel.className="panel studio-audio-summary";
+    const body=document.createElement("div"),title=document.createElement("strong");title.textContent="CÂMERA FRONTAL • GLOBAL";
+    const note=document.createElement("p");note.id="globalCameraStatus";note.setAttribute("role","status");
+    note.textContent=optedIn()?"Este aparelho foi escolhido para a câmera frontal. Aguardando conexão…":"Escolha este aparelho para a câmera. O outro celular pode continuar só como controle.";
+    body.append(title,note);
+    const button=document.createElement("button");button.id="globalCameraLocalToggle";button.type="button";button.className="secondary";
+    button.addEventListener("click",()=>{if(globalLocalActive||optedIn()){
+      stopGlobalLocalCamera(true);setCameraNote("Câmera desligada neste aparelho.");renderStudio();
+    }else void requestGlobalFront(false);});
+    const retry=document.createElement("button");retry.id="globalCameraRetry";retry.type="button";retry.className="secondary";retry.textContent="Reativar câmera";
+    retry.addEventListener("click",()=>void requestGlobalFront(false));
+    panel.append(body,button,retry);page.prepend(panel);refreshGlobalCameraControl();
+  }
+  if(mode==="studio"){
+    window.BobStudioGlobalCamera=Object.freeze({isLocalEnabled:()=>Boolean(optedIn()&&state?.settings?.globalCamera?.enabled===true)});
+    document.addEventListener("visibilitychange",()=>{if(!document.hidden){globalRestoreAttempted=false;syncGlobalCamera();}});
+    window.addEventListener("pagehide",()=>{stopGlobalLocalCamera();});
   }
   async function refreshNativeCameraDevices(requestPermission=false){
     const sel=document.getElementById("nativeCameraDevice"),status=document.getElementById("nativeCameraStatus");
@@ -589,22 +944,74 @@
       if(!nativeCameraStream&&!cameraOpening)status.textContent=inputs.length?inputs.length+" câmera(s) encontrada(s). Selecione uma para adicionar à cena.":"Nenhuma câmera encontrada.";
     }catch{status.textContent="Não foi possível listar as câmeras.";}
   }
-  let cameraOpening=false,cameraRefresh=0;
+  let cameraOpening=false,cameraRefresh=0,cameraPickerUsed=false;
+  // Read-only guard for an intentional update; never stop tracks to install an APK.
+  if(mode==="studio")window.blsAndroidUpdateMediaActive=()=>Boolean(
+    micOpening||cameraOpening||micStream?.active||nativeCameraStream?.active
+  );
+  // The current page is a camera publisher only after an explicit action succeeds.
+  // Persisted room layers alone must not turn either phone into a camera.
+  let intentionalCamera=null,cameraBlockedByNative=false,cameraResumeAttempt="";
+  const visibleSceneCamera=()=>window.BobLostStudioCore.visibleCompositionLayers(state,state?.currentScene).find(l=>l.type==="camera");
+  const outputTrackAlive=(stream)=>Boolean(stream?.getVideoTracks().some(track=>track.readyState==="live"));
+  function scheduleIntentionalSceneCamera(){
+    const layer=visibleSceneCamera(),intent=intentionalCamera;
+    if(!layer||!intent||cameraBlockedByNative){
+      cameraResumeAttempt="";
+      return;
+    }
+    const selected=layer.cameraDeviceId;
+    if(selected&&selected!=="default"&&selected!==intent.device)return;
+    const stamp=String(state.currentScene)+"/"+layer.id;
+    if(outputTrackAlive(nativeCameraStream)){
+      cameraResumeAttempt="";
+      return;
+    }
+    if(cameraOpening||stamp===cameraResumeAttempt||!navigator.permissions?.query)return;
+    cameraResumeAttempt=stamp;
+    const eligible=()=>intentionalCamera===intent&&!cameraBlockedByNative&&
+      String(state?.currentScene)+"/"+visibleSceneCamera()?.id===stamp;
+    void Promise.resolve().then(async()=>{
+      // Do not initiate a camera permission prompt on a scene switch.
+      const permission=await navigator.permissions.query({name:"camera"});
+      if(permission?.state==="granted"&&eligible()&&!outputTrackAlive(nativeCameraStream)){
+        await requestCamera(layer,false,{eligible,device:intent.device});
+      }
+    }).catch(()=>{});
+  }
   function releaseOrphanCamera(){
-    if(!nativeCameraStream||!Array.isArray(state?.layers)||state.layers.some(l=>l.type==="camera"))return;
+    if(state?.settings?.globalCamera?.enabled===true||!Array.isArray(state?.layers)||state.layers.some(l=>l.type==="camera"))return;
+    intentionalCamera=null;
+    if(!nativeCameraStream)return;
     nativeCameraStream.getTracks().forEach(t=>t.stop());
     nativeCameraStream=null;
+    if(typeof releaseCameraPublisher==="function")releaseCameraPublisher();
     const status=document.getElementById("nativeCameraStatus");
     if(status)status.textContent="Câmera desligada.";
   }
+  if(nativeLiveEnabled)window.addEventListener("bls-native-facecam-release-web",()=>{
+    intentionalCamera=null;
+    cameraBlockedByNative=true;
+    if(typeof stopGlobalLocalCamera==="function")stopGlobalLocalCamera();
+    nativeCameraStream?.getTracks().forEach(t=>t.stop());
+    nativeCameraStream=null;
+    if(cameraPeer){cameraPeer.close();cameraPeer=null;cameraPendingCandidates=[];}
+    if(typeof releaseCameraPublisher==="function")releaseCameraPublisher();
+  });
+  if(nativeLiveEnabled)window.addEventListener("bls-live-check-screen-composition",event=>{
+    if(event.detail)event.detail.hasScreenLayer=state?.layers?.some(l=>l.type==="screen")===true;
+  });
+  // BOB LIVE: a live nativa assume câmera e microfone; ao terminar, a câmera da cena volta.
+  if(nativeLiveEnabled){window.addEventListener("bls-live-release-media",event=>{const detail=event.detail||{};detail.hasCameraLayer=Boolean(visibleSceneCamera());stopStudioMicrophone("Microfone em uso pela live do app.");cameraBlockedByNative=!detail.keepCamera;cameraResumeAttempt="";if(cameraBlockedByNative&&typeof stopGlobalLocalCamera==="function")stopGlobalLocalCamera();if(cameraBlockedByNative&&nativeCameraStream){nativeCameraStream.getTracks().forEach(t=>t.stop());nativeCameraStream=null;if(typeof releaseCameraPublisher==="function")releaseCameraPublisher();const s=document.getElementById("nativeCameraStatus");if(s)s.textContent="Câmera em uso pela live do app.";}});
+  window.addEventListener("bls-live-restore-media",()=>{cameraBlockedByNative=false;cameraResumeAttempt="";if(typeof syncGlobalCamera==="function"){globalRestoreAttempted=false;syncGlobalCamera();}scheduleIntentionalSceneCamera();const s=document.getElementById("micStatus");if(s)s.textContent="Live encerrada. Ative o microfone de novo quando quiser.";});}
   async function addNativeCameraLayer(){return requestCamera(null,true);}
-  async function requestCamera(saved,add){
-    if(cameraOpening)return false;
+  async function requestCamera(saved,add,automatic=null){
+    if(cameraOpening||cameraBlockedByNative||(automatic&&!automatic.eligible())||(typeof globalLocalActive!=="undefined"&&globalLocalActive))return false;
     const status=document.getElementById("nativeCameraStatus");
     if(!navigator.mediaDevices?.getUserMedia){status.textContent="Captura de câmera indisponível.";return false;}
     const scene=state?.currentScene;
     const chosen=document.getElementById("nativeCameraDevice")?.value;
-    const device=saved?.cameraDeviceId||chosen||"";
+    const device=automatic?automatic.device:(cameraPickerUsed?(chosen||""):(chosen||saved?.cameraDeviceId||""));
     const exact=device&&device!=="default";
     const previous=nativeCameraStream;
     let stream;
@@ -615,14 +1022,17 @@
         status.textContent="Câmera ativa em outra cena.";
         return true;
       }
-      const video={width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:30},
-        ...(exact?{deviceId:{exact:device}}:{facingMode:{ideal:"user"}})};
-      stream=await navigator.mediaDevices.getUserMedia({video,audio:false});
+      const video=window.BobLostStudioCore.sceneCameraConstraints(
+        exact?{deviceId:{exact:device}}:{facingMode:{ideal:"user"}});
+      const activeTrack=previous?.getVideoTracks().find(track=>track.readyState==="live");
+      stream=activeTrack&&(!exact||activeTrack.getSettings().deviceId===device)?
+        previous:await navigator.mediaDevices.getUserMedia({video,audio:false});
       const track=stream.getVideoTracks()[0];
       const actual=track?.getSettings().deviceId;
       if(!track||track.readyState!=="live"||(exact&&actual&&actual!==device))throw Error("camera_unavailable");
       if(!saved&&!add)return true;
-      const current=()=>state?.currentScene===scene&&(!saved||state.layers.some(l=>l.id===saved.id&&l.type==="camera"&&l.sceneId===scene));
+      const current=()=>!cameraBlockedByNative&&(!automatic||automatic.eligible())&&state?.currentScene===scene&&
+        (!saved||state.layers.some(l=>l.id===saved.id&&l.type==="camera"&&l.sceneId===scene));
       if(!current())throw Error("scene_changed");
       const peer=createCameraPeer();
       const sender=peer.getSenders().find(item=>item.track?.kind==="video");
@@ -637,29 +1047,51 @@
       const layer=saved?state.layers.find(l=>l.id===saved.id):{
         id:crypto.randomUUID?crypto.randomUUID():String(Date.now()),type:"camera",sceneId:scene,src:"",
         mirror:document.getElementById("nativeCameraMirror").checked,x:68,y:65,width:28,height:30,visible:true};
-      layer.cameraDeviceId=actual||device;
-      layer.cameraStreamId="camera";
-      if(add){state.layers.push(layer);selectedLayerId=layer.id;}
-      status.textContent="Câmera ativa: "+(track.label||"dispositivo conectado");
-      renderStudio();send();
+      if(!automatic){
+        intentionalCamera={device:actual||device||""};
+        layer.cameraDeviceId=actual||device;
+        layer.cameraStreamId="camera";
+        if(add){state.layers.push(layer);selectedLayerId=layer.id;}
+      }
+      const resolution=window.BobLostStudioCore.cameraResolution(track);
+      status.textContent="Câmera ativa: "+(track.label||"dispositivo conectado")+(resolution?" · "+resolution:"");
+      renderStudio();
+      if(!automatic)send();
       return true;
     }catch(e){
       status.textContent=e.name==="NotAllowedError"?"Permita o acesso à câmera no aplicativo ou navegador.":
-        e.message==="scene_changed"?"A cena mudou. Ative a câmera na cena desejada.":"Não foi possível ativar a câmera. Confira o dispositivo selecionado.";
+        e.message==="scene_changed"?"A cena mudou. Ative a câmera na cena desejada.":
+        (e.name==="OverconstrainedError"||e.name==="NotFoundError")?"Câmera selecionada indisponível. Escolha Câmera padrão ou outra câmera.":
+        (e.name==="NotReadableError"||e.name==="AbortError")?"O celular não conseguiu abrir a câmera. Ela pode estar em uso por outra função ou aplicativo.":
+        "Não foi possível ativar a câmera. Confira o dispositivo selecionado.";
       return false;
     }finally{
       if(stream&&stream!==nativeCameraStream)stream.getTracks().forEach(t=>t.stop());
       cameraOpening=false;
+      if(automatic)scheduleIntentionalSceneCamera();
     }
   }
+  document.getElementById("nativeCameraDevice")?.addEventListener("change",()=>{cameraPickerUsed=true;});
   document.getElementById("refreshNativeCameras")?.addEventListener("click",()=>refreshNativeCameraDevices(true));
   document.getElementById("addNativeCamera")?.addEventListener("click",addNativeCameraLayer);
   refreshNativeCameraDevices();
+  function deleteSceneLayer(id){
+    if(!id||!state?.currentScene)return false;
+    const target=state.layers.find(x=>x.sceneId===state.currentScene&&x.id===id);
+    if(!target)return false;
+    if(target.locked){alert("Desbloqueie a camada na lista de camadas antes de excluir.");return false;}
+    if(!confirm("Excluir este item da cena?"))return false;
+    state.layers=state.layers.filter(x=>x!==target);
+    if(selectedLayerId===id)selectedLayerId=null;
+    send();
+    renderStudio();
+    return true;
+  }
   function renderEditorStage(){
-    const stage=document.getElementById("editorStage");if(!stage||!state)return;stage.innerHTML="";const timerPanel=document.getElementById("editorTimerColorPanel");if(timerPanel){timerPanel.innerHTML="";timerPanel.style.display="none";}const deleteButton=document.getElementById("deleteSelectedLayer");if(deleteButton){const selected=state.layers.find(x=>x.id===selectedLayerId);deleteButton.disabled=!selected||!!selected.locked;}
+    const stage=document.getElementById("editorStage");if(!stage||!state)return;resetChatPreviewFrames?.(stage);stage.innerHTML="";const timerPanel=document.getElementById("editorTimerColorPanel");if(timerPanel){timerPanel.innerHTML="";timerPanel.style.display="none";}const deleteButton=document.getElementById("deleteSelectedLayer");if(deleteButton){const selected=state.layers.find(x=>x.id===selectedLayerId);deleteButton.disabled=!selected||!!selected.locked;}
     const scene=state.scenes.find(x=>x.id===state.currentScene),portrait=scene?.orientation==="portrait";stage.classList.toggle("vertical",portrait);
-    const label=document.getElementById("editorAspectLabel");if(label)label.textContent=portrait?"Cena vertical • 11:20":"Cena horizontal • 20:11";
-    const toggle=document.getElementById("toggleOrientation");if(toggle)toggle.textContent=portrait?"↕ 11:20 vertical":"↔ 20:11 horizontal";
+    const label=document.getElementById("editorAspectLabel");if(label)label.textContent=portrait?"Cena vertical • 9:16":"Cena horizontal • 16:9";
+    const toggle=document.getElementById("toggleOrientation");if(toggle)toggle.textContent=portrait?"↕ 9:16 vertical":"↔ 16:9 horizontal";
     if(!scene){const e=document.createElement("div");e.className="preview-label";e.textContent="Crie uma cena para começar";stage.append(e);return;}
     const layers=state.layers.filter(x=>x.sceneId===state.currentScene&&x.visible!==false);
     if(!layers.length){const e=document.createElement("div");e.className="preview-label";e.textContent="Adicione camadas para montar esta cena";stage.append(e);}
@@ -668,8 +1100,8 @@
       if(layer.type==="countdown"){const t=document.createElement("div");t.className="native-countdown";t.dataset.status=layer.timerStatus||"idle";t.dataset.endsAt=layer.endsAt||"";t.dataset.remaining=layer.remainingSeconds??(Number(layer.durationMinutes||5)*60);t.dataset.finishedAt=layer.finishedAt||"";t.dataset.fontSize=layer.fontSize||110;t.style.cssText="width:100%;height:100%;display:grid;place-items:center;overflow:hidden;box-sizing:border-box;background:transparent;color:"+(layer.color||"#ffffff")+";font-weight:900;font-size:"+Math.max(12,Number(layer.fontSize)||110)*Math.max(.08,stage.clientWidth/1920)+"px;border:0;border-radius:0;text-shadow:0 2px 8px #000";t.textContent=layer.timerStatus==="finished"?"PREPARANDO TRANSMISSÃO...":"05:00";item.append(t);}
       else if(layer.type==="camera"){item.classList.toggle("camera-mirror",!!layer.mirror);if(nativeCameraStream){const video=document.createElement("video");video.autoplay=true;video.muted=true;video.playsInline=true;video.srcObject=nativeCameraStream;item.append(video);}else{const t=document.createElement("span");t.className="placeholder";t.textContent="CÂMERA NATIVA • reabra para autorizar";item.append(t);}}
       else if(layer.type==="image"&&validImageSource(layer.src)){const img=document.createElement("img");img.alt="Prévia";img.draggable=false;img.decoding="async";prepareSceneImage(img,layer);item.append(img);}
-      else if(layer.type==="iframe"&&validHttps(layer.src)){const frame=document.createElement("iframe");frame.src=layer.src;frame.title="Widget externo";frame.loading="eager";frame.referrerPolicy=isStreamlabsChatUrl(layer.src)?"no-referrer":"strict-origin-when-cross-origin";frame.allow="autoplay; fullscreen; picture-in-picture; clipboard-read; clipboard-write";frame.allowFullscreen=true;if(!isStreamlabsChatUrl(layer.src))frame.sandbox="allow-scripts allow-same-origin allow-forms allow-popups";frame.style.cssText="width:100%;height:100%;border:0;pointer-events:none;background:transparent";item.append(frame);}
-      else{const t=document.createElement("span");t.className="placeholder";t.textContent=layer.type==="text"?layer.text:"WIDGET";item.append(t);}
+      else if(layer.type==="iframe"&&validHttps(layer.src)){const frame=document.createElement("iframe");frame.src=layer.src;frame.title="Widget externo";frame.loading="eager";frame.referrerPolicy=isStreamlabsChatUrl(layer.src)?"no-referrer":"strict-origin-when-cross-origin";frame.allow="autoplay; fullscreen; picture-in-picture; clipboard-read; clipboard-write";frame.allowFullscreen=true;if(!isStreamlabsChatUrl(layer.src))frame.sandbox="allow-scripts allow-same-origin allow-forms allow-popups";frame.style.cssText="width:100%;height:100%;border:0;pointer-events:none;background:transparent";preserveStreamlabsChatTransparency?.(frame,layer.src);item.append(frame);fitChatPreviewFrame?.(stage,item,frame,portrait);}
+      else{const t=document.createElement("span");t.className="placeholder";t.textContent=layer.type==="text"?layer.text:layer.type==="screen"?"CAPTURA NATIVA • retângulo de composição":"WIDGET";item.append(t);}
       item.addEventListener("pointerdown",e=>{if(layer.locked||e.target.classList.contains("resize-handle")||e.target.classList.contains("layer-more"))return;e.preventDefault();selectedLayerId=layer.id;const r=stage.getBoundingClientRect(),sx=e.clientX,sy=e.clientY,ix=+layer.x,iy=+layer.y;item.setPointerCapture(e.pointerId);const move=p=>{item.style.left=Math.max(0,Math.min(100,ix+(p.clientX-sx)/r.width*100))+"%";item.style.top=Math.max(0,Math.min(100,iy+(p.clientY-sy)/r.height*100))+"%";};const finish=p=>{item.removeEventListener("pointermove",move);item.removeEventListener("pointerup",finish);item.removeEventListener("pointercancel",finish);layer.x=Math.max(0,Math.min(100,Math.round(ix+(p.clientX-sx)/r.width*100)));layer.y=Math.max(0,Math.min(100,Math.round(iy+(p.clientY-sy)/r.height*100)));renderEditorStage();if(p.clientX!==sx||p.clientY!==sy)send();};item.addEventListener("pointermove",move);item.addEventListener("pointerup",finish);item.addEventListener("pointercancel",finish);});
       item.addEventListener("click",e=>{if(e.target.classList.contains("layer-more"))return;selectedLayerId=layer.id;renderEditorStage();});
       if(selectedLayerId===layer.id&&!layer.locked){
@@ -718,9 +1150,20 @@
           colorTools.append(colorLabel,colorPicker,hexInput);
           if(timerPanel){timerPanel.style.display="block";timerPanel.append(colorTools);}
         }
-        const del=document.createElement("button");del.type="button";del.className="layer-delete";del.textContent="✕ Excluir";del.title="Excluir este item";del.addEventListener("pointerdown",e=>e.stopPropagation());del.onclick=e=>{e.stopPropagation();if(!confirm("Excluir este item da cena?"))return;state.layers=state.layers.filter(x=>x.id!==layer.id);selectedLayerId=null;send();renderStudio();};item.append(del);
+        const del=document.createElement("button");del.type="button";del.className="layer-delete";del.textContent="✕ Excluir";del.title="Excluir este item";del.addEventListener("pointerdown",e=>e.stopPropagation());del.onclick=e=>{e.stopPropagation();deleteSceneLayer(layer.id);};item.append(del);
         const more=document.createElement("button");more.type="button";more.className="layer-more";more.textContent="⋮";more.title="Opções";more.addEventListener("pointerdown",e=>e.stopPropagation());more.onclick=e=>{e.stopPropagation();const a=prompt("Opções:\n1 editar conteúdo\n2 duplicar\n3 excluir","1");if(a==="1"){const v=prompt(layer.type==="text"?"Editar texto:":"Editar URL HTTPS:",layer.type==="text"?layer.text:layer.src);if(v===null||!v.trim())return;if(layer.type!=="text"&&!validHttps(v.trim()))return alert("Use URL HTTPS válida.");if(layer.type==="text")layer.text=v.trim();else layer.src=v.trim();send();renderStudio();}else if(a==="2"){if(state.layers.length>=80)return alert("Limite de 80 camadas.");const c={...layer,id:crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random(),x:Math.min(95,+layer.x+4),y:Math.min(95,+layer.y+4)};state.layers.push(c);selectedLayerId=c.id;send();renderStudio();}else if(a==="3"&&confirm("Excluir camada?")){state.layers=state.layers.filter(x=>x.id!==layer.id);selectedLayerId=null;send();renderStudio();}};item.append(more);
-        [["nw",-1,-1],["n",0,-1],["ne",1,-1],["e",1,0],["se",1,1],["s",0,1],["sw",-1,1],["w",-1,0]].forEach(([corner,dx,dy])=>{const h=document.createElement("div");h.className="resize-handle resize-"+corner;h.title="Arraste para redimensionar";h.addEventListener("pointerdown",e=>{e.preventDefault();e.stopPropagation();const r=stage.getBoundingClientRect(),sx=e.clientX,sy=e.clientY,sw=+layer.width,sh=+layer.height,ratio=sw/sh;h.setPointerCapture(e.pointerId);const calc=p=>{let w=Math.max(3,Math.min(100,sw+dx*(p.clientX-sx)/r.width*100)),hh=Math.max(3,Math.min(200,sh+dy*(p.clientY-sy)/r.height*100));if(editorAspectLocked){if(Math.abs(w-sw)>=Math.abs(hh-sh))hh=w/ratio;else w=hh*ratio;}return{w:Math.max(3,Math.min(100,w)),hh:Math.max(3,Math.min(200,hh))};};const move=p=>{const v=calc(p);item.style.width=v.w+"%";item.style.height=v.hh+"%";};const finish=p=>{h.removeEventListener("pointermove",move);h.removeEventListener("pointerup",finish);h.removeEventListener("pointercancel",finish);const v=calc(p);layer.width=Math.round(v.w);layer.height=Math.round(v.hh);if(corner.includes("w"))layer.x=Math.max(0,Math.min(100,Math.round(+layer.x+(sw-layer.width)/2)));if(corner.includes("n"))layer.y=Math.max(0,Math.min(100,Math.round(+layer.y+(sh-layer.height)/2)));renderEditorStage();send();};h.addEventListener("pointermove",move);h.addEventListener("pointerup",finish);h.addEventListener("pointercancel",finish);});item.append(h);});
+        ["nw","n","ne","e","se","s","sw","w"].forEach(corner=>{
+          const handle=document.createElement("div");
+          handle.className="resize-handle resize-"+corner;
+          handle.title="Arraste para redimensionar";
+          handle.addEventListener("pointerdown", event =>
+            startLayerResize(event, stage, item, corner, editorAspectLocked, next => {
+              Object.assign(layer, next);
+              renderEditorStage();
+              send();
+            }));
+          item.append(handle);
+        });
       }stage.append(item);
     });stage.classList.toggle("clean",editorPreviewClean);
   }
@@ -746,14 +1189,24 @@
     return data;
   }
 
+  // Only the library page needs its metadata and image previews. Keep the
+  // last successful list for the session; manual refresh and mutations still
+  // request the latest list. A late response must not replace a newer one.
+  let assetLibraryLoaded=false, assetLibraryLoading=false, assetRefreshGeneration=0;
   async function refreshAssets() {
     const list = document.getElementById("assetList");
     if (!list) return;
+    const generation=++assetRefreshGeneration;
+    assetLibraryLoading=true;
+    assetLibraryLoaded=false;
     list.innerHTML = '<p class="small">Carregando arquivos…</p>';
     try {
-      await assetApi("load");
+      // list-assets already validates this session and room ownership.
+      // Loading the entire scene state here was redundant.
       const data = await assetApi("list-assets");
+      if(generation!==assetRefreshGeneration)return;
       list.innerHTML = "";
+      assetLibraryLoaded=true;
       if (!data.assets || !data.assets.length) {
         list.innerHTML = '<p class="small">Nenhum arquivo enviado ainda.</p>';
         return;
@@ -761,7 +1214,25 @@
       data.assets.forEach(asset => {
         const row = document.createElement("div");
         row.className = "asset";
-        const img = document.createElement("img"); img.src = asset.url; img.alt = asset.name;
+        const audioAsset=/^audio\//i.test(asset.mime||"")||/\.(?:mp3|wav|ogg|m4a|aac|webm)$/i.test(asset.name||"");
+        let preview;
+        if(audioAsset){
+          // Audio from the transition library is not an image. A local icon
+          // avoids downloading it merely to make a failed image preview.
+          preview=document.createElement("span");
+          preview.textContent="♪";
+          preview.setAttribute("role","img");
+          preview.setAttribute("aria-label","Arquivo de áudio");
+          preview.style.cssText="width:76px;height:56px;flex:0 0 auto;display:grid;place-items:center;background:#080d16;border-radius:8px";
+        }else{
+          preview=document.createElement("img");
+          preview.loading="lazy";
+          preview.decoding="async";
+          preview.width=76;
+          preview.height=56;
+          preview.alt=asset.name;
+          preview.src=asset.url;
+        }
         const info = document.createElement("div"); info.className = "asset-info";
         const title = document.createElement("strong"); title.textContent = asset.name;
         const meta = document.createElement("div"); meta.className = "small"; meta.textContent = asset.size ? (Math.round(asset.size/1024) + " KB") : "Imagem/GIF";
@@ -784,10 +1255,15 @@
             await refreshAssets(); document.getElementById("assetStatus").textContent = "Arquivo excluído.";
           } catch (error) { remove.disabled = false; alert(error.message); }
         };
-        actions.append(use,remove); row.append(img,info,actions); list.appendChild(row);
+        actions.append(use,remove); row.append(preview,info,actions); list.appendChild(row);
       });
     } catch (error) {
-      list.innerHTML = '<p class="small">Não foi possível carregar a biblioteca: ' + esc(error.message) + '</p>';
+      if(generation===assetRefreshGeneration){
+        assetLibraryLoaded=false;
+        list.innerHTML = '<p class="small">Não foi possível carregar a biblioteca: ' + esc(error.message) + '</p>';
+      }
+    }finally{
+      if(generation===assetRefreshGeneration)assetLibraryLoading=false;
     }
   }
 
@@ -855,6 +1331,70 @@
   }
 
   const outputCameraStreams=new Map();
+  let outputCameraBindings=[];
+  const outputParams=new URLSearchParams(location.search);
+  const a01CameraOutput=mode==="output"&&outputParams.get("native")==="1"&&outputParams.get("facecam")==="a01";
+  let remoteRecordingCam=null, remoteFacecamKey="", remoteFacecamReceiver=null, remoteFacecamAnswer=null;
+  if(a01CameraOutput){
+    const clear=()=>{
+      remoteFacecamKey="";remoteFacecamAnswer=null;
+      remoteFacecamReceiver?.dispose();remoteFacecamReceiver=null;remoteRecordingCam=null;
+      lastOutputSignature="";renderOutput();
+    };
+    window.BobNativeRecordingFacecam=Object.freeze({
+      state(signal) {
+        if(!signal?.offer||signal.offer.type!=="offer"||typeof signal.offer.sdp!=="string"||signal.offer.sdp.length>12000 ||
+           !/^[A-Za-z0-9_-]{8,64}$/.test(signal.epoch||"")||!/^[A-Za-z0-9_-]{8,64}$/.test(signal.publisherId||"")){
+          if(remoteFacecamKey)clear();
+          return null;
+        }
+        const key=signal.epoch+":"+signal.publisherId;
+        if(key===remoteFacecamKey)return remoteFacecamAnswer;
+        if(!window.BobLiveFacecam)return null;
+        if(remoteFacecamKey)clear();
+        remoteFacecamKey=key;
+        const receiver=window.BobLiveFacecam.createReceiver({onStream:stream=>{
+          if(remoteFacecamKey!==key)return;
+          remoteRecordingCam=stream; lastOutputSignature="";renderOutput();
+        }});
+        remoteFacecamReceiver=receiver;
+        void receiver.applyOffer(signal.offer).then(answer=>{
+          if(remoteFacecamReceiver===receiver&&remoteFacecamKey===key){
+            remoteFacecamAnswer={epoch:signal.epoch,publisherId:signal.publisherId,answer};
+          }
+        }).catch(()=>{if(remoteFacecamReceiver===receiver)clear();});
+        return null;
+      },
+    });
+    window.addEventListener("pagehide",clear);
+  }
+  function prepareOutputCamera(video,stream,suppress=false){
+    // The Android WebView draws its own Play glyph on a video with no frames.
+    // It is an overlay layer, not a player; keep it transparent until it is playing.
+    video.autoplay=true;
+    video.defaultMuted=true;
+    video.muted=true;
+    video.playsInline=true;
+    video.controls=false;
+    video.style.visibility="hidden";
+    const track=stream?.getVideoTracks().find(item=>item.readyState==="live");
+    if(suppress||!track)return ()=>{};
+    const controller=new AbortController(),options={signal:controller.signal};
+    const hide=()=>{video.style.visibility="hidden";};
+    const reveal=()=>{
+      if(!controller.signal.aborted&&video.isConnected&&!video.paused&&video.readyState>=2&&
+        video.videoWidth>0&&track.readyState==="live"&&!track.muted)video.style.visibility="visible";
+    };
+    const play=()=>{if(!controller.signal.aborted)video.play()?.then(reveal).catch(hide);};
+    for(const event of ["loadeddata","playing"])video.addEventListener(event,reveal,options);
+    for(const event of ["pause","emptied","error"])video.addEventListener(event,hide,options);
+    track.addEventListener("mute",hide,options);
+    track.addEventListener("ended",hide,options);
+    track.addEventListener("unmute",play,options);
+    video.srcObject=stream;
+    queueMicrotask(play); // renderOutput appends the element before playback starts
+    return ()=>{controller.abort();video.srcObject=null;};
+  }
   const outputImageCache=new Map();
   let outputStingerAudio=null;
   let outputTransitionCleanup=null;
@@ -988,6 +1528,18 @@
   }
   setInterval(updateNativeCountdowns,250);
 
+  let outputWidgetNodes=new Map();
+  function layoutOutputWidget(frame,layer,t,portrait){
+    const {width,height}=window.BobLostSceneSources.widgetViewport(layer,portrait);
+    const baseWidth=(portrait?1080:1920)*t.width/100;
+    const baseHeight=(portrait?1920:1080)*t.height/100;
+    Object.assign(frame.style,{
+      position:"absolute",left:"0",top:"0",
+      width:width+"px",height:height+"px",
+      transformOrigin:"0 0",
+      transform:"scale("+baseWidth/width+","+baseHeight/height+")"
+    });
+  }
   function renderOutput() {
     output.classList.remove("hidden");
     if(mode==="audio"){renderAudioOutput();return;}
@@ -995,7 +1547,25 @@
     preloadOutputAssets(state);
     const scene=state.scenes.find(item=>String(item.id)===String(state.currentScene))||null;
     const sceneId=scene?String(scene.id):"";
-    const sceneLayers=sceneId?state.layers.filter(layer=>String(layer.sceneId)===sceneId&&layer.visible!==false):[];
+    let sceneLayers=sceneId?studioCore.visibleCompositionLayers(state,sceneId):[];
+    if(a01CameraOutput&&typeof state.settings?.globalCamera?.enabled!=="boolean"){
+      const firstCamera=sceneLayers.findIndex(layer=>layer.type==="camera");
+      if(firstCamera<0)sceneLayers=[...sceneLayers,{type:"camera",x:82,y:80,width:24,height:30,mirror:true}];
+      else sceneLayers=sceneLayers.filter((layer,index)=>layer.type!=="camera"||index===firstCamera);
+    }
+    const visuals=window.BobLostSceneOutput;
+    if(outputParams.get("native")==="1"){
+      window.BobNativeScreenPlacement=visuals.nativeScreenPlacement(state.layers,sceneId);
+    }
+    // MediaProjection is a native GPU input behind HTML overlays. Never create
+    // a browser screen-capture element or paint a fake screen in the output.
+    sceneLayers=sceneLayers.filter(layer=>layer.type!=="screen");
+    if(mode==="output"&&outputParams.get("native")==="1"&&outputParams.get("facecam")==="g42"){
+      const camera=sceneLayers.find(layer=>layer.type==="camera");
+      window.BobNativeFacecamPlacement=visuals.compatibleNativeFacecamPlacement(camera);
+      const configured=state.settings?.globalCamera;
+      window.BobNativeFacecamVisible=typeof configured?.enabled==="boolean"?configured.enabled:null;
+    }
     const portrait=scene?.orientation==="portrait";
     outputCanvas.style.width=(portrait?1080:1920)+"px";
     outputCanvas.style.height=(portrait?1920:1080)+"px";
@@ -1003,31 +1573,52 @@
     const signature=JSON.stringify({currentScene:sceneId,orientation:scene?.orientation,layers:sceneLayers});
     if(signature===lastOutputSignature&&outputCanvas.childElementCount===sceneLayers.length)return;
     lastOutputSignature=signature;
-    outputCanvas.replaceChildren();
+    for(const dispose of outputCameraBindings)dispose();
+    outputCameraBindings=[];
+    // Keep a widget document alive while its geometry, order, or a different layer changes.
+    // A removed/hidden widget is destroyed so it stops executing and playing audio.
+    const previousWidgets=outputWidgetNodes;
+    outputWidgetNodes=new Map();
+    const widgetIdentity=item=>JSON.stringify([sceneId,item.id,item.src]);
+    const visibleWidgetKeys=new Set(sceneLayers.filter(item=>item.type==="iframe").map(widgetIdentity));
+    const retainedWidgetNodes=new Set();
+    for(const [key,item] of previousWidgets){
+      if(visibleWidgetKeys.has(key))retainedWidgetNodes.add(item.frame);
+      else item.cancel();
+    }
+    for(const child of [...outputCanvas.children])if(!retainedWidgetNodes.has(child))child.remove();
+    const query=new URLSearchParams(location.search);
+    const hideOutputCamera=query.get("native")==="1"&&query.get("hideCamera")==="1";
     sceneLayers.forEach((layer,layerIndex)=>{
+      const widgetKey=layer.type==="iframe" ? widgetIdentity(layer) : "";
+      const retained=widgetKey&&previousWidgets.get(widgetKey);
+      if(retained){
+        const t=visuals.applyFrame(retained.frame,layer,layerIndex);
+        layoutOutputWidget(retained.media,layer,t,portrait);
+        outputWidgetNodes.set(widgetKey,retained);
+        return;
+      }
       let el;
-      if(layer.type==="countdown")el=document.createElement("div");
-      else if(layer.type==="text")el=document.createElement("div");
+      if(layer.type==="countdown"||layer.type==="text")el=document.createElement("div");
       else if(layer.type==="camera")el=document.createElement("video");
       else if(layer.type==="iframe")el=document.createElement("iframe");
       else if(layer.type==="image")el=document.createElement("img");
       else return;
-      const layerX=Number(layer.x??0),layerY=Number(layer.y??0);
-      const layerW=Number(layer.width||0),layerH=Number(layer.height||0);
-      const animated=layer.type==="image"&&isAnimatedGifSource(layer.src);
-      const fullFrameImage=layer.type==="image"&&layerW>=95&&layerH>=95&&Math.abs(layerX-50)<=2&&Math.abs(layerY-50)<=2;
-      // Overscan discreto nas animações de tela cheia para não deixar bordas/faixas
-      // transparentes revelarem fontes que estejam por baixo no Streamlabs.
-      const overscan=1;
-      el.className="layer-out"+(layer.type==="text"?" text-out":"")+(layer.type==="camera"?" camera-out":"")+(animated?" gif-out":"");
-      el.style.zIndex=String(layerIndex+1);
-      el.style.left=layerX+"%";
-      el.style.top=layerY+"%";
-      el.style.width=(layerW*overscan)+"%";
-      el.style.height=(layerH*overscan)+"%";
-      if(layer.type==="countdown"){el.className="layer-out native-countdown";el.dataset.status=layer.timerStatus||"idle";el.dataset.endsAt=layer.endsAt||"";el.dataset.remaining=layer.remainingSeconds??(Number(layer.durationMinutes||5)*60);el.dataset.finishedAt=layer.finishedAt||"";el.dataset.fontSize=layer.fontSize||110;el.style.display="grid";el.style.placeItems="center";el.style.overflow="hidden";el.style.boxSizing="border-box";el.style.background="transparent";el.style.color=layer.color||"#ffffff";el.style.fontWeight="900";el.style.fontSize=Math.max(12,Number(layer.fontSize)||110)+"px";el.style.border="0";el.style.borderRadius="0";el.style.textShadow="0 3px 12px #000";el.textContent=layer.timerStatus==="finished"?"PREPARANDO TRANSMISSÃO...":"05:00";}
-      else if(layer.type==="text")el.textContent=layer.text||"";
-      else if(layer.type==="camera"){el.autoplay=true;el.muted=true;el.playsInline=true;el.srcObject=outputCameraStreams.get(layer.cameraStreamId||"camera")||null;el.style.objectFit="cover";if(layer.mirror)el.style.transform="translate(-50%,-50%) scaleX(-1)";}
+      const frame=document.createElement("div");
+      frame.className="layer-out";
+      const t=visuals.applyFrame(frame,layer,layerIndex);
+      el.className="layer-media"+(layer.type==="text"?" text-out":"")+(layer.type==="camera"?" camera-out":"");
+      Object.assign(el.style,{display:"block",width:"100%",height:"100%",backgroundColor:"transparent"});
+      if(layer.type==="countdown"){el.className="layer-media native-countdown";el.dataset.status=layer.timerStatus||"idle";el.dataset.endsAt=layer.endsAt||"";el.dataset.remaining=layer.remainingSeconds??(Number(layer.durationMinutes||5)*60);el.dataset.finishedAt=layer.finishedAt||"";el.dataset.fontSize=layer.fontSize||110;el.style.display="grid";el.style.placeItems="center";el.style.overflow="hidden";el.style.boxSizing="border-box";el.style.background="transparent";el.style.color=layer.color||"#ffffff";el.style.fontWeight="900";el.style.fontSize=Math.max(12,Number(layer.fontSize)||110)+"px";el.style.border="0";el.style.borderRadius="0";el.style.textShadow="0 3px 12px #000";el.textContent=layer.timerStatus==="finished"?"PREPARANDO TRANSMISSÃO...":"05:00";}
+      else if(layer.type==="text"){
+        el.textContent=layer.text||"";
+        Object.assign(el.style,{display:"grid",placeItems:"center",whiteSpace:"pre-wrap",overflowWrap:"anywhere",textAlign:"center",
+          color:layer.color||"#ffffff",fontSize:Math.max(8,Math.min(240,Number(layer.fontSize)||56))+"px"});
+      }
+      else if(layer.type==="camera"){
+        outputCameraBindings.push(prepareOutputCamera(el,a01CameraOutput?remoteRecordingCam:outputCameraStreams.get(layer.cameraStreamId||"camera"),hideOutputCamera));
+        visuals.applyMediaFit(el,layer,t);
+      }
       else if(layer.type==="image"&&validImageSource(layer.src)){
         el.alt=layer.name||"Imagem/GIF";
         el.loading="eager";
@@ -1035,16 +1626,36 @@
         el.fetchPriority="high";
         el.draggable=false;
         el.style.imageRendering="auto";
-        el.style.objectFit=fullFrameImage?"fill":"contain";
         el.addEventListener("error",()=>console.warn("Falha ao carregar camada de imagem/GIF na saída"),{once:true});
-        prepareSceneImage(el,layer);
+        // Legacy output preserves auto-trim. Explicit editor transforms are literal.
+        if(t.edited)el.src=layer.src;
+        else prepareSceneImage(el,layer);
+        visuals.applyMediaFit(el,layer,t);
       }else if(layer.type==="iframe"&&validHttps(layer.src)){
-        el.title="Widget externo";el.loading="eager";
+        let url;try{url=new URL(layer.src);if(url.username||url.password)return;}catch{return;}
+        el.title=layer.name||"Widget externo";el.loading="eager";el.tabIndex=-1;
         el.referrerPolicy=isStreamlabsChatUrl(layer.src)?"no-referrer":"strict-origin-when-cross-origin";
-        el.allow="autoplay; fullscreen; picture-in-picture; clipboard-read; clipboard-write";
-        el.allowFullscreen=true;el.src=layer.src;
+        el.allow="autoplay; camera 'none'; microphone 'none'; geolocation 'none'";
+        el.setAttribute("allowtransparency","true");
+        Object.assign(el.style,{visibility:"hidden",colorScheme:"light",border:"0",pointerEvents:"none"});
+        let closed=false;
+        const cancel=()=>{closed=true;clearTimeout(timer);};
+        const fail=()=>{cancel();el.remove();};
+        const timer=setTimeout(fail,12000);
+        el.addEventListener("error",fail,{once:true});
+        el.addEventListener("load",()=>{
+          if(closed)return;
+          clearTimeout(timer);
+          // Same-origin roots only: never inspect or transform foreign content.
+          window.BobLostSceneSources.applyOwnedTransparency(el,url);
+          el.style.visibility="visible";
+        });
+        layoutOutputWidget(el,layer,t,portrait);
+        outputWidgetNodes.set(widgetKey,{frame,media:el,cancel});
+        el.src=url.href;
       }else return;
-      outputCanvas.appendChild(el);
+      frame.append(el);
+      outputCanvas.append(frame);
     });
     output.setAttribute("aria-label",scene?.name||"Overlay");
   }
@@ -1071,7 +1682,7 @@
     }catch(error){
       console.error("[STUDIO] recuperação HTTP do estado falhou");
       const status=document.getElementById("studioStartupStatus");
-      if(status)status.textContent="Não foi possível recuperar a sala agora. Verifique sua conexão e tente novamente. ("+String(error?.message||"falha de conexão")+")";
+      if(status)status.textContent="Carregando…";
   const startupRetry=document.getElementById("studioStartupRetry");if(startupRetry)startupRetry.style.display="inline-flex";
 
       return false;
@@ -1090,7 +1701,7 @@
         const startup=document.getElementById("studioStartupScreen");
         const status=document.getElementById("studioStartupStatus");
         if(startup)startup.classList.remove("hidden");
-        if(status)status.textContent="Conectando ao servidor e recuperando cenas, configurações e conexões…";
+        if(status)status.textContent="Carregando…";
       }
     }
     if(initialStateTimer){clearTimeout(initialStateTimer);initialStateTimer=null;}
@@ -1098,10 +1709,10 @@
     ws.binaryType="arraybuffer";
     // Busca o estado HTTP em paralelo com o WebSocket: não espera o timeout de sincronização para liberar a interface.
     if(mode==="studio"&&(studioStateIsPlaceholder||studioStateFromCache))void recoverStudioStateViaHttp(true);
-    if(mode==="studio"&&!state){initialStateTimer=setTimeout(()=>{initialStateTimer=null;if(!state){const status=document.getElementById("studioStartupStatus");if(status)status.textContent="Conectando ao Studio… a sincronização continua em segundo plano.";const retry=document.getElementById("studioStartupRetry");if(retry)retry.style.display="inline-flex"; }},15000);}
-    ws.addEventListener("open", () => { reconnectDelay = 1000; awaitingInitialState = true; if(initialStateTimer)clearTimeout(initialStateTimer); if(mode==="studio"&&!state){initialStateTimer=setTimeout(()=>{initialStateTimer=null;if(!state&&!studioHttpFallbackBusy){void recoverStudioStateViaHttp();const status=document.getElementById("studioStartupStatus");if(status)status.textContent="A conexão está demorando mais que o normal. Você pode tentar novamente sem sair desta tela.";const retry=document.getElementById("studioStartupRetry");if(retry)retry.style.display="inline-flex";}},12000);} if(mode==="output")ws.send(JSON.stringify({type:"rtc-ready"})); if(mode==="audio")resetAudioRxBuffer(true); if(mode==="studio"&&micAudioContext?.state==="suspended")micAudioContext.resume().catch(()=>{}); const c = document.getElementById("connection"); if (c) c.textContent = pendingSave ? "Reconectado • sincronizando…" : "Conectado"; const audioStatus=document.getElementById("audioOutputStatus"); if(mode==="audio"&&audioStatus)audioStatus.textContent="Conectado ao servidor seguro. Aguardando o áudio do Studio…"; if(mode==="studio"){const startupStatus=document.getElementById("studioStartupStatus");if(startupStatus)startupStatus.textContent="Servidor ativo • recuperando suas cenas e configurações…";updateMicAudioStatus();} });
-    ws.addEventListener("close", () => { if(initialStateTimer){clearTimeout(initialStateTimer);initialStateTimer=null;} if(mode==="studio"&&studioStateIsPlaceholder){const status=document.getElementById("studioStartupStatus");if(status)status.textContent="Conexão interrompida. Tentando reconectar e recuperar sua sala…";setTimeout(()=>recoverStudioStateViaHttp(true),900);} const c = document.getElementById("connection"); if (c) c.textContent = "Conexão perdida • reconectando em segundo plano…"; clearTimeout(reconnectTimer); reconnectTimer = setTimeout(connect, reconnectDelay); reconnectDelay = Math.min(reconnectDelay * 2, 30000); });
-    ws.addEventListener("error", () => { const c = document.getElementById("connection"); if (c) c.textContent = "Instabilidade na conexão…"; const status=document.getElementById("studioStartupStatus");if(mode==="studio"&&status&&studioStateIsPlaceholder)status.textContent="Aguardando o servidor responder. O painel será aberto assim que a sala for recuperada."; });
+    if(mode==="studio"&&!state){initialStateTimer=setTimeout(()=>{initialStateTimer=null;if(!state){const status=document.getElementById("studioStartupStatus");if(status)status.textContent="Carregando…";const retry=document.getElementById("studioStartupRetry");if(retry)retry.style.display="inline-flex"; }},15000);}
+    ws.addEventListener("open", () => { reconnectDelay = 1000; awaitingInitialState = true; if(initialStateTimer)clearTimeout(initialStateTimer); if(mode==="studio"&&!state){initialStateTimer=setTimeout(()=>{initialStateTimer=null;if(!state&&!studioHttpFallbackBusy){void recoverStudioStateViaHttp();const status=document.getElementById("studioStartupStatus");if(status)status.textContent="Carregando…";const retry=document.getElementById("studioStartupRetry");if(retry)retry.style.display="inline-flex";}},12000);} if(mode==="output")ws.send(JSON.stringify({type:"rtc-ready"})); if(mode==="audio")resetAudioRxBuffer(true); if(mode==="studio"&&micAudioContext?.state==="suspended")micAudioContext.resume().catch(()=>{}); const c = document.getElementById("connection"); if (c) c.textContent = pendingSave ? "Reconectado • sincronizando…" : "Conectado"; const audioStatus=document.getElementById("audioOutputStatus"); if(mode==="audio"&&audioStatus)audioStatus.textContent="Conectado ao servidor seguro. Aguardando o áudio do Studio…"; if(mode==="studio"){const startupStatus=document.getElementById("studioStartupStatus");if(startupStatus)startupStatus.textContent="Carregando…";updateMicAudioStatus();} });
+    ws.addEventListener("close", () => { if(mode==="studio"){cameraRoomAuthorized=false;if(globalLocalActive||globalCameraClaimSocket||globalCameraClaim)stopGlobalLocalCamera();globalRestoreAttempted=false;refreshGlobalCameraControl();} if(initialStateTimer){clearTimeout(initialStateTimer);initialStateTimer=null;} if(mode==="studio"&&studioStateIsPlaceholder){const status=document.getElementById("studioStartupStatus");if(status)status.textContent="Carregando…";setTimeout(()=>recoverStudioStateViaHttp(true),900);} const c = document.getElementById("connection"); if (c) c.textContent = "Conexão perdida • reconectando em segundo plano…"; clearTimeout(reconnectTimer); reconnectTimer = setTimeout(connect, reconnectDelay); reconnectDelay = Math.min(reconnectDelay * 2, 30000); });
+    ws.addEventListener("error", () => { const c = document.getElementById("connection"); if (c) c.textContent = "Instabilidade na conexão…"; const status=document.getElementById("studioStartupStatus");if(mode==="studio"&&status&&studioStateIsPlaceholder)status.textContent="Carregando…"; });
     ws.addEventListener("message", event => {
       if(event.data instanceof ArrayBuffer || (typeof Blob!=="undefined"&&event.data instanceof Blob)){if(mode==="audio")receivePcmAudioFrame(event.data).catch(error=>{const status=document.getElementById("audioOutputStatus");if(status)status.textContent="Falha ao reproduzir o áudio enviado pelo Studio: "+error.message;});return;}
       try { const message = JSON.parse(event.data);
@@ -1110,7 +1721,9 @@
         if(message.type==="audio-transport"&&mode==="audio"){const status=document.getElementById("audioOutputStatus");if(status)status.textContent="Servidor seguro conectado • aguardando áudio do Studio…";return;}
         if(message.type==="transition"&&mode==="audio"){const cfg=message.config||{};playTransitionOnAudioOutput(message.audioUrl,cfg.volume);return;}
         if(message.type==="transition"&&mode==="output"){const cfg=message.config||{type:"slide",duration:5000,cut:50};animateStingerOverlay(cfg,message.imageUrl||"");const overlay=document.getElementById("sceneTransitionOverlay");const duration=Math.max(250,Math.min(15000,Number(cfg.duration)||5000));if(overlay){clearTimeout(outputTransitionCleanup);outputTransitionCleanup=setTimeout(()=>{overlay.className="";overlay.style.removeProperty("--stinger-duration");},duration+80);overlay.addEventListener("animationend",()=>{overlay.className="";clearTimeout(outputTransitionCleanup);},{once:true});}return;}
-        if (message.type === "state") { if(initialStateTimer){clearTimeout(initialStateTimer);initialStateTimer=null;} if (pendingSave && mode === "studio"&&!studioStateIsPlaceholder) { if (awaitingInitialState) { awaitingInitialState = false; send(); } return; } awaitingInitialState = false; state = message.state; studioStateFromCache=false; studioStateIsPlaceholder=false; if(mode==="output"||mode==="audio")preloadOutputAssets(state); if (mode === "output" || mode === "audio") renderOutput(); else renderStudio(); }
+        if(mode==="studio"&&message.type==="camera-publisher-result"){settleCameraClaim(message.requestId,message.ok===true);return;}
+        if(mode==="studio"&&message.type==="deck-facecam-result"){finishDeckFacecam(message.requestId,message.ok===true);return;}
+        if (message.type === "state") { if(mode==="studio")cameraRoomAuthorized=true; if(mode==="output")outputRevision++; if(initialStateTimer){clearTimeout(initialStateTimer);initialStateTimer=null;} if (pendingSave && mode === "studio"&&!studioStateIsPlaceholder) { if (awaitingInitialState) { awaitingInitialState = false; send(); } return; } awaitingInitialState = false; state = message.state; studioStateFromCache=false; studioStateIsPlaceholder=false; if(mode==="output"||mode==="audio")preloadOutputAssets(state); if (mode === "output" || mode === "audio") renderOutput(); else renderStudio(); }
         else if (message.type === "chat" && mode === "studio") {
           if(message.event==="message"){
             const box=document.getElementById("chatDeckMessages"),row=document.createElement("div");row.className="chat-message";
@@ -1137,14 +1750,18 @@
   }
   // Resgate HTTP independente do WebSocket: evita saída preta quando o Browser Source perde um broadcast.
   let outputStatePollBusy=false;
+  // A socket update is newer than any in-flight HTTP snapshot.
+  let outputRevision=0;
   async function refreshOutputState(){
     if(mode!=="output"||outputStatePollBusy)return;
+    const requestedRevision=outputRevision;
     outputStatePollBusy=true;
     try{
       const response=await fetch("/api/state/"+encodeURIComponent(key),{cache:"no-store",headers:{Accept:"application/json"}});
       if(!response.ok)throw new Error("HTTP "+response.status);
       const payload=await response.json();
       const next=payload?.state;
+      if(requestedRevision!==outputRevision)return;
       if(!next||!Array.isArray(next.scenes)||!Array.isArray(next.layers))return;
       const currentSignature=state?JSON.stringify(state):"";
       const nextSignature=JSON.stringify(next);
@@ -1219,7 +1836,8 @@
       overview:makePage("overview","Visão geral","Acesse cada parte da sua central de transmissão."),
       scenes:makePage("scenes","Cenas e editor","Crie cenas e monte a composição visual da live."),
       overlays:makePage("overlays","Overlays e camadas","Imagens, GIFs, widgets, textos, câmera e biblioteca."),
-      audio:makePage("audio","Áudio","Entrada de áudio, captura da V8 e envio para o Streamlabs."),
+      audio:makePage("audio","Áudio","Entrada nativa para gravar e transmitir, e envio separado ao Streamlabs."),
+      ...(nativeLiveEnabled?{live:makePage("live","Live Stream","Transmita no Android e controle pelo Deck em outro aparelho.")}:{}),
       links:makePage("links","Conexões","Endereços de saída e integrações particulares desta conta."),
       clips:clipsWorkspace.page,
       modcenter:modCenterWorkspace.page,
@@ -1260,16 +1878,137 @@
       modCenterWorkspace.mountChat(mainChatPane,{readOnly:true,scope:"deck"});
       modCenterWorkspace.mountChat(modCenterWorkspace.chatHost);
     }
+    if(carbonDeck){
+      const title=(panel,text)=>{
+        const heading=panel.querySelector("h2")||document.createElement("h2");
+        heading.textContent=text;
+        if(!heading.parentNode)panel.prepend(heading);
+        return heading;
+      };
+      title(deckChatControlPane,"Deck de transmissão");
+      title(studioPreviewPane,"Prévia");
+      title(studioMixerPane,"Microfone");
+      const clipStatus=document.getElementById("chatDeckStatus");
+      if(clipStatus){
+        clipStatus.textContent="";
+        clipStatus.setAttribute("role","status");
+        deckChatControlPane.appendChild(clipStatus);
+      }
+      if(mainChatPane){
+        title(mainChatPane,"Chat do canal");
+        const modLink=document.createElement("button");
+        modLink.type="button";
+        modLink.className="secondary carbon-deck-mod-link";
+        modLink.textContent="Abrir controles do chat";
+        modLink.addEventListener("click",()=>navigateDashboard("modcenter"));
+        mainChatPane.appendChild(modLink);
+      }
+      const viewLabel=document.createElement("span");
+      viewLabel.className="carbon-deck-view-label";
+      viewLabel.textContent="Deck / Chat";
+      workspaceTopbar.appendChild(viewLabel);
+      // Match visual order and keyboard traversal without remounting players or audio controls.
+      workspaceTopbar.after(studioPreviewPane);
+      chatDeckView.appendChild(studioMixerPane);
+      studioMonitorColumn.remove();
+    }
     const audioSummary=document.createElement("section");
     audioSummary.className="panel studio-audio-summary";
     audioSummary.innerHTML='<div><strong>ÁUDIO • V8 / BM800</strong><p id="studioAudioSummaryStatus">Verificando entrada de áudio…</p></div><button type="button" class="secondary">ABRIR CONFIGURAÇÕES</button>';
     audioSummary.querySelector("button").addEventListener("click",()=>navigateDashboard("audio"));
     pages.overview.appendChild(audioSummary);
+    mountGlobalCameraControl(pages.overview);
     const updateAudioSummary=()=>{
       const target=document.getElementById("studioAudioSummaryStatus"),source=document.getElementById("micStatus");
       if(target)target.textContent=source?.textContent||"Entrada de áudio ainda não conectada.";
     };
-    const navItems=[["overview","⌂ Início"],["scenes","🎬 Cenas"],["overlays","▧ Overlays"],["audio","🎙 Áudio"],["clips","✂ CLIPS"],["modcenter","◉ MOD CENTER"],["links","🔗 Conexões"],["deck","▦ Deck + Chat"],["settings","⚙ Ajustes"],["tutorials","? Tutoriais"],["about","ⓘ Sobre"]];
+    const carbonLayout=document.documentElement.dataset.studioSkin==="carbon";
+    let consoleActions=null;
+    if(carbonLayout){
+      const monitor=document.createElement("section");
+      monitor.className="carbon-home-monitor";
+      monitor.innerHTML='<div class="carbon-section-title"><h2>Prévia da cena</h2><span>MONITOR</span></div><div id="carbonHomePreview" class="studio-live-preview" aria-label="Prévia silenciosa da composição da cena"></div><div class="carbon-scene-row"><span id="carbonHomeSceneLabel">Aguardando suas cenas…</span><button class="secondary" type="button" data-console-scenes>Editar cena</button></div><div class="carbon-home-actions"></div>';
+      const homeStage=monitor.querySelector("#carbonHomePreview");
+      if(nativeLiveEnabled&&window.BobLiveMonitor?.attachHome){
+        const homeFrame=document.createElement("img");
+        homeFrame.hidden=true;homeFrame.alt="Imagem atual da composição do encoder";
+        homeFrame.className="home-encoder-frame";
+        homeFrame.style.cssText="width:100%;height:auto;max-height:60vh;object-fit:contain;background:#050b0d";
+        const returnStatus=document.createElement("p");returnStatus.className="small";returnStatus.setAttribute("role","status");
+        const returnButton=document.createElement("button");returnButton.type="button";returnButton.className="secondary";
+        homeStage.after(homeFrame,returnStatus,returnButton);
+        const prefKey="bls.home.remote-return:"+key;
+        let remotePreference=false;try{remotePreference=localStorage.getItem(prefKey)==="1";}catch{}
+        homeLiveMonitor=window.BobLiveMonitor.attachHome({stage:homeStage,image:homeFrame,status:returnStatus,remoteButton:returnButton,
+          plugin:window.Capacitor?.Plugins?.BobLive,remotePreference,saveRemotePreference:enabled=>{try{localStorage.setItem(prefKey,enabled?"1":"0");}catch{}},
+          isVisible:()=>!document.hidden&&!pages.overview.classList.contains("hidden")&&!studioStateIsPlaceholder&&!studioStateFromCache,
+          fetchRemote:async(kind,signal)=>{const result=await fetch("/api/live/"+(kind==="recording"?"recording/status":"status")+"?preview=1",{credentials:"same-origin",cache:"no-store",signal});if(!result.ok)throw Error("return_unavailable");return result.json();}
+        });
+        document.addEventListener("visibilitychange",()=>homeLiveMonitor?.sync());
+        window.addEventListener("pagehide",()=>homeLiveMonitor?.stop());
+        window.addEventListener("pageshow",()=>homeLiveMonitor?.sync());
+      }
+      consoleActions=monitor.querySelector(".carbon-home-actions");
+      const openDeck=document.createElement("button");
+      openDeck.type="button";openDeck.className="secondary";openDeck.textContent="Abrir Deck";
+      openDeck.addEventListener("click",()=>document.getElementById("openChatDeck")?.click());
+      const openMod=document.createElement("button");
+      openMod.type="button";openMod.className="secondary";openMod.textContent="Mod Center";
+      openMod.addEventListener("click",()=>navigateDashboard("modcenter"));
+      consoleActions.append(openDeck,openMod);
+
+      monitor.querySelector("[data-console-scenes]").addEventListener("click",()=>navigateDashboard("scenes"));
+      pages.overview.prepend(consoleActions,monitor);
+    }
+    if(nativeLiveEnabled){
+    const homeLive=document.createElement("section");homeLive.className="panel studio-audio-summary";
+    const hint=document.createElement("p");hint.textContent=window.Capacitor?.isNativePlatform?.()&&window.Capacitor.getPlatform?.()==="android"?"Prepare uma transmissão nativa ou controle o outro aparelho.":"Acompanhe e controle a transmissão que roda no Android.";
+    const open=document.createElement("button");open.type="button";open.id="openNativeLive";open.textContent="Live Stream";
+    open.addEventListener("click",()=>{navigateDashboard("live");document.getElementById("liveCompositionLabel")?.focus();});
+    if(consoleActions){
+      open.className="carbon-primary";
+      consoleActions.prepend(open);
+    }else{
+      homeLive.append(open,hint);pages.overview.insertBefore(homeLive,audioSummary);
+    }
+    const preview=document.createElement("section");preview.className="panel";
+    const previewLabel=document.createElement("h3");previewLabel.id="liveCompositionLabel";previewLabel.tabIndex=-1;previewLabel.textContent="Prévia da cena";
+    const previewHint=document.createElement("p");previewHint.textContent="Prévia silenciosa da composição. Não é o vídeo da transmissão: não captura a tela, câmera ou microfone e não abre widgets.";
+    const previewStage=document.createElement("div");previewStage.className="studio-live-preview";previewStage.id="liveCompositionPreview";
+    previewStage.style.maxHeight="none";
+    preview.append(previewLabel,previewHint,previewStage);pages.live.appendChild(preview);
+    const nativePlugin=window.Capacitor?.Plugins?.BobLive;
+    if(nativePlugin&&window.BobLiveMonitor){
+      const monitor=document.createElement("section");monitor.className="panel";
+      const heading=document.createElement("h3");heading.textContent="Retorno da transmissão";
+      const note=document.createElement("p");note.className="small";note.textContent="Amostras locais e silenciosas, tiradas do vídeo transmitido por este celular.";
+      const monitorStatus=document.createElement("p");monitorStatus.className="small";monitorStatus.setAttribute("role","status");
+      const button=document.createElement("button");button.type="button";button.className="secondary";
+      const image=document.createElement("img");image.hidden=true;image.alt="Imagem atual da transmissão";
+      image.style.cssText="width:100%;max-height:60vh;object-fit:contain;margin:8px 0";
+      monitor.append(heading,note,button,monitorStatus,image);
+      pages.live.insertBefore(monitor,preview);
+      localLiveMonitor=window.BobLiveMonitor.attach({button,image,status:monitorStatus,plugin:nativePlugin,
+        isVisible:()=>!document.hidden&&!pages.live.classList.contains("hidden")});
+      document.addEventListener("visibilitychange",()=>void localLiveMonitor?.sync());
+      window.addEventListener("pagehide",()=>localLiveMonitor?.stop());
+    }
+    const liveRemoteControls=document.createElement("section");liveRemoteControls.id="liveRemoteControls";pages.live.appendChild(liveRemoteControls);
+    const nativeLiveSetup=document.createElement("section");nativeLiveSetup.id="nativeLiveSetup";pages.live.insertBefore(nativeLiveSetup,preview);
+    const liveHead=document.createElement("section");liveHead.className="studio-live-page-intro";
+    liveHead.innerHTML='<div><span>ESTÚDIO DE TRANSMISSÃO</span><h2>Transmita ou grave</h2><p>Entre ao vivo ou salve seu vídeo na galeria sem transmitir.</p></div><span aria-hidden="true" class="studio-live-page-badge">LIVE</span>';
+    if(window.Capacitor?.isNativePlatform?.()&&window.Capacitor.getPlatform?.()==="android"){
+      pages.live.insertBefore(liveHead,nativeLiveSetup);
+    }
+    const deckLiveControls=document.createElement("section");deckLiveControls.id="deckLiveControls";document.getElementById("chatDeckButtons").after(deckLiveControls);
+    }
+    const navGroups=[
+      ["Ao vivo",[["overview","⌂ Início"],...(nativeLiveEnabled?[["live","● Live Stream"]]:[]),["deck","▦ Deck + Chat"],["modcenter","◉ MOD CENTER"]]],
+      ["Produção",[["scenes","🎬 Cenas"],["overlays","▧ Overlays"],["audio","🎙 Áudio"],["clips","✂ CLIPS"]]],
+      ["Preferências",[["links","🔗 Conexões"],["settings","⚙ Ajustes"],["tutorials","? Tutoriais"],["about","ⓘ Sobre"]]],
+    ];
+    const navItems=navGroups.flatMap(([,items])=>items);
+
     navItems.forEach(([id,label])=>{const b=document.createElement("button");b.type="button";b.textContent=label;b.dataset.page=id;b.className=id==="overview"?"active":"";b.addEventListener("click",event=>{
       if(id==="modcenter"&&modCenterNav&&document.body.classList.contains("studio-menu-open")){
         event.stopPropagation();
@@ -1278,6 +2017,27 @@
       }
       navigateDashboard(id);
     });dashboardNav.appendChild(b);});
+    if(carbonLayout){
+      const collections=document.createElement("div");
+      collections.className="carbon-home-collections";
+      for(const [group,items] of navGroups.slice(1)){
+        const section=document.createElement("section");
+        const title=document.createElement("h2");
+        title.textContent=group;
+        const itemsGrid=document.createElement("div");
+        itemsGrid.className="carbon-home-link-grid";
+        for(const [id] of items){
+          const button=document.createElement("button");
+          button.type="button";
+          button.className="secondary";
+          button.textContent=pages[id].querySelector("h2")?.textContent || dashboardNav.querySelector('[data-page="'+id+'"]')?.textContent;
+          button.addEventListener("click",()=>navigateDashboard(id));
+          itemsGrid.appendChild(button);
+        }
+        section.append(title,itemsGrid);collections.appendChild(section);
+      }
+      pages.overview.appendChild(collections);
+    }
     const aboutContent=document.createElement("div");
     aboutContent.className="studio-about-content";
     aboutContent.innerHTML=`
@@ -1345,8 +2105,9 @@
     // Navegação global em menu hambúrguer, acessível inclusive no Deck + Chat.
     const menuButton=document.createElement("button");menuButton.type="button";menuButton.id="studioHamburgerButton";menuButton.className="studio-hamburger-button";menuButton.setAttribute("aria-label","Abrir menu do Studio");menuButton.setAttribute("aria-controls","studioMenuDrawer");menuButton.setAttribute("aria-expanded","false");menuButton.title="Menu principal";menuButton.innerHTML='<span></span><span></span><span></span>';
     const menuBackdrop=document.createElement("button");menuBackdrop.type="button";menuBackdrop.className="studio-menu-backdrop";menuBackdrop.setAttribute("aria-label","Fechar menu");
-    const menuDrawer=document.createElement("aside");menuDrawer.id="studioMenuDrawer";menuDrawer.className="studio-menu-drawer";menuDrawer.setAttribute("aria-label","Todas as áreas do Studio");
-    const menuHeading=document.createElement("div");menuHeading.className="studio-menu-heading";menuHeading.innerHTML='<strong>BOB LOST STUDIO</strong><span>MENU PRINCIPAL</span>';
+    const menuDrawer=document.createElement("aside");menuDrawer.id="studioMenuDrawer";menuDrawer.className="studio-menu-drawer";menuDrawer.setAttribute("aria-label","Todas as áreas do Studio");menuDrawer.inert=true;
+    const menuHeading=document.createElement("div");menuHeading.className="studio-menu-heading";menuHeading.innerHTML='<div class="studio-menu-heading-copy"><strong>BOB LOST STUDIO</strong><span>MENU PRINCIPAL</span></div>';
+    const menuClose=document.createElement("button");menuClose.type="button";menuClose.className="studio-menu-close";menuClose.setAttribute("aria-label","Fechar menu do Studio");menuClose.textContent="×";menuHeading.appendChild(menuClose);
     const modCenterNav=modCenterWorkspace.page?.querySelector(".module-sidebar-nav");
     const modButton=dashboardNav.querySelector('[data-page="modcenter"]');
     function setModMenuOpen(open){
@@ -1365,8 +2126,18 @@
     }
     studio.append(menuBackdrop,menuDrawer,menuButton);
     studioLayout.appendChild(pageRoot);
-    const closeStudioMenu=()=>{setModMenuOpen(false);document.body.classList.remove("studio-menu-open");menuButton.setAttribute("aria-expanded","false");menuButton.setAttribute("aria-label","Abrir menu do Studio");};
-    menuButton.addEventListener("click",()=>{setModMenuOpen(false);const open=!document.body.classList.contains("studio-menu-open");document.body.classList.toggle("studio-menu-open",open);menuButton.setAttribute("aria-expanded",String(open));menuButton.setAttribute("aria-label",open?"Fechar menu do Studio":"Abrir menu do Studio");});
+    const closeStudioMenu=()=>{
+      const wasOpen=document.body.classList.contains("studio-menu-open");
+      setModMenuOpen(false);document.body.classList.remove("studio-menu-open");menuDrawer.inert=true;
+      menuButton.setAttribute("aria-expanded","false");
+      if(wasOpen)menuButton.focus({preventScroll:true});
+    };
+    menuButton.addEventListener("click",()=>{
+      setModMenuOpen(false);menuDrawer.inert=false;menuDrawer.scrollTop=0;
+      document.body.classList.add("studio-menu-open");menuButton.setAttribute("aria-expanded","true");
+      requestAnimationFrame(()=>{if(!menuDrawer.inert)menuClose.focus({preventScroll:true});});
+    });
+    menuClose.addEventListener("click",closeStudioMenu);
     menuBackdrop.addEventListener("click",closeStudioMenu);
     dashboardNav.addEventListener("click",event=>{const button=event.target.closest("button");if(button)closeStudioMenu();});
     if(modCenterNav)modCenterNav.addEventListener("click",event=>{if(event.target.closest("[data-mod-view]"))closeStudioMenu();},true);
@@ -1376,7 +2147,14 @@
     
      const linkHelp=scenePanel.querySelector("p.small");if(linkHelp)pages.links.appendChild(linkHelp);
      const connectionPanel=document.createElement("section");connectionPanel.className="panel";
-     connectionPanel.innerHTML='<div class="row" style="justify-content:space-between;align-items:center"><h2>Conexões</h2><button type="button" class="secondary" id="refreshConnections">↻ Atualizar status</button></div><p class="small">Autorize Twitch e YouTube diretamente no Bob Lost Studio. O chat, canais, moderação e prévia ficam no próprio Studio.</p><div style="display:grid;gap:16px;margin-top:14px"><section class="panel" style="margin:0"><h3>TWITCH</h3><p class="small">Autorize seu canal Twitch para conectar chat, envio de mensagens e ferramentas de moderação.</p><div class="row"><button type="button" id="connectNativeTwitch">Autorizar Twitch</button><button type="button" class="secondary" id="disconnectNativeTwitch">Desconectar</button></div><p class="small" id="nativeTwitchStatus" aria-live="polite">Verificando autorização…</p></section><section class="panel" style="margin:0"><h3>YOUTUBE</h3><p class="small">Autorize seu canal YouTube para conectar chat ao vivo, envio de mensagens e ferramentas de moderação.</p><div class="row"><button type="button" id="connectNativeYouTube">Autorizar YouTube</button><button type="button" class="secondary" id="disconnectNativeYouTube">Desconectar</button></div><p class="small" id="nativeYouTubeStatus" aria-live="polite">Verificando autorização…</p></section><section class="panel" style="margin:0"><h3>BOB LOST CLIPS • integração com o Studio</h3><p class="small">A aba CLIPS mantém o gerenciamento completo. Aqui você configura a credencial que permite ao Studio acionar a API pelo Deck e consultar os registros.</p><form id="clipConnectionForm" style="display:grid;gap:9px"><label>URL da API (opcional)<input id="clipApiEndpoint" type="url" maxlength="2048" placeholder="Vazio = Bob Lost Clips padrão"></label><label>Chave pessoal da API (opcional)<input id="clipApiSecret" type="password" maxlength="4096" autocomplete="new-password" placeholder="Cole sua chave do Bob Lost Clips"></label><p class="small">A chave é criptografada no servidor. Se deixar o campo vazio, a chave já salva será mantida.</p><div class="row"><button type="submit" id="saveClipConnection">Salvar URL da API</button><button type="button" class="secondary" id="clearClipConnection">Usar padrão</button></div><p class="small" id="clipConnectionStatus" aria-live="polite"></p></form></section><section class="panel" style="margin:0"><h3>DECK + CHAT • CONTAS CONECTADAS</h3><p class="small">Escolha a prévia e o chat em MOD CENTER → Configurações.</p><div id="deckChatChannelOptions" style="display:grid;gap:8px;margin:10px 0"><p class="small">Carregando canais cadastrados…</p></div><button type="button" id="saveDeckChatChannels">Configurar Deck + Chat</button><p class="small" id="deckChatChannelStatus" aria-live="polite"></p></section><section class="panel" style="margin:0"><h3>LOGIN DO BOB LOST CLIPS</h3><p class="small">A conta Twitch do CLIPS mantém sua autorização própria e independente da autorização Twitch usada pelo Studio.</p><button type="button" class="secondary" id="connectClipsTwitch">Conectar Twitch ao CLIPS</button><p class="small" id="platformLoginStatus" aria-live="polite">Autorização do CLIPS em janela segura.</p></section></div>';
+     connectionPanel.innerHTML='<div class="row" style="justify-content:space-between;align-items:center"><h2>Conexões</h2><button type="button" class="secondary" id="refreshConnections">↻ Atualizar status</button></div><p class="small">Autorize Twitch, YouTube e Kick diretamente no Bob Lost Studio. O chat, canais, moderação e prévia ficam no próprio Studio.</p><div style="display:grid;gap:16px;margin-top:14px"><section class="panel" style="margin:0"><h3>TWITCH</h3><p class="small">Autorize seu canal Twitch para conectar chat, envio de mensagens e ferramentas de moderação.</p><div class="row"><button type="button" id="connectNativeTwitch">Autorizar Twitch</button><button type="button" class="secondary" id="disconnectNativeTwitch">Desconectar</button></div><p class="small" id="nativeTwitchStatus" aria-live="polite">Verificando autorização…</p></section><section class="panel" style="margin:0"><h3>YOUTUBE</h3><p class="small">Autorize seu canal YouTube para conectar chat ao vivo, envio de mensagens e ferramentas de moderação.</p><div class="row"><button type="button" id="connectNativeYouTube">Autorizar YouTube</button><button type="button" class="secondary" id="disconnectNativeYouTube">Desconectar</button></div><p class="small" id="nativeYouTubeStatus" aria-live="polite">Verificando autorização…</p></section><section class="panel" style="margin:0"><h3>BOB LOST CLIPS • integração com o Studio</h3><p class="small">A aba CLIPS mantém o gerenciamento completo. Aqui você configura a credencial que permite ao Studio acionar a API pelo Deck e consultar os registros.</p><form id="clipConnectionForm" style="display:grid;gap:9px"><label>URL da API (opcional)<input id="clipApiEndpoint" type="url" maxlength="2048" placeholder="Vazio = Bob Lost Clips padrão"></label><label>Chave pessoal da API (opcional)<input id="clipApiSecret" type="password" maxlength="4096" autocomplete="new-password" placeholder="Cole sua chave do Bob Lost Clips"></label><p class="small">A chave é criptografada no servidor. Se deixar o campo vazio, a chave já salva será mantida.</p><div class="row"><button type="submit" id="saveClipConnection">Salvar URL da API</button><button type="button" class="secondary" id="clearClipConnection">Usar padrão</button></div><p class="small" id="clipConnectionStatus" aria-live="polite"></p></form></section><section class="panel" style="margin:0"><h3>DECK + CHAT • CONTAS CONECTADAS</h3><p class="small">Escolha a prévia e o chat em MOD CENTER → Configurações.</p><div id="deckChatChannelOptions" style="display:grid;gap:8px;margin:10px 0"><p class="small">Carregando canais cadastrados…</p></div><button type="button" id="saveDeckChatChannels">Configurar Deck + Chat</button><p class="small" id="deckChatChannelStatus" aria-live="polite"></p></section><section class="panel" style="margin:0"><h3>LOGIN DO BOB LOST CLIPS</h3><p class="small">A conta Twitch do CLIPS mantém sua autorização própria e independente da autorização Twitch usada pelo Studio.</p><button type="button" class="secondary" id="connectClipsTwitch">Conectar Twitch ao CLIPS</button><p class="small" id="platformLoginStatus" aria-live="polite">Autorização do CLIPS em janela segura.</p></section></div>';
+     const kickConnection=document.createElement("section");
+     kickConnection.className="panel";
+     kickConnection.style.margin="0";
+     kickConnection.hidden=true;
+     kickConnection.innerHTML='<h3>KICK</h3><p class="small">Conecte chat, envio, prévia e moderação do seu canal Kick.</p><div class="row"><button id="connectNativeKick" type="button">Autorizar Kick</button><button id="disconnectNativeKick" type="button" class="secondary" hidden>Desconectar</button><button id="repairNativeKick" type="button" class="secondary" hidden>Reparar recepção do chat</button></div><p class="small" id="nativeKickStatus" role="status"></p>';
+     connectionPanel.querySelector("#nativeYouTubeStatus").closest("section.panel")?.after(kickConnection);
+     if(!kickConnection.parentNode)connectionPanel.append(kickConnection);
      pages.links.appendChild(connectionPanel);
      const connectionRequest=async(url,options={})=>{const response=await fetch(url,{credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json",...(options.headers||{})},...options});const data=await response.json().catch(()=>({}));if(!response.ok){const error=new Error(data.message||data.error||"Falha na conexão");error.status=response.status;throw error;}return data;};
      let savedClipConnection=null;
@@ -1388,16 +2166,58 @@
         if(!deckChatChannelOptions)return;
         const channels=modCenterWorkspace.getDeckChannels();
         deckChatChannelOptions.replaceChildren();
-        if(!channels.length){const empty=document.createElement("p");empty.className="small";empty.textContent="Conecte sua própria conta Twitch ou YouTube para exibir exclusivamente o chat do seu canal no Deck + Chat.";deckChatChannelOptions.appendChild(empty);}
-        else{channels.forEach(channel=>{const label=document.createElement("div");label.className="small";label.style.cssText="padding:9px 10px;border:1px solid var(--border,#344);border-radius:9px;margin:5px 0";label.textContent=(channel.platform==="twitch"?"TWITCH • ":"YOUTUBE • ")+(channel.display_name||channel.login||"Seu canal");deckChatChannelOptions.appendChild(label);});}
+        if(!channels.length){const empty=document.createElement("p");empty.className="small";empty.textContent="Conecte sua própria conta Twitch, YouTube ou Kick para exibir exclusivamente o chat do seu canal no Deck + Chat.";deckChatChannelOptions.appendChild(empty);}
+        else{channels.forEach(channel=>{const label=document.createElement("div");label.className="small";label.style.cssText="padding:9px 10px;border:1px solid var(--border,#344);border-radius:9px;margin:5px 0";label.textContent=(channel.platform==="kick"?"KICK • ":channel.platform==="twitch"?"TWITCH • ":"YOUTUBE • ")+(channel.display_name||channel.login||"Seu canal");deckChatChannelOptions.appendChild(label);});}
         if(deckChatChannelStatus)deckChatChannelStatus.textContent="Somente canais das suas contas conectadas ficam disponíveis.";
       }
       connectionPanel.querySelector("#saveDeckChatChannels").addEventListener("click",()=>{
         modCenterWorkspace.activateView("settings");
         document.getElementById("deckPreferences")?.scrollIntoView({block:"nearest"});
       });
+      const kickStatus=kickConnection.querySelector("#nativeKickStatus");
+      const kickConnect=kickConnection.querySelector("#connectNativeKick");
+      const kickDisconnect=kickConnection.querySelector("#disconnectNativeKick"),kickRepair=kickConnection.querySelector("#repairNativeKick");
+      kickRepair.addEventListener("click",async()=>{
+        if(!window.confirm("Recriar a inscrição de mensagens do seu canal Kick?"))return;
+        kickRepair.disabled=true;kickStatus.textContent="Reconstruindo recebimento…";
+        try{const repair=await connectionRequest("/api/kick/repair-chat",{method:"POST",body:JSON.stringify({rebuild:true})});kickStatus.textContent=repair.subscription==="confirmed"?"Inscrição renovada e confirmada pela Kick. Envie uma mensagem para testar.":repair.subscription==="missing"?"A Kick aceitou a criação, mas não encontrou a inscrição na consulta. Não confirme entrega.":"Não foi possível verificar a inscrição após renovar.";await modCenterWorkspace.load();}
+        catch(error){kickStatus.textContent=error.message;}finally{kickRepair.disabled=false;}
+      });
+      async function refreshKickStatus(){
+        const status=await connectionRequest("/api/kick/status").catch(()=>null);
+        kickConnection.hidden=status?.configured!==true;
+        kickDisconnect.hidden=status?.connected!==true;
+        kickRepair.hidden=status?.connected!==true||status?.chatWrite!==true;
+        kickStatus.textContent=status?.connected?"Conectado • "+status.channel+(status.chatWrite?" · envio autorizado":" · autorize novamente para enviar"):"Não conectado.";
+        if(status?.connected)void connectionRequest("/api/kick/status?check=1").then(check=>{
+          if(check?.connected!==true||check.channel!==status.channel)return;
+          const message=check.subscription==="missing"?"Inscrição do chat não encontrada. Autorize Kick novamente.":check.subscription==="confirmed"?(check.lastDelivery?"Chat recebeu mensagens neste servidor.":"Chat inscrito · aguardando mensagem da Kick."):"Não foi possível confirmar a inscrição do chat.";
+          kickStatus.textContent="Conectado • "+status.channel+" · "+message+(check.chatWrite&&check.modBan&&check.modDelete?"":" Autorize Kick novamente para liberar envio e moderação.");
+        }).catch(()=>{});
+
+      }
+      kickConnect.addEventListener("click",()=>{
+        kickStatus.textContent="Abrindo autorização segura…";
+        if(window.startStudioNativeAuth)return window.startStudioNativeAuth("kick");
+        window.dispatchEvent(new Event("bls-platform-oauth-start"));
+        const popup=window.open("/auth/platform/kick","bobLostStudioKickOAuth","popup,width=520,height=720");
+        if(!popup){window.dispatchEvent(new Event("bls-platform-oauth-cancel"));kickStatus.textContent="Permita pop-ups para conectar a Kick.";}
+      });
+      kickDisconnect.addEventListener("click",async()=>{
+        kickDisconnect.disabled=true;
+        try {
+          await connectionRequest("/api/kick/connection",{method:"DELETE"});
+          await refreshKickStatus();await modCenterWorkspace.load();renderDeckChatChannelOptions();
+        } catch { kickStatus.textContent="A Kick não confirmou a desconexão. Tente novamente."; }
+        finally { kickDisconnect.disabled=false; }
+      });
+      window.addEventListener("bls-platform-oauth-result",async event=>{
+        if(event.detail?.platform!=="kick")return;
+        await refreshKickStatus();await modCenterWorkspace.load();renderDeckChatChannelOptions();
+        if(event.detail.result!=="connected")kickStatus.textContent=event.detail.reason||"Autorização Kick não concluída.";
+      });
       async function refreshNativePlatformStatus(){
-        const data=await connectionRequest("/api/platform-connections");
+        const [data]=await Promise.all([connectionRequest("/api/platform-connections"),refreshKickStatus()]);
         for(const [platform,status] of [["twitch",twitchStatus],["youtube",youtubeStatus]]){const item=(data.connections||[]).find(row=>row.platform===platform);status.textContent=item?.connected?("Conectado • "+(item.accountName||item.accountId)):"Não conectado.";}
       }
       for(const [platform,connectId,disconnectId,status] of [["twitch","connectNativeTwitch","disconnectNativeTwitch",twitchStatus],["youtube","connectNativeYouTube","disconnectNativeYouTube",youtubeStatus]]){
@@ -1413,7 +2233,7 @@
        const label=location.hostname.includes("staging")?"Canais exibidos no Deck + Chat [STAGING]":"Canais exibidos no Deck + Chat";
        const legacy=(data.connections||[]).find(item=>item.kind==="chat"&&item.label===label);
        modCenterWorkspace.setLegacyDeckSelection(legacy?.public_value);
-       await refreshNativePlatformStatus();const healthy=await modCenterWorkspace.load();renderDeckChatChannelOptions();if(!healthy)twitchStatus.textContent="Conecte Twitch ou YouTube para ativar o chat e a prévia nativos.";if(savedClipConnection)connectionPanel.querySelector("#clipApiEndpoint").value=savedClipConnection.endpoint||"";await refreshClipConnectionStatus();}catch(error){twitchStatus.textContent="Não foi possível carregar as conexões: "+error.message;youtubeStatus.textContent=error.message;clipStatus.textContent=error.message;}};
+       await refreshNativePlatformStatus();const healthy=await modCenterWorkspace.load();renderDeckChatChannelOptions();if(!healthy)twitchStatus.textContent="Conecte Twitch, YouTube ou Kick para ativar o chat e a prévia nativos.";if(savedClipConnection)connectionPanel.querySelector("#clipApiEndpoint").value=savedClipConnection.endpoint||"";await refreshClipConnectionStatus();}catch(error){twitchStatus.textContent="Não foi possível carregar as conexões: "+error.message;youtubeStatus.textContent=error.message;clipStatus.textContent=error.message;}};
       connectionPanel.querySelector("#clipConnectionForm").addEventListener("submit",async event=>{event.preventDefault();const button=connectionPanel.querySelector("#saveClipConnection");let endpoint=connectionPanel.querySelector("#clipApiEndpoint").value.trim();let secret=connectionPanel.querySelector("#clipApiSecret").value.trim();try{if(endpoint){const parsed=new URL(endpoint);const legacyKey=parsed.searchParams.get("key")||"";if(legacyKey){if(!secret)secret=legacyKey;parsed.searchParams.delete("key");endpoint=parsed.toString();}}}catch{}connectionPanel.querySelector("#clipApiEndpoint").value=endpoint;button.disabled=true;clipStatus.textContent="Salvando conexão segura…";try{if(endpoint&&!/^https:\/\//i.test(endpoint))throw new Error("Use uma URL HTTPS válida.");const payload={id:savedClipConnection?.id||"",kind:"clips",label:"API de clips",endpoint,publicValue:"",notes:"Endpoint personalizado de clips."};if(secret)payload.secret=secret;const result=await saveConnection(payload);savedClipConnection={...(savedClipConnection||{}),id:result.id||savedClipConnection?.id,kind:"clips",endpoint,secretConfigured:Boolean(secret)||Boolean(savedClipConnection?.secretConfigured),secretMasked:secret?"••••"+secret.slice(-4):savedClipConnection?.secretMasked||""};connectionPanel.querySelector("#clipApiSecret").value="";clipStatus.textContent=endpoint?"URL salva nesta conta. "+(savedClipConnection.secretConfigured?"Chave protegida no servidor.":"Sem chave individual; confirme se o endpoint não exige chave."):"Bob Lost Clips padrão ativado."; }catch(error){clipStatus.textContent="Falha ao salvar: "+error.message;}finally{button.disabled=false;}});
      connectionPanel.querySelector("#clearClipConnection").addEventListener("click",async()=>{const button=connectionPanel.querySelector("#clearClipConnection");button.disabled=true;try{if(savedClipConnection?.public_value==="studio-oauth"){try{await connectionRequest("/api/clip/management/revoke",{method:"POST",body:"{}"});}catch(error){if(error.status!==401&&error.status!==403)throw error;}}if(savedClipConnection?.id)await connectionRequest("/api/connections/"+encodeURIComponent(savedClipConnection.id),{method:"DELETE"});savedClipConnection=null;connectionPanel.querySelector("#clipApiEndpoint").value="";connectionPanel.querySelector("#clipApiSecret").value="";clipStatus.textContent="Conexão dedicada do Bob Lost Clips revogada e removida do Studio."; }catch(error){clipStatus.textContent=error.message;}finally{button.disabled=false;}});
      connectionPanel.querySelector("#refreshConnections").addEventListener("click",async()=>{const button=connectionPanel.querySelector("#refreshConnections");button.disabled=true;button.textContent="Atualizando…";try{await loadConnections();}finally{button.disabled=false;button.textContent="↻ Atualizar status";}});
@@ -1473,6 +2293,12 @@
     settingsButton.style.cssText="width:auto;min-height:24px;height:24px;font-size:10px;padding:0 5px";
     settingsButton.onclick=()=>settings.showModal();
     gain.appendChild(settingsButton);
+    micCutButton=document.createElement("button");
+    micCutButton.type="button";
+    micCutButton.id="micLowCut";
+    micCutButton.onclick=()=>setMicCut(!micCutEnabled);
+    renderMicCut();
+    audioControl.appendChild(micCutButton);
     }
     const deckPane=document.querySelector("#chatDeckView .chatdeck-pane");
     const transitionSettings=document.getElementById("transitionSettings");
@@ -1480,13 +2306,69 @@
     const audioWorkspace=document.createElement("section");
     audioWorkspace.className="panel audio-workspace";
     pages.audio.appendChild(audioWorkspace);
+    const nativeAudioHost=document.createElement("div");
+    audioWorkspace.append(nativeAudioHost);
+    const browserRelay=document.createElement("details");
+    const browserRelayTitle=document.createElement("summary");
+    browserRelayTitle.textContent="Envio ao Streamlabs • modo navegador";
+    browserRelay.append(browserRelayTitle);
+    let separateBrowserRelay=false;
+    window.mountStudioAudioInputs?.(nativeAudioHost).then(supported=>{
+      if(!supported)return;
+      separateBrowserRelay=true;
+      audioWorkspace.append(browserRelay);
+      Promise.resolve(window.Capacitor?.Plugins?.BobLive?.getCapabilities?.()).then(caps=>{
+        if(caps?.externalMicOnly!==true)return;
+        browserRelay.hidden=true;
+        const micStart=document.getElementById("micStart");
+        if(micStart){micStart.disabled=true;micStart.hidden=true;}
+      }).catch(()=>{});
+      if(document.getElementById("micInputs").parentNode===audioWorkspace)placeMixer("audio");
+    });
+    const deckGrid=document.getElementById("chatDeckButtons");
+    const deckMicKeys=carbonDeck?null:document.createElement("div");
+    if(deckMicKeys){deckMicKeys.id="deckMicKeys";deckGrid.after(deckMicKeys);}
+    const micActions=audioControl.querySelector(".audio-actions");
+    const inputKey=document.getElementById("micSettingsButton");
+    const gainGroup=document.getElementById("micGain").parentElement;
+    const recordSlot=carbonDeck&&nativeLiveEnabled;
+    if(recordSlot)inputKey.remove();
+    if(carbonDeck){
+      const localKeys=[[micMuteButton,"mute"],[micStartButton,"mic"],[inputKey,"input"]];
+      for(const [key,icon] of localKeys){key.classList.add("chatdeck-key");key.dataset.sceneIcon=icon;}
+      micMuteButton.title="Mutar ou desmutar o microfone deste aparelho";
+      micStartButton.setAttribute("aria-pressed","false");
+      micMuteButton.setAttribute("aria-pressed","false");
+    }
     function placeMixer(id){
+      if(id==="deck"){
+        if(carbonDeck){
+          deckGrid.append(micMuteButton,micStartButton);
+          if(recordSlot){
+            const rec=document.getElementById("deckLiveRecord");
+            if(rec)deckGrid.append(rec);
+          }else deckGrid.append(inputKey);
+          micActions.hidden=true;
+        }else{
+          deckMicKeys.append(micMuteButton);
+          workspaceTopbar.append(inputKey);
+        }
+      }
+      else if(carbonDeck){
+        micActions.prepend(micStartButton,micMuteButton);
+        micActions.hidden=false;
+        if(!recordSlot)gainGroup.append(inputKey);
+      }
+      else if(deckMicKeys.childElementCount){
+        micStartButton.after(micMuteButton);
+        if(!recordSlot)gainGroup.append(inputKey);
+      }
       const inputs=document.getElementById("micInputs");
       const dialog=document.getElementById("micSettings");
       if(id==="audio"){
         if(dialog.open)dialog.close();
-        audioWorkspace.append(inputs,audioControl);
-      }else if(inputs.parentNode===audioWorkspace){
+        (separateBrowserRelay?browserRelay:audioWorkspace).append(inputs,audioControl);
+      }else if(inputs.parentNode===audioWorkspace||inputs.parentNode===browserRelay){
         dialog.prepend(inputs);
         studioMixerPane.appendChild(audioControl);
       }
@@ -1500,7 +2382,7 @@
     fetch("/api/clip/status",{cache:"no-store",credentials:"same-origin"}).then(response=>response.json()).then(data=>{const target=document.getElementById("clipApiStatus");if(target)target.textContent=data.configured?(data.source==="custom"?"Configurada • URL personalizada":"Configurada • Bob Lost Clips padrão"):"Pendente • verifique a configuração do serviço padrão";}).catch(()=>{const target=document.getElementById("clipApiStatus");if(target)target.textContent="Não foi possível verificar a integração.";});
     document.getElementById("dashboardRoomKey").textContent=key;
     const connectionObserver=new MutationObserver(()=>{const value=document.getElementById("connection")?.textContent||"Aguardando conexão…";const target=document.getElementById("dashboardConnection");if(target)target.textContent=value;const workspace=document.getElementById("workspaceConnection");if(workspace)workspace.textContent=value;});connectionObserver.observe(document.getElementById("connection"),{childList:true,subtree:true,characterData:true});
-    function navigateDashboard(id){if(!pages[id])return;placeMixer(id);menuDrawer.classList.toggle("studio-menu-modcenter-active",id==="modcenter");if(id!=="modcenter"&&modCenterNav)modCenterNav.querySelectorAll("[data-mod-view]").forEach(button=>{button.classList.remove("active");button.setAttribute("aria-current","false");});else if(id==="modcenter"&&modCenterWorkspace.activateView)modCenterWorkspace.activateView(modCenterWorkspace.getActiveView?.()||"live",false);const wasDeck=chatDeckView.classList.contains("active");if(id==="deck"&&!wasDeck)history.pushState({bobLostDeckGuard:true},"",location.href);if(id!=="deck"&&wasDeck){deckBackPressedAt=0;history.replaceState({bobLostStudioGuard:true},"",location.href);}Object.entries(pages).forEach(([key,page])=>page.classList.toggle("hidden",key!==id));dashboardNav.querySelectorAll("button[data-page]").forEach(button=>button.classList.toggle("active",button.dataset.page===id));chatDeckView.classList.toggle("active",id==="deck");document.body.classList.toggle("deck-chat-fullscreen",id==="deck");document.getElementById("openChatDeck").textContent=id==="deck"?"VOLTAR AO STUDIO":"CHAT / DECK";if(id==="deck"){renderChatDeck();}else if(id==="modcenter"){modCenterWorkspace.mountPreview(modCenterPreviewHost);}if(id==="audio")refreshMicrophoneDevices();if(id==="clips")clipsWorkspace.loadHistory();}
+    function navigateDashboard(id){if(!pages[id])return;placeMixer(id);menuDrawer.classList.toggle("studio-menu-modcenter-active",id==="modcenter");if(id!=="modcenter"&&modCenterNav)modCenterNav.querySelectorAll("[data-mod-view]").forEach(button=>{button.classList.remove("active");button.setAttribute("aria-current","false");});else if(id==="modcenter"&&modCenterWorkspace.activateView)modCenterWorkspace.activateView(modCenterWorkspace.getActiveView?.()||"live",false);const wasDeck=chatDeckView.classList.contains("active");if(id==="deck"&&!wasDeck)history.pushState({bobLostDeckGuard:true},"",location.href);if(id!=="deck"&&wasDeck){deckBackPressedAt=0;history.replaceState({bobLostStudioGuard:true},"",location.href);}Object.entries(pages).forEach(([key,page])=>page.classList.toggle("hidden",key!==id));dashboardNav.querySelectorAll("button[data-page]").forEach(button=>button.classList.toggle("active",button.dataset.page===id));chatDeckView.classList.toggle("active",id==="deck");modCenterWorkspace.setDeckVisible(id==="deck");document.body.classList.toggle("deck-chat-fullscreen",id==="deck");document.getElementById("openChatDeck").textContent=id==="deck"?"VOLTAR AO STUDIO":"CHAT / DECK";if(id==="deck"){renderChatDeck();}else if(id==="modcenter"){modCenterWorkspace.mountPreview(modCenterPreviewHost);}if(id==="audio")refreshMicrophoneDevices();if(id==="overlays")loadVisibleAssetLibrary();if(id==="clips")clipsWorkspace.loadHistory();if(carbonLayout)updateHomeCompositionPreview();if(nativeLiveEnabled){updateNativeLivePreview();window.dispatchEvent(new Event("bls-live-panel-changed"));}}
     // Android/PWA: um único toque em Voltar sai do Deck + Chat e retorna ao Studio.
     let deckBackPressedAt=0;
     window.addEventListener("popstate",()=>{
@@ -1522,7 +2404,7 @@
     document.getElementById("refreshAssets").onclick = refreshAssets;
     const previewPanel=document.getElementById("previewPanel");
     const exitEditorView=()=>{previewPanel.classList.remove("editor-workspace-active");document.body.style.overflow="";document.getElementById("focusEditor").textContent="⛶ Visualizar";};
-    document.getElementById("focusEditor").onclick=()=>{location.href="/scene-editor.html?room="+encodeURIComponent(key)+"&admin="+encodeURIComponent(adminToken);};
+    document.getElementById("focusEditor").onclick=()=>{location.href="/scene-editor.html?room="+encodeURIComponent(key);};
     
     function cloneEditorState(){return JSON.parse(JSON.stringify(state));}
     function openSceneEditor(){if(!state?.currentScene)return alert("Crie ou selecione uma cena.");const scene=state.scenes.find(x=>x.id===state.currentScene);if(scene&&!Array.isArray(scene.defaultLayers)){scene.defaultLayers=state.layers.filter(x=>x.sceneId===scene.id).map(x=>({...x}));send();}if(!editorEntrySnapshot)editorEntrySnapshot=cloneEditorState();previewPanel.classList.add("editor-workspace-active");document.body.style.overflow="hidden";document.getElementById("focusEditor").textContent="✕ Sair";renderStudio();}
@@ -1573,7 +2455,7 @@
         del.className="danger";
         del.textContent="Excluir";
         del.disabled=!!layer.locked;
-        del.onclick=()=>{if(layer.locked)return;if(!confirm("Excluir este item da cena?"))return;state.layers=state.layers.filter(x=>x.id!==layer.id);if(selectedLayerId===layer.id)selectedLayerId=null;send();renderStudio();renderEditorLayerList();};
+        del.onclick=()=>{if(deleteSceneLayer(layer.id))renderEditorLayerList();};
         row.append(pick,vis,up,down,lock,del);
         host.append(row);
       });
@@ -1582,7 +2464,7 @@
     document.getElementById("closeEditor").onclick=()=>{if(previewPanel.classList.contains("editor-workspace-active")){cancelSceneEditor();}else{const roomKey=encodeURIComponent(key||"boblost-demo");location.href="/scene-editor.html?room="+roomKey;}};
     document.getElementById("editorScenePicker").onchange=event=>{if(state.scenes.some(scene=>scene.id===event.target.value)){state.currentScene=event.target.value;selectedLayerId=null;send();renderStudio();}};
     document.getElementById("saveEditorNow").onclick=()=>{send();document.getElementById("saveEditorNow").textContent="Salvando…";editorEntrySnapshot=cloneEditorState();};
-    document.getElementById("deleteSelectedLayer").onclick=()=>{if(!selectedLayerId)return;const target=state.layers.find(x=>x.id===selectedLayerId);if(!target)return;if(!confirm("Excluir este item da cena?"))return;state.layers=state.layers.filter(x=>x.id!==selectedLayerId);selectedLayerId=null;send();renderStudio();};
+    document.getElementById("deleteSelectedLayer").onclick=()=>deleteSceneLayer(selectedLayerId);
     document.getElementById("openAddTools").onclick=()=>document.getElementById("layerDrawer").classList.remove("hidden");
     const closeLayerDrawer=()=>document.getElementById("layerDrawer").classList.add("hidden");
     document.getElementById("closeLayerDrawer").onclick=closeLayerDrawer;
@@ -1608,7 +2490,12 @@
     document.addEventListener("keydown",event=>{if(event.key==="Escape"){if(document.body.classList.contains("deck-chat-fullscreen")){navigateDashboard("overview");return;}exitEditorView();closeLayerDrawer();}});
 
     refreshMicrophoneDevices();
-    refreshAssets();
+    // The dashboard calls this when navigating to Overlays. Also check the
+    // opening page, in case initial navigation has already made it visible.
+    function loadVisibleAssetLibrary(){
+      if(!pages.overlays.classList.contains("hidden")&&!assetLibraryLoaded&&!assetLibraryLoading)void refreshAssets();
+    }
+    loadVisibleAssetLibrary();
     document.getElementById("addCurrentToDeck").onclick=()=>{
       if(!state.currentScene)return alert("Crie uma cena antes de adicioná-la ao Deck.");
       if(!state.deck)state.deck=[];
@@ -1653,15 +2540,12 @@
   }
 })().catch(error=>{
   console.error("[STUDIO STARTUP]");
-  const studio=document.getElementById("studio");
-  if(studio)studio.classList.remove("hidden");
-  let panel=document.getElementById("studioStartupError");
-  if(!panel){
-    panel=document.createElement("section");
-    panel.id="studioStartupError";
-    panel.style.cssText="position:fixed;z-index:2147483647;inset:12px 12px auto;padding:16px;background:#35151b;color:#fff;border:2px solid #ff6578;border-radius:12px;font:14px/1.5 system-ui;white-space:pre-wrap;overflow-wrap:anywhere;max-height:45vh;overflow:auto";
-    document.body.appendChild(panel);
+  const startupScreen=document.getElementById("studioStartupScreen");
+  const status=document.getElementById("studioStartupStatus");
+  const retry=document.getElementById("studioStartupRetry");
+  if (startupScreen && status && retry) {
+    startupScreen.classList.remove("hidden");
+    status.textContent="Não foi possível carregar agora.";
+    retry.style.display="inline-flex";
   }
-  panel.textContent="BOB LOST STUDIO — ERRO DE INICIALIZAÇÃO\\n"+String(error?.stack||error?.message||error);
 });
-

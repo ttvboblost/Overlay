@@ -1,0 +1,119 @@
+"use strict";
+const {chromium}=require("playwright-core");
+const assert=require("node:assert/strict");
+const {once}=require("node:events");
+const {createServer}=require("node:http");
+const {readFileSync}=require("node:fs");
+const {resolve,sep}=require("node:path");
+const {renderStudioDocument}=require("../../server/studio-console");
+
+const publicDir=resolve(__dirname,"../../public");
+const base=readFileSync(resolve(publicDir,"index.html"),"utf8");
+const html=renderStudioDocument(base,{consoleEnabled:true});
+const studioState={currentScene:"scene_a",scenes:[{id:"scene_a",name:"Cena A",orientation:"landscape"}],deck:["scene_a"],settings:{},layers:[]};
+const owned=[{id:"tw",platform:"twitch",provider_id:"tw",custom_name:"Principal",login:"fixture",display_name:"Twitch de teste"},
+ {id:"yt",platform:"youtube",provider_id:"yt",custom_name:"Principal",display_name:"YouTube de teste"}];
+const message={provider_message_id:"fixture_msg",content:"Chat de teste",received_at:"2026-01-01T14:00:00Z",author_name:"Participante"};
+const mime={".js":"text/javascript",".css":"text/css",".webmanifest":"application/manifest+json",".svg":"image/svg+xml"};
+let goLive=false,streamId="current-live",startedAt="2026-01-01T13:00:00Z";
+const newMessage={...message,provider_message_id:"fixture_msg2",content:"Mensagem da nova live",received_at:"2026-01-01T16:00:00Z"};
+const server=createServer((req,res)=>{
+ const url=new URL(req.url,"http://localhost");
+ const json=(data)=>{res.setHeader("Content-Type","application/json");res.end(JSON.stringify(data));};
+ if(url.pathname==="/studio/fixture"){res.setHeader("Content-Type","text/html");res.end(html);return;}
+ if(url.pathname==="/api/mod-center/channels"||url.pathname==="/api/mod-center/channels/owned"){json({channels:owned,scope:"fixture"});return;}
+ if(url.pathname==="/api/mod-center/live"){json(goLive?{status:"live",streamId,startedAt,videoId:"fixture_video",login:"fixture"}:{status:"offline"});return;}
+ if(url.pathname==="/api/mod-center/chat/messages"){json({live:goLive,streamId:goLive?streamId:"",startedAt,messages:streamId==="current-live"?[message]:[message,newMessage]});return;}
+ if(url.pathname.startsWith("/api/")){json({authenticated:true,user:{role:"user"},state:studioState,connections:[],channels:[],messages:[]});return;}
+ const path=resolve(publicDir,"."+url.pathname);
+ if(!path.startsWith(publicDir+sep)){res.writeHead(404).end();return;}
+ try{const file=readFileSync(path);const ext=path.match(/\.[^.]+$/)?.[0];if(mime[ext])res.setHeader("Content-Type",mime[ext]);res.end(file);}
+ catch{res.writeHead(404).end();}
+});
+async function main(){
+ server.listen(0,"127.0.0.1");await once(server,"listening");
+ const origin="http://127.0.0.1:"+server.address().port;
+ const browser=await chromium.launch({...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{channel:"chrome"}),args:["--no-sandbox"]});
+ try{
+  const page=await browser.newPage({viewport:{width:360,height:800},hasTouch:true,isMobile:true,serviceWorkers:"block"});
+  const errors=[];
+  page.on("pageerror",e=>errors.push(e.message));
+  await page.route("**/*",r=>{
+   const u=new URL(r.request().url());
+   if(u.origin===origin)return r.continue();
+   if((u.hostname==="player.twitch.tv"||u.hostname==="www.youtube.com")&&r.request().resourceType()==="document")
+    return r.fulfill({contentType:"text/html",body:"<!doctype html><title>Player de teste</title>"});
+   return r.abort();
+  });
+  await page.routeWebSocket("**",route=>{
+   if(new URL(route.url()).hostname==="127.0.0.1")route.send(JSON.stringify({type:"state",state:studioState}));
+  });
+  await page.addInitScript(()=>{
+   window.previewCaptureCount=0;
+   if(navigator.mediaDevices)navigator.mediaDevices.getUserMedia=()=>{window.previewCaptureCount++;return Promise.reject(new Error("No capture in fixture"));};
+  });
+  await page.goto(origin+"/studio/fixture");
+  await page.locator("#studioHamburgerButton").click();
+  await page.locator('#studioMenuDrawer [data-page="modcenter"]').click();
+  await page.locator('#studioModSections [data-mod-view="live"]').click();
+  const view=page.locator('#page-modcenter [data-mod-panel="live"]');
+  const player=view.locator("#modCenterPlayer");
+  await player.getByText("OFFLINE • ausência confirmada pela API.",{exact:true}).waitFor();
+  assert.equal(await view.locator(".modcenter-chat-host").getByText(message.content,{exact:true}).count(),0);
+  async function check(width,height,live=false){
+   await page.setViewportSize({width,height});
+   await page.waitForFunction(({w,h})=>window.innerWidth===w&&Math.abs(window.innerHeight-h)<2,{w:width,h:height});
+   // Measure after ResizeObserver has fitted the iframe to the new orientation.
+   if(live)await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+   const geometry=await view.evaluate(el=>{
+    const b=sel=>{
+     const {left,right,top,bottom,width,height}=el.querySelector(sel).getBoundingClientRect();
+     return {left,right,top,bottom,width,height};
+    };
+    const rect={panel:b(":scope > .panel"),player:b("#modCenterPlayer"),stage:b(".single-live-stage"),chat:b(".modcenter-chat-host"),
+     viewport:window.innerWidth,viewH:window.innerHeight,landscape:matchMedia("(orientation:landscape)").matches,wide:matchMedia("(min-width:480px)").matches,grid:getComputedStyle(el).gridTemplateColumns,doc:document.documentElement.scrollWidth};
+    if(el.querySelector("#modCenterPlayer iframe"))rect.frame=b("#modCenterPlayer iframe");
+    return rect;
+   });
+   const {panel,player:box,stage,chat,viewport,doc,frame}=geometry;
+   const details=JSON.stringify({width,height,geometry});
+   assert.ok(doc<=viewport+1,details);
+   assert.ok(box.width>180&&Math.abs(box.height-box.width*9/16)<1.5,details);
+   assert.ok(Math.abs((box.left-panel.left)-(panel.right-box.right))<2,details);
+   assert.ok(box.top>=panel.top&&box.bottom<=panel.bottom,details);
+   assert.ok(Math.abs(stage.height-box.height)<1.5&&Math.abs(stage.width-box.width)<1.5,details);
+   if(width>height&&width>=480){
+    assert.ok(Math.abs(panel.top-chat.top)<1.5&&panel.right<=chat.left,details);
+   }else{
+    assert.ok(panel.bottom<=chat.top&&Math.abs(panel.left-chat.left)<1.5,details);
+   }
+   if(live)assert.ok(frame&&Math.abs(frame.width-box.width)<1.5&&Math.abs(frame.height-box.height)<1.5,details);
+  }
+  for(const [width,height] of [[360,800],[412,915],[568,320],[800,360],[915,412],[1366,768]])await check(width,height);
+  assert.equal(await player.locator("iframe").count(),0);
+  goLive=true;
+  await view.locator("#modCenterRefresh").click();
+  await player.locator("iframe").waitFor();
+  await view.locator(".modcenter-chat-host").getByText(message.content,{exact:true}).first().waitFor();
+  await check(800,360,true);
+  await check(360,800,true);
+  assert.equal(await player.locator("iframe").count(),1);
+  await view.locator('#modLiveSwitch button[data-platform="youtube"]').click();
+  await page.waitForFunction(()=>document.querySelector("#modCenterPlayer iframe")?.src.includes("youtube.com"));
+  await check(915,412,true);
+  assert.equal(await player.locator("iframe").count(),1);
+  // Simulate a new broadcast without an observed offline gap; the fixture
+  // deliberately returns an old message too. It must not reappear.
+  streamId="next-live";startedAt="2026-01-01T15:00:00Z";
+  await view.locator("[data-mod-chat-refresh]").click();
+  await view.locator(".modcenter-chat-host").getByText(newMessage.content,{exact:true}).first().waitFor();
+  assert.equal(await view.locator(".modcenter-chat-host").getByText(message.content,{exact:true}).count(),0);
+  goLive=false;
+  await view.locator("[data-mod-chat-refresh]").click();
+  await view.locator(".modcenter-chat-host").getByText(newMessage.content,{exact:true}).first().waitFor({state:"detached"});
+  assert.equal(await page.evaluate(()=>window.previewCaptureCount),0);
+  assert.deepEqual(errors,[]);
+  console.log("PASS Mod Center → Prévia / Chat: 16:9 without crop; chat alongside landscape/below portrait; offline and live provider switching without extra capture.");
+ }finally{await browser.close();}
+}
+main().catch(err=>{console.error(err);process.exitCode=1;}).finally(()=>server.close());

@@ -1,3 +1,6 @@
+import { projectSceneLayerFields } from "../_shared/scene-layer-fields.mjs";
+import { projectGlobalCamera } from "./global-camera.mjs";
+
 const clamp = (value, min, max, fallback) => {
   const number = Number(value);
   return Number.isFinite(number) ? Math.max(min, Math.min(max, number)) : fallback;
@@ -14,7 +17,7 @@ const httpsUrl = (value, max = 2048) => {
 };
 
 const layerSource = (value, type) => {
-  if (type === "text" || type === "camera" || type === "countdown") return "";
+  if (type === "text" || type === "camera" || type === "countdown" || type === "screen") return "";
   if (typeof value !== "string" || value.length > 700000) return "";
   if (type === "image" && /^data:image\/(?:webp|png|jpeg|gif);base64,[A-Za-z0-9+/=]+$/.test(value)) return value;
   return httpsUrl(value, 700000);
@@ -26,12 +29,12 @@ const layerSource = (value, type) => {
  * not cross this boundary.
  */
 const projectLayer = (layer, index, sceneIds) => {
-  const type = ["image", "iframe", "text", "camera", "countdown"].includes(layer?.type) ? layer.type : "image";
+  const type = ["image", "iframe", "text", "camera", "countdown", "screen"].includes(layer?.type) ? layer.type : "image";
   const sceneId = String(layer?.sceneId || "");
   if (!sceneIds.has(sceneId)) return null;
   const src = layerSource(layer?.src, type);
   const text = typeof layer?.text === "string" ? layer.text.slice(0, 500) : "";
-  if (!["text", "camera", "countdown"].includes(type) && !src) return null;
+  if (!["text", "camera", "countdown", "screen"].includes(type) && !src) return null;
   if (type === "text" && !text.trim()) return null;
   const durationMinutes = type === "countdown" ? clamp(layer?.durationMinutes, 1, 1440, 5) : undefined;
   const timerStatus = type === "countdown" && ["idle", "running", "paused", "finished"].includes(layer?.timerStatus) ? layer.timerStatus : "idle";
@@ -40,15 +43,16 @@ const projectLayer = (layer, index, sceneIds) => {
   const finishedAt = type === "countdown" && timerStatus === "finished" ? clamp(layer?.finishedAt, 0, Date.now(), 0) : null;
   return {
     id: String(layer?.id || "layer-" + index).slice(0, 50),
-    type, sceneId, src, text,
+    type, sceneId, src, text: type === "screen" ? "" : text,
     name: String(layer?.name || "Camada").slice(0, 100),
     color: /^#[0-9a-f]{6}$/i.test(layer?.color || "") ? layer.color : "#ffffff",
     fontSize: clamp(layer?.fontSize, 8, 240, 56),
     cameraDeviceId: type === "camera" ? String(layer?.cameraDeviceId || "").slice(0, 256) : "",
     cameraStreamId: type === "camera" ? String(layer?.cameraStreamId || "camera").slice(0, 64) : "",
     mirror: type === "camera" && layer?.mirror === true,
-    visible: layer?.visible !== false,
+    visible: type === "screen" || layer?.visible !== false,
     locked: layer?.locked === true,
+    ...projectSceneLayerFields(layer, type),
     x: clamp(layer?.x, 0, 100, 0),
     y: clamp(layer?.y, 0, 100, 0),
     width: clamp(layer?.width, 1, 100, 30),
@@ -79,7 +83,14 @@ export function toPublicState(input) {
   });
   const requestedScene = String(state.currentScene || "");
   const currentScene = sceneIds.has(requestedScene) ? requestedScene : null;
-  const layers = (Array.isArray(state.layers) ? state.layers.slice(0, 80) : []).map((layer, index) => projectLayer(layer, index, sceneIds)).filter(Boolean);
+  const screenScenes = new Set();
+  const layers = (Array.isArray(state.layers) ? state.layers.slice(0, 80) : []).map((layer, index) => projectLayer(layer, index, sceneIds)).filter(layer => {
+    if (!layer) return false;
+    if (layer.type !== "screen") return true;
+    if (screenScenes.has(layer.sceneId)) return false;
+    screenScenes.add(layer.sceneId);
+    return true;
+  });
   const deck = [...new Set((Array.isArray(state.deck) ? state.deck : []).map(String).filter((id) => sceneIds.has(id)))].slice(0, 20);
   const rawSettings = state.settings && typeof state.settings === "object" ? state.settings : {};
   const rawStinger = rawSettings.stinger && typeof rawSettings.stinger === "object" ? rawSettings.stinger : {};
@@ -107,7 +118,7 @@ export function toPublicState(input) {
     currentScene, scenes, deck,
     cameraUrl: httpsUrl(state.cameraUrl),
     layers: scenes.length ? layers : [],
-    settings: { stinger, countdown },
+    settings: { stinger, countdown, ...(projectGlobalCamera(rawSettings.globalCamera) ? {globalCamera:projectGlobalCamera(rawSettings.globalCamera)} : {}) },
     updatedAt: clamp(state.updatedAt, 0, Date.now() + 86400000, Date.now())
   };
 }

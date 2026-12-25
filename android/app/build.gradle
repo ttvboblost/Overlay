@@ -1,4 +1,5 @@
 apply plugin: 'com.android.application'
+apply plugin: 'org.jetbrains.kotlin.android' // BOB LIVE
 
 android {
     namespace = "com.boblost.studio"
@@ -19,7 +20,7 @@ android {
     buildTypes {
         release {
             minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro', 'proguard-bob-live.pro'
         }
     }
 }
@@ -36,6 +37,17 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
+    implementation "androidx.credentials:credentials:1.6.0"
+    implementation "androidx.credentials:credentials-play-services-auth:1.6.0"
+    implementation "com.google.android.libraries.identity.googleid:googleid:1.2.1"
+    // BOB LIVE
+    implementation project(':studio-rtmp')
+    implementation('com.github.pedroSG94.RootEncoder:library:2.8.2') {
+        // We use RtmpStream exclusively, not the optional WHIP transport and its TLS provider.
+        exclude group: 'com.github.pedroSG94.RootEncoder', module: 'whip'
+        exclude group: 'com.github.pedroSG94.RootEncoder', module: 'rtmp'
+    }
+    implementation "androidx.activity:activity:$androidxActivityVersion"
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
@@ -43,6 +55,9 @@ dependencies {
 }
 
 apply from: 'capacitor.build.gradle'
+
+kotlin { compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21 } } // BOB LIVE
+
 
 try {
     def servicesJSON = file('google-services.json')

@@ -712,26 +712,17 @@ body.deck-chat-fullscreen.studio-menu-open #studio>.studio-menu-backdrop{display
 
 
 /* Tela própria de inicialização: visível antes de liberar o painel e os módulos. */
+/* Neutral loading cover. The app or login replaces it when ready. */
 .studio-startup-screen{
  position:fixed;inset:0;z-index:2147483646;display:grid;place-content:center;justify-items:center;
- gap:12px;padding:28px 22px calc(28px + env(safe-area-inset-bottom));
- background:radial-gradient(ellipse at 50% 34%,#1a2a3b 0%,#101820 43%,#080d12 100%);
- color:#f1f3f5;text-align:center;font-family:var(--font-ui,system-ui,sans-serif)
+ gap:12px;padding:24px;background:#090d16;color:#f3f6fc;text-align:center;font:14px/1.5 system-ui,sans-serif
 }
 .studio-startup-screen.hidden{display:none!important}
-.studio-startup-brand{font-size:clamp(22px,7vw,30px);font-weight:900;letter-spacing:.12em}
-.studio-startup-brand span{color:#a8b8a6}
-.studio-startup-mark{position:relative;width:62px;height:62px;margin:17px 0 7px;border:3px solid #394b5a;border-top-color:#a8b8a6;border-right-color:#7d9a8a;border-radius:50%;animation:studio-startup-spin .9s linear infinite}
-.studio-startup-mark span{position:absolute;inset:18px;border-radius:8px;background:linear-gradient(145deg,#c2d0c0,#7e9a8b)}
-.studio-startup-screen h1{margin:0;font-size:19px;font-weight:800}
-.studio-startup-screen p{max-width:340px;min-height:42px;margin:0;color:#b6c0c9;font-size:13px;line-height:1.6}
-.studio-startup-progress{width:min(260px,75vw);height:4px;margin:8px 0 4px;overflow:hidden;border-radius:99px;background:#2a3540}
-.studio-startup-progress span{display:block;width:38%;height:100%;border-radius:99px;background:#a8b8a6;animation:studio-startup-load 1.7s ease-in-out infinite}
-#studioStartupRetry{display:none;min-height:42px;margin-top:5px;padding:0 18px;border:1px solid #758b7b;border-radius:9px;background:#1a2620;color:#f1f3f5;font-weight:750}
-.studio-startup-screen small{margin-top:8px;color:#87949e;font-size:9px;font-weight:800;letter-spacing:.13em}
+.studio-startup-mark{width:34px;height:34px;border:3px solid #26364e;border-top-color:#46d7e8;border-radius:50%;animation:studio-startup-spin 1s linear infinite}
+.studio-startup-screen p{margin:0;color:#c4cfdf}
+#studioStartupRetry{display:none;min-height:42px;padding:0 14px;border:1px solid #52667f;border-radius:8px;background:#172b45;color:inherit;font:inherit}
 @keyframes studio-startup-spin{to{transform:rotate(360deg)}}
-@keyframes studio-startup-load{0%{transform:translateX(-110%)}100%{transform:translateX(370%)}}
-@media(prefers-reduced-motion:reduce){.studio-startup-mark,.studio-startup-progress span{animation-duration:4s}}
+@media(prefers-reduced-motion:reduce){.studio-startup-mark{animation:none}}
 /* A aba Sobre mantém leitura confortável em telas estreitas e em orientação horizontal. */
 .studio-about-content{display:grid;gap:13px;min-width:0}
 .studio-about-card{position:relative;min-width:0;padding:17px;border:1px solid var(--border);border-radius:13px;background:var(--surface-1);box-shadow:var(--card-shadow)}
@@ -764,17 +755,17 @@ body.deck-chat-fullscreen #chatDeckView>.chatdeck-pane:has(#chatDeckButtons)>h2{
  min-height:16px!important;line-height:16px!important;padding:0!important;margin:0 0 3px!important;flex-shrink:0!important
 }
 @media (orientation:portrait){
- body.deck-chat-fullscreen #chatDeckView{grid-template-rows:40px minmax(132px,22dvh) minmax(0,1fr) 108px!important}
+ body.deck-chat-fullscreen #chatDeckView{grid-template-rows:40px minmax(132px,22dvh) minmax(0,1fr) 76px!important}
 }
 @media (orientation:landscape){
  body.deck-chat-fullscreen #chatDeckView{
   grid-template-columns:minmax(92px,.35fr) minmax(230px,1fr) minmax(0,1fr)!important;
   grid-template-rows:40px minmax(0,1fr)!important
  }
- body.deck-chat-fullscreen #chatDeckView #studioMonitorColumn{grid-template-rows:minmax(0,1fr) 108px!important}
+ body.deck-chat-fullscreen #chatDeckView #studioMonitorColumn{grid-template-rows:minmax(0,1fr) 76px!important}
 }
 body.deck-chat-fullscreen #chatDeckView #studioMonitorColumn>#studioMixerPane{
- display:flex!important;flex-direction:column!important;padding:4px!important;height:108px!important;min-height:108px!important;max-height:108px!important;gap:0!important
+ display:flex!important;flex-direction:column!important;padding:4px!important;height:76px!important;min-height:76px!important;max-height:76px!important;gap:0!important
 }
 body.deck-chat-fullscreen #chatDeckView #studioMixerPane>h2,
 body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control>h3{display:none!important}
@@ -894,3 +885,109 @@ body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control .audio-d
 #studioModCenterPreviewHost .deck-twitch-expanded .deck-twitch-row button.deck-twitch-size{
   min-height:42px!important;font-size:14px!important;color:#fff;background:#1e375a;
 }
+
+#deckMicKeys:empty{display:none}
+body.deck-chat-fullscreen #chatDeckView #deckMicKeys{
+ display:grid!important;grid-template-columns:minmax(0,1fr);gap:4px;flex:none;min-width:0;width:100%
+}
+body.deck-chat-fullscreen #chatDeckView #deckMicKeys button{
+ display:block!important;width:100%!important;min-width:0!important;height:40px!important;min-height:40px!important;
+ font-size:10px!important;line-height:12px!important;padding:1px!important;white-space:normal!important;overflow-wrap:anywhere
+}
+@media (orientation:landscape){
+ body.deck-chat-fullscreen #chatDeckView #deckMicKeys button{
+  font-size:9px!important;letter-spacing:-.15px!important;word-break:normal!important
+ }
+}
+body.deck-chat-fullscreen #chatDeckView .studio-workspace-topbar #micSettingsButton{
+ display:block!important;flex:none;margin-left:auto;min-height:32px!important;padding:0 9px!important
+}
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control{
+ grid-template-columns:clamp(68px,22%,96px) minmax(0,1fr)!important;
+ grid-template-rows:12px 32px!important;align-content:center!important;gap:5px 8px!important;overflow:hidden!important
+}
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control .audio-device:has(#micGain){
+ grid-area:2/2/3/3!important;grid-template-columns:auto minmax(0,1fr)!important;min-width:0!important
+}
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control .audio-actions{
+ grid-area:1/1/3/2!important;grid-template-columns:1fr!important;min-width:0!important;align-self:center
+}
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control .audio-actions #micStart{
+ width:100%!important;white-space:normal!important;line-height:13px!important;font-size:10px!important
+}
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control .audio-actions #micStop,
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control #micStatus,
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control #micLowCut{display:none!important}
+body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control .audio-meter{
+ grid-area:1/2/2/3!important;height:12px!important;min-width:0;width:100%;align-self:center
+}
+.audio-meter.mic-clipping #micMeter{background:#ff425b!important}
+.audio-meter.mic-clipping{outline:2px solid #ff425b;outline-offset:1px}
+
+/* MOD CENTER / Prévia + Chat: a mídia determina sua própria altura. Não
+   comprima o vídeo para forçar um par de painéis na altura da janela. */
+#page-modcenter .modcenter-live-chat-view[data-mod-panel="live"] {
+  grid-template-columns:minmax(0,1fr)!important;
+  grid-template-rows:auto auto!important;
+  grid-template-areas:"preview" "chat";
+  align-items:start!important;
+  height:auto!important;
+  min-height:0!important;
+}
+#page-modcenter .modcenter-live-chat-view[data-mod-panel="live"] > .panel {
+  grid-area:preview!important;
+  align-self:start;
+  height:auto!important;
+  min-height:0!important;
+  overflow:visible!important;
+}
+#page-modcenter .modcenter-live-chat-view[data-mod-panel="live"] > .modcenter-chat-host {
+  grid-area:chat!important;
+  align-self:start;
+  height:auto!important;
+}
+#page-modcenter .modcenter-live-chat-view[data-mod-panel="live"] #modCenterPlayer {
+  display:grid!important;
+  flex:none!important;
+  width:100%!important;
+  height:auto!important;
+  min-height:0!important;
+  max-height:none!important;
+  aspect-ratio:16/9!important;
+  margin-inline:auto;
+  place-items:center;
+  text-align:center;
+}
+#page-modcenter .modcenter-live-chat-view[data-mod-panel="live"] > .panel > .row > button {
+  flex:0 0 auto;
+}
+#page-modcenter .modcenter-live-chat-view[data-mod-panel="live"] > .panel > .row > div {
+  flex:1 1 135px;
+}
+@media screen and (orientation:landscape) and (min-width:480px) {
+  #page-modcenter .modcenter-live-chat-view[data-mod-panel="live"] {
+    grid-template-columns:minmax(0,1.55fr) minmax(190px,1fr)!important;
+    grid-template-rows:auto!important;
+    grid-template-areas:"preview chat";
+  }
+}
+@media screen and (orientation:landscape) and (max-height:520px) {
+  #page-modcenter .modcenter-live-chat-view[data-mod-panel="live"] > .panel {
+    padding:8px!important;
+    gap:5px!important;
+  }
+  #page-modcenter .modcenter-live-chat-view[data-mod-panel="live"] .preview-picker {
+    margin-block:0;
+  }
+}
+
+/* Deck: um único seletor, menu sobreposto somente enquanto aberto. */
+#studioModCenterPreviewHost .live-switch{overflow:visible}
+#studioModCenterPreviewHost .deck-preview-picker{position:relative;flex:0 1 auto;min-width:0;max-width:100%;z-index:12}
+#studioModCenterPreviewHost .deck-preview-picker summary{display:flex;align-items:center;gap:8px;list-style:none;cursor:pointer;padding:5px 9px;border:1px solid var(--deck-line,var(--border,#344));border-radius:7px;background:var(--surface-2,#202227);color:var(--text,#fff);font-weight:700;font-size:11px;min-height:26px;box-sizing:border-box}
+#studioModCenterPreviewHost .deck-preview-picker summary::-webkit-details-marker{display:none}
+#studioModCenterPreviewHost .deck-preview-picker summary::after{content:"▾";margin-left:auto}
+#studioModCenterPreviewHost .deck-preview-picker[open] summary::after{content:"▴"}
+#studioModCenterPreviewHost .deck-preview-options{position:absolute;top:calc(100% + 3px);left:0;min-width:136px;max-width:100%;padding:4px;display:grid;gap:4px;border:1px solid var(--deck-line,var(--border,#344));border-radius:8px;background:#202227;box-shadow:0 6px 18px #0008}
+#studioModCenterPreviewHost .deck-preview-picker:not([open]) .deck-preview-options{display:none}
+#studioModCenterPreviewHost .deck-preview-options button{min-height:32px;height:auto;width:100%;white-space:normal;text-align:left}

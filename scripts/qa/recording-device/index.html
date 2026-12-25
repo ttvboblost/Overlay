@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Studio · Teste de gravação</title>
+<style>
+body{font:16px system-ui;background:#0d1220;color:white;padding:22px;max-width:560px;margin:auto}
+h1{font-size:25px} p{line-height:1.4} button,select{font:inherit;padding:10px;margin:8px 4px 8px 0;border-radius:8px}
+button{min-height:44px} button:disabled{opacity:.55} #status{min-height:3.5em}
+</style>
+<h1>Teste de gravação do Studio</h1>
+<p>Separado do Studio instalado. Não transmite, não usa sua conta e funciona sem internet. O marcador roxo “QA” deve aparecer no vídeo salvo.</p>
+<label>Fonte <select id="source"><option value="camera">Câmera + microfone</option><option value="screen">Tela + microfone</option><option value="screen-mix">Tela + microfone + áudio interno</option></select></label>
+<div><button id="overlay">Permitir overlay no modo Tela</button></div>
+<button id="start">Gravar teste</button><button id="stop" disabled>Parar e salvar</button>
+<p id="status" role="status">Carregando…</p>
+<p>Grave uns 15 segundos falando e, no modo Tela, abra um jogo. Pare pela notificação ou volte aqui. Abra <strong>Galeria → Vídeos → Bob Lost Studio</strong> e confira imagem, marcador de teste e áudio.</p>
+<script>
+const $=id=>document.getElementById(id);
+const say=text=>{$("status").textContent=text;};
+const buttons=active=>{$("start").disabled=active;$("stop").disabled=!active;$("source").disabled=active;};
+const apiBase="https://bob-lost-studio.onrender.com";
+async function init() {
+ const live=window.Capacitor?.Plugins?.BobLive;
+ if(!live){say("O gravador nativo não está disponível neste build.");$("start").disabled=true;return;}
+ const caps=await live.getCapabilities();
+ if(!caps.localRecording){say("A gravação precisa de Android 10 ou mais recente.");$("start").disabled=true;return;}
+ await live.addListener("liveState",s=>{
+   if(s.message)say(s.message);
+   if(s.state==="recording"){say("Gravando. Pare aqui ou pela notificação.");buttons(true);}
+   if(s.state==="starting"||s.state==="stopping"){buttons(true);$("stop").disabled=s.state==="stopping";}
+   if(s.state==="idle"||s.state==="error")buttons(false);
+ });
+ await live.addListener("liveWarning",s=>{if(s.message)say(s.message);});
+ $("overlay").onclick=async()=>{try{await live.requestOverlayPermission();const status=await live.getCapabilities();say(status.canDrawOverlays?"Overlay autorizado para a gravação de tela.":"Volte às Configurações se quiser testar gravação fora do app.");}catch(e){say(e.message);}};
+ $("start").onclick=async()=>{
+   const mode=$("source").value;
+   try{
+    if(mode!=="camera"&&!(await live.getCapabilities()).canDrawOverlays){say("Permita overlay antes de gravar a tela com outro app aberto.");return;}
+    buttons(true);say("Solicitando permissões do Android…");
+    await live.startRecording({apiBase,overlayUrl:apiBase+"/output/recording-qa?native=1",
+      source:mode==="camera"?"camera":"screen",audio:mode==="screen-mix"?"mic+internal":"mic",quality:"720p",cameraFacing:"front",overlayFps:10});
+   }catch(e){buttons(false);say(e.message||"Não foi possível iniciar o teste.");}
+ };
+ $("stop").onclick=async()=>{try{await live.stop({reason:"user"});}catch(e){say(e.message);}};
+ say("Pronto para gravar.");
+}
+window.addEventListener("load",()=>init().catch(e=>{say(e.message||"Não foi possível abrir o gravador.");$("start").disabled=true;}),{once:true});
+</script>
+</html>

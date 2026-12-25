@@ -12,9 +12,10 @@ test("unauthenticated sync access is limited to public load and explicit public 
 test("all room writes require ownership and save keeps countdown and stinger timing", () => {
   assert.match(source, /if \(action === "save"\) \{\s*if \(!\(await assertRoomOwner\(\)\)\)/);
   assert.match(source, /if \(\["create-upload", "list-assets", "delete-asset"\]\.includes\(action\)\) \{\s*if \(!\(await assertRoomOwner\(\)\)\)/);
-  assert.match(source, /settings: \{ stinger, countdown \}/);
+  assert.match(source, /settings: \{ stinger, countdown, \.\.\.\(globalCamera \? \{ globalCamera \} : \{\}\) \}/);
+  assert.match(source, /const globalCamera = projectGlobalCamera\(rawSettings\.globalCamera\)/);
   assert.match(source, /const entryMs = Math\.max\(250, Math\.min\(3000, Number\(rawStinger\.entryMs\)/);
-  assert.match(source, /"countdown"\]\.includes\(l\?\.type\)/);
+  assert.match(source, /"countdown", "screen"\]\.includes\(l\?\.type\)/);
 });
 
 const legacy = await readFile(new URL("../supabase/functions/studio-sync/index.ts", import.meta.url), "utf8");

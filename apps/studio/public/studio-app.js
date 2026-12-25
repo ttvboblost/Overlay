@@ -125,13 +125,13 @@
         permissionStream.getTracks().forEach(track=>track.stop());
       }
       const devices=await navigator.mediaDevices.enumerateDevices();
-      micDevices=devices.filter(d=>d.kind==="audioinput");
+      micDevices=devices.filter(d=>d.kind==="audioinput"&&d.label?.trim()&&!/^(speakerphone|headset earpiece)$/i.test(d.label.trim()));
       const previous=select.value;
       select.replaceChildren();
       const placeholder=document.createElement("option");placeholder.value="";placeholder.textContent="Selecione a entrada de áudio";select.appendChild(placeholder);
-      micDevices.forEach((device,index)=>{
+      micDevices.forEach(device=>{
         const option=document.createElement("option");option.value=device.deviceId;
-        option.textContent=(isExternalAudioInput(device)?"🎧 ":"")+(device.label||("Entrada de áudio "+(index+1)+" (nome oculto pelo Android)"));
+        option.textContent=(isExternalAudioInput(device)?"🎧 ":"")+device.label;
         option.dataset.external=isExternalAudioInput(device)?"true":"false";select.appendChild(option);
       });
       const preferred=micDevices.find(isExternalAudioInput);
@@ -141,8 +141,8 @@
       if(status)status.textContent=preferred
         ? "Entrada externa detectada: "+preferred.label+". Selecione-a e inicie a ligação."
         : micDevices.length
-          ? "O Android listou "+micDevices.length+" entrada(s). Confira se a entrada da V8/Speakerphone está selecionada."
-          : "Nenhuma entrada de microfone listada. Verifique a conexão da V8/Speakerphone.";
+          ? "O Android listou "+micDevices.length+" entrada(s). Selecione uma entrada reconhecida pelo navegador."
+          : "Nenhuma entrada de microfone listada. Verifique a conexão do microfone.";
     }catch(error){
       if(status)status.textContent="Não foi possível atualizar as entradas: "+(error.name==="NotAllowedError"?"permissão de microfone negada. Autorize o microfone para este site nas permissões do Chrome.":error.message);
     }

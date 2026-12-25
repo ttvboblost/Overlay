@@ -222,7 +222,7 @@ app.get("/auth/twitch/callback",async(req,res,next)=>{
 app.get("/api/auth/status",requireLogin,async(req,res,next)=>{try{res.json(await connectionStatus(req.session.userId!));}catch(e){next(e);}});
 const studioIntegrationLabels:Record<string,string>={nightbot:"Integração Nightbot",streamelements:"Integração StreamElements",wizebot:"Integração Wizebot",generic:"API HTTP"};
 const studioAuthTickets=new Map<string,{key:string;nonce:string;expiresAt:number}>();
-app.get("/api/studio/management",requireApiKey,async(req,res,next)=>{try{const results=await Promise.all([pool.query("SELECT login,expires_at FROM twitch_accounts WHERE user_id=$1",[req.apiUserId]),pool.query("SELECT COUNT(*)::int AS total FROM clips WHERE user_id=$1",[req.apiUserId]),pool.query("SELECT id,label,key_prefix,created_at,last_used_at FROM api_keys WHERE user_id=$1 ORDER BY created_at DESC",[req.apiUserId])]);res.setHeader("Cache-Control","no-store");res.json({twitch:results[0].rowCount?{connected:true,login:results[0].rows[0].login,expiresAt:results[0].rows[0].expires_at}:{connected:false},clipsCount:results[1].rows[0].total,keys:results[2].rows,currentKeyId:req.apiKeyId||null});}catch(error){next(error);}});
+app.get("/api/studio/management",requireApiKey,async(req,res,next)=>{try{const results=await Promise.all([pool.query("SELECT login,expires_at FROM twitch_accounts WHERE user_id=$1",[req.apiUserId]),pool.query("SELECT COUNT(*)::int AS total FROM clips WHERE user_id=$1",[req.apiUserId]),pool.query("SELECT id,label,key_prefix,created_at,last_used_at FROM api_keys WHERE user_id=$1 ORDER BY created_at DESC,id DESC",[req.apiUserId])]);res.setHeader("Cache-Control","no-store");res.json({twitch:results[0].rowCount?{connected:true,login:results[0].rows[0].login,expiresAt:results[0].rows[0].expires_at}:{connected:false},clipsCount:results[1].rows[0].total,keys:results[2].rows,currentKeyId:req.apiKeyId||null});}catch(error){next(error);}});
 async function createStudioApiKeyForUser(userId:number){
  const client=await pool.connect();
  try{
@@ -248,7 +248,32 @@ app.post("/api/studio/authorize",requireLogin,async(req,res,next)=>{
  try{const result=await createStudioApiKeyForUser(req.session.userId!);res.setHeader("Cache-Control","no-store");res.status(201).json(result);}catch(error){next(error);}
 });
 
-app.post("/api/studio/management/keys/:integration/reset",requireApiKey,async(req,res,next)=>{const label=studioIntegrationLabels[String(req.params.integration||"").toLowerCase()];if(!label)return res.status(400).json({error:"invalid_integration"});const client=await pool.connect();try{const raw="blc_"+crypto.randomBytes(32).toString("hex");await client.query("BEGIN");const previous=await client.query("SELECT id FROM api_keys WHERE user_id=$1 AND label=$2 FOR UPDATE",[req.apiUserId,label]);await client.query("DELETE FROM api_keys WHERE user_id=$1 AND label=$2",[req.apiUserId,label]);const saved=await client.query("INSERT INTO api_keys(user_id,label,key_hash,key_prefix) VALUES($1,$2,$3,$4) RETURNING id,label,key_prefix,created_at",[req.apiUserId,label,digest(raw),raw.slice(0,12)]);await client.query("COMMIT");res.setHeader("Cache-Control","no-store");res.status(201).json({key:raw,apiKey:saved.rows[0],replacedKeyId:previous.rows[0]?.id??null,warning:"A chave anterior desta integração foi invalidada. Copie a nova chave agora."});}catch(error){await client.query("ROLLBACK").catch(()=>{});next(error);}finally{client.release();}});
+app.post("/api/studio/management/keys/:integration/reset",requireApiKey,async(req,res,next)=>{
+ const integration=String(req.params.integration||"").toLowerCase();
+ if(!Object.prototype.hasOwnProperty.call(studioIntegrationLabels,integration))return res.status(400).json({error:"invalid_integration"});
+ const label=studioIntegrationLabels[integration];
+ const expected=req.body?.expectedKeyId;
+ if(expected!==undefined&&expected!==null&&!(typeof expected==="string"&&/^[1-9][0-9]*$/.test(expected))&&!(typeof expected==="number"&&Number.isSafeInteger(expected)&&expected>0))return res.status(400).json({error:"invalid_key_id"});
+ const client=await pool.connect();
+ try{
+  await client.query("BEGIN");
+  // Serialize even the first creation, when there is no key row to lock.
+  await client.query("SELECT id FROM users WHERE id=$1 FOR UPDATE",[req.apiUserId]);
+  const previous=await client.query("SELECT id FROM api_keys WHERE user_id=$1 AND label=$2 ORDER BY created_at DESC,id DESC FOR UPDATE",[req.apiUserId,label]);
+  const current=previous.rows[0]?.id??null;
+  if(expected!==undefined&&String(expected)!==String(current)){
+   await client.query("ROLLBACK");
+   return res.status(409).json({error:"key_changed",message:"A chave já mudou. Atualize o painel antes de continuar."});
+  }
+  const raw="blc_"+crypto.randomBytes(32).toString("hex");
+  await client.query("DELETE FROM api_keys WHERE user_id=$1 AND label=$2",[req.apiUserId,label]);
+  const saved=await client.query("INSERT INTO api_keys(user_id,label,key_hash,key_prefix) VALUES($1,$2,$3,$4) RETURNING id,label,key_prefix,created_at",[req.apiUserId,label,digest(raw),raw.slice(0,12)]);
+  await client.query("COMMIT");
+  res.setHeader("Cache-Control","no-store");
+  res.status(201).json({key:raw,apiKey:saved.rows[0],replacedKeyId:current,warning:"A chave anterior desta integração foi invalidada. Copie a nova chave agora."});
+ }catch(error){await client.query("ROLLBACK").catch(()=>{});next(error);}
+ finally{client.release();}
+});
 app.delete("/api/studio/management/keys/:id",requireApiKey,async(req,res,next)=>{try{const id=Number(req.params.id);if(!Number.isSafeInteger(id)||id<=0)return res.status(400).json({error:"invalid_key_id"});if(id===req.apiKeyId)return res.status(409).json({error:"active_management_key",message:"Esta é a chave usada pelo Studio. Salve outra chave antes de revogá-la."});const deleted=await pool.query("DELETE FROM api_keys WHERE id=$1 AND user_id=$2 RETURNING id",[id,req.apiUserId]);if(!deleted.rowCount)return res.status(404).json({error:"key_not_found"});res.json({revoked:true});}catch(error){next(error);}});
 app.post("/api/studio/management/revoke",requireApiKey,async(req,res,next)=>{
  try{
@@ -274,21 +299,29 @@ app.post("/api/keys",requireLogin,async(req,res,next)=>{
 app.post("/api/keys/reset",requireLogin,async(req,res,next)=>{
  const client=await pool.connect();
  try{
-  const parsed=z.object({label:z.string().trim().min(1).max(60)}).strict().safeParse(req.body??{});
+  const parsed=z.object({label:z.string().trim().min(1).max(60),expectedKeyId:z.string().regex(/^[1-9][0-9]*$/).nullable().optional()}).strict().safeParse(req.body??{});
   if(!parsed.success)return res.status(400).json({error:"validation_error",details:parsed.error.flatten()});
   const raw="blc_"+crypto.randomBytes(32).toString("hex");
   await client.query("BEGIN");
+  await client.query("SELECT id FROM users WHERE id=$1 FOR UPDATE",[req.session.userId]);
+  const previous=await client.query("SELECT id FROM api_keys WHERE user_id=$1 AND label=$2 ORDER BY created_at DESC,id DESC FOR UPDATE",[req.session.userId,parsed.data.label]);
+  const expected=parsed.data.expectedKeyId;
+  if(expected!==undefined && expected!==(previous.rows[0]?.id??null)){
+    await client.query("ROLLBACK");
+    return res.status(409).json({error:"key_changed",message:"A chave já mudou. Atualize o painel antes de continuar."});
+  }
   await client.query("DELETE FROM api_keys WHERE user_id=$1 AND label=$2",[req.session.userId,parsed.data.label]);
   const saved=await client.query("INSERT INTO api_keys(user_id,label,key_hash,key_prefix) VALUES($1,$2,$3,$4) RETURNING id,label,key_prefix,created_at",
    [req.session.userId,parsed.data.label,digest(raw),raw.slice(0,12)]);
   await client.query("COMMIT");
+  res.setHeader("Cache-Control","no-store");
   res.status(201).json({key:raw,apiKey:saved.rows[0],warning:"A chave anterior desta integração foi invalidada. Copie a nova chave agora."});
  }catch(e){await client.query("ROLLBACK").catch(()=>{});next(e);}
  finally{client.release();}
 });
 
 app.get("/api/keys",requireLogin,async(req,res,next)=>{
- try{const r=await pool.query("SELECT id,label,key_prefix,created_at,last_used_at FROM api_keys WHERE user_id=$1 ORDER BY created_at DESC",[req.session.userId]);res.json({keys:r.rows});}catch(e){next(e);}
+ try{const r=await pool.query("SELECT id,label,key_prefix,created_at,last_used_at FROM api_keys WHERE user_id=$1 ORDER BY created_at DESC,id DESC",[req.session.userId]);res.json({keys:r.rows});}catch(e){next(e);}
 });
 app.delete("/api/keys/:id",requireLogin,async(req,res,next)=>{
  try{const r=await pool.query("DELETE FROM api_keys WHERE id=$1 AND user_id=$2 RETURNING id",[req.params.id,req.session.userId]);if(!r.rowCount)return res.status(404).json({error:"key_not_found"});res.json({revoked:true});}catch(e){next(e);}

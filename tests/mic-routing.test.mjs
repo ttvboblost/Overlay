@@ -8,13 +8,16 @@ const audio=app.slice(app.indexOf("let micStream="),app.indexOf("async function 
 function mixer(){
   const calls=[], packets=[], elements={};
   const getElementById=id=>elements[id]??={
-    value:"",style:{},replaceChildren(){this.value="";},appendChild(){},showModal(){this.open=true;}
+    value:"",style:{},options:[],setAttribute(key,value){this[key]=value;},replaceChildren(){this.value="";this.options=[];},appendChild(option){this.options.push(option);},showModal(){this.open=true;}
   };
   const track={enabled:true,getSettings:()=>({deviceId:"v8"}),stop(){this.stopped=true;},addEventListener(){}};
   const stream={active:true,getTracks:()=>[track],getAudioTracks:()=>[track]};
   const devices={
     ids:["v8","phone"],
-    async enumerateDevices(){return this.ids.map(deviceId=>({deviceId,kind:"audioinput"}));},
+    async enumerateDevices(){
+      const labels={"v8":"Mesa V8","phone":"Microfone","speaker":"Speakerphone","ear":"Headset earpiece","unlabelled":""};
+      return this.ids.map(deviceId=>({deviceId,kind:deviceId==="ear"?"audiooutput":"audioinput",label:labels[deviceId]}));
+    },
     async getUserMedia(options){calls.push(options);return stream;}
   };
   const node=()=>({connect(){},disconnect(){}});
@@ -103,7 +106,11 @@ test("external gain defaults to unity and is scoped by room and mode",()=>{
   m.prefs.set("studio.mic.room.externalGain","1.25");
   assert.equal(m.gain(),1.25);
   m.el("micExternal").checked=false;
-  assert.equal(m.gain(),3);
+  assert.equal(m.gain(),1);
+  m.prefs.set("studio.mic.room.gain","4");
+  assert.equal(m.gain(),4);
+  m.el("micExternal").checked=true;
+  assert.equal(m.gain(),1.25);
 });
 
 function dynamics(compressor,limiter){
@@ -157,7 +164,7 @@ test("reconnecting a muted desk keeps the new track silent until explicit unmute
   m.devices.getUserMedia=async()=>({active:true,getTracks:()=>[next],getAudioTracks:()=>[next]});
   await m.start();
   assert.equal(next.enabled,false);
-  assert.equal(m.el("micMute").textContent,"ATIVAR MIC");
+  assert.equal(m.el("micMute").textContent,"DESMUTAR");
   m.frame();
   assert.equal(m.packets.length,0);
   m.mute();m.frame();
@@ -174,4 +181,11 @@ test("capture reports pending audio and respects independent echo and noise opti
   m.frame();m.mute();
   assert.match(m.el("micStatus").textContent,/MUTADO/);
   assert.equal(m.packets.length,1);
+});
+
+test("browser relay excludes output-like and unnamed entries instead of inventing labels",async()=>{
+  const m=mixer();
+  m.devices.ids=["phone","v8","speaker","ear","unlabelled"];
+  await m.refresh();
+  assert.deepEqual(m.el("micDevice").options.map(o=>o.value),["","phone","v8"]);
 });

@@ -1,7 +1,10 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { toPublicState } from "./public-state.mjs";
+import { projectGlobalCamera } from "./global-camera.mjs";
+import { projectSceneLayerFields } from "../_shared/scene-layer-fields.mjs";
 import { provisionGoogleAccount } from "./account-provisioning.mjs";
+import { publicChatConfig } from "./public-chat-config.mjs";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -66,44 +69,15 @@ Deno.serve(async (req: Request) => {
       const { data: room, error: roomError } = await db.from("studio_rooms").select("owner_email").eq("room_key_hash", roomHash).maybeSingle();
       if (roomError) throw roomError;
       if (!room?.owner_email) return json({ error: "room_not_found" }, 404);
-      const { data: connections, error: connectionError } = await db.from("studio_connections").select("kind,endpoint,public_value").eq("owner_email", room.owner_email).in("kind", ["twitch","youtube"]).order("updated_at", { ascending: false });
-      if (connectionError) throw connectionError;
-      const twitch = (connections || []).find((item: any) => item.kind === "twitch");
-      const youtube = (connections || []).find((item: any) => item.kind === "youtube");
-      const channelFrom = (item: any, kind: string) => {
-        const direct = String(item?.public_value || "").trim().replace(/^@/, "");
-        if (direct) return direct;
-        try {
-          const parts = new URL(String(item?.endpoint || "")).pathname.split("/").filter(Boolean);
-          if (kind === "youtube") return parts.find((part: string) => part.startsWith("@"))?.replace(/^@/, "") || "";
-          return parts[parts.length - 1]?.replace(/^@/, "") || "";
-        } catch { return ""; }
-      };
-      let twitchChannel = channelFrom(twitch, "twitch").toLowerCase();
-      let youtubeHandle = channelFrom(youtube, "youtube");
-      let youtubeVideoId = "";
-      try {
-        const endpoint = new URL(String(youtube?.endpoint || ""));
-        youtubeVideoId = endpoint.searchParams.get("v") || (endpoint.hostname === "youtu.be" ? endpoint.pathname.slice(1) : "");
-        if (!youtubeVideoId) {
-          const parts = endpoint.pathname.split("/").filter(Boolean);
-          if (parts[0] === "live" && parts[1]) youtubeVideoId = parts[1];
-        }
-      } catch {}
-      if (!youtubeVideoId && /^[A-Za-z0-9_-]{11}$/.test(youtubeHandle)) { youtubeVideoId = youtubeHandle; youtubeHandle = ""; }
-      const { data: ownerAccount, error: ownerError } = await db.from("studio_users").select("role").eq("email", room.owner_email).maybeSingle();
+      const { data: ownerAccount, error: ownerError } = await db.from("studio_users").select("is_active").eq("email", room.owner_email).maybeSingle();
       if (ownerError) throw ownerError;
-      if (ownerAccount?.role === "owner") {
-        if (!twitch) twitchChannel = "ttv_boblost_";
-        if (!youtube) {
-          youtubeHandle = "ttv_boblost";
-          youtubeVideoId = "2MQJyQAgG3k";
-        }
-      }
-      if (!/^[a-z0-9_]{1,30}$/.test(twitchChannel)) twitchChannel = "";
-      if (!/^[A-Za-z0-9._-]{1,100}$/.test(youtubeHandle)) youtubeHandle = "";
-      if (!/^[A-Za-z0-9_-]{11}$/.test(youtubeVideoId)) youtubeVideoId = "";
-      return json({ twitchChannel, youtubeHandle, youtubeVideoId });
+      if (ownerAccount?.is_active !== true) return json({ error: "room_not_found" }, 404);
+      const { data: connections, error: connectionError } = await db.from("studio_connections")
+        .select("kind,label,endpoint,public_value,notes").eq("owner_email", room.owner_email)
+        .in("kind", ["twitch","youtube"]).not("label","like","% [STAGING]").order("updated_at", { ascending: false });
+      if (connectionError) throw connectionError;
+      return json(publicChatConfig(connections));
+
     }
 
     const sessionToken = typeof body.sessionToken === "string" ? body.sessionToken : "";
@@ -237,7 +211,15 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === "list-connections") {
-      const { data, error } = await db.from("studio_connections").select("id,kind,label,endpoint,public_value,secret_ciphertext,notes,created_at,updated_at").eq("owner_email", sessionEmail).order("updated_at", { ascending: false });
+      let query = db.from("studio_connections").select("id,kind,label,endpoint,public_value,secret_ciphertext,notes,created_at,updated_at").eq("owner_email", sessionEmail);
+      // Fixed, non-user-supplied predicates; older callers keep their original contract.
+      // Two OR groups combine with AND to retain all non-chat records, including
+      // credentials and settings, without transferring archived chat payloads.
+      if (body.excludeChatHistory === true) {
+        query = query.or("kind.neq.other,label.not.like.MOD CENTER CHAT *")
+          .or("kind.neq.other,label.not.like.MOD CENTER STAGING CHAT *");
+      }
+      const { data, error } = await query.order("updated_at", { ascending: false });
       if (error) throw error;
       return json({ connections: data || [] });
     }
@@ -433,10 +415,15 @@ Deno.serve(async (req: Request) => {
       const sceneIds = new Set(scenes.map((scene: any) => scene.id));
       const requestedScene = String(state.currentScene || "");
       const currentScene = sceneIds.has(requestedScene) ? requestedScene : null;
+      const screenScenes = new Set<string>();
       const layers = scenes.length ? state.layers.slice(0, 80).map((l: any, i: number) => {
         const sceneId = String(l?.sceneId || "");
         if (!sceneIds.has(sceneId)) return null;
-        const type = ["image", "iframe", "text", "camera", "countdown"].includes(l?.type) ? l.type : "image";
+        const type = ["image", "iframe", "text", "camera", "countdown", "screen"].includes(l?.type) ? l.type : "image";
+        if (type === "screen") {
+          if (screenScenes.has(sceneId)) return null;
+          screenScenes.add(sceneId);
+        }
         const rawSrc = typeof l?.src === "string" ? l.src : "";
         const imageData = type === "image" && rawSrc.length <= 700000 && /^data:image\/(?:webp|png|jpeg|gif);base64,[A-Za-z0-9+/=]+$/.test(rawSrc);
         let src = "";
@@ -445,7 +432,7 @@ Deno.serve(async (req: Request) => {
           try { const parsed = new URL(rawSrc); if (parsed.protocol === "https:") src = rawSrc.slice(0, 700000); } catch {}
         }
         const text = typeof l?.text === "string" ? l.text.slice(0, 500) : "";
-        if (!["text", "camera", "countdown"].includes(type) && !src) return null;
+        if (!["text", "camera", "countdown", "screen"].includes(type) && !src) return null;
         if (type === "text" && !text.trim()) return null;
         const durationMinutes = type === "countdown" ? Math.max(1, Math.min(1440, Number(l?.durationMinutes) || 5)) : undefined;
         const timerStatus = type === "countdown" && ["idle", "running", "paused", "finished"].includes(l?.timerStatus) ? l.timerStatus : "idle";
@@ -453,13 +440,14 @@ Deno.serve(async (req: Request) => {
         const endsAt = type === "countdown" && timerStatus === "running" && Number.isFinite(Number(l?.endsAt)) ? Math.max(0, Math.min(Date.now() + 86400000, Number(l.endsAt))) : null;
         const finishedAt = type === "countdown" && timerStatus === "finished" && Number.isFinite(Number(l?.finishedAt)) ? Math.max(0, Math.min(Date.now(), Number(l.finishedAt))) : null;
         return {
-          id: String(l?.id || "layer-" + i).slice(0, 50), type, sceneId, src, text,
+          id: String(l?.id || "layer-" + i).slice(0, 50), type, sceneId, src, text: type === "screen" ? "" : text,
           ...(type === "countdown" ? { durationMinutes, timerStatus, remainingSeconds, endsAt, finishedAt } : {}),
           name: String(l?.name || "Camada").slice(0, 100), color: /^#[0-9a-f]{6}$/i.test(l?.color || "") ? l.color : "#ffffff",
           fontSize: Math.max(8, Math.min(240, Number(l?.fontSize) || 56)),
           cameraDeviceId: type === "camera" ? String(l?.cameraDeviceId || "").slice(0, 256) : "",
           cameraStreamId: type === "camera" ? String(l?.cameraStreamId || "camera").slice(0, 64) : "",
-          mirror: type === "camera" && l?.mirror === true, visible: l?.visible !== false, locked: l?.locked === true,
+          mirror: type === "camera" && l?.mirror === true, visible: type === "screen" || l?.visible !== false, locked: l?.locked === true,
+          ...projectSceneLayerFields(l, type),
           x: Math.max(0, Math.min(100, Number(l?.x) || 0)), y: Math.max(0, Math.min(100, Number(l?.y) || 0)),
           width: Math.max(1, Math.min(100, Number(l?.width) || 30)), height: Math.max(1, Math.min(200, Number(l?.height) || 20))
         };
@@ -475,7 +463,8 @@ Deno.serve(async (req: Request) => {
       const stinger = { type: ["slide", "wipe", "flash"].includes(rawStinger.type) ? rawStinger.type : "slide", duration: entryMs + holdMs + exitMs, entryMs, holdMs, exitMs, cut: Math.max(10, Math.min(90, Number(rawStinger.cut) || 50)), volume: Math.max(0, Math.min(1, Number(rawStinger.volume ?? 0.7))), imageUrl: safeHttps(rawStinger.imageUrl), audioUrl: safeHttps(rawStinger.audioUrl) };
       const countdownStatus = ["idle", "running", "paused", "finished"].includes(rawCountdown.status) ? rawCountdown.status : "idle";
       const countdown = { status: countdownStatus, remainingSeconds: Math.max(0, Math.min(86400, Math.floor(Number(rawCountdown.remainingSeconds ?? 300) || 0))), endsAt: countdownStatus === "running" && Number.isFinite(Number(rawCountdown.endsAt)) ? Math.max(0, Math.min(Date.now() + 86400000, Number(rawCountdown.endsAt))) : null, finishedAt: countdownStatus === "finished" && Number.isFinite(Number(rawCountdown.finishedAt)) ? Math.max(0, Math.min(Date.now(), Number(rawCountdown.finishedAt))) : null };
-      const safeState = { currentScene, scenes, deck, cameraUrl: safeHttps(state.cameraUrl), layers, settings: { stinger, countdown }, updatedAt: Date.now() };
+      const globalCamera = projectGlobalCamera(rawSettings.globalCamera);
+      const safeState = { currentScene, scenes, deck, cameraUrl: safeHttps(state.cameraUrl), layers, settings: { stinger, countdown, ...(globalCamera ? { globalCamera } : {}) }, updatedAt: Date.now() };
       const { error } = await db.from("studio_rooms").upsert({ room_key_hash, state: safeState }, { onConflict: "room_key_hash" });
       if (error) throw error;
       return json({ ok: true, updatedAt: safeState.updatedAt });

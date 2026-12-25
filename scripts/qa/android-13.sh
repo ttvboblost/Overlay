@@ -8,7 +8,7 @@ image='system-images;android-33;google_apis;x86_64'
 sudo chown "$(id -u)" /dev/kvm
 sdkmanager "platforms;android-36" "build-tools;36.0.0" "emulator" "$image" > "$RUNNER_TEMP/install.log"
 echo no | avdmanager create avd -f -n studio33 -k "$image" -d pixel_5
-emulator -avd studio33 -port 5554 -no-window -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back emulated -camera-front emulated -noaudio > "$RUNNER_TEMP/avd.log" 2>&1 &
+emulator -avd studio33 -port 5554 -no-window -no-boot-anim -no-snapshot -gpu swiftshader_indirect -cores 4 -memory 4096 -camera-back emulated -camera-front emulated -noaudio > "$RUNNER_TEMP/avd.log" 2>&1 &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 npm ci --ignore-scripts
@@ -24,6 +24,11 @@ kill -0 "$pid" || { tail -25 "$RUNNER_TEMP/avd.log"; exit 1; }
 timeout 180 adb wait-for-device
 timeout 180 bash -c 'until [[ $(adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 2; done'
 adb shell input keyevent 82
+# This disposable emulator represents a user who has already acknowledged
+# Android's one-time fullscreen tutorial. It is a SystemUI overlay, not an app
+# window; letting it steal focus makes rotation assertions nondeterministic.
+adb shell settings put secure immersive_mode_confirmations confirmed
+test "$(adb shell settings get secure immersive_mode_confirmations | tr -d '\r')" = confirmed
 adb shell getprop ro.build.version.sdk | grep -w 33
 app=com.boblost.studio
 adb install "$apk"
@@ -67,3 +72,19 @@ for state,version,value in [('denied','1','false'),('granted','2','true')]:
         print(row)
         assert row['versao']==version and row['microfone']==row['camera']==value
 PY
+
+# Actual Android insets, not just a browser CSS viewport. Camera/mic have
+# already been tested; use a passive fixture here so rotation cannot reopen them.
+printf '%s\n' '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Studio fullscreen QA</title><p>Fullscreen fixture</p>' > "$assets/public/index.html"
+(cd android && ./gradlew assembleDebug assembleDebugAndroidTest --console=plain)
+adb shell am force-stop "$app"
+adb install -r "$apk"
+adb install -r android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb logcat -c
+if ! adb shell am instrument -w -r -e class com.boblost.studio.StudioImmersiveTest "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/immersive-test.log" ||
+   ! grep -q 'OK (1 test)' "$RUNNER_TEMP/immersive-test.log"; then
+  adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp|ImmersiveModeConfirmation" | tail -25 || true
+  adb logcat -d -b crash -t 200 || true
+  adb logcat -d -s AndroidRuntime ActivityManager ActivityTaskManager | tail -90 || true
+  exit 1
+fi

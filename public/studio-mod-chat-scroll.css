@@ -1,0 +1,20 @@
+/* Mod Center only. Deck's read-only chat retains its existing layout. */
+#page-modcenter .modcenter-chat-host > .studio-mod-chat[data-scope="modcenter"] {
+  min-block-size: 0 !important;
+}
+#page-modcenter .modcenter-chat-host > .studio-mod-chat[data-scope="modcenter"] > :not([data-mod-chat-list]) {
+  flex-shrink: 0;
+}
+#page-modcenter .modcenter-chat-host > .studio-mod-chat[data-scope="modcenter"] > [data-mod-chat-list] {
+  min-height: 0 !important;
+  max-height: min(26rem, max(80px, calc(var(--mod-chat-visible-height, 100vh) - 220px))) !important;
+  overflow-y: auto !important;
+  overscroll-behavior-y: contain;
+}
+#page-modcenter .modcenter-chat-host > .studio-mod-chat[data-scope="modcenter"] > [data-mod-chat-form] {
+  align-items: stretch;
+  min-width: 0;
+}
+#page-modcenter .modcenter-chat-host [data-mod-chat-form] [data-mod-chat-send] {
+  flex: 0 0 auto;
+}

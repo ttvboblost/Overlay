@@ -1,40 +1,25 @@
 # Homologação da retenção de sessões
 
-Rascunho sem implantação. Não executar a limpeza no projeto compartilhado. Este roteiro cobre apenas public.studio_sessions do Studio. Não alcança contas, projetos, mídias, OAuth ou sessões de outros sistemas.
+Ensaio de QA, sem implantação, migração, cron ou limpeza em produção. Retoma a PR #84 com a main atual. Escopo estrito: `public.studio_sessions`. Não abrange contas, projetos, mídias, OAuth, Clips, histórico de suporte ou outros sistemas.
 
-## Diagnóstico agregado (somente leitura)
+## Diagnóstico agregado, somente leitura
 
-```sql
-WITH eligible AS (
-  SELECT least(expires_at, revoked_at) AS ended_at
-  FROM public.studio_sessions
-  WHERE expires_at <= current_timestamp OR revoked_at <= current_timestamp
-)
-SELECT count(*) AS ended,
-       count(*) FILTER (WHERE ended_at <= current_timestamp - interval '24 hours') AS overdue
-FROM eligible;
+O arquivo `scripts/qa/ephemeral/session-retention-dry-run.sql` classifica sessões com relógio fixo, contabiliza elegíveis (expiradas ou revogadas até o instante de corte), atrasadas em 24 h e anomalias de revogação futura. O indicador de 24 h vem do roteiro original, não é promessa de prazo legal ou monitor operacional. A autenticação atual já rejeita qualquer `revoked_at` não nulo; um valor futuro é anomalia, deve ser investigado e não deve tornar uma sessão válida nem motivar exclusão antes da data registrada, salvo se já expirada. Não há impressão de PII, hashes ou tokens.
+
+## Ensaio em stack isolada
+
+```sh
+# Em runner descartável com Docker local e Supabase CLI fixado:
+STUDIO_QA_ALLOW_LOCAL=1 bash scripts/qa/ephemeral/run.sh retention
 ```
 
-## Ensaio exclusivo em banco separado
+A CI usa stack nova e descartável, loopback, ambiente sem credenciais externas e migrações revisadas (sem seed do proprietário real). Cria oito sessões sintéticas e dois titulares, cenas, conexões e pedidos de privacidade fictícios. Confere classificação em leitura repetida, preservação dos dados e validação de sessão via Edge atual, inclusive revogação futura. Somente no banco descartável, ensaia DELETE com allowlist de hashes gerados para a própria fixture dentro de transação e rollback. Verifica 5 candidatas, 0 na segunda passagem da mesma transação, 2 válidas preservadas, restauração integral das sessões, autenticação de ambas as contas e projetos/solicitações intactos. A rotina aborta se detectar dados ou dependências inesperadas. Nenhuma SQL destrutiva executável em produção foi adicionada.
 
-Antes de executar, confirmar a referência isolada, verificar dependências, gatilhos e chaves estrangeiras que apontam para sessões. Não copiar dados de produção. Usar contas de teste legítimas. Registrar contagens de sessões válidas, encerradas e de projetos. O limite de 24 h é um prazo máximo, portanto a tarefa horária deve selecionar sessões já encerradas, sem aguardar outras 24 h.
+## Antes de ativar qualquer retenção real
 
-```sql
-BEGIN;
-SET LOCAL lock_timeout = '2s';
-SET LOCAL statement_timeout = '15s';
-WITH removed AS (
-  DELETE FROM public.studio_sessions
-  WHERE expires_at <= current_timestamp OR revoked_at <= current_timestamp
-  RETURNING 1
-)
-SELECT count(*) AS removed_count FROM removed;
--- Conferir contagens dentro da transação antes de reverter.
-SELECT count(*) AS valid_count FROM public.studio_sessions
-WHERE expires_at > current_timestamp AND revoked_at IS NULL;
-ROLLBACK;
-```
+- Confirmar política final e prazo por finalidade, exceções de preservação, atraso de relógio, dependências e responsáveis.
+- Homologar o executor operacional em projeto realmente separado, nunca no staging compartilhado; validar bloqueio, indisponibilidade e retomada, lotes limitados, índice apropriado, auditoria agregada e alerta de atraso.
+- Verificar o comportamento de cache de sessão no servidor e sessões simultâneas nos aparelhos, o isolamento de Clips, além de backups/fornecedores. A limpeza física de sessão encerrada não equivale à exclusão de conta ou revogação externa.
+- Nenhum cron, DELETE real, migração, alteração de privilégios ou deploy deve ocorrer sem a aprovação da fase operacional. Não alegar conformidade jurídica ou prazo atendido com base apenas na CI.
 
-Conferir restauração integral após rollback. Em homologação, verificar que sessões válidas continuam funcionando nos dois aparelhos, que as revogadas não recuperam acesso e que a execução repetida é idempotente. Confirmar isolamento por projeto e testar indisponibilidade e retomada. Não registrar identificadores, cookies ou tokens.
-
-Agendamento e ativação de produção ficam pendentes de homologação e aprovação de privacidade. Monitorar atraso da última execução e contagem de registros vencidos sem dados pessoais.
+A validação de contas da suíte anterior continua em job separado, sem alterar dados reais.
