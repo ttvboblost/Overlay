@@ -23,7 +23,7 @@ const sandbox=require("./server/stripe-sandbox").install(app,{
 app.use(express.json({limit:"1mb"}));
 app.use((req,res,next)=>{res.setHeader("X-Content-Type-Options","nosniff");res.setHeader("Referrer-Policy","strict-origin-when-cross-origin");res.setHeader("Permissions-Policy","camera=(self), microphone=(self), geolocation=()");next();});
 app.get("/healthz",(_req,res)=>res.status(200).type("text").send("ok"));
-app.use(async(req,res,next)=>{const ownerPages=["/admin.html","/admin-support.html"];const protectedPath=req.path==="/"||req.path==="/index.html"||req.path==="/admin/support"||req.path==="/support"||req.path==="/support.html"||req.path==="/welcome"||req.path==="/welcome.html"||ownerPages.includes(req.path)||/^\/studio\/[a-zA-Z0-9_-]{4,80}$/.test(req.path);if(!protectedPath)return next();const user=readStudioSession(req);if(!user)return res.redirect(302,"/login?next="+encodeURIComponent(req.originalUrl||"/"));try{const check=await callSyncFunction({action:"validate-session"},user.sid);if(check.valid!==true){res.clearCookie(GOOGLE_SESSION_COOKIE,{httpOnly:true,secure:true,sameSite:"lax",path:"/"});return res.redirect(302,"/login?next="+encodeURIComponent(req.originalUrl||"/"));}if(ownerPages.includes(req.path)&&check.role!=="owner")return res.status(404).type("text").send("Página não encontrada.");}catch(error){console.error("[AUTH] request validation failed:",error.message);return res.status(503).type("text").send("Não foi possível validar sua sessão. Tente novamente.");}if(req.path==="/index.html")return res.redirect(302,"/");if(req.path==="/support.html")return res.redirect(302,"/support");if(req.path==="/welcome.html")return res.redirect(302,"/welcome");if(req.path==="/admin-support.html")return res.redirect(302,"/admin/support");next();});
+app.use(async(req,res,next)=>{const ownerPages=["/admin.html","/admin-support.html"];const protectedPath=req.path==="/test-premium"||req.path==="/"||req.path==="/index.html"||req.path==="/admin/support"||req.path==="/support"||req.path==="/support.html"||req.path==="/welcome"||req.path==="/welcome.html"||ownerPages.includes(req.path)||/^\/studio\/[a-zA-Z0-9_-]{4,80}$/.test(req.path);if(!protectedPath)return next();const user=readStudioSession(req);if(!user)return res.redirect(302,"/login?next="+encodeURIComponent(req.originalUrl||"/"));try{const check=await callSyncFunction({action:"validate-session"},user.sid);if(check.valid!==true){res.clearCookie(GOOGLE_SESSION_COOKIE,{httpOnly:true,secure:true,sameSite:"lax",path:"/"});return res.redirect(302,"/login?next="+encodeURIComponent(req.originalUrl||"/"));}if(ownerPages.includes(req.path)&&check.role!=="owner")return res.status(404).type("text").send("Página não encontrada.");}catch(error){console.error("[AUTH] request validation failed:",error.message);return res.status(503).type("text").send("Não foi possível validar sua sessão. Tente novamente.");}if(req.path==="/index.html")return res.redirect(302,"/");if(req.path==="/support.html")return res.redirect(302,"/support");if(req.path==="/welcome.html")return res.redirect(302,"/welcome");if(req.path==="/admin-support.html")return res.redirect(302,"/admin/support");next();});
 app.use(express.static(PUBLIC_DIR,{etag:true,maxAge:"1h",index:false,setHeaders:(res,filePath)=>{if(/\.(?:html|js|css)$/.test(filePath)||filePath.endsWith("/sw.js")||filePath.endsWith("/pwa-update.js"))res.setHeader("Cache-Control","no-cache, must-revalidate");}}));
 app.get("/login",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"login.html")));
 app.get("/welcome",(req,res)=>{if(!readStudioSession(req))return res.redirect(302,"/login?next=/welcome");return res.sendFile(path.join(PUBLIC_DIR,"welcome.html"));});
@@ -120,14 +120,21 @@ app.get("/auth/google/callback",async(req,res)=>{
     if(process.env.STUDIO_STAGING!=="true")await callSyncFunction({action:"store-room-key",roomKey,ciphertext:encryptConnectionSecret(roomKey)},account.sessionToken);
    }else{
     const stored=await callSyncFunction({action:"get-my-room-key"},account.sessionToken);
-    if(stored.ciphertext)roomKey=decryptConnectionSecret(stored.ciphertext);
-    else{
+    if(stored.ciphertext){
+     try{roomKey=decryptConnectionSecret(stored.ciphertext);}
+     catch(err){
+      if(process.env.STUDIO_STAGING!=="true")throw err;
+      console.warn("[AUTH] staging room unavailable, keeping stored data intact");
+      roomKey="";
+     }
+    }
+    if(!stored.ciphertext||(!roomKey&&account.role==="owner"&&process.env.STUDIO_STAGING==="true")){
      // Legacy Studio used the fixed public slug; verify ownership before restoring it.
      const legacy=await callSyncFunction({action:"authorize-room",roomKey:"boblost-demo"},account.sessionToken);
      if(legacy.authorized===true)roomKey="boblost-demo";
     }
    }
-   destination=roomKey?"/studio/"+encodeURIComponent(roomKey):"/welcome";
+   destination=roomKey?"/studio/"+encodeURIComponent(roomKey):(sandbox?"/test-premium":"/welcome");
   }
   if(roomKey){
    if(process.env.STUDIO_STAGING!=="true")await callSyncFunction({action:"store-room-key",roomKey,ciphertext:encryptConnectionSecret(roomKey)},account.sessionToken);
@@ -503,7 +510,12 @@ app.get("/output/:key",async(req,res)=>{
  }
 });
 app.get("/audio/:key",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"index.html")));
-app.get("/",(req,res)=>{const user=readStudioSession(req);if(user?.roomKey&&/^[a-zA-Z0-9_-]{4,80}$/.test(user.roomKey))return res.redirect(302,"/studio/"+encodeURIComponent(user.roomKey));return res.redirect(302,"/welcome");});
+if(sandbox)app.get("/test-premium",(req,res)=>{
+ res.set("Cache-Control","no-store").type("html").send(`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Premium • Studio em homologação</title>
+ <style>body{margin:8vh auto;padding:20px;max-width:540px;font:17px/1.5 system-ui;background:#101725;color:white}section{padding:24px;background:#1b2941;border-radius:18px}button{background:#ffcf65;color:#101725;padding:14px;border-radius:10px;border:0;font-weight:bold}.row{display:flex}a{color:#94ccff}</style>
+ <body><p>BOB LOST STUDIO · HOMOLOGAÇÃO</p><main id="page-settings"></main><p>O teste da assinatura funciona sem abrir uma sala. <a href="/welcome">Acessar minhas salas</a></p><script src="/studio-billing.js?v=2"></script></body></html>`);
+});
+app.get("/",(req,res)=>{const user=readStudioSession(req);if(user?.roomKey&&/^[a-zA-Z0-9_-]{4,80}$/.test(user.roomKey))return res.redirect(302,"/studio/"+encodeURIComponent(user.roomKey));return res.redirect(302,sandbox?"/test-premium":"/welcome");});
 const defaultState=()=>({currentScene:null,scenes:[],deck:[],cameraUrl:"",layers:[],settings:{stinger:{type:"slide",duration:4200,entryMs:850,holdMs:2500,exitMs:850,cut:50,volume:.7,imageUrl:"",audioUrl:""}},updatedAt:Date.now()});
 const rooms=new Map(),clients=new Map(),roomLoads=new Map(),updateQueues=new Map();
 // Transporte de voz 1:1 por sala: impede sessões/fontes duplicadas de somarem a mesma voz.

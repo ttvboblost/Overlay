@@ -1,7 +1,7 @@
 (() => {
   "use strict";
   // Only injected into the authenticated Studio document on staging.
-  if (!location.pathname.startsWith("/studio/") || window.self!==window.top) return;
+  if ((location.pathname!=="/test-premium" && !location.pathname.startsWith("/studio/")) || window.self!==window.top) return;
   const native = Boolean(window.Capacitor?.isNativePlatform?.() ||
     window.Capacitor?.getPlatform?.()==="android" || /; wv\)/.test(navigator.userAgent));
   function attach(page){
