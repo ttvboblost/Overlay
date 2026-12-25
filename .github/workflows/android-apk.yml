@@ -133,7 +133,7 @@ jobs:
           grep -F "name='android.permission.CAMERA'" "$RUNNER_TEMP/studio-badging.txt"
           grep -F "name='android.permission.MODIFY_AUDIO_SETTINGS'" "$RUNNER_TEMP/studio-badging.txt"
           if grep -E "name='android.permission.READ_(MEDIA_|EXTERNAL_STORAGE)" "$RUNNER_TEMP/studio-badging.txt"; then exit 1; fi
-          python3 scripts/android/check-packages.py BobLostStudio-AndroidStudio.zip "$apk" android/app/build/outputs/bundle/release/*.aab
+          python3 scripts/android/check-packages.py BobLostStudio-AndroidStudio.zip "$apk" android/app/build/outputs/bundle/release/*.aab --apk-badging "$RUNNER_TEMP/studio-badging.txt"
 
   android-13:
     name: Android 13 WebView and update
