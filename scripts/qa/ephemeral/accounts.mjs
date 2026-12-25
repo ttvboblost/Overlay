@@ -139,8 +139,52 @@ const otherComposition=(await request(null,"load",{roomKey:second.roomKey})).sta
 assert.equal(otherComposition.settings.globalCamera,undefined);
 assert.equal(otherComposition.layers.some(x=>x.type==="screen"),false);
 
+// Privacy request intake against the real disposable Edge/DB. A and B
+// remain normal users; a third, synthetic owner handles the request.
+const staff={email:"studio-qa-staff@example.invalid",token:randomBytes(32).toString("base64url")};
+function qaSql(sql){
+ const result=spawnSync("docker",["exec","-i",container,"psql","-Xq","-U","postgres","-d","postgres","-v","ON_ERROR_STOP=1"],{input:sql,encoding:"utf8",timeout:30000});
+ assert.equal(result.status,0,"Synthetic support fixture SQL failed");
+}
+qaSql("insert into public.studio_users(email,google_sub,role) values ('"+staff.email+"','ephemeral-staff','owner');\n"+
+ "insert into public.studio_sessions(token_hash,email,expires_at) values ('"+sha256(staff.token)+"','"+staff.email+"',now()+interval '30 minutes');");
+// Fail every actual initial-message INSERT with this synthetic marker.
+// A privacy ticket uses its one canonical header and must remain readable.
+qaSql(`create function public.qa_fail_privacy_initial() returns trigger language plpgsql as $ begin
+ if new.body='Synthetic privacy request' then raise exception 'synthetic second-write failure'; end if; return new; end $;
+ create trigger qa_fail_privacy_initial before insert on public.studio_support_messages for each row execute function public.qa_fail_privacy_initial();`);
+const privacyId=randomBytes(16);privacyId[6]=(privacyId[6]&15)|64;privacyId[8]=(privacyId[8]&63)|128;
+const hex=privacyId.toString("hex"),requestId=hex.slice(0,8)+"-"+hex.slice(8,12)+"-"+hex.slice(12,16)+"-"+hex.slice(16,20)+"-"+hex.slice(20);
+const intake={area:"Privacidade",subject:"QA access",description:"Synthetic privacy request",privacyRequestId:requestId,device:"do not store",browser:"do not store",steps:"do not store",user_email:second.email};
+assert.equal((await request(null,"create-ticket",intake,401)).error,"authentication_required");
+assert.equal((await request(first,"create-ticket",{...intake,attachmentPaths:["ignored"]},400)).error,"privacy_text_only");
+const receipt=await request(first,"create-ticket",intake);
+assert.equal(receipt.ok,true);assert.equal(receipt.ticket.id,requestId);assert.equal(receipt.ticket.status,"received");
+assert.deepEqual(await request(first,"create-ticket",intake),receipt);
+assert.equal((await request(first,"create-ticket",{...intake,description:"Changed"},409)).error,"privacy_request_conflict");
+assert.equal((await request(second,"create-ticket",intake,409)).error,"privacy_request_conflict");
+const aList=(await request(first,"list-my-tickets")).tickets;
+assert.equal(aList.length,1);assert.equal(aList[0].id,requestId);assert.equal(aList[0].area,"Privacidade");
+assert.deepEqual((await request(second,"list-my-tickets")).tickets,[]);
+const detail=await request(first,"get-ticket",{ticketId:requestId});
+assert.equal(detail.ticket.user_email,first.email);assert.equal(detail.ticket.device,"");assert.equal(detail.ticket.browser,"");assert.equal(detail.ticket.steps,"");assert.deepEqual(detail.attachments,[]);
+assert.equal(detail.messages.length,1);assert.equal(detail.messages[0].body,intake.description);assert.equal(detail.messages[0].sender_role,"user");
+assert.equal((await request(second,"get-ticket",{ticketId:requestId},404)).error,"ticket_not_found");
+assert.equal((await request(second,"reply-ticket",{ticketId:requestId,body:"No access"},404)).error,"ticket_not_found");
+assert.equal((await request(second,"get-ticket",{ticketId:"11111111-1111-4111-8111-111111111111"},404)).error,"ticket_not_found");
+assert.equal((await request(second,"list-tickets",{},403)).error,"owner_required");
+assert.equal((await request(staff,"list-tickets")).tickets.length,1);
+assert.equal((await request(staff,"get-ticket",{ticketId:requestId})).messages[0].body,intake.description);
+assert.equal((await request(staff,"reply-ticket",{ticketId:requestId,body:"Synthetic staff response"})).ok,true);
+assert.equal((await request(staff,"update-ticket-status",{ticketId:requestId,status:"in_review"})).ok,true);
+const reviewed=await request(first,"get-ticket",{ticketId:requestId});
+assert.equal(reviewed.ticket.status,"in_review");assert.deepEqual(reviewed.messages.map(m=>m.body),[intake.description,"Synthetic staff response"]);
+assert.equal((await request(second,"get-ticket",{ticketId:requestId},404)).error,"ticket_not_found");
+qaSql("drop trigger qa_fail_privacy_initial on public.studio_support_messages; drop function public.qa_fail_privacy_initial();");
+console.log("PASS: privacy request receipt, same-request retry, two-account isolation, staff reply and text-only canonical intake.");
 // Ordinary logout contract; second account stays usable.
 assert.equal((await request(first, "revoke-session")).ok, true);
 assert.equal((await request(first, "validate-session", {}, 401)).error, "session_invalid");
+assert.equal((await request(first,"create-ticket",intake,401)).error,"session_invalid");
 assert.equal((await request(first,"list-connections",{excludeChatHistory:true},401)).error,"session_invalid");
 assert.equal((await request(second, "validate-session")).valid, true);
