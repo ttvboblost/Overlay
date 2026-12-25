@@ -370,6 +370,8 @@ wss.on("connection", ws=>{
       await privacy.waitForURL(origin+"/support?area=privacidade");
       assert.equal(await privacy.locator("#area").inputValue(),"Privacidade");
       assert.equal(await privacy.locator("#description").inputValue(),"");
+      assert.equal(await privacy.locator("#screenshots").isVisible(),false);
+      assert.equal(await privacy.locator("#steps").isVisible(),false);
       assert(!writes.includes("create-ticket"),"navigation must not submit a request");
       await privacy.close();
     }
