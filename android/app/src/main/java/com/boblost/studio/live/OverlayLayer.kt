@@ -174,13 +174,24 @@ class OverlayLayer(
         check()
     }
 
-    /** Wait for real Studio scene data and the visible image assets before starting local capture. */
+    /** Wait for scene data AND WebView's visual state, not only a ready DOM.
+     * A ready DOM may still be waiting for its first compositor frame; recording
+     * immediately afterwards can produce an MP4 without the authored overlay.
+     */
     @MainThread
     fun awaitScene(done: (Boolean) -> Unit) {
         val view = webView ?: run { done(false); return }
         val deadline = SystemClock.elapsedRealtime() + 12_000
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        var finished = false
+        fun finish(ready: Boolean) {
+            if (finished) return
+            finished = true
+            if (!released && view === webView) done(ready)
+        }
+        handler.postDelayed({ finish(false) }, 12_000)
         fun check() {
-            if (released || view !== webView) return
+            if (finished || released || view !== webView) return
             view.evaluateJavascript(
                 "Boolean(document.documentElement.classList.contains('output-mode') && " +
                 "(window.__BOB_LOST_OUTPUT_BOOT__ || {}).currentScene && " +
@@ -188,10 +199,15 @@ class OverlayLayer(
                 "Array.from(document.querySelectorAll('#output .layer-out img, #output img.layer-out'))" +
                 ".every(img => img.complete && img.naturalWidth > 0))"
             ) { result ->
-                if (released || view !== webView) return@evaluateJavascript
-                if (result == "true") done(true)
-                else if (SystemClock.elapsedRealtime() >= deadline) done(false)
-                else view.postDelayed({ check() }, 250)
+                if (finished || released || view !== webView) return@evaluateJavascript
+                if (result == "true") {
+                    // The next draw after this callback includes DOM updates up
+                    // to this point. Keep the existing timeout; fail closed.
+                    view.postVisualStateCallback(deadline, object : WebView.VisualStateCallback() {
+                        override fun onComplete(requestId: Long) { finish(true) }
+                    })
+                } else if (SystemClock.elapsedRealtime() >= deadline) finish(false)
+                else handler.postDelayed({ check() }, 250)
             }
         }
         check()
