@@ -5,6 +5,7 @@ import { projectGlobalCamera } from "./global-camera.mjs";
 import { projectSceneLayerFields } from "../_shared/scene-layer-fields.mjs";
 import { provisionGoogleAccount } from "./account-provisioning.mjs";
 import { publicChatConfig } from "./public-chat-config.mjs";
+import { buildPrivacyExport } from "./privacy-export.mjs";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -96,6 +97,15 @@ Deno.serve(async (req: Request) => {
       sessionRole = account.role;
     }
     if (action === "validate-session") return json({ valid: true, email: sessionEmail, role: sessionRole });
+    if (action === "privacy-export") {
+      // Never accept an email, room key, or account selector from the request.
+      const headers = { ...cors, "Cache-Control": "no-store, private" };
+      if (Object.keys(body).some(key => !["action", "sessionToken"].includes(key))) {
+        return new Response(JSON.stringify({ error: "invalid_export_request" }), { status: 400, headers });
+      }
+      const data = await buildPrivacyExport(db, sessionEmail);
+      return new Response(JSON.stringify(data), { status: 200, headers });
+    }
     if (action === "revoke-session") {
       const tokenHash = await hashKey(sessionToken);
       const { error } = await db.from("studio_sessions").update({ revoked_at: new Date().toISOString() }).eq("token_hash", tokenHash).is("revoked_at", null);

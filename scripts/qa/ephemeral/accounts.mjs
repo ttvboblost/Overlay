@@ -36,6 +36,7 @@ async function request(fixture, action, args = {}, expectedStatus = 200) {
     redirect: "error", signal: AbortSignal.timeout(30000)
   });
   assert.equal(response.status, expectedStatus, "Unexpected QA status for " + action);
+  if(action==="privacy-export" && expectedStatus===200) assert.match(response.headers.get("cache-control"),/no-store/);
   return response.json();
 }
 const stateFor = (fixture, revision) => {
@@ -139,8 +140,31 @@ const otherComposition=(await request(null,"load",{roomKey:second.roomKey})).sta
 assert.equal(otherComposition.settings.globalCamera,undefined);
 assert.equal(otherComposition.layers.some(x=>x.type==="screen"),false);
 
+// Partial export via the authentic Edge action: only own structural metadata.
+// No real users, provider credentials or network access outside loopback.
+for (const room of rooms) {
+  const other=rooms.find(x=>x!==room);
+  const created=await request(room,"create-ticket",{subject:"Synthetic privacy request",description:"fixture-only-private-ticket-body"});
+  assert.ok(created.ticket?.id);
+  const exported=await request(room,"privacy-export");
+  assert.equal(exported.scope,"studio_partial_metadata");
+  assert.equal(exported.account.email,room.email);
+  assert.equal(exported.project.scenes.length,1);
+  assert.equal(exported.project.layers[0].x, room.id==="a"?28:72);
+  assert.ok(exported.connections.records.every(x=>["obs","twitch","youtube","streamlabs"].includes(x.kind)));
+  assert.equal(exported.support.records.length,1);
+  assert.equal(exported.support.records[0].status,"received");
+  const json=JSON.stringify(exported);
+  for (const omitted of [room.roomKey,other.roomKey,other.email,created.ticket.id,"fixture-only-private-ticket-body","never returned","private-device-preference","MOD CENTER CHAT","https://not-a-screen.invalid/private","accountLogin","secret_ciphertext"]) assert.ok(!json.includes(omitted));
+  await request(room,"privacy-export",{email:other.email},400);
+  assert.equal((await request(room,"load",{roomKey:room.roomKey})).state.currentScene,"qa-"+room.id);
+}
+await request(null,"privacy-export",{},401);
+
 // Ordinary logout contract; second account stays usable.
 assert.equal((await request(first, "revoke-session")).ok, true);
 assert.equal((await request(first, "validate-session", {}, 401)).error, "session_invalid");
+assert.equal((await request(first, "privacy-export", {}, 401)).error, "session_invalid");
+assert.equal((await request(second, "privacy-export")).account.email,second.email);
 assert.equal((await request(first,"list-connections",{excludeChatHistory:true},401)).error,"session_invalid");
 assert.equal((await request(second, "validate-session")).valid, true);
