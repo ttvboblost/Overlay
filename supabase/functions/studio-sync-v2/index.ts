@@ -5,6 +5,7 @@ import { projectGlobalCamera } from "./global-camera.mjs";
 import { projectSceneLayerFields } from "../_shared/scene-layer-fields.mjs";
 import { provisionGoogleAccount } from "./account-provisioning.mjs";
 import { publicChatConfig } from "./public-chat-config.mjs";
+import { resolveGoogleAudience, parseStagingSubjects } from "./google-audience.mjs";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -43,13 +44,17 @@ Deno.serve(async (req: Request) => {
     if (action === "create-session") {
       const idToken = typeof body.idToken === "string" ? body.idToken : "";
       if (!idToken || idToken.length > 10000) return json({ error: "invalid_google_token" }, 401);
+      const stageRef = Deno.env.get("STUDIO_STAGING_PROJECT_REF");
+      const expectedAudience = resolveGoogleAudience(supabaseUrl, stageRef, Deno.env.get("STUDIO_STAGING_GOOGLE_CLIENT_ID"));
+      const stageSubjects = stageRef ? parseStagingSubjects(Deno.env.get("STUDIO_STAGING_GOOGLE_SUBJECTS")) : null;
+      if (!expectedAudience || (stageRef && !stageSubjects)) return json({ error: "google_audience_not_configured" }, 503);
       const tokenInfoResponse = await fetch("https://oauth2.googleapis.com/tokeninfo?id_token=" + encodeURIComponent(idToken));
       if (!tokenInfoResponse.ok) return json({ error: "invalid_google_token" }, 401);
       const identity = await tokenInfoResponse.json();
-      const expectedAudience = "882640420064-2fv3pckeivviq3abs1rh28ts6pu4ios2.apps.googleusercontent.com";
       const email = String(identity.email || "").trim().toLowerCase();
       const googleSub = String(identity.sub || "");
       if (identity.aud !== expectedAudience || !["accounts.google.com", "https://accounts.google.com"].includes(String(identity.iss || "")) || identity.email_verified !== "true" || !email || !googleSub) return json({ error: "invalid_google_identity" }, 401);
+      if (stageSubjects && !stageSubjects.has(googleSub)) return json({ error: "account_not_authorized" }, 403);
       const provisioned = await provisionGoogleAccount(db, email, googleSub);
       if (provisioned.error) return json({ error: provisioned.error }, 403);
       const account = provisioned.account;
