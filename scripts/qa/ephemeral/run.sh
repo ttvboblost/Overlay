@@ -15,6 +15,8 @@ done
 
 # Re-enter with no cloud credentials, CLI account, ambient PG variables or remote Docker context.
 qa="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+mode="${STUDIO_QA_MODE:-accounts}"
+[[ "$mode" == accounts || "$mode" == restore ]] || { echo "Unknown disposable QA mode." >&2; exit 2; }
 if [[ "${1:-}" != --isolated ]]; then
   work="$(mktemp -d /tmp/studio-qa.XXXXXXXX)"
   trap 'rm -rf -- "$work"' EXIT
@@ -22,7 +24,7 @@ if [[ "${1:-}" != --isolated ]]; then
   env -i PATH="$PATH" HOME="$work/home" LC_ALL=C CI=1 NO_COLOR=1 \
     XDG_CONFIG_HOME="$work/home/config" DOCKER_CONFIG="$work/home/docker" \
     DOCKER_HOST=unix:///var/run/docker.sock \
-    STUDIO_QA_WORK="$work" STUDIO_QA_ALLOW_LOCAL=1 \
+    STUDIO_QA_WORK="$work" STUDIO_QA_ALLOW_LOCAL=1 STUDIO_QA_MODE="$mode" \
     bash "$qa/run.sh" --isolated
   exit
 fi
@@ -80,5 +82,9 @@ if ! supabase start > "$work/start.log" 2>&1; then
   exit 1
 fi
 docker exec -i "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < "$qa/check.sql"
-node "$qa/accounts.mjs" "$container"
-echo "PASS: disposable schema, two account-bound scenes and connections, persistence, and session revocation."
+if [[ "$mode" == restore ]]; then
+  node "$qa/restore.mjs" "$container"
+else
+  node "$qa/accounts.mjs" "$container"
+  echo "PASS: disposable schema, two account-bound scenes and connections, persistence, and session revocation."
+fi
