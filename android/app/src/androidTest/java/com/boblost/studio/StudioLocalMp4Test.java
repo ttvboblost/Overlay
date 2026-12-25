@@ -120,7 +120,7 @@ public class StudioLocalMp4Test {
                 retriever.setDataSource(app, file);
                 long duration = Long.parseLong(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
                 assertTrue("unexpected MP4 duration: " + duration, duration >= 23_000 && Math.abs(duration - nativeElapsedMs) < 3_000);
-                Bitmap frame = retriever.getFrameAtTime(2_000_000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                Bitmap frame = retriever.getFrameAtTime(2_000_000, MediaMetadataRetriever.OPTION_CLOSEST);
                 assertNotNull("video frame could not decode", frame);
                 try {
                     int marked = 0;

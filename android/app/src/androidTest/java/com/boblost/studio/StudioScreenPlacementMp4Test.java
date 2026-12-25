@@ -13,6 +13,8 @@ import android.net.Uri;
 import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.View;
+import android.view.ViewGroup;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -33,11 +35,27 @@ public class StudioScreenPlacementMp4Test {
         try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
             await(scenario,"Pronto para gravar",30_000);
             // Recognizable real screen input; not part of the HTML overlay served to the encoder.
-            js(scenario,"document.documentElement.style.background='#00ef00';document.body.style.background='#00ef00';document.querySelector('#source').value='screen';document.querySelector('#start').click()");
+            js(scenario,"document.querySelector('#source').value='screen';document.querySelector('#start').click()");
             consentProjection();
             await(scenario,"Gravando.",40_000);
-            SystemClock.sleep(8000);
+            // Actual handset display, not the overlay WebView or a synthetic GL input.
+            // Keep it on-screen while the real MediaProjection encoder records.
+            final AtomicReference<View> target=new AtomicReference<>();
+            scenario.onActivity(a->{
+                View solid=new View(a);solid.setBackgroundColor(Color.rgb(0,239,0));
+                a.addContentView(solid,new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT));
+                target.set(solid);
+            });
+            SystemClock.sleep(1800);
+            Bitmap display=InstrumentationRegistry.getInstrumentation().getUiAutomation().takeScreenshot();
+            assertNotNull("no real emulator display screenshot",display);
+            try{
+                int px=display.getPixel(display.getWidth()/2,display.getHeight()/2);
+                assertTrue("physical emulator display is not the green test source",Color.green(px)>130&&Color.green(px)-Color.red(px)>65&&Color.green(px)-Color.blue(px)>65);
+            }finally{display.recycle();}
+            SystemClock.sleep(8500);
             js(scenario,"document.querySelector('#stop').click()");
+            scenario.onActivity(a->{View v=target.get();if(v!=null&&v.getParent() instanceof ViewGroup)((ViewGroup)v.getParent()).removeView(v);});
             await(scenario,"Gravação salva",25_000);
             Uri table=MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
             try(Cursor c=resolver.query(table,new String[]{"_id","is_pending","_size"},
@@ -49,26 +67,30 @@ public class StudioScreenPlacementMp4Test {
             MediaMetadataRetriever r=new MediaMetadataRetriever();
             try{
                 r.setDataSource(app,file);
-                Bitmap frame=r.getFrameAtTime(3_000_000,MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                for(long sampleTime : new long[]{5_000_000L,7_000_000L}){
+                Bitmap frame=r.getFrameAtTime(sampleTime,MediaMetadataRetriever.OPTION_CLOSEST);
                 assertNotNull("no decoded captured picture",frame);
                 try{
                     // Fixture geometry is x=25%, y=70%, w=40%, h=35%.
                     // Inspect the actual MP4 pixels, not the editor or a GL mock.
-                    int greenInside=0,greenOutside=0,outsideDark=0,outside=0,purple=0;
+                    int greenInside=0,greenOutside=0,greenOutsideRect=0,outsideDark=0,outside=0,purple=0,greenTotal=0,minGreenX=frame.getWidth(),maxGreenX=0,minGreenY=frame.getHeight(),maxGreenY=0;
                     for(int y=0;y<frame.getHeight();y+=4)for(int x=0;x<frame.getWidth();x+=4){
                         int color=frame.getPixel(x,y),red=Color.red(color),g=Color.green(color),blue=Color.blue(color);
                         boolean green=g>130&&g-red>65&&g-blue>65;
+                        if(green){greenTotal++;minGreenX=Math.min(minGreenX,x);maxGreenX=Math.max(maxGreenX,x);minGreenY=Math.min(minGreenY,y);maxGreenY=Math.max(maxGreenY,y);}
                         float u=x/(float)frame.getWidth(),v=y/(float)frame.getHeight();
                         if(u>.07&&u<.43&&v>.55&&v<.85&&green)greenInside++;
+                        if(green&&(u<.04||u>.46||v<.515||v>.885))greenOutsideRect++;
                         if(u>.60&&v<.42){outside++;if(green)greenOutside++;if(red<30&&g<30&&blue<30)outsideDark++;}
                         if(red>=30&&red<=66&&g>=30&&g<=66&&blue>=96&&blue<=145&&Math.abs(red-g)<=10&&blue-red>45)purple++;
                     }
-                    android.util.Log.i("BLSRecorderQA","Screen geometry pixels: greenInside="+greenInside+" greenOutside="+greenOutside+" darkOutside="+outsideDark+"/"+outside+" overlay="+purple+" dimensions="+frame.getWidth()+"x"+frame.getHeight());
+                    android.util.Log.i("BLSRecorderQA","Screen geometry pixels at "+sampleTime+" greenTotal="+greenTotal+" bbox="+minGreenX+","+minGreenY+"-"+maxGreenX+","+maxGreenY+" greenInside="+greenInside+" greenOutside="+greenOutside+" darkOutside="+outsideDark+"/"+outside+" overlay="+purple+" dimensions="+frame.getWidth()+"x"+frame.getHeight());
                     assertTrue("real green source missing inside the authored rectangle",greenInside>=20);
-                    assertTrue("screen source escaped rectangle",greenOutside<=2);
+                    assertTrue("screen source escaped rectangle",greenOutside<=2&&greenOutsideRect<=2);
                     assertTrue("black margin missing",(float)outsideDark/outside>.9);
                     assertTrue("overlay not composited over screen",purple>=16);
                 }finally{frame.recycle();}
+                }
             }finally{r.release();}
         }finally{if(file!=null)resolver.delete(file,null,null);}
     }

@@ -37,6 +37,17 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+      - name: Decode the exact requested time in the historical camera control
+        if: matrix.target == 'camera-before-v8' && github.event.pull_request.head.ref == 'fix/studio-global-camera-screen-home'
+        run: |
+          python3 - <<'PYTEST'
+          from pathlib import Path
+          p = Path("android/app/src/androidTest/java/com/boblost/studio/StudioLocalMp4Test.java")
+          src = p.read_text()
+          old = "getFrameAtTime(2_000_000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)"
+          assert src.count(old) == 1
+          p.write_text(src.replace(old, "getFrameAtTime(2_000_000, MediaMetadataRetriever.OPTION_CLOSEST)"))
+          PYTEST
       - name: Record and decode a local MP4 on Android 13
         env:
           STUDIO_SCREEN_GEOMETRY_QA: ${{ (matrix.target == 'candidate' && github.event.pull_request.head.ref == 'fix/studio-global-camera-screen-home') && '1' || '0' }}
