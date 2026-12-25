@@ -297,7 +297,24 @@
     const card=cardElement(),heading=document.createElement("h3"),status=document.createElement("p");
     heading.textContent=platformName(platform);status.className="small";
     status.textContent=item?(item.status==="connected"?"Conectada · "+(item.account_name||"Conta autorizada"):"Não conectada"):"Não conectada";
-    card.append(heading,status);if(item&&item.status==="connected"){const disconnect=button("Desconectar",async function(){if(!confirm("Desconectar "+(platformName(platform))+" do MOD CENTER?"))return;disconnect.disabled=true;try{await api(platform==="kick"?"/api/kick/connection":"/api/platform-connections/"+platform,{method:"DELETE"});await loadWorkspaceData();await reloadChannels();if(workspace.load)await workspace.load();}catch(error){message(card,error.message);}finally{disconnect.disabled=false;}});card.appendChild(disconnect);}cards.appendChild(card);
+    card.append(heading,status);
+    if(item&&item.status==="connected"){
+     const disconnect=button("Desconectar",async function(){
+      const warning=platform==="youtube"?"Desconectar YouTube somente do Studio? Chat, prévia e moderação podem ser interrompidos. A autorização na conta Google não será revogada automaticamente, para proteger o login.":platform==="twitch"?"Desconectar Twitch do Studio e solicitar a revogação do token de acesso, quando aplicável? Isso pode interromper chat, prévia e moderação.":"Desconectar "+platformName(platform)+" do MOD CENTER?";
+      if(!confirm(warning))return;
+      disconnect.disabled=true;
+      try{
+       const result=await api(platform==="kick"?"/api/kick/connection":"/api/platform-connections/"+platform,{method:"DELETE"});
+       if(platform==="kick"){await loadWorkspaceData();await reloadChannels();if(workspace.load)await workspace.load();}
+       else{
+        let refreshFailed=false;
+        try{await loadWorkspaceData();await reloadChannels();if(workspace.load)await workspace.load();}catch{refreshFailed=true;}
+        window.alert((result.message||"Atualize o status e confira as permissões na plataforma.")+(refreshFailed?" Não foi possível atualizar a tela; atualize manualmente.":""));
+       }
+      }catch(error){message(card,error.message);}finally{disconnect.disabled=false;}
+     });card.appendChild(disconnect);
+    }
+    cards.appendChild(card);
    });
    host.appendChild(cards);
    const actions=cardElement(),note=document.createElement("p");note.className="small";note.textContent="A autorização é iniciada no próprio Bob Lost Studio. Ao concluir, você retorna ao Studio e os canais ficam disponíveis nesta central.";
