@@ -20,17 +20,27 @@ test("Android update metadata is off by default and excludes staging, other apps
    assert.equal(getVerifiedAndroidUpdate(missing),null);
 });
 const source=readFileSync(new URL("../public/native-update.js",import.meta.url),"utf8");
-async function run({build="20",id=pkg,native=true,data=payload,response=200,loc=origin,pathname="/studio/qa_room",bridge=null,active=()=>false}={}){
+async function run({build="20",id=pkg,native=true,data=payload,response=200,loc=origin,pathname="/studio/qa_room",bridge=null,active=()=>false,settings=false,result=null}={}){
  const handlers={}, nodes=[], requests=[], ticks=[];
- const el=tag=>({tag,events:{},classList:{toggle(){}},remove(){nodes.splice(nodes.indexOf(this),1);},append(...items){this.children=items;},setAttribute(){},addEventListener(name,fn){this.events[name]=fn;}});
- const window={Capacitor:{isNativePlatform:()=>native,getPlatform:()=>"android",Plugins:{App:{getInfo:async()=>({build,id})},StudioAndroidUpdate:bridge}},blsAndroidUpdateMediaActive:active,addEventListener:(n,fn)=>{handlers[n]=fn;},setInterval:(fn,ms)=>ticks.push([fn,ms])};
+ const observers=[];
+ const el=tag=>({tag,events:{},children:[],classList:{toggle(){},contains(){return false;}},
+  remove(){if(this.parentElement){const children=this.parentElement.children;children.splice(children.indexOf(this),1);this.parentElement=null;}},
+  append(...items){for(const item of items){item.remove();this.children.push(item);item.parentElement=this;}},
+  setAttribute(){},addEventListener(name,fn){this.events[name]=fn;}});
+ const homepage=el("home");homepage.children=nodes;
+ const settingsPage=settings?el("settings"):null;
+ let settingsVisible=false;
+ if(settingsPage)settingsPage.classList.contains=name=>name==="hidden"&&!settingsVisible;
+ const navigateSettings=visible=>{settingsVisible=visible;for(const observer of observers)observer.fn();};
+ class MutationObserver{constructor(fn){this.fn=fn;observers.push(this);}observe(){}disconnect(){}}
+ const window={Capacitor:{isNativePlatform:()=>native,getPlatform:()=>"android",Plugins:{App:{getInfo:async()=>({build,id,version:"2.0.0"})},StudioAndroidUpdate:bridge}},blsAndroidUpdateMediaActive:active,addEventListener:(n,fn)=>{handlers[n]=fn;},setInterval:(fn,ms)=>ticks.push([fn,ms])};
  vm.runInNewContext(source,{window,location:{origin:loc,pathname},
-  document:{visibilityState:"visible",getElementById:()=>({append:n=>nodes.push(n)}),addEventListener(){},createElement:el},
-  setTimeout,clearTimeout,AbortController,fetch:async(path,opts)=>{
-    requests.push([path,opts]);return {status:response,ok:response===200,json:async()=>data};
+  document:{visibilityState:"visible",documentElement:el("html"),getElementById:id=>id==="page-settings"?settingsPage:homepage,addEventListener(){},createElement:el},
+  setTimeout,clearTimeout,AbortController,MutationObserver,fetch:async(path,opts)=>{
+    requests.push([path,opts]);if(result)return result();return {status:response,ok:response===200,json:async()=>data};
   }});
  await new Promise(r=>setImmediate(r));
- return {handlers,nodes,requests,ticks};
+ return {handlers,nodes,requests,ticks,settingsPage,navigateSettings};
 }
 test("Native notice appears only for a newer signed release, with no automatic navigation or installation",async()=>{
  const ok=await run();
@@ -133,4 +143,60 @@ test("Play Store updates and old metadata without a file digest never use the na
  const legacy=getVerifiedAndroidUpdate({...good,BLS_STUDIO_ANDROID_RELEASE_APK_SHA256:""});
  assert.equal(legacy.sha256,null);
  assert.equal((await run({bridge,data:legacy})).nodes[0].children[1].href,releaseUrl);
+});
+
+
+test("Settings always shows installed version and explicitly checks again without waiting for the interval",async()=>{
+ let current=204;
+ const app=await run({settings:true,result:()=>({status:current,ok:current===200,json:async()=>payload})});
+ const card=app.settingsPage.children[0];
+ const [title,version,row,status,host]=card.children;
+ assert.equal(title.textContent,"Atualização do aplicativo");
+ assert.match(version.textContent,/2.0.0 \(build 20\)/);
+ assert.equal(status.textContent,"Nenhuma atualização disponível.");
+ const check=row.children[0];
+ assert.equal(check.disabled,false);
+ app.navigateSettings(true);
+ current=200;
+ await check.events.click();
+ assert.equal(app.requests.length,2);
+ assert.equal(app.nodes.length,0);
+ assert.equal(host.children.length,1);
+ assert.equal(host.children[0].children[1].href,releaseUrl);
+ assert.match(status.textContent,/2.1.0 disponível/);
+ const samePanel=host.children[0];
+ app.navigateSettings(false);
+ assert.equal(app.nodes[0],samePanel);
+ app.navigateSettings(true);
+ assert.equal(host.children[0],samePanel);
+ current=503;
+ await check.events.click();
+ assert.match(status.textContent,/Não foi possível/);
+ assert.equal(check.disabled,false);
+ current=204;
+ await check.events.click();
+ assert.equal(host.children.length,0);
+ assert.match(status.textContent,/Nenhuma atualização/);
+});
+
+test("Settings check works without starting a download and the existing installer stays blocked during live",async()=>{
+ const calls=[];
+ const bridge={status:async()=>({state:"idle"}),prepare:async()=>{calls.push("prepare");return {state:"ready",versionCode:21,canInstall:true};},install:async()=>calls.push("install")};
+ const app=await run({bridge,settings:true});
+ const [,,row,status,host]=app.settingsPage.children[0].children;
+ app.navigateSettings(true);
+ app.handlers["bls-native-live-active"]({detail:true});
+ await row.children[0].events.click();
+ assert.match(status.textContent,/Encerre/);
+ assert.equal(host.children[0].hidden,true);
+ assert.deepEqual(calls,[]);
+ app.handlers["bls-native-live-active"]({detail:false});
+ const release=host.children[0], action=release.children[1];
+ assert.equal(release.hidden,false);
+ await action.events.click();
+ assert.deepEqual(calls,["prepare"]);
+ app.navigateSettings(false);
+ assert.equal(app.nodes[0],release);
+ app.navigateSettings(true);
+ assert.equal(host.children[0].children[1].textContent,"Instalar atualização");
 });

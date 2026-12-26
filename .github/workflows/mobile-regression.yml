@@ -37,6 +37,7 @@ jobs:
       - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROME_PATH="$(which google-chrome)" node scripts/qa/camera-global-role.cjs
       - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROME_PATH="$(which google-chrome)" node scripts/qa/screen-layer-editor.cjs
       - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROME_PATH="$(which google-chrome)" node scripts/qa/native-screen-geometry.cjs
+      - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROME_PATH="$(which google-chrome)" node scripts/qa/native-update-settings.cjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:

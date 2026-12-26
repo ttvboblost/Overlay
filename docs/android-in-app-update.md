@@ -8,7 +8,7 @@ A versão 1.0.11 não contém o novo plugin nativo. A primeira versão que o inc
 
 ## Manifesto de atualização
 
-A WebView consulta o JSON abaixo sem cache na abertura, a cada cinco minutos quando visível e ao voltar ao app (com limite para não repetir checagens recentes). `GET /api/android-update` exige sessão; `GET /api/android-update/status` é a verificação pública do mesmo manifesto. `GET /api/android-update/login` só é habilitado para uma correção de login aprovada. HTTP 204 significa que não existe uma versão anunciada. Exemplo ilustrativo (hash de exemplo, **não** usar para distribuição):
+A WebView consulta o JSON abaixo sem cache na abertura, a cada cinco minutos quando visível e ao voltar ao app (com limite para não repetir checagens recentes). Em Configurações → Atualização do aplicativo, a versão instalada e o build são lidos do Android. O botão Verificar atualizações faz uma consulta imediata, sem baixar ou instalar automaticamente. A mesma atualização anunciada no Início aparece ali, sem duplicar o download. `GET /api/android-update` exige sessão; `GET /api/android-update/status` é a verificação pública do mesmo manifesto. `GET /api/android-update/login` só é habilitado para uma correção de login aprovada. HTTP 204 significa que não existe uma versão anunciada. Exemplo ilustrativo (hash de exemplo, **não** usar para distribuição):
 
 ```json
 {
