@@ -12,6 +12,55 @@
   const intervalMs=300000, play="https://play.google.com/store/apps/details?id="+packageId;
   let live=false, checking=false, lastCheckedAt=0, panel=null, displayedBuild=null;
   let currentPanel=null, actionInProgress=false;
+  let settingsPage=null, settingsHost=null, settingsCheck=null, settingsVersion=null, settingsStatus=null;
+  let installedVersion="Versão instalada: verificando…", lastResult="Buscando atualizações…";
+
+  function refreshSettings(){
+    if(!settingsCheck)return;
+    settingsVersion.textContent=installedVersion;
+    settingsStatus.textContent=lastResult+(live&&displayedBuild!==null?" Encerre a live ou a gravação para atualizar.":"");
+    settingsCheck.disabled=checking||actionInProgress;
+    settingsCheck.textContent=checking?"Verificando…":"Verificar atualizações";
+  }
+  function placeRelease(){
+    if(!panel)return;
+    const target=settingsHost&&!settingsPage.classList.contains("hidden")?settingsHost:
+      document.getElementById(onLogin?"androidUpdateLoginHost":"page-overview");
+    if(target&&panel.parentElement!==target)target.append(panel);
+  }
+  function mountSettings(){
+    if(onLogin||settingsHost)return;
+    settingsPage=document.getElementById("page-settings");
+    if(!settingsPage)return;
+    const card=document.createElement("section"),title=document.createElement("h2"),row=document.createElement("div");
+    card.className="panel";
+    card.id="nativeStudioUpdateSettings";
+    title.textContent="Atualização do aplicativo";
+    settingsVersion=document.createElement("p");
+    settingsVersion.className="small";
+    settingsStatus=document.createElement("p");
+    settingsStatus.className="small";
+    settingsStatus.setAttribute("role","status");
+    settingsStatus.setAttribute("aria-live","polite");
+    row.className="row";
+    settingsCheck=document.createElement("button");
+    settingsCheck.type="button";
+    settingsCheck.className="secondary";
+    settingsCheck.id="nativeStudioCheckUpdate";
+    settingsCheck.addEventListener("click",()=>check(true));
+    settingsHost=document.createElement("div");
+    row.append(settingsCheck);
+    card.append(title,settingsVersion,row,settingsStatus,settingsHost);
+    settingsPage.append(card);
+    if(typeof MutationObserver==="function"){
+      new MutationObserver(placeRelease).observe(settingsPage,{attributes:true,attributeFilter:["class"]});
+    }
+    refreshSettings();
+    placeRelease();
+  }
+  function clearRelease(){
+    panel?.remove();panel=null;displayedBuild=null;currentPanel=null;
+  }
   function mediaBusy(){
     try{return live||(!onLogin&&(typeof window.blsAndroidUpdateMediaActive!=="function"||window.blsAndroidUpdateMediaActive()));}
     catch{return true;}
@@ -19,6 +68,7 @@
   function setBusy(active){
     live=active;
     if(panel){panel.hidden=active;panel.classList.toggle("hidden",active);}
+    refreshSettings();
   }
   window.addEventListener("bls-live-release-media",()=>setBusy(true));
   window.addEventListener("bls-live-restore-media",()=>setBusy(false));
@@ -27,7 +77,7 @@
   function render(release){
     const versionCode=release.versionCode??release.build,versionName=release.versionName??release.version;
     const url=release.apkUrl??release.url, sha256=release.sha256;
-    if(panel&&displayedBuild===versionCode)return true;
+    if(panel&&displayedBuild===versionCode){placeRelease();return true;}
     const home=document.getElementById(onLogin?"androidUpdateLoginHost":"page-overview");
     if(!home)return false;
     panel?.remove();
@@ -47,9 +97,10 @@
       link.href=url;
       link.rel="noopener noreferrer";
       link.textContent=onLogin?"Baixar correção de login":"Ver atualização";
-      link.addEventListener("click",event=>{if(live||(!onLogin&&window.blsAndroidUpdateMediaActive?.()))event.preventDefault();});
+      link.addEventListener("click",event=>{if(checking||mediaBusy())event.preventDefault();});
       panel.append(details,link);
       home.append(panel);
+      placeRelease();
       currentPanel=null;
       return true;
     }
@@ -76,13 +127,14 @@
       }catch{/* Leave the download button available. */}
     }
     action.addEventListener("click",async()=>{
-      if(actionInProgress)return;
+      if(checking||actionInProgress)return;
       if(mediaBusy()){
         status.textContent="Encerre a transmissão ou a captura de áudio e câmera antes de atualizar.";
         return;
       }
       const id=++operation;
       actionInProgress=true;
+      refreshSettings();
       action.disabled=true;
       try{
         if(phase==="permission"){
@@ -109,7 +161,7 @@
           default:show(phase==="ready"?"ready":"idle","Não foi possível concluir. Tente novamente; a versão atual continua instalada.");
         }
       }finally{
-        if(id===operation){actionInProgress=false;action.disabled=phase==="downloading";}
+        if(id===operation){actionInProgress=false;action.disabled=phase==="downloading";refreshSettings();}
       }
     });
     cancel.addEventListener("click",async()=>{
@@ -118,41 +170,62 @@
       cancel.disabled=true;
       try{await updater.cancel();show("idle","Download cancelado.");}
       catch{show("idle","Não foi possível confirmar o cancelamento. Tente novamente.");}
-      finally{actionInProgress=false;cancel.disabled=false;}
+      finally{actionInProgress=false;cancel.disabled=false;refreshSettings();}
     });
     show("idle");
     panel.append(details,action,cancel,status);
     home.append(panel);
+    placeRelease();
     currentPanel={restore};
     void restore();
     return true;
   }
 
-  async function check(){
+  async function check(force=false){
+    mountSettings();
     if(checking||actionInProgress||document.visibilityState==="hidden" ||
-        (lastCheckedAt && Date.now()-lastCheckedAt<intervalMs))return;
+        (!force && lastCheckedAt && Date.now()-lastCheckedAt<intervalMs))return;
     checking=true;
+    refreshSettings();
     const abort=new AbortController(), timeout=setTimeout(()=>abort.abort(),5000);
     try{
       const info=await app.getInfo();
-      if(info?.id!==packageId||!/^\d{1,10}$/.test(String(info.build||"")))return;
+      if(info?.id!==packageId||!/^\d{1,10}$/.test(String(info.build||""))){
+        lastResult="Não foi possível confirmar a versão instalada.";return;
+      }
+      const currentName=String(info.version||"");
+      installedVersion="Versão instalada: "+(/^\d+\.\d+\.\d+$/.test(currentName)&&currentName.length<=24?currentName+" (build "+info.build+")":"build "+info.build);
       const response=await fetch(onLogin?"/api/android-update/login":"/api/android-update",{
         credentials:"same-origin",cache:"no-store",redirect:"error",signal:abort.signal
       });
-      if(response.status===204){lastCheckedAt=Date.now();panel?.remove();panel=null;displayedBuild=null;currentPanel=null;return;}
-      if(!response.ok)return;
+      if(response.status===204){
+        lastCheckedAt=Date.now();clearRelease();lastResult="Nenhuma atualização disponível.";return;
+      }
+      if(!response.ok){lastResult="Não foi possível verificar atualizações. Tente novamente.";return;}
       const release=await response.json(), versionCode=release?.versionCode??release?.build,
         versionName=release?.versionName??release?.version, url=release?.apkUrl??release?.url;
       const apkUrl="https://github.com/ttvboblost/Overlay/releases/download/studio-v"+versionName+"/BOB-LOST-STUDIO.apk";
       if(release?.applicationId!==packageId||!Number.isSafeInteger(versionCode)||
-        versionCode<=Number(info.build)||versionCode>2100000000||
+        versionCode<1||versionCode>2100000000||
         !/^\d+\.\d+\.\d+$/.test(versionName||"")||versionName.length>24||
         (url!==play&&url!==apkUrl)){
-        lastCheckedAt=Date.now();panel?.remove();panel=null;displayedBuild=null;currentPanel=null;return;
+        clearRelease();lastResult="Não foi possível verificar a atualização disponível.";return;
       }
-      if(!actionInProgress&&render(release))lastCheckedAt=Date.now();
-    }catch{/* Network failure does not block startup or interrupt an open session. */}
-    finally{clearTimeout(timeout);checking=false;}
+      if(versionCode<=Number(info.build)){
+        lastCheckedAt=Date.now();clearRelease();lastResult="O aplicativo está atualizado.";return;
+      }
+      if(!actionInProgress&&render(release)){
+        lastCheckedAt=Date.now();lastResult="Versão "+versionName+" disponível.";
+      }
+    }catch{lastResult="Não foi possível verificar atualizações. Tente novamente.";}
+    finally{clearTimeout(timeout);checking=false;refreshSettings();}
+  }
+  if(!onLogin){
+    mountSettings();
+    if(!settingsHost&&typeof MutationObserver==="function"){
+      const observer=new MutationObserver(()=>{mountSettings();if(settingsHost){observer.disconnect();if(!panel&&!lastCheckedAt)void check();}});
+      observer.observe(document.documentElement,{childList:true,subtree:true});
+    }
   }
   const onVisible=()=>{if(document.visibilityState!=="hidden"){void check();void currentPanel?.restore();}};
   document.addEventListener("visibilitychange",onVisible);
