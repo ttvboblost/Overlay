@@ -2,12 +2,12 @@
 const crypto=require("node:crypto");
 const endpoint="https://wxhmdvbsktdtdtzeweru.supabase.co/functions/v1/studio-native-handoff";
 
-function remoteStore(privateKey, transport=fetch) {
+function remoteStore(privateKey, transport=fetch, target=endpoint) {
   const key=crypto.createPrivateKey({key:Buffer.from(privateKey,"base64"),format:"der",type:"pkcs8"});
   return async (op,{ref=null,ticket=null,proof=null,box=null})=>{
     const body=JSON.stringify({op,ref,ticket,proof,box,time:Date.now()});
     const signature=crypto.sign(null,Buffer.from(body),key).toString("base64");
-    const response=await transport(endpoint,{method:"POST",redirect:"error",cache:"no-store",
+    const response=await transport(target,{method:"POST",redirect:"error",cache:"no-store",
       headers:{"Content-Type":"application/json","x-studio-signature":signature},body,signal:AbortSignal.timeout(8000)});
     if(!response.ok)throw new Error("Handoff unavailable ("+response.status+")");
     const {result}=await response.json();

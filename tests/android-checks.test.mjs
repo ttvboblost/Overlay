@@ -37,3 +37,35 @@ with tempfile.TemporaryDirectory() as d:
   except ValueError: continue
   raise AssertionError("accepted wrong package")
 `));
+
+test("Android Studio export version matches APK badging",()=>python(`
+import json,runpy,tempfile
+from pathlib import Path
+from zipfile import ZipFile
+check=runpy.run_path("scripts/android/check-packages.py")["check_version"]
+with tempfile.TemporaryDirectory() as d:
+ p=Path(d)/"project.zip"
+ with ZipFile(p,"w") as z:
+  z.writestr("build-info.json",json.dumps({"applicationId":"com.boblost.studio","versionCode":16,"versionName":"1.0.15"}))
+  z.writestr("android/app/build.gradle",'versionCode 16\\nversionName "1.0.15"\\n')
+ check(p,"package: name='com.boblost.studio' versionCode='16' versionName='1.0.15' platformBuildVersionName='16'")
+ for bad in ["package: name='com.boblost.studio' versionCode='15' versionName='1.0.14'","package: name='other' versionCode='16' versionName='1.0.15'"]:
+  try: check(p,bad)
+  except ValueError: continue
+  raise AssertionError("accepted stale or wrong APK")
+`));
+
+test("Android Studio update verifier rejects debug signatures and downgrades",()=>python(`
+import runpy
+v=runpy.run_path("scripts/android/verify-update.py")
+cert="Signer #1 certificate SHA-256 digest: "+v["OFFICIAL"]
+parse=v["parse_apk"];pair=v["verify_pair"]
+badging=lambda code,version: f"package: name='com.boblost.studio' versionCode='{code}' versionName='{version}'"
+old=parse(badging(15,"1.0.14"),cert)
+new=parse(badging(16,"1.0.15"),cert)
+assert pair(old,new)
+for bad in [lambda:parse(badging(16,"1.0.15"),"Signer #1 certificate SHA-256 digest: "+"a"*64),lambda:pair(new,old),lambda:pair(new,new),lambda:parse(badging(16,"1.0.15").replace("com.boblost.studio","other"),cert)]:
+ try:bad()
+ except ValueError:continue
+ raise AssertionError("accepted an unsafe update")
+`));

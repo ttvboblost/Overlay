@@ -1,4 +1,5 @@
 import test from "node:test";
+import environment from "../studio-environment.js";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
@@ -17,7 +18,8 @@ test("MOD CENTER is implemented in Studio without Lovable runtime dependencies",
   }
   assert.match(server, /\/api\/mod-center\/workspace/);
   assert.match(server, /\/auth\/platform\/:platform/);
-  assert.match(server, /wxhmdvbsktdtdtzeweru\.supabase\.co/);
+  assert.equal(new URL(environment.resolveStudioEnvironment({}).sync).host,"wxhmdvbsktdtdtzeweru.supabase.co");
+  assert.match(server, /SUPABASE_SYNC_URL=studioEnvironment\.sync/);
   assert.match(server, /MOD_CENTER_SCOPE=process\.env\.STUDIO_STAGING/);
   assert.match(server, /nativePlatformLabel\(platform\)/);
 });

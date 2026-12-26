@@ -10,9 +10,16 @@ on:
 permissions:
   contents: read
 jobs:
-  account-persistence:
+  isolated-qa:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 1 # avoids disposable loopback port collisions on shared runner infrastructure
+      matrix:
+        mode: [accounts, restore, retention]
+    env:
+      STUDIO_QA_MODE: ${{ matrix.mode }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -23,5 +30,5 @@ jobs:
       - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1
         with:
           version: 3.7.0
-      - name: Qualify synthetic accounts against loopback Supabase
+      - name: Qualify synthetic accounts, restore or retention against loopback Supabase
         run: bash scripts/qa/ephemeral/run.sh
