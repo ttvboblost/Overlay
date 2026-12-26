@@ -10,11 +10,11 @@ const server=http.createServer(app);
 const wss=new WebSocketServer({noServer:true,maxPayload:5*1024*1024});
 const PORT=process.env.PORT||10000;
 const PUBLIC_DIR=path.join(__dirname,"public");
-const STAGING_SYNC_URL="https://wxhmdvbsktdtdtzeweru.supabase.co/functions/v1/studio-sync-staging";
-const PRODUCTION_SYNC_URL="https://wxhmdvbsktdtdtzeweru.supabase.co/functions/v1/studio-sync-v2";
-// Staging may override its isolated function URL; production is pinned to the versioned
-// session-auth endpoint so the legacy studio-sync function remains untouched during rollout.
-const SUPABASE_SYNC_URL=process.env.STUDIO_STAGING==="true"?(process.env.SUPABASE_SYNC_URL||STAGING_SYNC_URL):(process.env.SUPABASE_SYNC_URL_V2||PRODUCTION_SYNC_URL);
+const {resolveStudioEnvironment,blockedStagePath}=require("./studio-environment");
+const studioEnvironment=resolveStudioEnvironment(process.env);
+// Stage-only aliases are explicit and validated above; main/production keeps its existing env and fallbacks.
+if(studioEnvironment.staging)Object.assign(process.env,studioEnvironment.aliases);
+const SUPABASE_SYNC_URL=studioEnvironment.sync;
 const {productionRollout,createLiveAccess}=require("./server/live-production-rollout");
 const liveRollout=productionRollout(process.env,SUPABASE_SYNC_URL);
 app.disable("x-powered-by");
@@ -25,6 +25,12 @@ app.use((req,res,next)=>req.method==="POST" && req.path.toLowerCase().replace(/\
  ? next() : studioJson(req,res,next));
 app.use((req,res,next)=>{res.setHeader("X-Content-Type-Options","nosniff");res.setHeader("Referrer-Policy","strict-origin-when-cross-origin");res.setHeader("Permissions-Policy","camera=(self), microphone=(self), geolocation=()");next();});
 app.get(["/health","/healthz"],(_req,res)=>res.status(200).type("text").send("ok"));
+if(studioEnvironment.staging)app.use((req,res,next)=>{
+ if(!req.secure||req.get("host")!==new URL(studioEnvironment.origin).host)return res.sendStatus(403);
+ if(blockedStagePath(req.path)||(req.method==="POST"&&/^\/api\/connections\/?$/i.test(req.path)&&String(req.body?.kind||"").toLowerCase()==="clips"))return res.set("Cache-Control","no-store").sendStatus(404);
+ return next();
+});
+
 const {getVerifiedAndroidUpdate}=require("./server/android-update");
 const {projectSceneLayerFields}=require("./server/scene-layer-fields");
 const {renderStudioDocument}=require("./server/studio-console");
@@ -54,7 +60,8 @@ app.get("/api/android-update/login",(req,res)=>{
  return res.json(androidUpdate);
 });
 app.use(async(req,res,next)=>{const ownerPages=["/admin.html","/admin-support.html"];const protectedPath=req.path==="/"||req.path==="/index.html"||req.path==="/admin/support"||req.path==="/support"||req.path==="/support.html"||req.path==="/welcome"||req.path==="/welcome.html"||ownerPages.includes(req.path)||/^\/studio\/[a-zA-Z0-9_-]{4,80}$/.test(req.path);if(!protectedPath)return next();const user=readStudioSession(req);if(!user)return res.redirect(302,"/login?next="+encodeURIComponent(req.originalUrl||"/"));if(req.path==="/"||req.path==="/index.html"||req.path.startsWith("/studio/")){if(req.path==="/index.html")return res.redirect(302,"/");return next();}try{const check=await callSyncFunction({action:"validate-session"},user.sid);if(check.valid!==true){res.clearCookie(GOOGLE_SESSION_COOKIE,{httpOnly:true,secure:true,sameSite:"lax",path:"/"});return res.redirect(302,"/login?next="+encodeURIComponent(req.originalUrl||"/"));}if(ownerPages.includes(req.path)&&check.role!=="owner")return res.status(404).type("text").send("Página não encontrada.");}catch(error){console.error("[AUTH] request validation failed");return res.status(503).type("text").send("Não foi possível validar sua sessão. Tente novamente.");}if(req.path==="/index.html")return res.redirect(302,"/");if(req.path==="/support.html")return res.redirect(302,"/support");if(req.path==="/welcome.html")return res.redirect(302,"/welcome");if(req.path==="/admin-support.html")return res.redirect(302,"/admin/support");next();});
-require("./server/privacy-page")(app,process.env.BLS_PRIVACY_CONTACT);
+require("./server/privacy-page")(app,process.env.BLS_PRIVACY_CONTACT,{exportEnabled:process.env.BLS_PRIVACY_EXPORT_ENABLED==="1"});
+require("./server/privacy-export")(app,{enabled:process.env.BLS_PRIVACY_EXPORT_ENABLED==="1",readStudioSession,callSyncFunction});
 app.use(express.static(PUBLIC_DIR,{etag:true,maxAge:"1h",index:false,setHeaders:(res,filePath)=>{if(/\.(?:html|js|css)$/.test(filePath)||filePath.endsWith("/sw.js")||filePath.endsWith("/pwa-update.js"))res.setHeader("Cache-Control","no-cache, must-revalidate");}}));
 app.get("/login",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"login.html")));
 app.get("/welcome",(req,res)=>{if(!readStudioSession(req))return res.redirect(302,"/login?next=/welcome");return res.sendFile(path.join(PUBLIC_DIR,"welcome.html"));});
@@ -111,17 +118,18 @@ function readStudioSession(req){
   if(!safeEqual(parts[1],expected))return null;
   const payload=JSON.parse(Buffer.from(parts[0],"base64url").toString("utf8"));
   if(!payload.sub||!payload.email||!payload.sid||!["owner","user"].includes(payload.role)||!Number.isFinite(payload.exp)||payload.exp<=Math.floor(Date.now()/1000))return null;
+  if(studioEnvironment.staging&&!studioEnvironment.permitsSubject(payload.sub))return null;
   return payload;
  }catch{return null;}
 }
 const handoffKey=process.env.STUDIO_HANDOFF_SIGNING_KEY;
-const handoffStore=handoffKey?require("./native-handoff").remoteStore(handoffKey):undefined;
+const handoffStore=!studioEnvironment.staging&&handoffKey?require("./native-handoff").remoteStore(handoffKey,fetch,studioEnvironment.handoff):undefined;
 if(handoffStore)require("./native-handoff").check(handoffStore).then(
  ()=>console.log("[NATIVE AUTH] Shared store verified"),
  ()=>console.error("[NATIVE AUTH] Shared store verification failed")
 );
-const nativeAuth=require("./native-auth")(app,{store:handoffStore,cookieValue,readStudioSession,sessionCookie:GOOGLE_SESSION_COOKIE,kickEnabled:()=>kickDeck.enabled});
-require("./server/android-google-login")(app,{env:process.env,cookieValue,authorize:authorizeGoogleStudio,verify:async(idToken,audience)=>(await googleOAuth.verifyIdToken({idToken,audience})).getPayload()});
+const nativeAuth=studioEnvironment.staging?{flowFor:()=>null,finish:async()=>false}:require("./native-auth")(app,{store:handoffStore,cookieValue,readStudioSession,sessionCookie:GOOGLE_SESSION_COOKIE,kickEnabled:()=>kickDeck.enabled});
+if(!studioEnvironment.staging)require("./server/android-google-login")(app,{env:process.env,cookieValue,authorize:authorizeGoogleStudio,verify:async(idToken,audience)=>(await googleOAuth.verifyIdToken({idToken,audience})).getPayload()});
 app.get("/auth/google",(req,res)=>{
  res.set("Cache-Control","no-store");
  if(!process.env.GOOGLE_CLIENT_ID||!process.env.GOOGLE_CLIENT_SECRET||!process.env.SESSION_SECRET||process.env.SESSION_SECRET.length<32)return res.status(503).type("text").send("Login Google ainda não configurado no servidor.");
@@ -182,12 +190,13 @@ app.get("/auth/google/callback",async(req,res)=>{
 });
 
 async function authorizeGoogleStudio(identity,idToken,nextPath="/"){
+  if(typeof studioEnvironment!=="undefined"&&studioEnvironment.staging&&!studioEnvironment.permitsSubject(identity.sub))throw new Error("Staging account not authorized");
   const account=await callSyncFunction({action:"create-session",idToken});
   if(typeof account.sessionToken!=="string"||!account.sessionToken)throw new Error("A conta não foi autorizada para o Studio.");
   let destination=nextPath.startsWith("/")&&!nextPath.startsWith("//")?nextPath:"/";
   let roomKey=destination.match(/^\/studio\/([a-zA-Z0-9_-]{4,80})(?:[/?#]|$)/)?.[1]||"";
   // Never persist or route to a room supplied by a stale/deep link until ownership is verified.
-  if(roomKey&&process.env.STUDIO_STAGING!=="true"){
+  if(roomKey){
    try{const authorized=await callSyncFunction({action:"authorize-room",roomKey},account.sessionToken);if(authorized.authorized!==true)throw new Error("Room authorization was not confirmed.");}
    catch{
     const owned=await callSyncFunction({action:"get-my-room-key"},account.sessionToken);
@@ -200,7 +209,7 @@ async function authorizeGoogleStudio(identity,idToken,nextPath="/"){
    }
   }
   if(destination==="/"&&!roomKey){
-   if(account.role!=="owner"&&process.env.STUDIO_STAGING!=="true"){
+   if(account.role!=="owner"){
     // Provision the room and its encrypted recovery key together. This is safe
     // when Google redirects/callbacks race for the same newly-created account.
     const proposedRoomKey=crypto.randomBytes(24).toString("base64url");
@@ -225,7 +234,7 @@ async function authorizeGoogleStudio(identity,idToken,nextPath="/"){
    destination=roomKey?"/studio/"+encodeURIComponent(roomKey):"/welcome";
   }
   if(roomKey){
-   if(process.env.STUDIO_STAGING!=="true")await callSyncFunction({action:"store-room-key",roomKey,ciphertext:encryptConnectionSecret(roomKey)},account.sessionToken);
+   await callSyncFunction({action:"store-room-key",roomKey,ciphertext:encryptConnectionSecret(roomKey)},account.sessionToken);
   }
   const session=createStudioSession({sub:identity.sub,email:String(identity.email).toLowerCase(),name:identity.name,picture:identity.picture,sid:account.sessionToken,role:account.role,roomKey});
   return {destination,session,cookie:GOOGLE_SESSION_COOKIE};
@@ -252,7 +261,7 @@ const nativeModLabel=(suffix)=>"MOD CENTER "+MOD_CENTER_SCOPE+suffix;
 const nativePlatformLabel=(platform)=>(platform==="twitch"?"Twitch":"YouTube")+(MOD_CENTER_SCOPE?" [STAGING]":"");
 function platformOAuthCredentials(platform){if(platform==="twitch")return{clientId:process.env.TWITCH_CLIENT_ID||process.env.TWITCH_OAUTH_CLIENT_ID||process.env.TWITCH_APP_ID||"",clientSecret:process.env.TWITCH_CLIENT_SECRET||process.env.TWITCH_OAUTH_CLIENT_SECRET||process.env.TWITCH_APP_SECRET||""};return{clientId:process.env.YOUTUBE_CLIENT_ID||process.env.GOOGLE_CLIENT_ID||"",clientSecret:process.env.YOUTUBE_CLIENT_SECRET||process.env.GOOGLE_CLIENT_SECRET||""};}
 // Native Twitch + YouTube authorization and MOD CENTER API. All platform features run inside Studio.
-function platformRedirectUri(req,platform){const host=String(req.get("host")||"").toLowerCase(),path="/auth/platform/"+platform+"/callback",configured=platform==="twitch"?process.env.TWITCH_REDIRECT_URI:process.env.YOUTUBE_REDIRECT_URI;try{const candidate=new URL(configured||"");if(candidate.host.toLowerCase()===host&&candidate.pathname===path&&!candidate.search&&!candidate.hash)return candidate.toString();}catch{}return "https://"+host+path;}
+function platformRedirectUri(req,platform){if(studioEnvironment.staging)return platform==="twitch"?process.env.TWITCH_REDIRECT_URI:process.env.YOUTUBE_REDIRECT_URI;const host=String(req.get("host")||"").toLowerCase(),path="/auth/platform/"+platform+"/callback",configured=platform==="twitch"?process.env.TWITCH_REDIRECT_URI:process.env.YOUTUBE_REDIRECT_URI;try{const candidate=new URL(configured||"");if(candidate.host.toLowerCase()===host&&candidate.pathname===path&&!candidate.search&&!candidate.hash)return candidate.toString();}catch{}return "https://"+host+path;}
 function nativeStateBinding(req,platform){
  const binding=cookieValue(req,"__Host-bls-browser");
  return nativeAuth.flowFor(req,platform)?crypto.createHash("sha256").update(binding).digest("base64url"):"";
@@ -283,7 +292,72 @@ if(!readPlatformState(req.query.state,platform,user,nativeStateBinding(req,platf
 if(req.query.error)return platformOAuthPopupResult(res,platform,"cancelled","Autorização cancelada pelo usuário.");
 const code=String(req.query.code||"");if(!code)return platformOAuthPopupResult(res,platform,"error","A plataforma não retornou o código de autorização.");try{const redirectUri=platformRedirectUri(req,platform),clientId=platform==="twitch"?platformOAuthCredentials("twitch").clientId:platformOAuthCredentials("youtube").clientId,clientSecret=platform==="twitch"?platformOAuthCredentials("twitch").clientSecret:platformOAuthCredentials("youtube").clientSecret,params=new URLSearchParams({client_id:clientId,client_secret:clientSecret,code,grant_type:"authorization_code",redirect_uri:redirectUri});const tokenUrl=platform==="twitch"?"https://id.twitch.tv/oauth2/token":"https://oauth2.googleapis.com/token";const tokenResponse=await fetch(tokenUrl,{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:params,signal:AbortSignal.timeout(15000)}),rawTokenBody=await tokenResponse.text();let tokens={};try{tokens=JSON.parse(rawTokenBody)}catch{}if(!tokenResponse.ok||!tokens.access_token)throw new Error("Troca OAuth falhou.");let account;if(platform==="twitch"){const response=await fetch("https://api.twitch.tv/helix/users",{headers:{"Client-ID":clientId,Authorization:"Bearer "+tokens.access_token},signal:AbortSignal.timeout(15000)}),result=await response.json();account=result.data?.[0]?{id:result.data[0].id,name:result.data[0].display_name||result.data[0].login,login:String(result.data[0].login||"").toLowerCase()}:null;}else{const response=await fetch("https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true",{headers:{Authorization:"Bearer "+tokens.access_token},signal:AbortSignal.timeout(15000)}),result=await response.json();account=result.items?.[0]?{id:result.items[0].id,name:result.items[0].snippet?.title||"YouTube"}:null;}if(!account?.id)throw new Error("Não foi possível identificar o canal autorizado.");if(platform==="twitch"&&nativeAuth.flowFor(req,"twitch")?.twitchBroadcast===true){const scopes=Array.isArray(tokens.scope)?tokens.scope:String(tokens.scope||"").split(/\s+/);const previous=(await allStudioConnections(user)).find(row=>row.kind==="twitch"&&row.label===nativePlatformLabel("twitch")&&row.secret_ciphertext);if(!scopes.includes("channel:read:stream_key")||(previous&&String(previous.public_value)!==String(account.id)))return platformOAuthPopupResult(res,platform,"error","Autorize a transmissão respeitando a mesma conta Twitch já conectada.");}await saveNativePlatformConnection(user,platform,account,{...tokens,refresh_token:tokens.refresh_token||"",expires_at:Date.now()+Number(tokens.expires_in||3600)*1000,scope:tokens.scope||[],token_type:tokens.token_type||"Bearer"});if(user.roomKey)publicChatConfigCache.delete(user.roomKey);await recordNativeEvent(user,platform,"connection","Conta "+platform+" conectada ao Bob Lost Studio.");return platformOAuthPopupResult(res,platform,"connected");}catch{console.error("[PLATFORM OAUTH]",platform,"authorization_failed");return platformOAuthPopupResult(res,platform,"error","Falha ao conectar a conta. Tente novamente.");}});
 app.get("/api/platform-connections",async(req,res)=>{res.set("Cache-Control","no-store");const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});try{const data=await callSyncFunction({action:"list-connections"},user.sid);return res.json({connections:(data.connections||[]).filter(row=>["twitch","youtube"].includes(row.kind)&&row.label===nativePlatformLabel(row.kind)).map(row=>{let meta={};try{meta=JSON.parse(row.notes||"{}");}catch{}return {platform:row.kind,connected:Boolean(row.secret_ciphertext),accountId:meta.accountId||row.public_value||"",accountName:meta.accountName||row.label||""};})});}catch{return res.status(502).json({error:"platform_connections_unavailable"});}});
-app.delete("/api/platform-connections/:platform",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});const platform=String(req.params.platform||"");if(!["twitch","youtube"].includes(platform))return res.status(400).json({error:"invalid_platform"});try{const data=await callSyncFunction({action:"list-connections"},user.sid),row=(data.connections||[]).find(item=>item.kind===platform&&item.label===nativePlatformLabel(platform));if(row?.secret_ciphertext){try{const tokens=JSON.parse(decryptConnectionSecret(row.secret_ciphertext));if(tokens.access_token){const url=platform==="twitch"?"https://id.twitch.tv/oauth2/revoke":"https://oauth2.googleapis.com/revoke";const params=new URLSearchParams({token:tokens.refresh_token||tokens.access_token});if(platform==="twitch")params.set("client_id",platformOAuthCredentials("twitch").clientId);await fetch(url,{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:params,signal:AbortSignal.timeout(10000)});}}catch(error){console.warn("[PLATFORM REVOKE]",platform,"request_failed");}}if(row)await changePlatformConnection(user,row,"disconnect");await recordNativeEvent(user,platform,"connection","Conta "+platform+" desconectada do Studio.");return res.json({disconnected:true});}catch{return res.status(502).json({error:"platform_disconnect_failed"});}});
+// Only the specific Twitch access token is eligible for automatic revocation.
+// Google may invalidate every grant for a Cloud project, including Studio login.
+async function revokeTwitchAccessToken(row){
+ if(!row?.secret_ciphertext)return false;
+ try{
+  const tokens=JSON.parse(decryptConnectionSecret(row.secret_ciphertext));
+  const clientId=platformOAuthCredentials("twitch").clientId;
+  if(typeof tokens.access_token!=="string"||!tokens.access_token||!clientId)return false;
+  const response=await fetch("https://id.twitch.tv/oauth2/revoke",{
+   method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},
+   body:new URLSearchParams({client_id:clientId,token:tokens.access_token}),
+   redirect:"error",signal:AbortSignal.timeout(10000)
+  });
+  return response.status===200;
+ }catch{return false;}
+}
+app.delete("/api/platform-connections/:platform",async(req,res)=>{
+ res.set("Cache-Control","no-store");
+ const user=readStudioSession(req);
+ if(!user)return res.status(401).json({error:"authentication_required"});
+ const platform=String(req.params.platform||"");
+ if(!["twitch","youtube"].includes(platform))return res.status(400).json({error:"invalid_platform"});
+ let row;
+ try{
+  const rows=await allStudioConnections(user);
+  row=rows.find(item=>item.kind===platform&&item.label===nativePlatformLabel(platform));
+  if(!row)return res.json({disconnected:true,providerRevoked:null,providerRevocation:"not_attempted",
+   message:"Conexão local já ausente. Confira as permissões na conta da plataforma."});
+  // Only delete the owner-scoped revision just read. Never call a provider if it changed.
+  await changePlatformConnection(user,row,"disconnect");
+ }catch(error){
+  if(error?.code==="connection_changed")return res.status(409).json({error:"connection_changed",message:"A conexão mudou. Atualize e tente novamente."});
+  return res.status(502).json({error:"platform_disconnect_failed",message:"Não foi possível confirmar a desconexão local. Atualize o status e tente novamente."});
+ }
+ const stagingTwitch=platform==="twitch"&&row.label==="Twitch [STAGING]";
+ // CAS protects the removed revision, but OAuth callbacks/refreshes can overlap
+ // after deletion. Recheck the owner/provider namespace before any provider call.
+ if(platform==="twitch"&&!stagingTwitch){
+  let connectionReplaced;
+  try{
+   const {connections:latest}=await callSyncFunction({action:"list-connections"},user.sid);
+   if(!Array.isArray(latest))throw new Error("Invalid connection list");
+   connectionReplaced=latest.some(item=>item.kind===platform&&item.label===nativePlatformLabel(platform));
+  }catch{
+   const message="Conexão anterior da Twitch removida do Studio, mas não foi possível verificar se houve reconexão. Revogação externa não solicitada; atualize o status.";
+   await recordNativeEvent(user,platform,"connection",message);
+   return res.json({disconnected:true,providerRevoked:null,providerRevocation:"not_attempted",message});
+  }
+  if(connectionReplaced){
+   const message="Conexão anterior da Twitch removida, mas uma nova conexão foi detectada. Revogação externa não solicitada; confira a nova conexão.";
+   await recordNativeEvent(user,platform,"connection",message);
+   return res.json({disconnected:true,connectionReplaced:true,providerRevoked:null,providerRevocation:"not_attempted",message});
+  }
+ }
+ const providerRevoked=platform==="twitch"&&!stagingTwitch?await revokeTwitchAccessToken(row):null;
+ const providerRevocation=stagingTwitch?"not_attempted":platform==="youtube"?"manual_required":providerRevoked?"confirmed":"unconfirmed";
+ const message=stagingTwitch
+  ?"Twitch desconectada da homologação somente no Studio. Revogação externa não solicitada para evitar afetar a produção."
+  :platform==="youtube"
+  ?"YouTube desconectado somente do Studio. Para revogar o acesso no Google, confira as permissões da conta Google; isso pode remover também a autorização de login do Studio."
+  :providerRevoked
+   ?"Twitch desconectada do Studio. A Twitch confirmou a revogação do token de acesso. Confira as conexões da Twitch se quiser remover a autorização do aplicativo."
+   :"Twitch desconectada do Studio, mas a revogação do token de acesso não foi confirmada. Confira as conexões da sua conta Twitch.";
+ await recordNativeEvent(user,platform,"connection",message);
+ return res.json({disconnected:true,providerRevoked,providerRevocation,message});
+});
 const nativeChatHistory=require("./server/transient-chat").createTransientChat();
 function stableChannelUuid(platform,providerId){const h=crypto.createHash("sha256").update(platform+":"+providerId).digest("hex").slice(0,32);return h.slice(0,8)+"-"+h.slice(8,12)+"-5"+h.slice(13,16)+"-a"+h.slice(17,20)+"-"+h.slice(20,32);}
 async function allStudioConnections(user){const data=await callSyncFunction({action:"list-connections"},user.sid);return data.connections||[];}
@@ -839,7 +913,7 @@ const countdownStates=new Map();
 async function callSyncFunction(payload,sessionToken){
  const queryPayload=payload.action==="list-connections"?{...payload,excludeChatHistory:true}:payload;
  const body=sessionToken?{...queryPayload,sessionToken}:queryPayload;
- const response=await fetch(SUPABASE_SYNC_URL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});
+ const response=await fetch(SUPABASE_SYNC_URL,{...(typeof studioEnvironment!=="undefined"&&studioEnvironment.staging?{redirect:"error"}:{}),method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});
  const raw=await response.text();let data={};try{data=raw?JSON.parse(raw):{};}catch{}
  if(payload.action==="validate-session"){
   if((response.status===401&&data?.error==="session_invalid")||
@@ -847,9 +921,14 @@ async function callSyncFunction(payload,sessionToken){
   if(response.ok&&typeof data?.valid!=="boolean")throw new Error("Invalid session validation response");
  }
  if(payload.action==="revoke-session"&&response.status===401&&data?.error==="session_invalid")return {ok:true};
- if(!response.ok&&payload.action==="change-platform-connection")throw new Error(response.status===409?"A conexão mudou. Atualize e tente novamente.":"Não foi possível alterar a conexão.");
+ if(!response.ok&&payload.action==="change-platform-connection"){
+  const changed=response.status===409&&data?.error==="connection_changed";
+  const error=new Error(changed?"A conexão mudou. Atualize e tente novamente.":"Não foi possível alterar a conexão.");
+  if(changed)error.code="connection_changed";
+  throw error;
+ }
  if(!response.ok)throw new Error("Supabase "+payload.action+" failed: HTTP "+response.status);
- if(payload.action==="list-connections"&&Array.isArray(data.connections))data.connections=data.connections.filter(row=>!(row.kind==="other"&&/^MOD CENTER (?:STAGING )?CHAT /.test(String(row.label||""))));
+ if(payload.action==="list-connections"&&Array.isArray(data.connections))data.connections=data.connections.filter(row=>!(row.kind==="other"&&/^MOD CENTER (?:STAGING )?CHAT /.test(String(row.label||"")))&&!(typeof studioEnvironment!=="undefined"&&studioEnvironment.staging&&row.kind==="clips"));
  return data;
 }
 async function loadPersistentState(key){
@@ -950,6 +1029,7 @@ wss.on("connection",ws=>{
  ws.on("pong",()=>{ws.isAlive=true;});
 });
 server.on("upgrade",async(request,socket,head)=>{
+ if(studioEnvironment.staging&&(request.headers.host!==new URL(studioEnvironment.origin).host||request.headers["x-forwarded-proto"]!=="https"))return socket.destroy();
  const url=new URL(request.url,"http://localhost"),match=url.pathname.match(/^\/ws\/([a-zA-Z0-9_-]{4,80})$/);
  if(!match)return socket.destroy();
  const key=match[1],requestedType=url.searchParams.get("type"),clientType=["output","audio","countdown"].includes(requestedType)?requestedType:"studio";if(clientType==="output"||clientType==="audio")console.log("[OUTPUT] websocket upgrade requested",clientType);

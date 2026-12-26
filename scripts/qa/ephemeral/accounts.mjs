@@ -36,6 +36,7 @@ async function request(fixture, action, args = {}, expectedStatus = 200) {
     redirect: "error", signal: AbortSignal.timeout(30000)
   });
   assert.equal(response.status, expectedStatus, "Unexpected QA status for " + action);
+  if(action==="privacy-export" && expectedStatus===200) assert.match(response.headers.get("cache-control"),/no-store/);
   return response.json();
 }
 const stateFor = (fixture, revision) => {
@@ -104,6 +105,41 @@ for (const room of rooms) {
   assert.ok(JSON.stringify(filtered).length<JSON.stringify(all).length/3);
 }
 const [first, second] = rooms;
+
+// Negative ownership checks use only the synthetic accounts in this local stack.
+for (const [actor, target] of [[first, second], [second, first]]) {
+  for (const action of ["authorize-room", "load", "save", "create-upload", "list-assets", "delete-asset"]) {
+    const denied = await request(actor, action, {
+      roomKey: target.roomKey, state: stateFor(actor, 99),
+      name: "fixture", mime: "image/png", size: 1, path: "fixture.png"
+    }, 403);
+    assert.equal(denied.error, "room_access_denied", "Foreign room must deny " + action);
+  }
+  assert.equal((await request(actor, "get-connection", { id: target.connectionId }, 404)).error,
+    "connection_not_found");
+  assert.deepEqual(await request(actor, "delete-connection", { id: target.connectionId }),
+    { ok: true, deleted: false });
+  // The existing recovery contract creates an actor-owned record, never edits the target.
+  const recovered = await request(actor, "save-connection", {
+    id: target.connectionId, kind: "other", label: "Synthetic foreign-id attempt", publicValue: "fixture"
+  });
+  assert.equal(recovered.recovered, true);
+  assert.notEqual(recovered.id, target.connectionId);
+  assert.equal((await request(actor, "delete-connection", { id: recovered.id })).deleted, true);
+  for (const action of ["list-users", "invite-user", "set-user-active", "update-ticket-status"]) {
+    assert.equal((await request(actor, action, {}, 403)).error, "owner_required");
+  }
+  await checkState(target, target.roomKey, 1);
+  assert.equal((await request(target, "list-connections")).connections.find(row=>row.id===target.connectionId)?.public_value, target.id);
+}
+for (const action of ["save", "list-connections", "list-users", "revoke-session"]) {
+  assert.equal((await request(null, action, { roomKey: first.roomKey, state: stateFor(first, 99) }, 401)).error,
+    "authentication_required");
+}
+assert.equal((await request({ token: randomBytes(32).toString("base64url") }, "validate-session", {}, 401)).error,
+  "session_invalid");
+console.log("PASS: cross-account rooms, connections, media authorization, admin and anonymous denials.");
+
 assert.equal((await request(first, "save", { roomKey: first.roomKey, state: stateFor(first, 2) })).ok, true);
 await checkState(first, first.roomKey, 2);
 await checkState(second, second.roomKey, 1);
@@ -139,8 +175,107 @@ const otherComposition=(await request(null,"load",{roomKey:second.roomKey})).sta
 assert.equal(otherComposition.settings.globalCamera,undefined);
 assert.equal(otherComposition.layers.some(x=>x.type==="screen"),false);
 
+function sql(text) {
+  const result = spawnSync("docker", ["exec", "-i", container, "psql", "-Xq", "-U", "postgres",
+    "-d", "postgres", "-v", "ON_ERROR_STOP=1"], { input: text, encoding: "utf8", timeout: 30000 });
+  assert.equal(result.status, 0, "Disposable QA database operation failed");
+}
+
+
+// Persist a synthetic unknown field; both public and owner projections must omit it.
+sql("update public.studio_rooms set state = state || '{\"privateFixture\":\"qa-hidden-marker\"}'::jsonb where owner_email in ('"+first.email+"','"+second.email+"');");
+for(const room of rooms){
+ for(const actor of [null,room]){
+  const projection=await request(actor,"load",{roomKey:room.roomKey});
+  assert.ok(!JSON.stringify(projection).includes("qa-hidden-marker"));
+ }
+}
+const expired={token:randomBytes(32).toString("base64url")};
+sql("insert into public.studio_sessions(token_hash,email,expires_at) values ('"+sha256(expired.token)+"','"+first.email+"',now()-interval '1 minute');");
+assert.equal((await request(expired,"validate-session",{},401)).error,"session_invalid");
+assert.equal((await request(expired,"save",{roomKey:first.roomKey,state:stateFor(first,99)},401)).error,"session_invalid");
+sql("update public.studio_users set is_active=false where email='"+first.email+"';");
+assert.equal((await request(first,"validate-session",{},403)).error,"account_not_authorized");
+assert.equal((await request(first,"save",{roomKey:first.roomKey,state:stateFor(first,99)},403)).error,"account_not_authorized");
+assert.equal((await request(second,"validate-session")).valid,true);
+sql("update public.studio_users set is_active=true where email='"+first.email+"';");
+
+
+// Privacy request intake against the real disposable Edge/DB. A and B
+// remain normal users; a third, synthetic owner handles the request.
+const staff={email:"studio-qa-staff@example.invalid",token:randomBytes(32).toString("base64url")};
+function qaSql(sql){
+ const result=spawnSync("docker",["exec","-i",container,"psql","-Xq","-U","postgres","-d","postgres","-v","ON_ERROR_STOP=1"],{input:sql,encoding:"utf8",timeout:30000});
+ assert.equal(result.status,0,"Synthetic support fixture SQL failed");
+}
+qaSql("insert into public.studio_users(email,google_sub,role) values ('"+staff.email+"','ephemeral-staff','owner');\n"+
+ "insert into public.studio_sessions(token_hash,email,expires_at) values ('"+sha256(staff.token)+"','"+staff.email+"',now()+interval '30 minutes');");
+// Fail every actual initial-message INSERT with this synthetic marker.
+// A privacy ticket uses its one canonical header and must remain readable.
+qaSql(`create function public.qa_fail_privacy_initial() returns trigger language plpgsql as $qa$ begin
+ if new.body='Synthetic privacy request' then raise exception 'synthetic second-write failure'; end if; return new; end; $qa$;
+ create trigger qa_fail_privacy_initial before insert on public.studio_support_messages for each row execute function public.qa_fail_privacy_initial();`);
+const privacyId=randomBytes(16);privacyId[6]=(privacyId[6]&15)|64;privacyId[8]=(privacyId[8]&63)|128;
+const hex=privacyId.toString("hex"),requestId=hex.slice(0,8)+"-"+hex.slice(8,12)+"-"+hex.slice(12,16)+"-"+hex.slice(16,20)+"-"+hex.slice(20);
+const intake={area:"Privacidade",subject:"QA access",description:"Synthetic privacy request",privacyRequestId:requestId,device:"do not store",browser:"do not store",steps:"do not store",user_email:second.email};
+assert.equal((await request(null,"create-ticket",intake,401)).error,"authentication_required");
+assert.equal((await request(first,"create-ticket",{...intake,attachmentPaths:["ignored"]},400)).error,"privacy_text_only");
+const receipt=await request(first,"create-ticket",intake);
+assert.equal(receipt.ok,true);assert.equal(receipt.ticket.id,requestId);assert.equal(receipt.ticket.status,"received");
+assert.deepEqual(await request(first,"create-ticket",intake),receipt);
+assert.equal((await request(first,"create-ticket",{...intake,description:"Changed"},409)).error,"privacy_request_conflict");
+assert.equal((await request(second,"create-ticket",intake,409)).error,"privacy_request_conflict");
+const aList=(await request(first,"list-my-tickets")).tickets;
+assert.equal(aList.length,1);assert.equal(aList[0].id,requestId);assert.equal(aList[0].area,"Privacidade");
+assert.deepEqual((await request(second,"list-my-tickets")).tickets,[]);
+const detail=await request(first,"get-ticket",{ticketId:requestId});
+assert.equal(detail.ticket.user_email,first.email);assert.equal(detail.ticket.device,"");assert.equal(detail.ticket.browser,"");assert.equal(detail.ticket.steps,"");assert.deepEqual(detail.attachments,[]);
+assert.equal(detail.messages.length,1);assert.equal(detail.messages[0].body,intake.description);assert.equal(detail.messages[0].sender_role,"user");
+assert.equal((await request(second,"get-ticket",{ticketId:requestId},404)).error,"ticket_not_found");
+assert.equal((await request(second,"reply-ticket",{ticketId:requestId,body:"No access"},404)).error,"ticket_not_found");
+assert.equal((await request(second,"get-ticket",{ticketId:"11111111-1111-4111-8111-111111111111"},404)).error,"ticket_not_found");
+assert.equal((await request(second,"list-tickets",{},403)).error,"owner_required");
+assert.equal((await request(staff,"list-tickets")).tickets.length,1);
+assert.equal((await request(staff,"get-ticket",{ticketId:requestId})).messages[0].body,intake.description);
+assert.equal((await request(staff,"reply-ticket",{ticketId:requestId,body:"Synthetic staff response"})).ok,true);
+assert.equal((await request(staff,"update-ticket-status",{ticketId:requestId,status:"in_review"})).ok,true);
+const reviewed=await request(first,"get-ticket",{ticketId:requestId});
+assert.equal(reviewed.ticket.status,"in_review");assert.deepEqual(reviewed.messages.map(m=>m.body),[intake.description,"Synthetic staff response"]);
+assert.equal((await request(second,"get-ticket",{ticketId:requestId},404)).error,"ticket_not_found");
+qaSql("drop trigger qa_fail_privacy_initial on public.studio_support_messages; drop function public.qa_fail_privacy_initial();");
+console.log("PASS: privacy request receipt, same-request retry, two-account isolation, staff reply and text-only canonical intake.");
+
+// Partial export via the authentic Edge action: only own structural metadata.
+// No real users, provider credentials or network access outside loopback.
+for (const room of rooms) {
+  const other=rooms.find(x=>x!==room);
+  const created=room===first?receipt:await request(room,"create-ticket",{subject:"Synthetic privacy request",description:"fixture-only-private-ticket-body"});
+  assert.ok(created.ticket?.id);
+  const exported=await request(room,"privacy-export");
+  assert.equal(exported.scope,"studio_partial_metadata");
+  assert.equal(exported.account.email,room.email);
+  assert.equal(exported.project.scenes.length,1);
+  assert.equal(exported.project.layers[0].x, room.id==="a"?28:72);
+  assert.ok(exported.connections.records.every(x=>["obs","twitch","youtube","streamlabs"].includes(x.kind)));
+  assert.equal(exported.support.records.length,1);
+  assert.equal(exported.support.records[0].status,room===first?"in_review":"received");
+  const json=JSON.stringify(exported);
+  for (const omitted of [room.roomKey,other.roomKey,other.email,created.ticket.id,"fixture-only-private-ticket-body","Synthetic privacy request","qa-hidden-marker","never returned","private-device-preference","MOD CENTER CHAT","https://not-a-screen.invalid/private","accountLogin","secret_ciphertext"]) assert.ok(!json.includes(omitted));
+  await request(room,"privacy-export",{email:other.email},400);
+  assert.equal((await request(room,"load",{roomKey:room.roomKey})).state.currentScene,"qa-"+room.id);
+}
+await request(null,"privacy-export",{},401);
+
+
 // Ordinary logout contract; second account stays usable.
 assert.equal((await request(first, "revoke-session")).ok, true);
 assert.equal((await request(first, "validate-session", {}, 401)).error, "session_invalid");
+assert.equal((await request(first,"create-ticket",intake,401)).error,"session_invalid");
+assert.equal((await request(first, "privacy-export", {}, 401)).error, "session_invalid");
+assert.equal((await request(second, "privacy-export")).account.email,second.email);
 assert.equal((await request(first,"list-connections",{excludeChatHistory:true},401)).error,"session_invalid");
+assert.equal((await request(first,"save",{roomKey:first.roomKey,state:stateFor(first,99)},401)).error,"session_invalid");
 assert.equal((await request(second, "validate-session")).valid, true);
+
+await checkState(second,second.roomKey,1);
+console.log("PASS: expired, inactive and revoked sessions cannot mutate scenes; private fields and unrelated accounts remain protected.");

@@ -5,6 +5,8 @@ import { projectGlobalCamera } from "./global-camera.mjs";
 import { projectSceneLayerFields } from "../_shared/scene-layer-fields.mjs";
 import { provisionGoogleAccount } from "./account-provisioning.mjs";
 import { publicChatConfig } from "./public-chat-config.mjs";
+import { buildPrivacyExport } from "./privacy-export.mjs";
+import { resolveGoogleAudience, parseStagingSubjects } from "./google-audience.mjs";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -43,13 +45,17 @@ Deno.serve(async (req: Request) => {
     if (action === "create-session") {
       const idToken = typeof body.idToken === "string" ? body.idToken : "";
       if (!idToken || idToken.length > 10000) return json({ error: "invalid_google_token" }, 401);
+      const stageRef = Deno.env.get("STUDIO_STAGING_PROJECT_REF");
+      const expectedAudience = resolveGoogleAudience(supabaseUrl, stageRef, Deno.env.get("STUDIO_STAGING_GOOGLE_CLIENT_ID"));
+      const stageSubjects = stageRef ? parseStagingSubjects(Deno.env.get("STUDIO_STAGING_GOOGLE_SUBJECTS")) : null;
+      if (!expectedAudience || (stageRef && !stageSubjects)) return json({ error: "google_audience_not_configured" }, 503);
       const tokenInfoResponse = await fetch("https://oauth2.googleapis.com/tokeninfo?id_token=" + encodeURIComponent(idToken));
       if (!tokenInfoResponse.ok) return json({ error: "invalid_google_token" }, 401);
       const identity = await tokenInfoResponse.json();
-      const expectedAudience = "882640420064-2fv3pckeivviq3abs1rh28ts6pu4ios2.apps.googleusercontent.com";
       const email = String(identity.email || "").trim().toLowerCase();
       const googleSub = String(identity.sub || "");
       if (identity.aud !== expectedAudience || !["accounts.google.com", "https://accounts.google.com"].includes(String(identity.iss || "")) || identity.email_verified !== "true" || !email || !googleSub) return json({ error: "invalid_google_identity" }, 401);
+      if (stageSubjects && !stageSubjects.has(googleSub)) return json({ error: "account_not_authorized" }, 403);
       const provisioned = await provisionGoogleAccount(db, email, googleSub);
       if (provisioned.error) return json({ error: provisioned.error }, 403);
       const account = provisioned.account;
@@ -96,6 +102,15 @@ Deno.serve(async (req: Request) => {
       sessionRole = account.role;
     }
     if (action === "validate-session") return json({ valid: true, email: sessionEmail, role: sessionRole });
+    if (action === "privacy-export") {
+      // Never accept an email, room key, or account selector from the request.
+      const headers = { ...cors, "Cache-Control": "no-store, private" };
+      if (Object.keys(body).some(key => !["action", "sessionToken"].includes(key))) {
+        return new Response(JSON.stringify({ error: "invalid_export_request" }), { status: 400, headers });
+      }
+      const data = await buildPrivacyExport(db, sessionEmail);
+      return new Response(JSON.stringify(data), { status: 200, headers });
+    }
     if (action === "revoke-session") {
       const tokenHash = await hashKey(sessionToken);
       const { error } = await db.from("studio_sessions").update({ revoked_at: new Date().toISOString() }).eq("token_hash", tokenHash).is("revoked_at", null);
@@ -316,6 +331,32 @@ Deno.serve(async (req: Request) => {
       const steps = String(body.steps || "").trim().slice(0, 5000);
       const area = String(body.area || "Geral").trim().slice(0, 80);
       if (!description || description.length > 6000) return json({ error: "invalid_description" }, 400);
+      // Privacy requests are text-only. The ticket description is the original
+      // message, so this intake has one canonical write rather than two
+      // independently fallible inserts. No schema or general support change.
+      if (area === "Privacidade") {
+        if (Array.isArray(body.attachmentPaths) && body.attachmentPaths.length) return json({ error: "privacy_text_only" }, 400);
+        const providedId = typeof body.privacyRequestId === "string" ? body.privacyRequestId : "";
+        if (providedId && !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(providedId)) return json({ error: "invalid_privacy_request_id" }, 400);
+        const id = providedId || crypto.randomUUID();
+        const { data, error } = await db.from("studio_support_tickets").insert({
+          id, user_email: sessionEmail, area, subject, description,
+          route: "/privacy-center", steps: "", device: "", browser: "", app_version: "", attachment_paths: []
+        }).select("id,status,created_at").single();
+        if (!error) return json({ ok: true, ticket: data });
+        // A retry after an uncertain network response is safe. Neither another
+        // account's receipt nor changed content may be returned or overwritten.
+        if (error.code === "23505") {
+          const { data: existing, error: lookupError } = await db.from("studio_support_tickets")
+            .select("id,status,created_at,area,subject,description,route")
+            .eq("id", id).eq("user_email", sessionEmail).maybeSingle();
+          if (lookupError) throw lookupError;
+          if (!existing || existing.area !== area || existing.route !== "/privacy-center" || existing.subject !== subject || existing.description !== description)
+            return json({ error: "privacy_request_conflict" }, 409);
+          return json({ ok: true, ticket: { id: existing.id, status: existing.status, created_at: existing.created_at } });
+        }
+        throw error;
+      }
       const rawAttachments = Array.isArray(body.attachmentPaths) ? body.attachmentPaths.slice(0, 3) : [];
       const prefix = await hashKey(sessionEmail) + "/";
       const attachmentPaths: string[] = rawAttachments.filter((path: unknown): path is string => typeof path === "string" && path.startsWith(prefix) && !path.includes(".."));
@@ -355,7 +396,11 @@ Deno.serve(async (req: Request) => {
         const { data: signed, error } = await db.storage.from(SUPPORT_BUCKET).createSignedUrl(path, 3600);
         if (!error && signed?.signedUrl) attachments.push({ path, url: signed.signedUrl });
       }
-      return json({ ticket, messages: messages || [], attachments });
+      const thread = messages || [];
+      if (ticket.area === "Privacidade" && ticket.route === "/privacy-center") {
+        thread.unshift({ id: "intake:" + ticket.id, sender_email: ticket.user_email, sender_role: "user", body: ticket.description, created_at: ticket.created_at });
+      }
+      return json({ ticket, messages: thread, attachments });
     }
     if (action === "reply-ticket") {
       const ticketId = String(body.ticketId || "");
