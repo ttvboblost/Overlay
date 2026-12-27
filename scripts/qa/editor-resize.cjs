@@ -65,9 +65,9 @@ async function browserFixture(browser, fullscreen, mobile) {
     if (url.pathname === "/api/state/fixture") return route.fulfill({ json: { state: last } });
     if (url.pathname.includes("/api/")) return route.fulfill({ json: { authenticated: true, user: { role: "user" }, assets: [], channels: [], connections: [], state: last } });
     const file = url.pathname === "/studio/fixture" ? "index.html" : url.pathname.slice(1);
-    if (!/^[a-z0-9_.-]+$/i.test(file)) return route.abort();
+    if (!/^[a-z0-9_.-]+$/i.test(file) && !/^bl-visual\/(visual\.css|theme\.js|font\.woff2)$/.test(file)) return route.abort();
     try {
-      return route.fulfill({ contentType: mime[path.extname(file)] || "text/plain", body: readFileSync(path.join(publicDir, file)) });
+      return route.fulfill({ contentType: file.endsWith(".woff2")?"font/woff2":mime[path.extname(file)] || "text/plain", body: readFileSync(path.join(publicDir, file)) });
     } catch {
       return route.fulfill({ status: 404, body: "Not found" });
     }

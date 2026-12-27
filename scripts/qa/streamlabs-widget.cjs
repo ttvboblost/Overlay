@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright-core");
+const {applySceneEdit,sceneVersions}=require("../../server/scene-edit");
 
 const origin = "http://127.0.0.1:38002";
 const chat = "https://streamlabs.com/widgets/chat-box/v1/synthetic-fixture";
@@ -16,7 +17,8 @@ const state = {
   scenes: [{ id: "chat", name: "Chat de teste", orientation: "landscape" }],
   layers: [chat,other].map((src,i) => ({
     id: "widget" + i, sceneId: "chat", name: i === 0 ? "Chat" : "Alertas", type: "iframe", src,
-    x: i === 0 ? 25 : 75, y: 50, width: 40, height: 50, visible: true
+    x: i === 0 ? 25 : 75, y: 50, width: 40, height: 50, visible: true,
+    ...(i===1?{viewportWidth:640,viewportHeight:360}:{})
   })),
   deck: [], settings: {}
 };
@@ -27,9 +29,18 @@ async function fixture(browser, output, viewport, mobile) {
   const page = await browser.newPage({ colorScheme: "dark",
     viewport: viewport || { width: 1280, height: 720 }, isMobile: !!mobile, hasTouch: !!mobile, serviceWorkers: "block" });
   page.setDefaultTimeout(8000);
+  let current=structuredClone(state);
   await page.routeWebSocket(url => url.pathname === "/ws/fixture", ws => {
-    ws.onMessage(() => {});
-    ws.send(JSON.stringify({ type: "state", state }));
+    ws.onMessage(raw => {
+      const msg=JSON.parse(raw);
+      if(msg.type!=="scene-edit")return;
+      const result=applySceneEdit(current,msg,s=>s);
+      assert.ok(result.state,result.error);
+      current=result.state;
+      ws.send(JSON.stringify({type:"scene-edit-result",requestId:msg.requestId,ok:true,state:current,sceneVersions:sceneVersions(current)}));
+    });
+    page.sendSceneState=next=>ws.send(JSON.stringify({type:"state",state:next}));
+    ws.send(JSON.stringify({ type: "state", state:current, sceneVersions:sceneVersions(current) }));
   });
   await page.route("**/*", route => {
     const url = new URL(route.request().url());
@@ -41,11 +52,11 @@ async function fixture(browser, output, viewport, mobile) {
     }
     const renderOutput = url.pathname === "/output/fixture";
     const file = renderOutput || url.pathname === "/studio/fixture" ? "index.html" : url.pathname.slice(1);
-    if (!/^[a-z0-9_.-]+$/i.test(file)) return route.abort();
+    if (!/^[a-z0-9_.-]+$/i.test(file) && !/^bl-visual\/(visual\.css|theme\.js|font\.woff2)$/.test(file)) return route.abort();
     try {
-      let body = readFileSync(path.join(root, file), "utf8");
+      let body = file.endsWith(".woff2")?readFileSync(path.join(root,file)):readFileSync(path.join(root, file), "utf8");
       if (renderOutput) body = body.replace("</head>", "<script>window.__BOB_LOST_OUTPUT_BOOT__="+JSON.stringify(state)+"</script></head>");
-      return route.fulfill({ contentType: mime[path.extname(file)] || "text/plain", body });
+      return route.fulfill({ contentType: file.endsWith(".woff2")?"font/woff2":mime[path.extname(file)] || "text/plain", body });
     } catch { return route.fulfill({ status: 404, body: "Not found" }); }
   });
   return page;
@@ -98,7 +109,9 @@ async function verify(page, selector, label, strictColorControl = false) {
   // Also check the untouched style and viewport in mobile emulation.
   if (strictColorControl || v2) assert.deepEqual(await pixels(page, otherFrame), [255, 255, 255, 255], label + ": other widget left unchanged");
   assert.equal(await chatFrame.evaluate(el => el.style.colorScheme), "light");
-  assert.equal(await otherFrame.evaluate(el => el.style.colorScheme),v2?"light":"");
+  assert.equal(await otherFrame.evaluate(el => el.style.colorScheme),"light");
+  const otherViewport=await otherFrame.contentFrame().locator("p").evaluate(()=>[innerWidth,innerHeight]);
+  assert.deepEqual(otherViewport,[640,360],label+": explicit viewport preserved across renderers");
   if(selector==="#stage") assert.equal(await chatFrame.getAttribute("sandbox"),"allow-scripts");
   const dims = await chatFrame.contentFrame().locator("p").evaluate(p => ({
     viewportWidth: innerWidth, font: getComputedStyle(p).fontSize, lineWidth: Math.round(p.getBoundingClientRect().width)
@@ -119,7 +132,7 @@ async function verify(page, selector, label, strictColorControl = false) {
     assert.ok(visible.target, label+": frame does not intercept editor touches");
     assert.ok(Math.abs(visible.w-visible.clientWidth)<=1 && Math.abs(visible.h-visible.clientHeight)<=1, label+": displayed frame remains inside its layer");
     const otherW = await otherFrame.contentFrame().locator("p").evaluate(() => innerWidth);
-    assert.ok(v2?otherW===dims.viewportWidth:otherW<dims.viewportWidth,label+": widget logical viewport");
+    assert.equal(otherW,640,label+": widget logical viewport");
   }
   console.log(label + ": transparency and negative control passed", { ...dims, displayedWidth: Math.round(bounds.width) });
 }
@@ -137,8 +150,46 @@ async function verify(page, selector, label, strictColorControl = false) {
       await menu[mobile ? "tap" : "click"]();
       await scenes[mobile ? "tap" : "click"]();
       await verify(studio, "#editorStage", "Editor Cenas " + orientation + " " + width + "×" + height, !mobile);
+      const external=studio.locator('#editorStage iframe[src*="/widgets/alert-box/"]');
+      await external.evaluate(el=>el.previewAlive=true);
+      await external.locator("..").click();
+      await studio.waitForFunction(()=>document.querySelector('#editorStage iframe[src*="/widgets/alert-box/"]')?.previewAlive===true);
+      assert.equal(await external.evaluate(el=>el.previewAlive),true);
+      // Drag a real resize handle: the document and its explicit viewport stay alive.
+      const wrap=external.locator("..");
+      const handle=wrap.locator(".resize-se");
+      await handle.waitFor({state:"visible"});
+      const before=await wrap.boundingBox(), h=await handle.boundingBox();
+      await studio.mouse.move(h.x+h.width/2,h.y+h.height/2); await studio.mouse.down();
+      await studio.mouse.move(h.x+h.width/2-12,h.y+h.height/2-9,{steps:4});await studio.mouse.up();
+      await studio.waitForFunction(({w,h})=>{
+        const frame=document.querySelector('#editorStage iframe[src*="/widgets/alert-box/"]');
+        const r=frame?.parentElement.getBoundingClientRect();return frame?.previewAlive&&r.width<w-3&&r.height<h-3;
+      },{w:before.width,h:before.height});
+      assert.deepEqual(await external.contentFrame().locator("p").evaluate(()=>[innerWidth,innerHeight]),[640,360]);
+      await studio.waitForFunction(()=>{
+        const el=document.querySelector('#editorStage iframe[src*="/widgets/alert-box/"]');
+        if(!el)return false;const a=el.getBoundingClientRect(),b=el.parentElement.getBoundingClientRect();
+        return Math.abs(a.width-b.width)<=2&&Math.abs(a.height-b.height)<=2;
+      });
+      console.log("PASS compact widget selection + corner resize: same iframe and viewport");
       await studio.goto(origin + "/scene-editor.html?room=fixture", {waitUntil:"domcontentloaded"});
       await verify(studio, "#stage", "Editor tela cheia " + orientation + " " + width + "×" + height, !mobile);
+      const fullWidget=studio.locator('#stage iframe[src*="/widgets/alert-box/"]');
+      await fullWidget.evaluate(el=>el.fullAlive=true);
+      const part=fullWidget.locator('xpath=ancestor::*[@data-layer]');
+      await part.click();
+      const corner=studio.locator('#selection [data-edge="se"]');
+      await corner.waitFor();
+      const rect=await part.boundingBox(),ch=await corner.boundingBox();
+      await studio.mouse.move(ch.x+ch.width/2,ch.y+ch.height/2); await studio.mouse.down();
+      await studio.mouse.move(ch.x+ch.width/2-12,ch.y+ch.height/2-9,{steps:4});await studio.mouse.up();
+      await studio.waitForFunction(({w,h})=>{
+        const el=document.querySelector('#stage iframe[src*="/widgets/alert-box/"]');
+        const p=el?.closest("[data-layer]")?.getBoundingClientRect();return el?.fullAlive&&p.width<w-3&&p.height<h-3;
+      },{w:rect.width,h:rect.height});
+      assert.deepEqual(await fullWidget.contentFrame().locator("p").evaluate(()=>[innerWidth,innerHeight]),[640,360]);
+      console.log("PASS fullscreen widget resize: same iframe and viewport");
       if (orientation === "portrait") {
         const widget = studio.locator('#stage iframe[src*="/widgets/chat-box/"]');
         const initial = await widget.boundingBox();
@@ -155,6 +206,16 @@ async function verify(page, selector, label, strictColorControl = false) {
       const output = await fixture(browser, true);
       await output.goto(origin + "/output/fixture", {waitUntil:"domcontentloaded"});
       await verify(output, "#output", "Saída Web Source "+orientation, true);
+      const outWidget=output.locator('#output iframe[src*="/widgets/alert-box/"]');
+      const beforeOutput=await outWidget.boundingBox();await outWidget.evaluate(el=>el.outputAlive=true);
+      const changed=structuredClone(state);changed.layers[1].width=25;changed.layers[1].height=30;
+      output.sendSceneState(changed);
+      await output.waitForFunction(w=>{
+        const el=document.querySelector('#output iframe[src*="/widgets/alert-box/"]');
+        return el?.outputAlive&&el.getBoundingClientRect().width<w-5;
+      },beforeOutput.width);
+      assert.deepEqual(await outWidget.contentFrame().locator("p").evaluate(()=>[innerWidth,innerHeight]),[640,360]);
+      console.log("PASS output geometry update: same iframe and viewport");
       await output.close();
     }
   } finally {

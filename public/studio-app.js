@@ -13,6 +13,7 @@
   const outputCanvas = document.createElement("div");
   outputCanvas.className = "output-canvas";
   let state = mode==="output"&&window.__BOB_LOST_OUTPUT_BOOT__&&typeof window.__BOB_LOST_OUTPUT_BOOT__==="object"?window.__BOB_LOST_OUTPUT_BOOT__:null;
+  let renderVisualSceneGallery=()=>{};
   let studioStateFromCache=false;
   let studioStateIsPlaceholder=false;
   if(mode==="studio"){
@@ -579,6 +580,7 @@
       const control=document.getElementById(id); if(control)control.disabled=!state.currentScene;
     });
     renderChatDeck();
+    renderVisualSceneGallery();
     const deckButtons=document.getElementById("deckButtons");
     deckButtons.innerHTML="";
     const deck=(Array.isArray(state.deck)?state.deck:[]).filter(id=>state.scenes.some(scene=>scene.id===id));
@@ -1087,8 +1089,14 @@
     renderStudio();
     return true;
   }
+  const editorWidgetNodes=new Map();
   function renderEditorStage(){
-    const stage=document.getElementById("editorStage");if(!stage||!state)return;resetChatPreviewFrames?.(stage);stage.innerHTML="";const timerPanel=document.getElementById("editorTimerColorPanel");if(timerPanel){timerPanel.innerHTML="";timerPanel.style.display="none";}const deleteButton=document.getElementById("deleteSelectedLayer");if(deleteButton){const selected=state.layers.find(x=>x.id===selectedLayerId);deleteButton.disabled=!selected||!!selected.locked;}
+    const stage=document.getElementById("editorStage");if(!stage||!state)return;resetChatPreviewFrames?.(stage);
+    const previousWidgets=new Map(editorWidgetNodes);editorWidgetNodes.clear();
+    const widgetIdentity=layer=>JSON.stringify([layer.sceneId,layer.id,layer.src]);
+    const visibleKeys=new Set(state.layers.filter(l=>l.sceneId===state.currentScene&&l.visible!==false&&l.type==="iframe"&&window.BobLostSceneSources.httpsUrl(l.src)).map(widgetIdentity));
+    const retainedNodes=new Set([...previousWidgets].filter(([key])=>visibleKeys.has(key)).map(([,item])=>item));
+    for(const node of Array.from(stage.children))if(!retainedNodes.has(node))node.remove();const timerPanel=document.getElementById("editorTimerColorPanel");if(timerPanel){timerPanel.innerHTML="";timerPanel.style.display="none";}const deleteButton=document.getElementById("deleteSelectedLayer");if(deleteButton){const selected=state.layers.find(x=>x.id===selectedLayerId);deleteButton.disabled=!selected||!!selected.locked;}
     const scene=state.scenes.find(x=>x.id===state.currentScene),portrait=scene?.orientation==="portrait";stage.classList.toggle("vertical",portrait);
     const label=document.getElementById("editorAspectLabel");if(label)label.textContent=portrait?"Cena vertical • 9:16":"Cena horizontal • 16:9";
     const toggle=document.getElementById("toggleOrientation");if(toggle)toggle.textContent=portrait?"↕ 9:16 vertical":"↔ 16:9 horizontal";
@@ -1096,14 +1104,30 @@
     const layers=state.layers.filter(x=>x.sceneId===state.currentScene&&x.visible!==false);
     if(!layers.length){const e=document.createElement("div");e.className="preview-label";e.textContent="Adicione camadas para montar esta cena";stage.append(e);}
     layers.forEach((layer,layerIndex)=>{
-      const item=document.createElement("div");item.className="editor-layer"+(selectedLayerId===layer.id?" selected":"");item.style.zIndex=String(layerIndex+1);item.style.left=layer.x+"%";item.style.top=layer.y+"%";item.style.width=layer.width+"%";item.style.height=layer.height+"%";
+      const widgetKey=layer.type==="iframe"&&window.BobLostSceneSources.httpsUrl(layer.src)?widgetIdentity(layer):"";
+      const retained=widgetKey&&previousWidgets.get(widgetKey);
+      const item=retained||document.createElement("div");
+      if(retained)for(const child of Array.from(item.children))if(child.tagName!=="IFRAME")child.remove();
+      item.className="editor-layer"+(selectedLayerId===layer.id?" selected":"");item.style.zIndex=String(layerIndex+1);item.style.left=layer.x+"%";item.style.top=layer.y+"%";item.style.width=layer.width+"%";item.style.height=layer.height+"%";
       if(layer.type==="countdown"){const t=document.createElement("div");t.className="native-countdown";t.dataset.status=layer.timerStatus||"idle";t.dataset.endsAt=layer.endsAt||"";t.dataset.remaining=layer.remainingSeconds??(Number(layer.durationMinutes||5)*60);t.dataset.finishedAt=layer.finishedAt||"";t.dataset.fontSize=layer.fontSize||110;t.style.cssText="width:100%;height:100%;display:grid;place-items:center;overflow:hidden;box-sizing:border-box;background:transparent;color:"+(layer.color||"#ffffff")+";font-weight:900;font-size:"+Math.max(12,Number(layer.fontSize)||110)*Math.max(.08,stage.clientWidth/1920)+"px;border:0;border-radius:0;text-shadow:0 2px 8px #000";t.textContent=layer.timerStatus==="finished"?"PREPARANDO TRANSMISSÃO...":"05:00";item.append(t);}
       else if(layer.type==="camera"){item.classList.toggle("camera-mirror",!!layer.mirror);if(nativeCameraStream){const video=document.createElement("video");video.autoplay=true;video.muted=true;video.playsInline=true;video.srcObject=nativeCameraStream;item.append(video);}else{const t=document.createElement("span");t.className="placeholder";t.textContent="CÂMERA NATIVA • reabra para autorizar";item.append(t);}}
       else if(layer.type==="image"&&validImageSource(layer.src)){const img=document.createElement("img");img.alt="Prévia";img.draggable=false;img.decoding="async";prepareSceneImage(img,layer);item.append(img);}
-      else if(layer.type==="iframe"&&validHttps(layer.src)){const frame=document.createElement("iframe");frame.src=layer.src;frame.title="Widget externo";frame.loading="eager";frame.referrerPolicy=isStreamlabsChatUrl(layer.src)?"no-referrer":"strict-origin-when-cross-origin";frame.allow="autoplay; fullscreen; picture-in-picture; clipboard-read; clipboard-write";frame.allowFullscreen=true;if(!isStreamlabsChatUrl(layer.src))frame.sandbox="allow-scripts allow-same-origin allow-forms allow-popups";frame.style.cssText="width:100%;height:100%;border:0;pointer-events:none;background:transparent";preserveStreamlabsChatTransparency?.(frame,layer.src);item.append(frame);fitChatPreviewFrame?.(stage,item,frame,portrait);}
+      else if(widgetKey){
+        const frame=retained?.querySelector("iframe")||document.createElement("iframe");
+        if(!retained){
+          frame.title=layer.name||"Widget externo";frame.loading="eager";
+          frame.referrerPolicy=isStreamlabsChatUrl(layer.src)?"no-referrer":"strict-origin-when-cross-origin";
+          frame.allow="autoplay; fullscreen; picture-in-picture; clipboard-read; clipboard-write";frame.allowFullscreen=true;
+          if(!isStreamlabsChatUrl(layer.src))frame.sandbox="allow-scripts allow-same-origin allow-forms allow-popups";
+          frame.style.cssText="width:100%;height:100%;border:0;pointer-events:none;background:transparent;color-scheme:light";
+          frame.src=layer.src;item.append(frame);
+        }
+        editorWidgetNodes.set(widgetKey,item);
+        fitChatPreviewFrame?.(stage,item,frame,portrait,layer);
+      }
       else{const t=document.createElement("span");t.className="placeholder";t.textContent=layer.type==="text"?layer.text:layer.type==="screen"?"CAPTURA NATIVA • retângulo de composição":"WIDGET";item.append(t);}
-      item.addEventListener("pointerdown",e=>{if(layer.locked||e.target.classList.contains("resize-handle")||e.target.classList.contains("layer-more"))return;e.preventDefault();selectedLayerId=layer.id;const r=stage.getBoundingClientRect(),sx=e.clientX,sy=e.clientY,ix=+layer.x,iy=+layer.y;item.setPointerCapture(e.pointerId);const move=p=>{item.style.left=Math.max(0,Math.min(100,ix+(p.clientX-sx)/r.width*100))+"%";item.style.top=Math.max(0,Math.min(100,iy+(p.clientY-sy)/r.height*100))+"%";};const finish=p=>{item.removeEventListener("pointermove",move);item.removeEventListener("pointerup",finish);item.removeEventListener("pointercancel",finish);layer.x=Math.max(0,Math.min(100,Math.round(ix+(p.clientX-sx)/r.width*100)));layer.y=Math.max(0,Math.min(100,Math.round(iy+(p.clientY-sy)/r.height*100)));renderEditorStage();if(p.clientX!==sx||p.clientY!==sy)send();};item.addEventListener("pointermove",move);item.addEventListener("pointerup",finish);item.addEventListener("pointercancel",finish);});
-      item.addEventListener("click",e=>{if(e.target.classList.contains("layer-more"))return;selectedLayerId=layer.id;renderEditorStage();});
+      item.onpointerdown=e=>{if(layer.locked||e.target.classList.contains("resize-handle")||e.target.classList.contains("layer-more"))return;e.preventDefault();selectedLayerId=layer.id;const r=stage.getBoundingClientRect(),sx=e.clientX,sy=e.clientY,ix=+layer.x,iy=+layer.y;item.setPointerCapture(e.pointerId);const move=p=>{item.style.left=Math.max(0,Math.min(100,ix+(p.clientX-sx)/r.width*100))+"%";item.style.top=Math.max(0,Math.min(100,iy+(p.clientY-sy)/r.height*100))+"%";};const finish=p=>{item.removeEventListener("pointermove",move);item.removeEventListener("pointerup",finish);item.removeEventListener("pointercancel",finish);layer.x=Math.max(0,Math.min(100,Math.round(ix+(p.clientX-sx)/r.width*100)));layer.y=Math.max(0,Math.min(100,Math.round(iy+(p.clientY-sy)/r.height*100)));renderEditorStage();if(p.clientX!==sx||p.clientY!==sy)send();};item.addEventListener("pointermove",move);item.addEventListener("pointerup",finish);item.addEventListener("pointercancel",finish);};
+      item.onclick=e=>{if(e.target.classList.contains("layer-more"))return;selectedLayerId=layer.id;renderEditorStage();};
       if(selectedLayerId===layer.id&&!layer.locked){
         if(layer.type==="countdown"){
           const colorTools=document.createElement("div");
@@ -1164,7 +1188,7 @@
             }));
           item.append(handle);
         });
-      }stage.append(item);
+      }if(!item.isConnected)stage.append(item);
     });stage.classList.toggle("clean",editorPreviewClean);
   }
 
@@ -1583,7 +1607,7 @@
     const visibleWidgetKeys=new Set(sceneLayers.filter(item=>item.type==="iframe").map(widgetIdentity));
     const retainedWidgetNodes=new Set();
     for(const [key,item] of previousWidgets){
-      if(visibleWidgetKeys.has(key))retainedWidgetNodes.add(item.frame);
+      if(visibleWidgetKeys.has(key)&&item.media.isConnected)retainedWidgetNodes.add(item.frame);
       else item.cancel();
     }
     for(const child of [...outputCanvas.children])if(!retainedWidgetNodes.has(child))child.remove();
@@ -1592,7 +1616,7 @@
     sceneLayers.forEach((layer,layerIndex)=>{
       const widgetKey=layer.type==="iframe" ? widgetIdentity(layer) : "";
       const retained=widgetKey&&previousWidgets.get(widgetKey);
-      if(retained){
+      if(retained&&retained.media.isConnected){
         const t=visuals.applyFrame(retained.frame,layer,layerIndex);
         layoutOutputWidget(retained.media,layer,t,portrait);
         outputWidgetNodes.set(widgetKey,retained);
@@ -1832,12 +1856,13 @@
     const modCenterModule=window.BobLostStudioModCenter;
     if(!modCenterModule)throw new Error("Módulo MOD CENTER não foi carregado.");
     const modCenterWorkspace=modCenterModule.createWorkspace(makePage);
+    const newVisualUI=document.documentElement.dataset.blVisual==="studio"&&document.documentElement.dataset.studioSkin==="carbon";
     const pages={
       overview:makePage("overview","Visão geral","Acesse cada parte da sua central de transmissão."),
       scenes:makePage("scenes","Cenas e editor","Crie cenas e monte a composição visual da live."),
       overlays:makePage("overlays","Overlays e camadas","Imagens, GIFs, widgets, textos, câmera e biblioteca."),
       audio:makePage("audio","Áudio","Entrada nativa para gravar e transmitir, e envio separado ao Streamlabs."),
-      ...(nativeLiveEnabled?{live:makePage("live","Live Stream","Transmita no Android e controle pelo Deck em outro aparelho.")}:{}),
+      ...(nativeLiveEnabled?{live:makePage("live",newVisualUI?"Transmissão e gravação":"Live Stream","Transmita no Android e controle pelo Deck em outro aparelho.")}:{}),
       links:makePage("links","Conexões","Endereços de saída e integrações particulares desta conta."),
       clips:clipsWorkspace.page,
       modcenter:modCenterWorkspace.page,
@@ -1845,6 +1870,8 @@
       settings:makePage("settings","Configurações","Estado da conexão e informações de funcionamento."),
       tutorials:makePage("tutorials","Tutoriais","Abra um tópico para ver o passo a passo."),
       about:makePage("about","Sobre o Bob Lost Studio","Conheça a proposta, os módulos integrados e os cuidados de segurança da plataforma."),
+      ...(newVisualUI?{library:makePage("library","Biblioteca","Arquivos de mídia reais da sua conta."),
+        transitions:makePage("transitions","Transições","Ajuste o stinger, áudio e ponto de corte.")}:{}),
 
     };
     // A navegação principal já contém os atalhos; não duplicar os mesmos módulos na página inicial.
@@ -1923,6 +1950,13 @@
       if(target)target.textContent=source?.textContent||"Entrada de áudio ainda não conectada.";
     };
     const carbonLayout=document.documentElement.dataset.studioSkin==="carbon";
+    const openVisualSceneEditor=scene=>{
+      const url=new URL("/scene-editor.html",location.origin);
+      url.searchParams.set("room",key);
+      if(scene)url.searchParams.set("scene",scene);
+      location.assign(url.href);
+    };
+    let homeGallery,sceneGallery,homeGallerySignature="",sceneGallerySignature="";
     let consoleActions=null;
     if(carbonLayout){
       const monitor=document.createElement("section");
@@ -1956,14 +1990,77 @@
       openMod.type="button";openMod.className="secondary";openMod.textContent="Mod Center";
       openMod.addEventListener("click",()=>navigateDashboard("modcenter"));
       consoleActions.append(openDeck,openMod);
+      if(newVisualUI&&!nativeLiveEnabled){
+        const unavailable=document.createElement("button");unavailable.type="button";unavailable.className="secondary";
+        unavailable.textContent="Transmissão e gravação";unavailable.title="Disponibilidade depende da conta e do Android";
+        unavailable.onclick=()=>alert("O módulo nativo não está habilitado nesta sessão. Abra o Studio no Android e verifique sua conta.");
+        consoleActions.prepend(unavailable);
+      }
+      if(document.documentElement.dataset.blVisual==="studio"){
+        const createScene=document.createElement("button");createScene.type="button";createScene.id="blHomeNewScene";createScene.className="carbon-primary";
+        createScene.textContent="+ Nova cena";
+        createScene.addEventListener("click",()=>{navigateDashboard("scenes");document.getElementById("newScene")?.click();});
+        const intro=document.createElement("section");intro.className="bl-home-intro";
+        const copy=document.createElement("div");copy.innerHTML="<small>Seu estúdio</small><h2>Controle sua produção</h2>";
+        intro.append(copy,createScene);pages.overview.prepend(intro);
+        const quickHeading=document.createElement("h2");quickHeading.className="bl-section-heading";quickHeading.textContent="Acesso rápido";
+        const gallerySection=document.createElement("section");gallerySection.className="bl-scene-gallery";
+        const row=document.createElement("div");row.className="bl-gallery-heading";
+        const title=document.createElement("h2");title.textContent="Minhas cenas";
+        const viewAll=document.createElement("button");viewAll.type="button";viewAll.className="secondary";viewAll.textContent="Ver todas";
+        viewAll.onclick=()=>navigateDashboard("scenes");row.append(title,viewAll);
+        homeGallery=document.createElement("div");homeGallery.className="bl-scene-grid";gallerySection.append(row,homeGallery);
+        pages.overview.prepend(intro,monitor,quickHeading,consoleActions,gallerySection);
+        const fullGallery=document.createElement("section");fullGallery.className="bl-scene-gallery";
+        const fullTitle=document.createElement("h2");fullTitle.textContent="Editar sem trocar a cena ao vivo";
+        sceneGallery=document.createElement("div");sceneGallery.className="bl-scene-grid";fullGallery.append(fullTitle,sceneGallery);
+        pages.scenes.querySelector(".dashboard-heading")?.after(fullGallery);
+        renderVisualSceneGallery=()=>{
+          if(!state?.scenes||studioStateIsPlaceholder)return;
+          const onHome=!pages.overview.classList.contains("hidden"),onScenes=!pages.scenes.classList.contains("hidden");
+          if(!onHome&&!onScenes)return;
+          const target=onHome?homeGallery:sceneGallery;
+          const items=state.scenes.slice(0,onHome?4:20).map(s=>[s,studioCore.visibleCompositionLayers(state,s.id).slice(0,12)]);
+          const signature=JSON.stringify([state.currentScene,items]);
+          if((onHome?homeGallerySignature:sceneGallerySignature)===signature)return;
+          if(onHome)homeGallerySignature=signature;else sceneGallerySignature=signature;
+          target.replaceChildren();
+          if(!items.length){const p=document.createElement("p");p.textContent="Crie sua primeira cena.";target.append(p);return;}
+          for(const [scene,layers] of items){
+            const button=document.createElement("button");button.type="button";button.className="bl-scene-thumb";
+            button.dataset.sceneCard=scene.id;button.setAttribute("aria-label","Editar "+scene.name+" sem trocar a cena ao vivo");
+            const active=scene.id===state.currentScene;button.classList.toggle("selected",active);
+            const thumb=document.createElement("div");thumb.className="bl-thumb-canvas"+(scene.orientation==="portrait"?" portrait":"");
+            const label=document.createElement("strong");label.textContent=scene.name;
+            const meta=document.createElement("small");meta.textContent=(active?"Em exibição · ":"")+(scene.orientation==="portrait"?"9:16":"16:9")+" · "+layers.length+" fontes";
+            // Thumbnails never start camera, capture, iframe or audio. The main
+            // Home monitor remains the real encoder return. Only explicit Cenas
+            // navigation loads still-image thumbnails; Home never preloads GIFs.
+            for(const [index,layer] of layers.entries()){
+              const frame=document.createElement("div");frame.className="bl-thumb-layer";
+              const t=window.BobLostSceneOutput.applyFrame(frame,layer,index);
+              if(layer.type==="text"){
+                const text=document.createElement("span");text.textContent=layer.text||"";text.style.color=layer.color||"#fff";frame.append(text);
+              }else if(!onHome&&layer.type==="image"&&validImageSource(layer.src)&&!isAnimatedGifSource(layer.src)){
+                const img=document.createElement("img");img.alt="";img.loading="lazy";img.decoding="async";img.referrerPolicy="no-referrer";img.src=layer.src;
+                window.BobLostSceneOutput.applyMediaFit(img,layer,t);frame.append(img);
+              }else{
+                const typeNames={image:"Imagem / GIF",camera:"Câmera",iframe:"Web Source",screen:"Captura de tela",countdown:"Contador"};
+                const hint=document.createElement("span");hint.textContent=typeNames[layer.type]||"Fonte";frame.classList.add("placeholder-source");frame.append(hint);
+              }
+              thumb.append(frame);
+            }
+            button.append(thumb,label,meta);button.onclick=()=>openVisualSceneEditor(scene.id);target.append(button);
+          }
+        };
+      } else pages.overview.prepend(consoleActions,monitor);
 
-      monitor.querySelector("[data-console-scenes]").addEventListener("click",()=>navigateDashboard("scenes"));
-      pages.overview.prepend(consoleActions,monitor);
+      monitor.querySelector("[data-console-scenes]").addEventListener("click",()=>newVisualUI?openVisualSceneEditor():navigateDashboard("scenes"));
     }
     if(nativeLiveEnabled){
     const homeLive=document.createElement("section");homeLive.className="panel studio-audio-summary";
     const hint=document.createElement("p");hint.textContent=window.Capacitor?.isNativePlatform?.()&&window.Capacitor.getPlatform?.()==="android"?"Prepare uma transmissão nativa ou controle o outro aparelho.":"Acompanhe e controle a transmissão que roda no Android.";
-    const open=document.createElement("button");open.type="button";open.id="openNativeLive";open.textContent="Live Stream";
+    const open=document.createElement("button");open.type="button";open.id="openNativeLive";open.textContent=newVisualUI?"Transmissão e gravação":"Live Stream";
     open.addEventListener("click",()=>{navigateDashboard("live");document.getElementById("liveCompositionLabel")?.focus();});
     if(consoleActions){
       open.className="carbon-primary";
@@ -2101,7 +2198,19 @@
       guide.append(summary,list);
       pages.tutorials.appendChild(guide);
     }
-    const reportBugTab=document.createElement("button");reportBugTab.type="button";reportBugTab.textContent="🐞 Reportar Bugs";reportBugTab.addEventListener("click",()=>location.href="/support");dashboardNav.appendChild(reportBugTab);
+    const reportBugTab=document.createElement("button");reportBugTab.type="button";reportBugTab.textContent="🐞 Reportar Bugs";reportBugTab.addEventListener("click",()=>location.href=newVisualUI?"/support#report":"/support");dashboardNav.appendChild(reportBugTab);
+    if(carbonLayout&&document.documentElement.dataset.blVisual==="studio"){
+      for(const [id,label,action] of [
+        ["editor","Editor de cenas",()=>openVisualSceneEditor()],
+        ["library","Biblioteca",()=>navigateDashboard("library")],
+        ["transitions","Transições",()=>navigateDashboard("transitions")],
+        ["privacy","Privacidade",()=>location.assign("/privacy")],
+        ["support","Central de suporte",()=>location.assign("/support")]
+      ]){
+        const button=document.createElement("button");button.type="button";button.dataset.blShortcut=id;button.textContent=label;
+        button.addEventListener("click",action);dashboardNav.appendChild(button);
+      }
+    }
     // Navegação global em menu hambúrguer, acessível inclusive no Deck + Chat.
     const menuButton=document.createElement("button");menuButton.type="button";menuButton.id="studioHamburgerButton";menuButton.className="studio-hamburger-button";menuButton.setAttribute("aria-label","Abrir menu do Studio");menuButton.setAttribute("aria-controls","studioMenuDrawer");menuButton.setAttribute("aria-expanded","false");menuButton.title="Menu principal";menuButton.innerHTML='<span></span><span></span><span></span>';
     const menuBackdrop=document.createElement("button");menuBackdrop.type="button";menuBackdrop.className="studio-menu-backdrop";menuBackdrop.setAttribute("aria-label","Fechar menu");
@@ -2110,6 +2219,32 @@
     const menuClose=document.createElement("button");menuClose.type="button";menuClose.className="studio-menu-close";menuClose.setAttribute("aria-label","Fechar menu do Studio");menuClose.textContent="×";menuHeading.appendChild(menuClose);
     const modCenterNav=modCenterWorkspace.page?.querySelector(".module-sidebar-nav");
     const modButton=dashboardNav.querySelector('[data-page="modcenter"]');
+    const liveModPanel=modCenterWorkspace.page.querySelector('[data-mod-panel="live"]');
+    const modModule=modCenterWorkspace.page.querySelector(".modcenter-module");
+    let syncVisualModTabs=()=>{};
+    if(newVisualUI&&liveModPanel&&modModule){
+      const tabs=document.createElement("nav");tabs.className="bl-mod-tabs";tabs.setAttribute("aria-label","Seções do MOD CENTER");
+      for(const [id,label] of [["live","Prévia / Chat"],["chat","Chat"],["channels","Canais"],["events","Eventos"],["moderation","Moderação"],["settings","Configurações"],["connections","Conexões"],["about","Sobre"]]){
+        const button=document.createElement("button");button.type="button";button.className="secondary";button.dataset.blModTab=id;button.textContent=label;
+        button.onclick=()=>{
+          liveModPanel.classList.remove("bl-chat-only");
+          modCenterWorkspace.activateView?.(id==="chat"?"live":id,false);
+          liveModPanel.classList.toggle("bl-chat-only",id==="chat");
+          syncVisualModTabs();
+        };tabs.append(button);
+      }
+      modModule.querySelector(".module-main-header")?.append(tabs);
+      syncVisualModTabs=()=>{
+        const active=liveModPanel.classList.contains("bl-chat-only")?"chat":modCenterWorkspace.getActiveView?.()||"live";
+        for(const button of tabs.querySelectorAll("[data-bl-mod-tab]"))button.setAttribute("aria-pressed",String(button.dataset.blModTab===active));
+      };
+      new MutationObserver(()=>{
+        if(liveModPanel.hidden)liveModPanel.classList.remove("bl-chat-only");
+        syncVisualModTabs();
+      }).observe(modModule,{attributes:true,attributeFilter:["data-active-mod-view"]});
+      syncVisualModTabs();
+    }
+
     function setModMenuOpen(open){
       if(!modCenterNav)return;
       modCenterNav.hidden=!open;
@@ -2124,17 +2259,51 @@
       modButton.after(modCenterNav);
       setModMenuOpen(false);
     }
-    studio.append(menuBackdrop,menuDrawer,menuButton);
+    const bottomNavEnabled=carbonLayout&&document.documentElement.dataset.blVisual==="studio";
+    let bottomNav=null;
+    const quickNavButtons=new Map();
+    if(bottomNavEnabled){
+      bottomNav=document.createElement("nav");bottomNav.id="studioBottomNav";bottomNav.setAttribute("aria-label","Navegação rápida do Studio");
+      const icons={
+        overview:'<path d="m3 10 9-7 9 7v10H5V10"/><path d="M10 20v-6h4v6"/>',
+        scenes:'<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5M3 16l9 5 9-5"/>',
+        deck:'<rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/>',
+        modcenter:'<path d="M12 3 4 6v6c0 4 3 7 8 9 5-2 8-5 8-9V6l-8-3Z"/><path d="m9 12 2 2 4-4"/>',
+        menu:'<circle cx="5" cy="6" r="1"/><circle cx="5" cy="12" r="1"/><circle cx="5" cy="18" r="1"/><path d="M10 6h10M10 12h10M10 18h10"/>'
+      };
+      const icon=id=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+icons[id]+'</svg>';
+      for(const [id,label] of [["overview","Início"],["scenes","Cenas"],["deck","Deck"],["modcenter","MOD"]]){
+        const button=document.createElement("button");button.type="button";button.dataset.blNav=id;button.innerHTML=icon(id)+"<span>"+label+"</span>";
+        button.setAttribute("aria-current",id==="overview"?"page":"false");
+        button.addEventListener("click",()=>{
+          closeStudioMenu();
+          if(id==="modcenter"){liveModPanel?.classList.remove("bl-chat-only");navigateDashboard("modcenter");modCenterWorkspace.activateView?.("live",false);syncVisualModTabs();}
+          else navigateDashboard(id);
+          if(id!=="deck"&&id!=="modcenter")window.scrollTo(0,0);
+        });
+        quickNavButtons.set(id,button);bottomNav.append(button);
+      }
+      menuButton.classList.remove("studio-hamburger-button");menuButton.dataset.blNav="menu";
+      menuButton.innerHTML=icon("menu")+"<span>Menu</span>";
+      menuButton.title="Mais áreas do Studio";
+      bottomNav.append(menuButton);
+      studio.append(menuBackdrop,menuDrawer,bottomNav);
+    }else studio.append(menuBackdrop,menuDrawer,menuButton);
+    const syncBottomNav=id=>{
+      for(const [key,button] of quickNavButtons)button.setAttribute("aria-current",key===id?"page":"false");
+      if(bottomNav)menuButton.setAttribute("aria-current",quickNavButtons.has(id)?"false":"page");
+    };
     studioLayout.appendChild(pageRoot);
     const closeStudioMenu=()=>{
       const wasOpen=document.body.classList.contains("studio-menu-open");
       setModMenuOpen(false);document.body.classList.remove("studio-menu-open");menuDrawer.inert=true;
       menuButton.setAttribute("aria-expanded","false");
+      if(bottomNav)bottomNav.inert=false;
       if(wasOpen)menuButton.focus({preventScroll:true});
     };
     menuButton.addEventListener("click",()=>{
       setModMenuOpen(false);menuDrawer.inert=false;menuDrawer.scrollTop=0;
-      document.body.classList.add("studio-menu-open");menuButton.setAttribute("aria-expanded","true");
+      document.body.classList.add("studio-menu-open");menuButton.setAttribute("aria-expanded","true");if(bottomNav)bottomNav.inert=true;
       requestAnimationFrame(()=>{if(!menuDrawer.inert)menuClose.focus({preventScroll:true});});
     });
     menuClose.addEventListener("click",closeStudioMenu);
@@ -2241,6 +2410,8 @@
 
     pages.scenes.appendChild(scenePanel);pages.scenes.appendChild(deckPanel);pages.scenes.appendChild(previewCardPanel);pages.scenes.appendChild(addLayerPanel);
     pages.overlays.append(nativeCameraPanel,libraryPanel,layersPanel);
+    const libraryAnchor=document.createComment("Biblioteca original");
+    if(newVisualUI&&libraryPanel)libraryPanel.before(libraryAnchor);
     const audioControl=document.querySelector("#chatDeckView .audio-control");
     if(audioControl){audioControl.removeAttribute("hidden");audioControl.style.setProperty("visibility","visible","important");studioMixerPane.appendChild(audioControl);const startButton=audioControl.querySelector("#micStart"),refreshButton=document.querySelector("#refreshMicDevices"),muteButton=audioControl.querySelector("#micMute"),stopButton=audioControl.querySelector("#micStop");[startButton,refreshButton,muteButton,stopButton].forEach(button=>{if(button)button.onclick=null;});if(startButton)startButton.addEventListener("click",async()=>{if(micStream?.active){stopStudioMicrophone("Microfone desativado pelo controle do mixer.");return;}startButton.disabled=true;try{await startStudioMicrophone();}finally{if(!micStream?.active)startButton.disabled=false;}});
     if(refreshButton)refreshButton.addEventListener("click",()=>refreshMicrophoneDevices(true));
@@ -2303,6 +2474,22 @@
     const deckPane=document.querySelector("#chatDeckView .chatdeck-pane");
     const transitionSettings=document.getElementById("transitionSettings");
     if(transitionSettings)pages.settings.appendChild(transitionSettings);
+    const transitionAnchor=document.createComment("Transições originais");
+    if(newVisualUI&&transitionSettings)transitionSettings.before(transitionAnchor);
+    function placeVisualPanels(id){
+      if(!newVisualUI)return;
+      for(const [route,node,anchor] of [["library",libraryPanel,libraryAnchor],["transitions",transitionSettings,transitionAnchor]]){
+        if(!node||!anchor.parentNode)continue;
+        if(id===route)pages[route].appendChild(node);
+        else if(node.parentNode===pages[route])anchor.after(node);
+      }
+    }
+    if(newVisualUI){
+      for(const [parent,route,label] of [["overlays","library","Abrir biblioteca"],["settings","transitions","Abrir transições"]]){
+        const shortcut=document.createElement("button");shortcut.type="button";shortcut.className="secondary bl-inline";
+        shortcut.textContent=label;shortcut.onclick=()=>navigateDashboard(route);pages[parent].querySelector(".dashboard-heading").after(shortcut);
+      }
+    }
     const audioWorkspace=document.createElement("section");
     audioWorkspace.className="panel audio-workspace";
     pages.audio.appendChild(audioWorkspace);
@@ -2382,7 +2569,7 @@
     fetch("/api/clip/status",{cache:"no-store",credentials:"same-origin"}).then(response=>response.json()).then(data=>{const target=document.getElementById("clipApiStatus");if(target)target.textContent=data.configured?(data.source==="custom"?"Configurada • URL personalizada":"Configurada • Bob Lost Clips padrão"):"Pendente • verifique a configuração do serviço padrão";}).catch(()=>{const target=document.getElementById("clipApiStatus");if(target)target.textContent="Não foi possível verificar a integração.";});
     document.getElementById("dashboardRoomKey").textContent=key;
     const connectionObserver=new MutationObserver(()=>{const value=document.getElementById("connection")?.textContent||"Aguardando conexão…";const target=document.getElementById("dashboardConnection");if(target)target.textContent=value;const workspace=document.getElementById("workspaceConnection");if(workspace)workspace.textContent=value;});connectionObserver.observe(document.getElementById("connection"),{childList:true,subtree:true,characterData:true});
-    function navigateDashboard(id){if(!pages[id])return;placeMixer(id);menuDrawer.classList.toggle("studio-menu-modcenter-active",id==="modcenter");if(id!=="modcenter"&&modCenterNav)modCenterNav.querySelectorAll("[data-mod-view]").forEach(button=>{button.classList.remove("active");button.setAttribute("aria-current","false");});else if(id==="modcenter"&&modCenterWorkspace.activateView)modCenterWorkspace.activateView(modCenterWorkspace.getActiveView?.()||"live",false);const wasDeck=chatDeckView.classList.contains("active");if(id==="deck"&&!wasDeck)history.pushState({bobLostDeckGuard:true},"",location.href);if(id!=="deck"&&wasDeck){deckBackPressedAt=0;history.replaceState({bobLostStudioGuard:true},"",location.href);}Object.entries(pages).forEach(([key,page])=>page.classList.toggle("hidden",key!==id));dashboardNav.querySelectorAll("button[data-page]").forEach(button=>button.classList.toggle("active",button.dataset.page===id));chatDeckView.classList.toggle("active",id==="deck");modCenterWorkspace.setDeckVisible(id==="deck");document.body.classList.toggle("deck-chat-fullscreen",id==="deck");document.getElementById("openChatDeck").textContent=id==="deck"?"VOLTAR AO STUDIO":"CHAT / DECK";if(id==="deck"){renderChatDeck();}else if(id==="modcenter"){modCenterWorkspace.mountPreview(modCenterPreviewHost);}if(id==="audio")refreshMicrophoneDevices();if(id==="overlays")loadVisibleAssetLibrary();if(id==="clips")clipsWorkspace.loadHistory();if(carbonLayout)updateHomeCompositionPreview();if(nativeLiveEnabled){updateNativeLivePreview();window.dispatchEvent(new Event("bls-live-panel-changed"));}}
+    function navigateDashboard(id){if(!pages[id])return;if(id!=="modcenter"){liveModPanel?.classList.remove("bl-chat-only");syncVisualModTabs();}syncBottomNav(id);placeVisualPanels(id);placeMixer(id);menuDrawer.classList.toggle("studio-menu-modcenter-active",id==="modcenter");if(id!=="modcenter"&&modCenterNav)modCenterNav.querySelectorAll("[data-mod-view]").forEach(button=>{button.classList.remove("active");button.setAttribute("aria-current","false");});else if(id==="modcenter"&&modCenterWorkspace.activateView)modCenterWorkspace.activateView(modCenterWorkspace.getActiveView?.()||"live",false);const wasDeck=chatDeckView.classList.contains("active");if(id==="deck"&&!wasDeck)history.pushState({bobLostDeckGuard:true},"",location.href);if(id!=="deck"&&wasDeck){deckBackPressedAt=0;history.replaceState({bobLostStudioGuard:true},"",location.href);}Object.entries(pages).forEach(([key,page])=>page.classList.toggle("hidden",key!==id));dashboardNav.querySelectorAll("button[data-page],button[data-bl-shortcut]").forEach(button=>button.classList.toggle("active",(button.dataset.page||button.dataset.blShortcut)===id));chatDeckView.classList.toggle("active",id==="deck");modCenterWorkspace.setDeckVisible(id==="deck");document.body.classList.toggle("deck-chat-fullscreen",id==="deck");document.getElementById("openChatDeck").textContent=id==="deck"?"VOLTAR AO STUDIO":"CHAT / DECK";if(id==="deck"){renderChatDeck();}else if(id==="modcenter"){modCenterWorkspace.mountPreview(modCenterPreviewHost);}if(id==="audio")refreshMicrophoneDevices();if(id==="overlays"||id==="library")loadVisibleAssetLibrary();if(id==="clips")clipsWorkspace.loadHistory();if(carbonLayout)updateHomeCompositionPreview();renderVisualSceneGallery();if(nativeLiveEnabled){updateNativeLivePreview();window.dispatchEvent(new Event("bls-live-panel-changed"));}}
     // Android/PWA: um único toque em Voltar sai do Deck + Chat e retorna ao Studio.
     let deckBackPressedAt=0;
     window.addEventListener("popstate",()=>{
@@ -2493,7 +2680,7 @@
     // The dashboard calls this when navigating to Overlays. Also check the
     // opening page, in case initial navigation has already made it visible.
     function loadVisibleAssetLibrary(){
-      if(!pages.overlays.classList.contains("hidden")&&!assetLibraryLoaded&&!assetLibraryLoading)void refreshAssets();
+      if((!pages.overlays.classList.contains("hidden")||(pages.library&&!pages.library.classList.contains("hidden")))&&!assetLibraryLoaded&&!assetLibraryLoading)void refreshAssets();
     }
     loadVisibleAssetLibrary();
     document.getElementById("addCurrentToDeck").onclick=()=>{

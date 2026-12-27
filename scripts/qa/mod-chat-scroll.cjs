@@ -1,12 +1,13 @@
 "use strict";
 const {chromium}=require("playwright-core"),assert=require("node:assert/strict"),express=require("express");
 const {createServer}=require("node:http"),{WebSocketServer}=require("ws"),{once}=require("node:events"),path=require("node:path");
+const {readFileSync}=require("node:fs"),{renderStudioDocument}=require("../../server/studio-console");
 const app=express();app.use(express.json());
 const channel={id:"yt-fixture",platform:"youtube",custom_name:"Canal teste",provider_id:"UCfixture",login:"fixture"};
 const state={currentScene:null,scenes:[],layers:[],deck:[],settings:{}};
 let count=20,sent=[];
 const messages=()=>Array.from({length:count},(_,i)=>({provider_message_id:"msg"+i,content:"Mensagem sintética "+i,received_at:new Date(i*1000+1700000000000).toISOString(),author_name:"Teste"}));
-app.get("/studio/:room",(_,res)=>res.sendFile(path.resolve("public/index.html")));
+app.get("/studio/:room",(_,res)=>res.type("html").send(renderStudioDocument(readFileSync(path.resolve("public/index.html"),"utf8"),{consoleEnabled:true})));
 app.get(["/api/mod-center/channels","/api/mod-center/channels/owned","/api/mod-center/workspace"],(_,res)=>res.json({channels:[channel]}));
 app.get("/api/mod-center/chat/messages",(_,res)=>res.json({live:true,streamId:"yt-current",startedAt:"2023-11-14T00:00:00Z",messages:messages()}));
 app.get("/api/mod-center/chat/poll",(_,res)=>res.json({live:true,streamId:"yt-current",videoId:"fixture_v",messages:[],pollingIntervalMillis:60000}));

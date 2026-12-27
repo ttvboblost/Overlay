@@ -40,7 +40,10 @@
     if (gesture) { deferredState=next; return; }
     const old = state;
     state=next;
-    if (!active()) sceneId=next.currentScene || next.scenes?.[0]?.id;
+    if (!active()) {
+      const requested=!old ? new URLSearchParams(location.search).get("scene") : null;
+      sceneId=(requested&&next.scenes?.find(s=>String(s.id)===requested)?.id)||next.currentScene||next.scenes?.[0]?.id;
+    }
     if (!selectionLayer()) selected=null;
     if (old && old.currentScene!==next.currentScene && active()) communicate("Você continua editando esta cena, sem trocar a cena ao vivo.");
     render(!editingControl());
