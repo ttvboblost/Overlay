@@ -1087,8 +1087,14 @@
     renderStudio();
     return true;
   }
+  const editorWidgetNodes=new Map();
   function renderEditorStage(){
-    const stage=document.getElementById("editorStage");if(!stage||!state)return;resetChatPreviewFrames?.(stage);stage.innerHTML="";const timerPanel=document.getElementById("editorTimerColorPanel");if(timerPanel){timerPanel.innerHTML="";timerPanel.style.display="none";}const deleteButton=document.getElementById("deleteSelectedLayer");if(deleteButton){const selected=state.layers.find(x=>x.id===selectedLayerId);deleteButton.disabled=!selected||!!selected.locked;}
+    const stage=document.getElementById("editorStage");if(!stage||!state)return;resetChatPreviewFrames?.(stage);
+    const previousWidgets=new Map(editorWidgetNodes);editorWidgetNodes.clear();
+    const widgetIdentity=layer=>JSON.stringify([layer.sceneId,layer.id,layer.src]);
+    const visibleKeys=new Set(state.layers.filter(l=>l.sceneId===state.currentScene&&l.visible!==false&&l.type==="iframe"&&window.BobLostSceneSources.httpsUrl(l.src)).map(widgetIdentity));
+    const retainedNodes=new Set([...previousWidgets].filter(([key])=>visibleKeys.has(key)).map(([,item])=>item));
+    for(const node of Array.from(stage.children))if(!retainedNodes.has(node))node.remove();const timerPanel=document.getElementById("editorTimerColorPanel");if(timerPanel){timerPanel.innerHTML="";timerPanel.style.display="none";}const deleteButton=document.getElementById("deleteSelectedLayer");if(deleteButton){const selected=state.layers.find(x=>x.id===selectedLayerId);deleteButton.disabled=!selected||!!selected.locked;}
     const scene=state.scenes.find(x=>x.id===state.currentScene),portrait=scene?.orientation==="portrait";stage.classList.toggle("vertical",portrait);
     const label=document.getElementById("editorAspectLabel");if(label)label.textContent=portrait?"Cena vertical • 9:16":"Cena horizontal • 16:9";
     const toggle=document.getElementById("toggleOrientation");if(toggle)toggle.textContent=portrait?"↕ 9:16 vertical":"↔ 16:9 horizontal";
@@ -1096,14 +1102,30 @@
     const layers=state.layers.filter(x=>x.sceneId===state.currentScene&&x.visible!==false);
     if(!layers.length){const e=document.createElement("div");e.className="preview-label";e.textContent="Adicione camadas para montar esta cena";stage.append(e);}
     layers.forEach((layer,layerIndex)=>{
-      const item=document.createElement("div");item.className="editor-layer"+(selectedLayerId===layer.id?" selected":"");item.style.zIndex=String(layerIndex+1);item.style.left=layer.x+"%";item.style.top=layer.y+"%";item.style.width=layer.width+"%";item.style.height=layer.height+"%";
+      const widgetKey=layer.type==="iframe"&&window.BobLostSceneSources.httpsUrl(layer.src)?widgetIdentity(layer):"";
+      const retained=widgetKey&&previousWidgets.get(widgetKey);
+      const item=retained||document.createElement("div");
+      if(retained)for(const child of Array.from(item.children))if(child.tagName!=="IFRAME")child.remove();
+      item.className="editor-layer"+(selectedLayerId===layer.id?" selected":"");item.style.zIndex=String(layerIndex+1);item.style.left=layer.x+"%";item.style.top=layer.y+"%";item.style.width=layer.width+"%";item.style.height=layer.height+"%";
       if(layer.type==="countdown"){const t=document.createElement("div");t.className="native-countdown";t.dataset.status=layer.timerStatus||"idle";t.dataset.endsAt=layer.endsAt||"";t.dataset.remaining=layer.remainingSeconds??(Number(layer.durationMinutes||5)*60);t.dataset.finishedAt=layer.finishedAt||"";t.dataset.fontSize=layer.fontSize||110;t.style.cssText="width:100%;height:100%;display:grid;place-items:center;overflow:hidden;box-sizing:border-box;background:transparent;color:"+(layer.color||"#ffffff")+";font-weight:900;font-size:"+Math.max(12,Number(layer.fontSize)||110)*Math.max(.08,stage.clientWidth/1920)+"px;border:0;border-radius:0;text-shadow:0 2px 8px #000";t.textContent=layer.timerStatus==="finished"?"PREPARANDO TRANSMISSÃO...":"05:00";item.append(t);}
       else if(layer.type==="camera"){item.classList.toggle("camera-mirror",!!layer.mirror);if(nativeCameraStream){const video=document.createElement("video");video.autoplay=true;video.muted=true;video.playsInline=true;video.srcObject=nativeCameraStream;item.append(video);}else{const t=document.createElement("span");t.className="placeholder";t.textContent="CÂMERA NATIVA • reabra para autorizar";item.append(t);}}
       else if(layer.type==="image"&&validImageSource(layer.src)){const img=document.createElement("img");img.alt="Prévia";img.draggable=false;img.decoding="async";prepareSceneImage(img,layer);item.append(img);}
-      else if(layer.type==="iframe"&&validHttps(layer.src)){const frame=document.createElement("iframe");frame.src=layer.src;frame.title="Widget externo";frame.loading="eager";frame.referrerPolicy=isStreamlabsChatUrl(layer.src)?"no-referrer":"strict-origin-when-cross-origin";frame.allow="autoplay; fullscreen; picture-in-picture; clipboard-read; clipboard-write";frame.allowFullscreen=true;if(!isStreamlabsChatUrl(layer.src))frame.sandbox="allow-scripts allow-same-origin allow-forms allow-popups";frame.style.cssText="width:100%;height:100%;border:0;pointer-events:none;background:transparent";preserveStreamlabsChatTransparency?.(frame,layer.src);item.append(frame);fitChatPreviewFrame?.(stage,item,frame,portrait);}
+      else if(widgetKey){
+        const frame=retained?.querySelector("iframe")||document.createElement("iframe");
+        if(!retained){
+          frame.title=layer.name||"Widget externo";frame.loading="eager";
+          frame.referrerPolicy=isStreamlabsChatUrl(layer.src)?"no-referrer":"strict-origin-when-cross-origin";
+          frame.allow="autoplay; fullscreen; picture-in-picture; clipboard-read; clipboard-write";frame.allowFullscreen=true;
+          if(!isStreamlabsChatUrl(layer.src))frame.sandbox="allow-scripts allow-same-origin allow-forms allow-popups";
+          frame.style.cssText="width:100%;height:100%;border:0;pointer-events:none;background:transparent;color-scheme:light";
+          frame.src=layer.src;item.append(frame);
+        }
+        editorWidgetNodes.set(widgetKey,item);
+        fitChatPreviewFrame?.(stage,item,frame,portrait,layer);
+      }
       else{const t=document.createElement("span");t.className="placeholder";t.textContent=layer.type==="text"?layer.text:layer.type==="screen"?"CAPTURA NATIVA • retângulo de composição":"WIDGET";item.append(t);}
-      item.addEventListener("pointerdown",e=>{if(layer.locked||e.target.classList.contains("resize-handle")||e.target.classList.contains("layer-more"))return;e.preventDefault();selectedLayerId=layer.id;const r=stage.getBoundingClientRect(),sx=e.clientX,sy=e.clientY,ix=+layer.x,iy=+layer.y;item.setPointerCapture(e.pointerId);const move=p=>{item.style.left=Math.max(0,Math.min(100,ix+(p.clientX-sx)/r.width*100))+"%";item.style.top=Math.max(0,Math.min(100,iy+(p.clientY-sy)/r.height*100))+"%";};const finish=p=>{item.removeEventListener("pointermove",move);item.removeEventListener("pointerup",finish);item.removeEventListener("pointercancel",finish);layer.x=Math.max(0,Math.min(100,Math.round(ix+(p.clientX-sx)/r.width*100)));layer.y=Math.max(0,Math.min(100,Math.round(iy+(p.clientY-sy)/r.height*100)));renderEditorStage();if(p.clientX!==sx||p.clientY!==sy)send();};item.addEventListener("pointermove",move);item.addEventListener("pointerup",finish);item.addEventListener("pointercancel",finish);});
-      item.addEventListener("click",e=>{if(e.target.classList.contains("layer-more"))return;selectedLayerId=layer.id;renderEditorStage();});
+      item.onpointerdown=e=>{if(layer.locked||e.target.classList.contains("resize-handle")||e.target.classList.contains("layer-more"))return;e.preventDefault();selectedLayerId=layer.id;const r=stage.getBoundingClientRect(),sx=e.clientX,sy=e.clientY,ix=+layer.x,iy=+layer.y;item.setPointerCapture(e.pointerId);const move=p=>{item.style.left=Math.max(0,Math.min(100,ix+(p.clientX-sx)/r.width*100))+"%";item.style.top=Math.max(0,Math.min(100,iy+(p.clientY-sy)/r.height*100))+"%";};const finish=p=>{item.removeEventListener("pointermove",move);item.removeEventListener("pointerup",finish);item.removeEventListener("pointercancel",finish);layer.x=Math.max(0,Math.min(100,Math.round(ix+(p.clientX-sx)/r.width*100)));layer.y=Math.max(0,Math.min(100,Math.round(iy+(p.clientY-sy)/r.height*100)));renderEditorStage();if(p.clientX!==sx||p.clientY!==sy)send();};item.addEventListener("pointermove",move);item.addEventListener("pointerup",finish);item.addEventListener("pointercancel",finish);};
+      item.onclick=e=>{if(e.target.classList.contains("layer-more"))return;selectedLayerId=layer.id;renderEditorStage();};
       if(selectedLayerId===layer.id&&!layer.locked){
         if(layer.type==="countdown"){
           const colorTools=document.createElement("div");
@@ -1164,7 +1186,7 @@
             }));
           item.append(handle);
         });
-      }stage.append(item);
+      }if(!item.isConnected)stage.append(item);
     });stage.classList.toggle("clean",editorPreviewClean);
   }
 
@@ -1583,7 +1605,7 @@
     const visibleWidgetKeys=new Set(sceneLayers.filter(item=>item.type==="iframe").map(widgetIdentity));
     const retainedWidgetNodes=new Set();
     for(const [key,item] of previousWidgets){
-      if(visibleWidgetKeys.has(key))retainedWidgetNodes.add(item.frame);
+      if(visibleWidgetKeys.has(key)&&item.media.isConnected)retainedWidgetNodes.add(item.frame);
       else item.cancel();
     }
     for(const child of [...outputCanvas.children])if(!retainedWidgetNodes.has(child))child.remove();
@@ -1592,7 +1614,7 @@
     sceneLayers.forEach((layer,layerIndex)=>{
       const widgetKey=layer.type==="iframe" ? widgetIdentity(layer) : "";
       const retained=widgetKey&&previousWidgets.get(widgetKey);
-      if(retained){
+      if(retained&&retained.media.isConnected){
         const t=visuals.applyFrame(retained.frame,layer,layerIndex);
         layoutOutputWidget(retained.media,layer,t,portrait);
         outputWidgetNodes.set(widgetKey,retained);
