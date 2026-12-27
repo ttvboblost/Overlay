@@ -10,7 +10,7 @@
     // A interface completa é renderizada localmente no Studio e usa os proxies autenticados do servidor.
     const panel = document.createElement("section");
     panel.className = "panel";
-    panel.innerHTML = '<div class="row" style="justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div><h2>PRÉVIA DA TRANSMISSÃO</h2><p class="small" id="modCenterLiveStatus">Carregando canais…</p></div><button type="button" class="secondary" id="modCenterRefresh">Atualizar</button></div><label class="small" for="modCenterChannel">CANAL DA PRÉVIA AO VIVO</label><div class="preview-picker"><select id="modCenterChannel"></select><div id="modLiveSwitch" class="live-switch" role="group" aria-label="Plataforma da prévia"></div></div><div id="modCenterPlayer" style="width:100%;aspect-ratio:16/9;background:#050b0d;border-radius:12px;overflow:hidden;display:grid;place-items:center;color:#91a2aa">Aguardando canal conectado</div>';
+    panel.innerHTML = '<div class="row" style="justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div><h2>PRÉVIA DA TRANSMISSÃO</h2><p class="small" id="modCenterLiveStatus">Carregando canais…</p></div><button type="button" class="secondary" id="modCenterRefresh">Atualizar</button></div><label class="small" for="modCenterChannel">CANAL DA PRÉVIA AO VIVO</label><div class="preview-picker"><select id="modCenterChannel"></select><div id="modLiveSwitch" class="live-switch" role="group" aria-label="Plataforma da prévia"></div></div><div class="modcenter-player-area"><div id="modCenterPlayer" style="width:100%;aspect-ratio:16/9;background:#050b0d;border-radius:12px;overflow:hidden;display:grid;place-items:center;color:#91a2aa">Aguardando canal conectado</div></div>';
     shell.querySelector('[data-mod-panel="live"]').appendChild(panel);
     const liveView=shell.querySelector('[data-mod-panel="live"]');
     const chatHost=document.createElement("div");chatHost.className="modcenter-chat-host";chatHost.setAttribute("aria-label","Chat unificado");
@@ -21,6 +21,32 @@
     const status = panel.querySelector("#modCenterLiveStatus");
     const player = panel.querySelector("#modCenterPlayer");
     const refreshButton = panel.querySelector("#modCenterRefresh");
+    const expand = document.createElement("button");
+    expand.type="button";expand.className="secondary modcenter-expand";expand.textContent="Expandir prévia";expand.setAttribute("aria-expanded","false");
+    refreshButton.before(expand);
+    const setExpanded=(expanded)=>{
+      panel.classList.toggle("modcenter-preview-expanded",expanded);
+      expand.textContent=expanded?"Voltar à prévia / chat":"Expandir prévia";
+      expand.setAttribute("aria-expanded",String(expanded));
+      if(!expanded&&panel.hasAttribute("popover")){
+        if(panel.matches(":popover-open"))panel.hidePopover();
+        panel.removeAttribute("popover");
+      }
+    };
+    expand.addEventListener("click",()=>{
+      const expanded=expand.getAttribute("aria-expanded")!=="true";
+      setExpanded(expanded);
+      if(expanded&&typeof panel.showPopover==="function"){
+        panel.setAttribute("popover","auto");
+        try{panel.showPopover();}catch{panel.removeAttribute("popover");}
+      }
+    });
+    panel.addEventListener("toggle",event=>{if(event.newState==="closed"&&!panel.matches(":popover-open"))setExpanded(false);});
+    new MutationObserver(()=>{
+      if(page.classList.contains("hidden")||liveView.hidden)setExpanded(false);
+    }).observe(page,{attributes:true,attributeFilter:["class"]});
+    new MutationObserver(()=>{if(liveView.hidden)setExpanded(false);}).observe(liveView,{attributes:true,attributeFilter:["hidden"]});
+
     const state = {
       channels: [], deckChannels: [], selectedPreview: "", selectedPreviewIds: [], messages: [], socket: null, queue: [],
       persistTimer: 0, pollTimers: new Map(), pageTokens: new Map(), liveTimer: 0,
@@ -1308,6 +1334,7 @@ function platformName(platform){
           const syncViewport=()=>{
             if(!mount.isConnected||!viewport.height)return;
             mount.style.setProperty("--mod-chat-visible-height",Math.round(viewport.height)+"px");
+            page.style.setProperty("--mod-chat-visible-height",Math.round(viewport.height)+"px");
             if(document.activeElement!==messageInput)return;
             requestAnimationFrame(()=>{
               if(document.activeElement!==messageInput)return;
