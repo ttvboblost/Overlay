@@ -53,8 +53,29 @@ module.exports=async function secondary(browser,origin){
       await page.getByRole("textbox",{name:"Resposta ao chamado"}).fill("Teste local");
       if(name==="admin-support")await page.getByLabel("Status do chamado").selectOption("in_review");
       if(name==="support"){
+        // Default support entry displays existing tickets. Opening a report
+        // must be an explicit, visible navigation action.
+        const report=page.getByRole("button",{name:"Reportar bug",exact:true});
+        const history=page.getByRole("button",{name:"Meus chamados",exact:true});
+        assert.equal(await history.getAttribute("aria-pressed"),"true");
+        assert.equal(await page.locator("#submit").isVisible(),false);
+        await report.tap();
+        assert.equal(await report.getAttribute("aria-pressed"),"true");
+        assert.equal(await page.locator("#tickets").isVisible(),false);
         await page.locator("#submit").tap();
         assert.match(await page.locator("#formMessage").textContent(),/Descreva/);
+        await history.tap();
+        await page.locator(".ticket button").first().waitFor();
+        // The Studio's dedicated Reportar Bugs shortcut uses #report.
+        await page.goto("about:blank");
+        await page.goto(origin+"/support.html#report");
+        await page.locator("#submit").waitFor();
+        assert.equal(await report.getAttribute("aria-pressed"),"true");
+        assert.equal(await page.locator("#tickets").isVisible(),false);
+        await page.locator("#submit").tap();
+        assert.match(await page.locator("#formMessage").textContent(),/Descreva/);
+        await history.tap();
+        await page.locator(".ticket button").first().waitFor();
       }
     }
     if(name==="scene-editor"){
@@ -92,6 +113,14 @@ module.exports=async function secondary(browser,origin){
           return r.width>0&&r.height>0&&r.left>=-1&&r.right<=innerWidth+1&&r.top>=-1&&r.bottom<=innerHeight+1;
         }));
         await page.locator("#closeDrawer").tap();
+      }
+      if(name==="support"){
+        await page.getByRole("button",{name:"Reportar bug",exact:true}).tap();
+        await page.locator("#submit").waitFor();
+        const reportOverflow=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
+        if(reportOverflow>1)errors.push({name:"support-report",width,overflow:reportOverflow});
+        await page.getByRole("button",{name:"Meus chamados",exact:true}).tap();
+        await page.locator(".ticket button").first().waitFor();
       }
       const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
       if(overflow>1)errors.push({name,width,overflow});
