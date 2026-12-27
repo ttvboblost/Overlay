@@ -89,7 +89,7 @@ async function main(){
      return {left,right,top,bottom,width,height};
     };
     const rect={panel:b(":scope > .panel"),player:b("#modCenterPlayer"),stage:b(".single-live-stage"),chat:b(".modcenter-chat-host"),
-     viewport:window.innerWidth,viewH:window.innerHeight,landscape:matchMedia("(orientation:landscape)").matches,wide:matchMedia("(min-width:480px)").matches,grid:getComputedStyle(el).gridTemplateColumns,doc:document.documentElement.scrollWidth};
+     composer:b("[data-mod-chat-form]"),history:b("[data-mod-chat-list]"),filter:b("[data-mod-chat-channel]"),send:b("[data-mod-chat-send]"),viewport:window.innerWidth,viewH:window.innerHeight,landscape:matchMedia("(orientation:landscape)").matches,wide:matchMedia("(min-width:480px)").matches,grid:getComputedStyle(el).gridTemplateColumns,doc:document.documentElement.scrollWidth};
     if(el.querySelector("#modCenterPlayer iframe"))rect.frame=b("#modCenterPlayer iframe");
     return rect;
    });
@@ -102,6 +102,9 @@ async function main(){
    assert.ok(Math.abs(stage.height-box.height)<1.5&&Math.abs(stage.width-box.width)<1.5,details);
    if(width>height&&width>=480){
     assert.ok(Math.abs(panel.top-chat.top)<1.5&&panel.right<=chat.left,details);
+    assert.ok(Math.abs(panel.bottom-chat.bottom)<1.5,details);
+    assert.ok(panel.bottom<=height+2&&geometry.composer.bottom<=height+2,details);
+    assert.ok(geometry.history.height>=32&&geometry.filter.width>=60,details);
    }else{
     assert.ok(panel.bottom<=chat.top&&Math.abs(panel.left-chat.left)<1.5,details);
    }
@@ -114,6 +117,15 @@ async function main(){
   await player.locator("iframe").waitFor();
   await view.locator(".modcenter-chat-host").getByText(message.content,{exact:true}).first().waitFor();
   await check(800,360,true);
+  await check(568,320,true);
+  await check(915,412,true);
+  const initialFrame=await player.locator("iframe").elementHandle();
+  await view.getByRole("button",{name:"Expandir prévia"}).click();
+  await page.waitForFunction(()=>document.querySelector(".modcenter-preview-expanded")?.getBoundingClientRect().height>=window.innerHeight-2);
+  assert.ok(await initialFrame.evaluate(el=>el===document.querySelector("#modCenterPlayer iframe")));
+  await view.getByRole("button",{name:"Voltar à prévia / chat"}).click();
+  await check(800,360,true);
+  assert.ok(await initialFrame.evaluate(el=>el===document.querySelector("#modCenterPlayer iframe")));
   await check(360,800,true);
   // The MOD CENTER and Deck use the same SDK; refresh of the same account
   // retains the actual iframe rather than discarding Twitch-owned state.
@@ -138,6 +150,15 @@ async function main(){
     assert.equal(call.options.muted,true);
     assert.deepEqual(Object.keys(call.options).sort(),["autoplay","channel","height","muted","parent","width"]);
   }
+  await page.locator("#studioHamburgerButton").click();
+  await page.locator('#studioMenuDrawer [data-page="modcenter"]').click();
+  await page.locator('#studioModSections [data-mod-view="live"]').click();
+  await view.waitFor();
+  // Other MOD CENTER routes retain their independent, ordinary layout.
+  await page.locator("#studioHamburgerButton").click();
+  await page.locator('#studioMenuDrawer [data-page="modcenter"]').click();
+  await page.locator('#studioModSections [data-mod-view="channels"]').click();
+  assert.notEqual(await page.locator("#page-modcenter").evaluate(e=>getComputedStyle(e).position),"fixed");
   await page.locator("#studioHamburgerButton").click();
   await page.locator('#studioMenuDrawer [data-page="modcenter"]').click();
   await page.locator('#studioModSections [data-mod-view="live"]').click();
