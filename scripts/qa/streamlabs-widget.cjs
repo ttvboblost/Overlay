@@ -52,11 +52,11 @@ async function fixture(browser, output, viewport, mobile) {
     }
     const renderOutput = url.pathname === "/output/fixture";
     const file = renderOutput || url.pathname === "/studio/fixture" ? "index.html" : url.pathname.slice(1);
-    if (!/^[a-z0-9_.-]+$/i.test(file)) return route.abort();
+    if (!/^[a-z0-9_.-]+$/i.test(file) && !/^bl-visual\/(visual\.css|theme\.js|font\.woff2)$/.test(file)) return route.abort();
     try {
-      let body = readFileSync(path.join(root, file), "utf8");
+      let body = file.endsWith(".woff2")?readFileSync(path.join(root,file)):readFileSync(path.join(root, file), "utf8");
       if (renderOutput) body = body.replace("</head>", "<script>window.__BOB_LOST_OUTPUT_BOOT__="+JSON.stringify(state)+"</script></head>");
-      return route.fulfill({ contentType: mime[path.extname(file)] || "text/plain", body });
+      return route.fulfill({ contentType: file.endsWith(".woff2")?"font/woff2":mime[path.extname(file)] || "text/plain", body });
     } catch { return route.fulfill({ status: 404, body: "Not found" }); }
   });
   return page;

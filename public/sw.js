@@ -1,5 +1,6 @@
-const CACHE_NAME = "bob-lost-studio-pwa-v137";
+const CACHE_NAME = "bob-lost-studio-pwa-v138";
 const APP_SHELL = ["/manifest.webmanifest", "/icon.svg", "/scene-editor.html", "/startup.html", "/pwa-update.js", "/studio-loading-logo.webp"];
+const VISUAL_SHELL = ["/bl-visual/visual.css?v=1", "/bl-visual/theme.js?v=1", "/bl-visual/font.woff2"];
 const NEVER_CACHE = /^\/(?:api\/|auth\/|login(?:\/|$)|logout(?:\/|$)|ws\/)/;
 
 self.addEventListener("message", event => {
@@ -9,7 +10,7 @@ self.addEventListener("message", event => {
 self.addEventListener("install", event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_NAME);
-    await Promise.allSettled(APP_SHELL.map(async path => {
+    await Promise.allSettled([...APP_SHELL,...VISUAL_SHELL].map(async path => {
       const response = await fetch(new Request(path, { cache: "reload", credentials: "same-origin" }));
       if (response.ok) await cache.put(path, response);
     }));

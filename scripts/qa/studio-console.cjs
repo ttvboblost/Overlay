@@ -35,16 +35,19 @@ ws.on("connection",c=>{c.send(JSON.stringify({type:"state",state}));c.on("messag
   assert.equal(await page.locator("#carbonHomePreview iframe,#carbonHomePreview video,#openNativeLive").count(),0);
   assert.equal(await page.evaluate(()=>window.captureCount),0);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=360),true);
-  const noFooter=async()=>{
-    assert.equal(await page.locator(".carbon-console-nav,[data-console-page]").count(),0);
-    assert.equal(await page.evaluate(()=>parseFloat(getComputedStyle(document.getElementById("studio")).paddingBottom)<40),true);
+  const checkQuickNavigation=async()=>{
+    assert.equal(await page.locator("#studioBottomNav > button").count(),5);
+    assert.deepEqual(await page.locator("#studioBottomNav > button").allTextContents(),["Início","Cenas","Deck","MOD","Menu"]);
+    assert.equal(await page.locator("#studio > #studioHamburgerButton").count(),0);
+    assert.ok(await page.locator("#studioBottomNav").evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight+1));
   };
   const navigate=async id=>{
     await page.locator("#studioHamburgerButton").click();
     await page.locator('#studioMenuDrawer [data-page="'+id+'"]').click();
   };
-  await noFooter();
-  await navigate("scenes");
+  await checkQuickNavigation();
+  await page.locator("#studioBottomNav [data-bl-nav=scenes]").click();
+  await page.locator("#page-scenes").waitFor();
   // HTTP can finish startup before the socket opens. This check is for the connected command path.
   await page.waitForFunction(()=>document.getElementById("connection")?.textContent?.startsWith("Conectado"));
   await page.locator("#scenes").getByRole("button",{name:"Cena B",exact:true}).click();
@@ -61,10 +64,10 @@ ws.on("connection",c=>{c.send(JSON.stringify({type:"state",state}));c.on("messag
   await page.locator("#page-settings #studioThemeToggle").click();
   assert.equal(await page.locator("html").getAttribute("data-studio-theme"),"light");
   await page.locator("#page-settings #studioThemeToggle").click();
-  await navigate("deck");
+  await page.locator("#studioBottomNav [data-bl-nav=deck]").click();
   await page.locator("#chatDeckView.active").waitFor();
   await page.locator("#chatDeckButtons .chatdeck-key").first().waitFor();
-  await noFooter();
+  await checkQuickNavigation();
   await page.locator("#studioHamburgerButton").click();
   for(const name of ["overview","scenes","overlays","audio","clips","modcenter","links","deck","settings","tutorials","about"])
    assert.equal(await page.locator('#studioMenuDrawer [data-page="'+name+'"]').count(),1,name);
@@ -76,6 +79,6 @@ ws.on("connection",c=>{c.send(JSON.stringify({type:"state",state}));c.on("messag
   await page.goto(origin+"/login");
   assert.match(await page.getByRole("link",{name:"Entrar com Google"}).getAttribute("href"),/^\/auth\/google/);
   assert.deepEqual(errors,[]);
-  console.log("Studio console: no bottom navigation, scene switch, mixer, drawer, light preference, login and transparent Web Source passed.");
+  console.log("Studio console: approved bottom navigation, scene switch, mixer, drawer, light preference, login and transparent Web Source passed.");
  }finally{await browser.close();for(const c of ws.clients)c.terminate();ws.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

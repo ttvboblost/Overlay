@@ -1,0 +1,397 @@
+/* Approved Bob Lost Studio Frontend v2 palette, ported to the real UI.
+   No mock state, no navigation replacement and no styling of output documents. */
+@font-face {
+  font-family: StudioManrope;
+  src: url("./font.woff2") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+}
+html[data-bl-visual]:not(.output-mode) {
+  color-scheme: dark;
+  --bl-bg: #121415; --bl-panel: #181b1c; --bl-control: #202425;
+  --bl-raised: #292e30; --bl-hover: #343a3c;
+  --bl-line: #343a3c; --bl-line-strong: #51595a;
+  --bl-text: #f5f7f8; --bl-soft: #ced6d7; --bl-muted: #adb6b9;
+  --bl-green: #00d68f; --bl-green-strong: #00875a; --bl-green-soft: #092e22;
+  --bl-on-green: #071d15; --bl-danger: #ffadad; --bl-danger-fill: #332023;
+  --bl-warn: #efca80; --bl-radius: 13px; --bl-card-radius: 18px;
+  --bl-font: StudioManrope, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+html[data-bl-visual][data-studio-theme="light"]:not(.output-mode) {
+  color-scheme: light;
+  --bl-bg: #f4f6f7; --bl-panel: #fff; --bl-control: #fff;
+  --bl-raised: #edf1f2; --bl-hover: #e4f4ed;
+  --bl-line: #dfe5e7; --bl-line-strong: #b6c3c4;
+  --bl-text: #151a1c; --bl-soft: #384549; --bl-muted: #596569;
+  --bl-green: #00875a; --bl-green-strong: #006b47; --bl-green-soft: #e4f4ed;
+  --bl-on-green: #fff; --bl-danger: #a12531; --bl-danger-fill: #fdecee;
+  --bl-warn: #794b00;
+}
+/* Carbon's aliases feed the existing modules and buttons. Update the source
+   variables instead of overriding unrelated scene elements or iframe content. */
+html[data-bl-visual][data-studio-skin="carbon"]:not(.output-mode) {
+  --carbon-bg: var(--bl-bg); --carbon-panel: var(--bl-panel);
+  --carbon-control: var(--bl-control); --carbon-raised: var(--bl-raised);
+  --carbon-hover: var(--bl-hover); --carbon-line: var(--bl-line);
+  --carbon-line-strong: var(--bl-line-strong); --carbon-ink: var(--bl-text);
+  --carbon-secondary: var(--bl-soft); --carbon-muted: var(--bl-muted);
+  --carbon-lime: var(--bl-green); --carbon-on-lime: var(--bl-on-green);
+  --carbon-lime-soft: var(--bl-green-soft); --carbon-warn: var(--bl-warn);
+  --carbon-danger: var(--bl-danger); --carbon-danger-fill: var(--bl-danger-fill);
+  --carbon-radius: var(--bl-radius);
+  --font-ui: var(--bl-font); --radius-sm: var(--bl-radius); --radius-md: var(--bl-card-radius);
+  --carbon-crown:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='32' viewBox='0 0 44 32'%3E%3Cpath d='M2 5l12 8 8-11 8 11 12-8-5 23H7L2 5z' fill='none' stroke='%2300d68f' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+/* The portrait/landscape workspaces keep their tested dimensions. */
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) body,
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #studio {
+  font-family: var(--bl-font) !important;
+}
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #studio :is(
+  button, input, select, textarea
+) {
+  font-family: var(--bl-font) !important;
+}
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #studio .dashboard-page:not(#page-modcenter) > :is(.panel,.studio-audio-summary):not(.editor-workspace-active),
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #studio #page-overview :is(.carbon-home-monitor,.carbon-home-collections>section),
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #studio .dashboard-page .module-feature-card {
+  background: var(--bl-panel) !important;
+  border: 1px solid var(--bl-line) !important;
+  border-radius: var(--bl-card-radius) !important;
+  padding: 12px !important;
+  margin-block: 0 9px !important;
+  box-shadow: none !important;
+}
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #studio #page-overview :is(.carbon-section-title,.carbon-scene-row) {
+  border-color: var(--bl-line) !important;
+}
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #studio #carbonHomePreview {
+  border-radius: var(--bl-radius);
+}
+/* Scene content (camera, screen capture, images, iframes, text, audio) is NOT themed. */
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #studio :is(
+  .dashboard-page > .panel, .module-feature-card, .clip-history-item, .asset, .module-status-line
+) :is(h2,h3) {
+  color: var(--bl-text) !important;
+}
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #studio :is(
+  .dashboard-page .panel:not(#previewPanel), .carbon-home-collections, .carbon-home-actions
+) button:not(.danger):not([aria-pressed="true"]):not(.active):not(.carbon-primary):not(.production-primary-action) {
+  border-radius: var(--bl-radius) !important;
+}
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #studioMenuDrawer :is(.dashboard-nav button,.module-side-link) {
+  border-radius: var(--bl-radius) !important;
+}
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #studioMenuDrawer .dashboard-nav button.active {
+  color: var(--bl-on-green) !important;
+  background: var(--bl-green) !important;
+  border-color: var(--bl-green) !important;
+}
+/* Keep actual MOD CENTER layout from #181 and do not activate hidden sections. */
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #page-modcenter .modcenter-live-chat-view[data-mod-panel="live"] > :is(.panel,.modcenter-chat-host) {
+  border-radius: var(--bl-radius) !important;
+  border-color: var(--bl-line) !important;
+  background: var(--bl-panel) !important;
+}
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #page-modcenter .modcenter-chat-host :is(.studio-mod-chat,[data-mod-chat-list]) {
+  background: var(--bl-bg) !important;
+  border-color: var(--bl-line) !important;
+  color: var(--bl-text) !important;
+}
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #page-modcenter .modcenter-chat-host [data-mod-chat-list] article {
+  border-color: var(--bl-line) !important;
+  color: var(--bl-text) !important;
+}
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #modLiveSwitch button[aria-pressed="true"] {
+  background: var(--bl-green) !important;
+  color: var(--bl-on-green) !important;
+  border-color: var(--bl-green) !important;
+}
+/* The physical-Deck layout and every command remain exactly where they were. */
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView {
+  --deck-bg: var(--bl-bg); --deck-tile: var(--bl-control);
+  --deck-line: var(--bl-line); --deck-ink: var(--bl-text);
+  --deck-muted: var(--bl-muted); --deck-lime: var(--bl-green);
+  color-scheme: inherit;
+}
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView #chatDeckButtons > .chatdeck-key {
+  border-radius: var(--bl-radius) !important;
+}
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView :is(
+  #chatDeckButtons > .chatdeck-key[aria-pressed="true"], #studioModCenterPreviewHost .live-switch button[aria-pressed="true"]
+) {
+  color: var(--bl-on-green) !important;
+}
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView #studioModCenterPreviewHost .deck-preview-options {
+  background: var(--bl-panel);
+  border-color: var(--bl-line);
+}
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView .studio-main-chat-pane [data-mod-chat-list] {
+  background: var(--bl-bg) !important;
+}
+/* Native capture configuration: chrome only, no new media access. */
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #blsLive :is(button,input,select,textarea) {
+  font-family: var(--bl-font) !important;
+}
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #studioStartupScreen {
+  color: var(--bl-text) !important; background: var(--bl-bg) !important;
+}
+/* Fullscreen scene editor. The canvas, crop, transform and gizmo mechanics stay untouched. */
+html[data-bl-visual="editor"] {
+  --bg: var(--bl-bg); --card: var(--bl-panel); --card2: var(--bl-control);
+  --line: var(--bl-line); --ink: var(--bl-text); --muted: var(--bl-muted);
+  --accent: var(--bl-green); --warn: var(--bl-warn);
+  font-family: var(--bl-font);
+}
+html[data-bl-visual="editor"] :is(.top,.drawer,.statusbar,dialog) {
+  background: var(--bl-panel); border-color: var(--bl-line);
+}
+html[data-bl-visual="editor"] button:not(.h) {
+  border-radius: var(--bl-radius); font-weight: 650;
+}
+html[data-bl-visual="editor"] button.primary {
+  background: var(--bl-green); color: var(--bl-on-green);
+}
+html[data-bl-visual="editor"] :is(.field input:not([type=checkbox]),.field select,.field textarea,.row) {
+  background: var(--bl-control); color: var(--bl-text); border-color: var(--bl-line);
+  border-radius: 10px;
+}
+html[data-bl-visual="editor"] .danger {color: var(--bl-danger);}
+html[data-bl-visual="editor"] .selection span {color: var(--bl-on-green);}
+html[data-bl-visual="editor"] .frame {border-radius: var(--bl-radius);}
+html[data-bl-visual="editor"] .stage:not(.preview) {
+  background-color: #202425;
+  background-image: conic-gradient(#292e30 25%,#202425 0 50%,#292e30 0 75%,#202425 0);
+}
+html[data-bl-visual="editor"][data-studio-theme="light"] .frame {background:var(--bl-raised);}
+html[data-bl-visual="editor"][data-studio-theme="light"] .stage:not(.preview) {
+  background-color: #e8eeec;
+  background-image: conic-gradient(#dfe5e7 25%,#e8eeec 0 50%,#dfe5e7 0 75%,#e8eeec 0);
+}
+html[data-bl-visual="editor"] .guide {background: var(--bl-green);}
+/* Actual sign-in, saved room, support, policy and startup screens.
+   Button handlers and real authorization URLs remain provided by the original pages. */
+html[data-bl-visual="auth"], html[data-bl-visual="startup"], html[data-bl-visual="privacy"] {
+  background: var(--bl-bg) !important;
+  color: var(--bl-text) !important;
+}
+html:is([data-bl-visual="auth"],[data-bl-visual="startup"],[data-bl-visual="privacy"]) body {
+  background: var(--bl-bg) !important;
+  color: var(--bl-text) !important;
+  font-family: var(--bl-font) !important;
+}
+html[data-bl-visual="auth"][data-studio-skin="carbon"] [data-carbon-view="auth"] :is(.card,.panel) {
+  background: var(--bl-panel) !important; color: var(--bl-text) !important;
+  border: 1px solid var(--bl-line) !important; border-radius: var(--bl-card-radius) !important;
+  box-shadow: none !important;
+}
+html[data-bl-visual="auth"][data-studio-skin="carbon"] [data-carbon-view="auth"] :is(.btn,button,input,textarea,select) {
+  font-family: var(--bl-font) !important; border-radius: var(--bl-radius) !important;
+}
+html[data-bl-visual="auth"] :is(.note,.sub,.muted,label) { color: var(--bl-muted) !important; }
+html[data-bl-visual="auth"] a:not(.btn) { color: var(--bl-green) !important; }
+html[data-bl-visual="auth"][data-studio-skin="carbon"] [data-carbon-view="auth"] #googleLogin {
+  background: #fff !important; border-color: var(--bl-line-strong) !important; color: #151a1c !important;
+}
+html[data-bl-visual="startup"] p { color: var(--bl-muted) !important; }
+html[data-bl-visual="startup"] .spinner {border-color:var(--bl-line);border-top-color:var(--bl-green);}
+html[data-bl-visual="startup"] :is(button,a.retry) {background:var(--bl-control);border-color:var(--bl-line);color:var(--bl-text);border-radius:var(--bl-radius);}
+html[data-bl-visual="privacy"] {
+  --bg:var(--bl-bg); --panel:var(--bl-panel); --line:var(--bl-line);
+  --text:var(--bl-text); --muted:var(--bl-muted); --accent:var(--bl-green);
+}
+html[data-bl-visual="privacy"] h2 {color:var(--bl-text);}
+
+/* Replace legacy blue-gray fixed-color chrome in both themes. Avoid custom
+   scene artwork, player controls, live/timer indicators and authored text. */
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #studio :is(
+  .dashboard-page,.production-topbar,.production-workspace-head
+) button:not(.danger):not(.layer-delete):not(.resize-handle):not(.layer-more):not(.carbon-primary):not(.production-primary-action):not([aria-pressed="true"]):not(.active) {
+  background-color: var(--bl-control) !important;
+  color: var(--bl-text) !important;
+  border-color: var(--bl-line-strong) !important;
+}
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #studio :is(
+  #newScene,#addLayer,#modCenterRefresh,[data-mod-chat-send],
+  #blHomeNewScene
+):not(:disabled) {
+  background: var(--bl-green) !important;
+  color: var(--bl-on-green) !important;
+  border-color: var(--bl-green) !important;
+}
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #page-modcenter .modcenter-live-chat-view[data-mod-panel="live"] > .panel > .row h2 {
+  color: var(--bl-text) !important;
+}
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #page-modcenter .modcenter-live-chat-view[data-mod-panel="live"] #modLiveSwitch button[aria-pressed="true"] {
+  color: var(--bl-on-green) !important; background: var(--bl-green) !important;
+}
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) .studio-select-option[aria-selected="true"] {
+  background: var(--bl-green-soft);
+}
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) .studio-startup-screen .studio-startup-mark {
+  border-color: var(--bl-line); border-top-color: var(--bl-green);
+}
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) .studio-startup-screen #studioStartupRetry {
+  background: var(--bl-control); color: var(--bl-text); border-color: var(--bl-line);
+}
+/* The editor's transparency checker remains dark in both themes so a white
+   caption or transparent alert can be edited without altering its colors. */
+html[data-bl-visual="editor"][data-studio-theme="light"] .stage:not(.preview) {
+  background-color: #202425;
+  background-image: conic-gradient(#292e30 25%,#202425 0 50%,#292e30 0 75%,#202425 0);
+}
+
+/* In a short landscape screen, keep the real Google login and install actions
+   reachable at once. Compact portrait layout stays centered and scrollable. */
+@media (orientation: landscape) and (min-width: 620px) and (max-height: 520px) {
+  html[data-bl-visual="auth"] body:has(#googleLogin) {
+    padding: max(8px,env(safe-area-inset-top,0px)) max(10px,env(safe-area-inset-right,0px)) max(8px,env(safe-area-inset-bottom,0px)) max(10px,env(safe-area-inset-left,0px));
+  }
+  html[data-bl-visual="auth"] .card:has(#googleLogin) {
+    width: min(720px,100%); padding: 16px 20px;
+    display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr);
+    gap: 7px 20px; align-items: center;
+  }
+  html[data-bl-visual="auth"] .card:has(#googleLogin) > :is(.brand,.sub:first-of-type) {grid-column: 1;}
+  html[data-bl-visual="auth"] .card:has(#googleLogin) > #googleLogin {grid-column: 1;}
+  html[data-bl-visual="auth"] .card:has(#googleLogin) > .note:nth-of-type(2) {grid-column: 2; grid-row: 1;}
+  html[data-bl-visual="auth"] .card:has(#googleLogin) > #installApp {grid-column: 2; grid-row: 2;}
+  html[data-bl-visual="auth"] .card:has(#googleLogin) > .note:nth-of-type(3) {grid-column: 2; grid-row: 3;}
+  html[data-bl-visual="auth"] .card:has(#googleLogin) > .sub:last-of-type {grid-column: 1/-1; margin: 0;}
+  html[data-bl-visual="auth"] .card:has(#googleLogin) > #androidUpdateLoginHost {grid-column: 1/-1;}
+  html[data-bl-visual="auth"] .card:has(#googleLogin) > :is(p,a,button) {margin-block:0;}
+  html[data-bl-visual="auth"] .card:has(#googleLogin) > .brand {font-size: 25px;}
+}
+
+/* Approved bottom navigation: move the existing Menu trigger into the bottom
+   bar, not a second hamburger or duplicate routing system. */
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) {
+  --bl-nav-size: 56px;
+  --bl-nav-height: calc(var(--bl-nav-size) + env(safe-area-inset-bottom,0px));
+}
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #studio.production-studio {
+  padding-bottom: var(--bl-nav-height) !important;
+}
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #studioBottomNav {
+  position: fixed !important; inset: auto 0 0 0 !important; z-index: 2147483003;
+  display: grid !important; grid-template-columns: repeat(5,minmax(0,1fr));
+  justify-content: center; align-items: stretch;
+  box-sizing: border-box; height: var(--bl-nav-height) !important;
+  padding: 1px max(5px,env(safe-area-inset-right,0px)) env(safe-area-inset-bottom,0px) max(5px,env(safe-area-inset-left,0px));
+  background: var(--bl-panel); border-top: 1px solid var(--bl-line);
+}
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #studioBottomNav > button,
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #studioBottomNav > #studioHamburgerButton {
+  position: static !important; inset: auto !important; width: 100% !important; height: auto !important;
+  min-width: 0 !important; min-height: 0 !important; margin: 0 !important; padding: 3px 2px !important;
+  display: flex !important; flex-direction: column !important; justify-content: center !important;
+  align-items: center !important; gap: 3px !important; flex: none !important;
+  border: 0 !important; border-radius: 8px !important; box-shadow: none !important;
+  color: var(--bl-muted) !important; background: transparent !important;
+  font: 750 10px/1.15 var(--bl-font) !important; white-space: nowrap !important;
+}
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #studioBottomNav > button svg {
+  width: 21px; height: 21px; flex-shrink: 0;
+}
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #studioBottomNav > #studioHamburgerButton span {
+  display: inline !important; width: auto !important; height: auto !important;
+  margin: 0 !important; background: transparent !important; color: inherit !important;
+}
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #studioBottomNav > button[aria-current="page"] {
+  color: var(--bl-green) !important;
+}
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #studio.production-studio > .top.production-topbar {
+  padding-left: max(10px,env(safe-area-inset-left,0px)) !important;
+}
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) body.studio-menu-open #studioBottomNav {
+  visibility: hidden !important; pointer-events: none !important;
+}
+/* More areas are shown as a bottom sheet, reusing the real route controls,
+   focus management, Back handling and MOD CENTER subnavigation. */
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #studio #studioMenuDrawer {
+  top: auto !important; left: 50% !important; right: auto !important; bottom: 0 !important;
+  width: min(100%,560px) !important; max-width: 560px !important;
+  height: auto !important; max-height: min(87dvh,760px) !important;
+  padding: 12px max(12px,env(safe-area-inset-right,0px)) max(12px,env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px)) !important;
+  border-radius: 22px 22px 0 0 !important;
+  transform: translate(-50%,110%) !important;
+  background: var(--bl-panel) !important;
+}
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) body.studio-menu-open #studio #studioMenuDrawer {
+  transform: translate(-50%,0) !important;
+}
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #studio #studioMenuDrawer .dashboard-nav {
+  gap: 7px !important;
+}
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #studio #studioMenuDrawer .production-nav-group {
+  gap: 3px !important;
+}
+/* Full-screen panels reserve the bar, not a second top burger. Popovers and
+   native/editor modals may still occupy the whole screen. */
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView {
+  height: calc(100dvh - var(--bl-nav-height)) !important;
+  max-height: calc(100dvh - var(--bl-nav-height)) !important;
+  padding-bottom: 0 !important;
+}
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView > .studio-workspace-topbar {
+  padding-left: 0 !important;
+}
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #page-modcenter:not(.hidden):has(.modcenter-module[data-active-mod-view="live"]) {
+  height: min(calc(100dvh - var(--bl-nav-height)),var(--mod-chat-visible-height,100dvh)) !important;
+  padding-bottom: 0 !important;
+}
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #page-modcenter .modcenter-module[data-active-mod-view="live"] .module-main-header {
+  padding-left: 6px !important;
+}
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #page-modcenter:has(.modcenter-module[data-active-mod-view="live"]) .module-main-header {
+  flex: 0 0 auto !important; min-height: 28px !important; margin-bottom: 4px !important;
+}
+@media (orientation: landscape) and (max-height:540px) {
+  html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) { --bl-nav-size: 38px; }
+  html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #studioBottomNav {
+    grid-template-columns: repeat(5,minmax(0,120px));
+  }
+  html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #studioBottomNav > button,
+  html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #studioBottomNav > #studioHamburgerButton {
+    flex-direction: row !important; gap: 6px !important; font-size: 11px !important;
+  }
+  html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #studioBottomNav > button svg {width:18px;height:18px;}
+  html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #page-modcenter .modcenter-module[data-active-mod-view="live"] .module-main-header {
+    display: none !important;
+  }
+  html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #page-modcenter .modcenter-live-chat-view[data-mod-panel="live"]:not([hidden]) {
+    min-height: 265px !important;
+  }
+  html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView {
+    grid-template-rows: 34px minmax(145px,1fr) auto !important;
+  }
+  html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView > .studio-workspace-topbar {
+    min-height:34px !important;height:34px !important;
+  }
+}
+@media (orientation:portrait) and (max-width:600px) {
+  html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView {
+    grid-template-rows:40px minmax(145px,1.20fr) minmax(96px,1fr) auto minmax(110px,1.12fr)!important;
+  }
+  html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #chatDeckView > .studio-workspace-topbar {
+    min-height:40px !important;height:40px !important;
+  }
+}
+/* The fullscreen editor owns its own toolbar; the legacy focus editor must
+   not be covered by the dashboard bar. */
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) body:has(#previewPanel.editor-workspace-active) #studioBottomNav {
+  display:none!important;
+}
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #studio > #studioBottomNav {
+  display:grid !important;
+}
+html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #blQuickTheme {
+  width:34px; min-width:34px !important; height:34px; min-height:34px!important;
+  padding:0!important; font-size:19px!important; color:var(--bl-green)!important;
+  border-radius:var(--bl-radius)!important;
+}
+@media (orientation:landscape) and (min-width:620px) {
+  html[data-bl-visual="studio"][data-studio-skin="carbon"]:not(.output-mode) #studio #studioMenuDrawer .dashboard-nav {
+    display:grid!important; grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;
+  }
+}
