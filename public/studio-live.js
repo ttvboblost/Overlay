@@ -65,7 +65,7 @@
     const targetIds = () => maxTargets ? Array.from(selectedTargets)
       : destSel.value === "youtube+twitch" ? ["youtube","twitch"] : [destSel.value];
     const selectedRows = () => targetIds().map(id => destinations.find(d => d.id === id)).filter(Boolean);
-    let lastEventAt = Date.now(), resyncing = null, restorable = null;
+    let lastEventAt = Date.now(), resyncing = null, restorable = null, lastNativeError = "";
     const prefs = readPrefs();
     const savePrefs = () => { try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch {} };
 
@@ -359,7 +359,16 @@
     competitiveInput.addEventListener("change", renderCaps);
     titleIn.addEventListener("change", () => { prefs.title = titleIn.value; savePrefs(); });
 
-    const say = (text, kind = "") => { if (!alive) return; msg.textContent = text || ""; msg.className = "note " + kind; };
+    const say = (text, kind = "") => {
+      if (!alive) return;
+      msg.textContent = text || ""; msg.className = "note " + kind;
+      // The destination picker can scroll for several screens on Android.
+      // Bring a start failure/requirement into view instead of leaving it above
+      // the visible INICIAR LIVE button with no apparent response to the tap.
+      if(text && (kind === "err" || kind === "warn") && dialog.open) {
+        msg.scrollIntoView({block:"nearest",inline:"nearest"});
+      }
+    };
 
     /** Desliga o botão enquanto a ação roda; qualquer erro vira mensagem, nunca exceção solta. */
     async function guarded(btn, fn) {
@@ -652,6 +661,41 @@
       if(!overlays)throw new Error("Para usar a geometria da captura, ligue as overlays e desligue o modo competitivo.");
     }
 
+    async function confirmNativeStart() {
+      // The native bridge may acknowledge start before a WebView event becomes
+      // visible (or the event may be lost during Android permission screens).
+      // Reconcile with the local service, never send a second start request.
+      if(!alive || LIVE_STATES.includes(state))return;
+      const mediaReleased=()=>document.documentElement.classList.contains("bls-native-live");
+      if(lastNativeError&&!mediaReleased())return; // error followed by confirmed idle
+      try{
+        for(let attempt=0;attempt<3;attempt++){
+          const status=await plugin("getStatus");
+          if(!alive || LIVE_STATES.includes(state))return;
+          if(lastNativeError&&!mediaReleased())return;
+          if(LIVE_STATES.includes(status?.state) || status?.state==="error"){
+            applyState(status);
+            if(LIVE_STATES.includes(state))return;
+          }else if(status?.state==="idle" && (lastNativeError || attempt===2)){
+            // Restore the Web input only on a definitive idle confirmation;
+            // give low-RAM Android devices time to publish STARTING first.
+            if(lastNativeError)applyState(status);
+            else{
+              if(mediaReleased())restoreWebMedia();
+              say("O Android não confirmou o início da live. Confira as permissões e tente novamente.","err");
+            }
+            return;
+          }
+          if(attempt<2)await new Promise(resolve=>later(resolve,attempt===0?1000:2000));
+        }
+      }catch{
+        if(!alive || LIVE_STATES.includes(state) || lastNativeError)return;
+      }
+      // Status unavailable: do not claim failure or reopen Web mic/camera while
+      // the native service might still be capturing. Never retry automatically.
+      if(!lastNativeError)say("O Android não respondeu com o estado da live. Volte ao app para conferir antes de tentar novamente.","err");
+    }
+
     async function goLive() {
       const chosen = maxTargets ? selectedRows() : destinations.filter(x => x.id === destSel.value);
       const d = chosen[0];
@@ -670,44 +714,49 @@
       activeTargetNames.clear();
       for (const row of chosen) activeTargetNames.set(row.id,row.name);
       await guarded(goBtn, async () => {
-        const source = srcSel.value;
-        const competitive = caps?.competitiveMode === true && source === "screen" && competitiveInput.checked;
-        say("Preparando…");
-        activeOverlay = !competitive && overlayToggle.checked;
-        requireScreenComposition(source,activeOverlay);
-        await requireWiredMixer();
-        const preferFront=!liveFacecamChosen&&window.BobStudioGlobalCamera?.isLocalEnabled?.()===true;
-        const chosenFacing=preferFront?"front":liveFacecamSource.value;
-        const facecamFacing=!competitive && source==="screen" && caps?.nativeScreenFacecam===true &&
-          ["front","back"].includes(chosenFacing) ? chosenFacing : null;
-        let facecamRequested=false, mediaReleased=false;
-        liveFacecamFacing=null;
+        lastNativeError="";
+        goBtn.textContent="PREPARANDO…";
         try {
-          if(facecamFacing)await requireLocalFacecamPermission();
-          mediaReleased=true;
-          await releaseWebMedia(source,activeOverlay&&!facecamFacing);
-          if(facecamFacing){
-            facecamRequested=true;
-            await plugin("setFacecamConfig",{enabled:true,facing:facecamFacing});
-            liveFacecamFacing=facecamFacing;
-          }
-          // Sem prazo curto: o Android pode mostrar pedidos de permissão e de captura de tela.
-          const res = await plugin("start", {
-            apiBase: location.origin, ...(activeOverlay ? {overlayUrl:overlayUrl(source,facecamFacing?"g42":"off")} : {}),
-            ...route,
-            title: titleIn.value.trim(), privacy: privSel.value, quality: competitive ? "480p" : qualSel.value,
-            source, audio: audSel.value, cameraFacing: camSel.value, competitive,
-            // Modo Tela com facecam: 24 fps deixa o rosto fluido; sem ela, 15 fps. O Android limita pelo aparelho.
-            overlayFps: source === "screen" && hasCameraLayer ? 24 : 15,
-            autoRestore: false, ...(plainRtmp ? { allowPlainRtmp: true } : {}),
-          }, 180_000);
-          if (res?.audio === "mic" && audSel.value !== "mic") say("Sem permissão de captura: seguindo só com o microfone.", "warn");
-        } catch (e) {
+          const source = srcSel.value;
+          const competitive = caps?.competitiveMode === true && source === "screen" && competitiveInput.checked;
+          say("Preparando…");
+          activeOverlay = !competitive && overlayToggle.checked;
+          requireScreenComposition(source,activeOverlay);
+          await requireWiredMixer();
+          const preferFront=!liveFacecamChosen&&window.BobStudioGlobalCamera?.isLocalEnabled?.()===true;
+          const chosenFacing=preferFront?"front":liveFacecamSource.value;
+          const facecamFacing=!competitive && source==="screen" && caps?.nativeScreenFacecam===true &&
+            ["front","back"].includes(chosenFacing) ? chosenFacing : null;
+          let facecamRequested=false, mediaReleased=false;
           liveFacecamFacing=null;
-          if(facecamRequested)try{await plugin("setFacecamConfig",{enabled:false});}catch{}
-          if(mediaReleased)restoreWebMedia();
-          throw e;
-        }
+          try {
+            if(facecamFacing)await requireLocalFacecamPermission();
+            mediaReleased=true;
+            await releaseWebMedia(source,activeOverlay&&!facecamFacing);
+            if(facecamFacing){
+              facecamRequested=true;
+              await plugin("setFacecamConfig",{enabled:true,facing:facecamFacing});
+              liveFacecamFacing=facecamFacing;
+            }
+            // Sem prazo curto: o Android pode mostrar pedidos de permissão e de captura de tela.
+            const res = await plugin("start", {
+              apiBase: location.origin, ...(activeOverlay ? {overlayUrl:overlayUrl(source,facecamFacing?"g42":"off")} : {}),
+              ...route,
+              title: titleIn.value.trim(), privacy: privSel.value, quality: competitive ? "480p" : qualSel.value,
+              source, audio: audSel.value, cameraFacing: camSel.value, competitive,
+              // Modo Tela com facecam: 24 fps deixa o rosto fluido; sem ela, 15 fps. O Android limita pelo aparelho.
+              overlayFps: source === "screen" && hasCameraLayer ? 24 : 15,
+              autoRestore: false, ...(plainRtmp ? { allowPlainRtmp: true } : {}),
+            }, 180_000);
+            if (res?.audio === "mic" && audSel.value !== "mic") say("Sem permissão de captura: seguindo só com o microfone.", "warn");
+            await confirmNativeStart();
+          } catch (e) {
+            liveFacecamFacing=null;
+            if(facecamRequested)try{await plugin("setFacecamConfig",{enabled:false});}catch{}
+            if(mediaReleased)restoreWebMedia();
+            throw e;
+          }
+        }finally{goBtn.textContent=isRecordMode()?"INICIAR GRAVAÇÃO":"INICIAR LIVE";}
       });
     }
     async function recordLocally() {
@@ -718,6 +767,7 @@
       }
       await guarded(goBtn, async () => {
         const source = srcSel.value;
+        lastNativeError="";
         say("Preparando a gravação…");
         requireScreenComposition(source,true);
         const preferFront=!recordFacecamChosen&&caps?.nativeScreenFacecam===true&&window.BobStudioGlobalCamera?.isLocalEnabled?.()===true;
@@ -838,15 +888,20 @@
     function applyState(s) {
       lastEventAt = Date.now();
       if (!s || typeof s.state !== "string") return;
-      if (s.state === "error") { say(s.message, "err"); return; }
+      if (s.state === "error") { lastNativeError=s.message||"O Android informou um erro de captura."; say(lastNativeError, "err"); return; }
       const was = state; state = s.state;
       window.dispatchEvent(new CustomEvent("bls-native-live-active",{detail:LIVE_STATES.includes(state)}));
       if (s.message) say(s.message);
-      if (state === "recording") { startClock(s.startedAt); say(""); }
-      if (state === "live") { startClock(s.startedAt); if (was !== "live" && was !== "adjusting") say(""); }
-      if (state === "idle" && was !== "idle") {
-        stopClock(); restoreWebMedia(); restorable = null; liveFacecamFacing=null;
-        if (!s.message && !isRecordMode() && LIVE_STATES.includes(was) && was !== "starting" && was !== "recording") say("Live encerrada.");
+      if (state === "recording") { lastNativeError=""; startClock(s.startedAt); say(""); }
+      if (state === "live") { lastNativeError=""; startClock(s.startedAt); if (was !== "live" && was !== "adjusting") say(""); }
+      if (state === "idle") {
+        if(was !== "idle" || (lastNativeError && document.documentElement.classList.contains("bls-native-live"))){
+          stopClock(); restoreWebMedia(); restorable = null; liveFacecamFacing=null;
+        }
+        // Explicit native error wins over the generic idle acknowledgement,
+        // including when startup failed before the first STARTING event.
+        if (lastNativeError) say(lastNativeError,"err");
+        else if (!s.message && !isRecordMode() && LIVE_STATES.includes(was) && was !== "starting" && was !== "recording") say("Live encerrada.");
       }
       render(s);
     }

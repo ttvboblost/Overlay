@@ -41,25 +41,30 @@ async function main(){
   await page.route("**/*",r=>{
    const u=new URL(r.request().url());
    if(u.origin===origin)return r.continue();
-   if(u.hostname==="player.twitch.tv"&&u.pathname==="/js/embed/v1.js")
+   if(u.hostname==="embed.twitch.tv"&&u.pathname==="/embed/v1.js")
     return r.fulfill({contentType:"text/javascript",body:`
       window.twitchPlayerCalls=[];
-      class Player {
-        static READY="ready";static PLAY="play";static PLAYING="playing";static PLAYBACK_BLOCKED="blocked";
+      window.twitchViewerActions=[];
+      class Player {static READY="ready";static PLAY="play";static PLAYING="playing";static PAUSE="pause";static PLAYBACK_BLOCKED="blocked";}
+      class Embed {
+        static VIDEO_READY="video.ready";static VIDEO_PLAY="video.play";
         constructor(id,options){
           window.twitchPlayerCalls.push({id,options});
-          this.muted=options.muted;
+          this.muted=options.muted;this.paused=!options.autoplay;
           this.frame=document.createElement("iframe");
           this.frame.style.cssText="width:100%;height:100%;display:block;border:0";
-          this.frame.src="https://player.twitch.tv/?"+new URLSearchParams({channel:options.channel,parent:options.parent[0],autoplay:String(options.autoplay),muted:String(options.muted)});
+          this.frame.src="https://embed.twitch.tv/?"+new URLSearchParams({channel:options.channel,parent:options.parent[0],autoplay:String(options.autoplay),muted:String(options.muted),layout:options.layout});
           this.frame.dataset.sdkFixture="true";
+          this.frame.dataset.playerSlot=id;
           document.getElementById(id).append(this.frame);
+          this.player={setMuted:value=>{this.muted=value;window.twitchViewerActions.push([id,"muted",value]);},getMuted:()=>this.muted,isPaused:()=>this.paused,pause:()=>{this.paused=true;window.twitchViewerActions.push([id,"pause"]);},play:()=>{this.paused=false;window.twitchViewerActions.push([id,"play"]);}};
         }
-        addEventListener(name,handler){if(name===Player.READY)queueMicrotask(handler);}
-        setMuted(value){this.muted=value;}getMuted(){return this.muted;}destroy(){this.frame.remove();}
+        getPlayer(){return this.player;}
+        addEventListener(name,handler){if(name===Embed.VIDEO_READY)queueMicrotask(handler);}
+        destroy(){this.frame.remove();}
       }
-      window.Twitch={Player};`});
-   if((u.hostname==="player.twitch.tv"||u.hostname==="www.youtube.com")&&r.request().resourceType()==="document")
+      window.Twitch={Player,Embed};`});
+   if((u.hostname==="embed.twitch.tv"||u.hostname==="player.twitch.tv"||u.hostname==="www.youtube.com")&&r.request().resourceType()==="document")
     return r.fulfill({contentType:"text/html",body:"<!doctype html><title>Player de teste</title>"});
    return r.abort();
   });
@@ -112,9 +117,18 @@ async function main(){
   }
   for(const [width,height] of [[360,800],[412,915],[568,320],[800,360],[915,412],[1366,768]])await check(width,height);
   assert.equal(await player.locator("iframe").count(),0);
+  // Simulate the Android Browser plugin only at the user-facing viewer fallback.
+  // This is not a Twitch account login, and no real provider request is made.
+  await page.evaluate(()=>{
+    window.viewerBrowserCalls=[];
+    window.Capacitor={isNativePlatform:()=>true,getPlatform:()=>"android",Plugins:{Browser:{open:async args=>{window.viewerBrowserCalls.push(args);}}}};
+  });
   goLive=true;
   await view.locator("#modCenterRefresh").click();
   await player.locator("iframe").waitFor();
+  await view.getByRole("button",{name:"Assistir na Twitch",exact:true}).click();
+  await page.waitForFunction(()=>window.viewerBrowserCalls.length===1);
+  assert.deepEqual(await page.evaluate(()=>window.viewerBrowserCalls),[{url:"https://www.twitch.tv/fixture"}]);
   await view.locator(".modcenter-chat-host").getByText(message.content,{exact:true}).first().waitFor();
   await check(800,360,true);
   await check(568,320,true);
@@ -141,6 +155,15 @@ async function main(){
   await page.locator('#zipMenuDrawer [data-page="deck"]').click();
   const deckFrame=page.locator('#studioModCenterPreviewHost iframe[data-sdk-fixture]');
   await deckFrame.waitFor();
+  const modSlot=await initial.getAttribute("data-player-slot");
+  await page.waitForFunction(id=>window.twitchViewerActions.some(a=>a[0]===id&&a[1]==="pause"),modSlot);
+  const deckHost=page.locator("#studioModCenterPreviewHost");
+  const fallback=deckHost.getByRole("button",{name:"Assistir na Twitch",exact:true});
+  const picker=deckHost.locator("details");
+  if(await picker.count())await picker.locator("summary").click();
+  await fallback.click();
+  await page.waitForFunction(()=>window.viewerBrowserCalls.length===2);
+  assert.deepEqual(await page.evaluate(()=>window.viewerBrowserCalls),[{url:"https://www.twitch.tv/fixture"},{url:"https://www.twitch.tv/fixture"}]);
   const calls=await page.evaluate(()=>window.twitchPlayerCalls);
   assert.ok(calls.some(c=>c.options.autoplay===false));
   assert.ok(calls.some(c=>c.options.autoplay===true));
@@ -148,8 +171,23 @@ async function main(){
     assert.equal(call.options.channel,"fixture");
     assert.deepEqual(call.options.parent,["127.0.0.1"]);
     assert.equal(call.options.muted,true);
-    assert.deepEqual(Object.keys(call.options).sort(),["autoplay","channel","height","muted","parent","width"]);
+    assert.equal(call.options.layout,"video");
+    assert.deepEqual(Object.keys(call.options).sort(),["autoplay","channel","height","layout","muted","parent","width"]);
   }
+  const deckInitial=await deckFrame.elementHandle();
+  const deckSlot=await deckFrame.getAttribute("data-player-slot");
+  await page.locator("#zipMenuButton").click();
+  await page.locator('#zipMenuDrawer [data-page="modcenter"]').click();
+  await page.locator('.bl-tabs [data-bl-mod-tab="live"]').click();
+  await view.waitFor();
+  // Navigation pauses and mutes the Deck, but keeps the actual provider iframe.
+  await page.waitForFunction(id=>window.twitchViewerActions.some(a=>a[0]===id&&a[1]==="pause"),deckSlot);
+  assert.ok(await deckInitial.evaluate(el=>el.isConnected));
+  assert.ok(await page.evaluate(id=>window.twitchViewerActions.some(a=>a[0]===id&&a[1]==="muted"&&a[2]===true),deckSlot));
+  await page.locator("#zipMenuButton").click();
+  await page.locator('#zipMenuDrawer [data-page="deck"]').click();
+  await deckFrame.waitFor();
+  assert.ok(await deckInitial.evaluate(el=>el===document.querySelector("#studioModCenterPreviewHost iframe")));
   await page.locator("#zipMenuButton").click();
   await page.locator('#zipMenuDrawer [data-page="modcenter"]').click();
   await page.locator('.bl-tabs [data-bl-mod-tab="live"]').click();
@@ -168,6 +206,7 @@ async function main(){
   scope="different-fixture-account";
   await view.locator("#modCenterRefresh").click();
   await page.waitForFunction(el=>!el.isConnected,initial);
+  await page.waitForFunction(el=>!el.isConnected,deckInitial);
   await player.locator('iframe[data-sdk-fixture]').waitFor();
   assert.equal(await player.locator("iframe").count(),1);
   await view.locator('#modLiveSwitch button[data-platform="youtube"]').click();
@@ -185,7 +224,7 @@ async function main(){
   await view.locator(".modcenter-chat-host").getByText(newMessage.content,{exact:true}).first().waitFor({state:"detached"});
   assert.equal(await page.evaluate(()=>window.previewCaptureCount),0);
   assert.deepEqual(errors,[]);
-  console.log("PASS Mod Center → Prévia / Chat: same official SDK as Deck, same-account refresh retains iframe, scope change resets; 16:9 and chat, offline/live switching without capture.");
+  console.log("PASS Mod Center → Prévia / Chat: official viewer-auth Embed in both views, same-account refresh and Deck navigation retain iframe, scope change resets; Android official-channel fallback no credential transfer; 16:9 and chat, offline/live switching without capture.");
  }finally{await browser.close();}
 }
 main().catch(err=>{console.error(err);process.exitCode=1;}).finally(()=>server.close());
