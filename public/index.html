@@ -147,7 +147,7 @@
 <script src="/studio-live-facecam.js?v=3"></script>
 <script src="/studio-audio-inputs.js?v=4"></script>
 <script src="/studio-live-monitor.js?v=2"></script>
-<script src="/studio-app.js?v=83"></script>
+<script src="/studio-app.js?v=84"></script>
 <script src="/studio-live.js?v=19" defer></script>
 <script src="/studio-live-remote.js?v=10" defer></script>
 <script src="/native-update.js?v=4" defer></script>
@@ -163,8 +163,9 @@ document.getElementById("studioStartupRetry")?.addEventListener("click",()=>loca
   if(!response.ok)return;
   const data=await response.json(),actions=document.querySelector(".top-actions");
   if(!actions)return;
+  globalThis.BLSInterface?.identify(data.user?.name||data.user?.display_name||data.user?.displayName);
   if(data.user?.role==="owner"){
-   const nav=document.querySelector(".dashboard-nav");if(nav&&!nav.querySelector("[data-owner-support]")){const central=document.createElement("button");central.type="button";central.dataset.ownerSupport="true";central.textContent="🎧 Central de Suporte";central.addEventListener("click",()=>location.href="/admin/support");nav.appendChild(central);}
+   const nav=document.querySelector(".dashboard-nav");if(nav&&!nav.querySelector("[data-owner-support]")){const central=document.createElement("button");central.type="button";central.dataset.ownerSupport="true";central.textContent="🎧 Central de Suporte";central.addEventListener("click",()=>location.href="/admin/support");nav.appendChild(central);globalThis.BLSInterface?.ownerSupport(central);}
   }
   const logout=document.createElement("button");logout.type="button";logout.className="secondary";logout.textContent="SAIR";
   logout.addEventListener("click",async()=>{

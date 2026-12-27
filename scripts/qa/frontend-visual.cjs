@@ -28,32 +28,36 @@ ws.on("connection",socket=>socket.send(JSON.stringify({type:"state",state,sceneV
       await page.goto(origin+"/studio/fixture");
       await page.locator("#carbonHomePreview").getByText("Composição de teste").waitFor();
       const nav=async id=>{
-        if(["overview","scenes","deck","modcenter"].includes(id)){
+        if(["overview","deck","modcenter"].includes(id)){
           await page.locator('#studioBottomNav [data-bl-nav="'+id+'"]').click();
           await page.locator(id==="deck"?"#chatDeckView.active":"#page-"+id).waitFor();
           assert.equal(await page.locator('#studioBottomNav [data-bl-nav="'+id+'"]').getAttribute("aria-current"),"page");
           return;
         }
-        await page.locator("#studioHamburgerButton").click();
-        await page.locator('#studioMenuDrawer .dashboard-nav [data-page="'+id+'"]').click();
-        if(id==="modcenter")await page.locator('#studioModSections [data-mod-view="live"]').click();
+        await page.locator("#zipMenuButton").click();
+        await page.locator('#zipMenuDrawer [data-page="'+id+'"]').click();
+        if(id==="modcenter")await page.locator('.bl-tabs [data-bl-mod-tab="live"]').click();
         if(id==="deck")await page.locator("#chatDeckView.active").waitFor();
         else await page.locator("#page-"+id).waitFor();
       };
       const verifyTheme=async (theme,expectedBg,expectedGreen)=>{
         await page.waitForFunction(({theme,expectedBg,expectedGreen})=>{
           const root=document.documentElement,c=getComputedStyle(root);
-          return root.dataset.studioTheme===theme&&c.getPropertyValue("--bl-bg").trim()===expectedBg&&c.getPropertyValue("--bl-green").trim()===expectedGreen;
+          return root.dataset.studioTheme===theme&&c.getPropertyValue("--bl-bg").trim()===expectedBg&&c.getPropertyValue("--bl-primary").trim()===expectedGreen;
         },{theme,expectedBg,expectedGreen});
       };
       for(const [theme,bg,green] of [["dark","#121415","#00d68f"],["light","#f4f6f7","#00875a"]]){
         if(theme==="light"){
-          await nav("overview");await page.locator("#blQuickTheme").click();
+          await nav("overview");await page.locator(".bl-head .bl-theme").click();
         }
         await verifyTheme(theme,bg,green);
         assert.equal(await page.locator("#studioBottomNav > button").count(),5);
         await page.locator("#studioBottomNav").waitFor({state:"visible"});
-        assert.equal(await page.locator("#studio > #studioHamburgerButton").count(),0);
+        await page.locator("#studioBottomNav [data-bl-nav=live]").click();
+        await page.getByRole("dialog").getByText("O servidor não habilitou",{exact:false}).waitFor();
+        await page.getByRole("dialog").getByRole("button",{name:"Voltar",exact:true}).click();
+        assert.equal(await page.locator("#studioHamburgerButton").isVisible(),false);
+        assert.deepEqual(await page.locator("#studioBottomNav > button").allTextContents(),["Início","Deck","Live Stream","MOD","Menu"]);
         await page.evaluate(()=>document.fonts.ready);
         assert.equal(await page.evaluate(()=>document.fonts.check("650 14px StudioManrope")),true);
         for(const id of ["overview","scenes","overlays","audio","clips","links","settings","tutorials","about","modcenter","deck"]){
@@ -61,17 +65,17 @@ ws.on("connection",socket=>socket.send(JSON.stringify({type:"state",state,sceneV
           const element=id==="deck"?"#chatDeckView":"#page-"+id;
           assert.ok(await page.locator(element).isVisible(),id);
           assert.ok(await page.evaluate(w=>document.documentElement.scrollWidth<=w+1,width),id+" "+theme+" "+width);
-          assert.ok(await page.locator("#studioBottomNav").evaluate(el=>{
+          assert.equal(await page.locator("#studioBottomNav").evaluate(el=>{
             const r=el.getBoundingClientRect(),b=el.querySelector('[data-bl-nav="menu"]').getBoundingClientRect();
-            return r.height>0&&r.bottom<=innerHeight+1&&document.elementFromPoint(b.x+b.width/2,b.y+b.height/2)?.closest("#studioBottomNav")===el;
-          }),id+" bottom navigation visible");
+            const hit=document.elementFromPoint(b.x+b.width/2,b.y+b.height/2); if(!(r.height>0&&r.bottom<=innerHeight+1&&hit?.closest("#studioBottomNav")===el))return {nav:r.toJSON(),button:b.toJSON(),hit:hit?.outerHTML.slice(0,250),visibility:getComputedStyle(el).visibility,display:getComputedStyle(el).display};return true;
+          }),true,id+" bottom navigation visible");
           assert.equal(await page.locator("#studio").evaluate(e=>getComputedStyle(e).fontFamily.includes("StudioManrope")),true);
           if(id==="modcenter"){
             const bounds=await page.locator(".modcenter-live-chat-view").evaluate(el=>{
               const p=el.querySelector(":scope>.panel").getBoundingClientRect(),c=el.querySelector(":scope>.modcenter-chat-host").getBoundingClientRect(),f=el.querySelector("[data-mod-chat-form]").getBoundingClientRect();
               return {p:p.toJSON(),c:c.toJSON(),f:f.toJSON()};
             });
-            if(width>height){assert.ok(bounds.p.right<=bounds.c.left&&Math.abs(bounds.p.top-bounds.c.top)<2);assert.ok(bounds.f.bottom<=height-38+2);}
+            if(width>height){assert.ok(bounds.p.right<=bounds.c.left&&Math.abs(bounds.p.top-bounds.c.top)<2);assert.ok(bounds.f.bottom<=height-38+2,JSON.stringify(bounds));}
             else assert.ok(bounds.p.bottom<=bounds.c.top);
             assert.equal(await page.locator(".modcenter-live-chat-view [data-mod-chat-send]").count(),1);
             assert.equal(await page.locator(".modcenter-live-chat-view #studioMixerPane,.modcenter-live-chat-view #chatDeckButtons").count(),0);
@@ -96,16 +100,16 @@ ws.on("connection",socket=>socket.send(JSON.stringify({type:"state",state,sceneV
       // The new shortcuts call current Studio controls and routes.
       await nav("overview");
       page.once("dialog",dialog=>dialog.dismiss());
-      await page.locator("#blHomeNewScene").click();
+      await page.locator(".bl-intro button.bl-primary").click();
       await page.locator("#page-scenes").waitFor();
       assert.equal(await page.locator("#scenes button").count(),2);
-      await page.locator("#studioHamburgerButton").click();
-      await page.locator('#studioMenuDrawer [data-bl-shortcut="library"]').click();
+      await page.locator("#zipMenuButton").click();
+      await page.locator('#zipMenuDrawer [data-page="library"]').click();
       await page.locator("#page-library #assetFile").waitFor();
       assert.equal(await page.locator("#assetFile").count(),1);
       await nav("overlays");await page.locator("#page-overlays #assetFile").waitFor();
-      await page.locator("#studioHamburgerButton").click();
-      await page.locator('#studioMenuDrawer [data-bl-shortcut="transitions"]').click();
+      await page.locator("#zipMenuButton").click();
+      await page.locator('#zipMenuDrawer [data-page="transitions"]').click();
       await page.locator("#page-transitions #transitionSettings").waitFor();
       assert.equal(await page.locator("#transitionSettings").count(),1);
       await nav("settings");await page.locator("#page-settings #transitionSettings").waitFor();
@@ -115,8 +119,8 @@ ws.on("connection",socket=>socket.send(JSON.stringify({type:"state",state,sceneV
       await page.locator("#sceneName").getByText("Cena B").waitFor();
       await page.goto(origin+"/studio/fixture");
       await page.locator("#carbonHomePreview").getByText("Composição de teste").waitFor();
-      await page.locator("#studioHamburgerButton").click();
-      await page.locator('#studioMenuDrawer [data-bl-shortcut="editor"]').click();
+      await page.locator("#zipMenuButton").click();
+      await page.locator('#zipMenuDrawer [data-page="editor"]').click();
       await page.waitForURL("**/scene-editor.html?room=fixture");
       // The theme survives navigation into the standalone real editor.
       await page.locator("#stage [data-layer]").first().waitFor();await verifyTheme("light","#f4f6f7","#00875a");
@@ -138,7 +142,7 @@ ws.on("connection",socket=>socket.send(JSON.stringify({type:"state",state,sceneV
       assert.doesNotMatch(boot,/bl-visual\/(?:visual\.css|theme\.js|font\.woff2)/);
       await page.goto(origin+"/output/fixture");
       await page.waitForFunction(()=>document.documentElement.classList.contains("output-mode"));
-      assert.equal(await page.locator("[data-bl-visual],link[href*='bl-visual']").count(),0);
+      assert.equal(await page.locator("[data-bl],link[href*='bl-ui']").count(),0);
       await page.waitForFunction(()=>getComputedStyle(document.body).backgroundColor==="rgba(0, 0, 0, 0)");
       assert.deepEqual(errors,[]);
       await page.close();

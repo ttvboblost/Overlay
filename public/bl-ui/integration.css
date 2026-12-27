@@ -1,0 +1,148 @@
+/* Integration-only fixes: the provided ZIP remains the visual source.
+   Preserve the tested native/Deck and Mod Center viewport behavior and do not
+   alter the shared output or user-authored scene content. */
+html[data-bl="studio"] { --bl-nav-size:64px; --bl-nav-height:calc(var(--bl-nav-size) + env(safe-area-inset-bottom,0px)); }
+html[data-bl="studio"] #studio:has(.bl-head) #studioHamburgerButton,
+html[data-bl="studio"] #studio:has(.bl-head) #studioMenuDrawer,
+html[data-bl="studio"] #studio:has(.bl-head) .studio-menu-backdrop {display:none!important}
+html[data-bl="studio"] #studio .bl-foot {height:var(--bl-nav-height)!important;box-sizing:border-box;z-index:2147483003;}
+html[data-bl="studio"] #studio .bl-foot button.bl-btn {min-width:0!important;max-width:145px;white-space:nowrap;min-height:0!important;}
+html[data-bl="studio"] #studio .bl-foot button.bl-btn span {white-space:nowrap;}
+html[data-bl="studio"] body.deck-chat-fullscreen #studio .bl-foot {display:flex!important;}
+html[data-bl="studio"] body.deck-chat-fullscreen #studio #chatDeckView.active {
+  height:calc(100dvh - var(--bl-nav-height))!important;max-height:calc(100dvh - var(--bl-nav-height))!important;
+  grid-template-columns:minmax(0,52fr) minmax(0,23fr) minmax(0,25fr)!important;
+  grid-template-rows:58px minmax(min-content,max-content) minmax(min-content,max-content)!important;
+  grid-template-areas:"top top top" "preview deck chat" "mixer mixer mixer"!important;
+  padding-bottom:0!important;overflow:auto!important;
+}
+html[data-bl="studio"] body.deck-chat-fullscreen #chatDeckView > .studio-workspace-topbar {padding-left:0!important;}
+html[data-bl="studio"] #studio #chatDeckView.active > .chatdeck-pane {max-height:none!important;}
+html[data-bl="studio"] #studio #chatDeckView.active #studioMixerPane {max-height:none!important;}
+html[data-bl="studio"] #studio #chatDeckView.active #chatDeckButtons {grid-template-columns:repeat(2,minmax(0,1fr))!important;}
+html[data-bl="studio"] body:has(#previewPanel.editor-workspace-active) #studio .bl-foot {display:none!important;}
+html[data-bl="studio"] #studio .bl-home .bl-source-placeholder {display:grid;place-items:center;font-size:6cqw;background:#242729;color:#eee;}
+html[data-bl="studio"] #studio .bl-home #carbonHomePreview {max-height:none!important;}
+html[data-bl="studio"] #studio .bl-home .carbon-home-actions {display:none!important;}
+html[data-bl="studio"] #studio #page-settings .bl-row #connection {display:block;}
+@media (orientation:landscape) {
+  @container deck-keys (min-width:232px) {html[data-bl="studio"] #studio #chatDeckView.active #chatDeckButtons {grid-template-columns:repeat(3,minmax(0,1fr))!important;}}
+  @container deck-keys (min-width:308px) {html[data-bl="studio"] #studio #chatDeckView.active #chatDeckButtons {grid-template-columns:repeat(4,minmax(0,1fr))!important;}}
+}
+@media (orientation:landscape) and (max-height:540px) {
+  html[data-bl="studio"] {--bl-nav-size:38px;}
+  html[data-bl="studio"] #studio .bl-foot {display:flex!important;padding:0 max(2%,env(safe-area-inset-right)) env(safe-area-inset-bottom) max(2%,env(safe-area-inset-left));}
+  html[data-bl="studio"] #studio .bl-foot button.bl-btn {flex-direction:row!important;gap:5px!important;padding:1px 5px!important;}
+  html[data-bl="studio"] #studio .bl-foot button.bl-btn svg {width:18px;height:18px;}
+  html[data-bl="studio"] body.deck-chat-fullscreen #studio #chatDeckView.active {grid-template-columns:minmax(0,48fr) minmax(0,25fr) minmax(0,27fr)!important;grid-template-rows:34px minmax(145px,1fr) auto!important;}
+  html[data-bl="studio"] body.deck-chat-fullscreen #chatDeckView > .studio-workspace-topbar {min-height:34px!important;height:34px!important;}
+  html[data-bl-page="modcenter"] body:not(.deck-chat-fullscreen) #studio:has(.bl-head) {padding-bottom:var(--bl-nav-height)!important;}
+  html[data-bl-page="modcenter"] #studio .bl-foot {display:flex!important;}
+  html[data-bl-page="modcenter"] #studio #page-modcenter .modcenter-live-chat-view:not([hidden]):not(.hidden):not(:has(.modcenter-preview-expanded)) {
+    height:calc(min(100dvh,var(--mod-chat-visible-height,100dvh)) - var(--bl-nav-height) - 50px)!important;min-height:0!important;}
+  html[data-bl-page="modcenter"] #studio #page-modcenter .bl-tabs {flex-shrink:0;}
+}
+@media (orientation:portrait) and (max-width:710px) {
+  html[data-bl="studio"] body.deck-chat-fullscreen #studio #chatDeckView.active {
+    grid-template-columns:minmax(0,1fr)!important;grid-template-rows:40px minmax(145px,1.20fr) minmax(96px,1fr) auto minmax(110px,1.12fr)!important;
+    grid-template-areas:"top" "preview" "deck" "mixer" "chat"!important;
+  }
+  html[data-bl="studio"] #studio #chatDeckView.active #chatDeckButtons {grid-template-columns:repeat(4,minmax(0,1fr))!important;}
+  html[data-bl="studio"] #studio #chatDeckView.active > .studio-preview-pane,
+  html[data-bl="studio"] #studio #chatDeckView.active > #studioMixerPane {max-height:none!important;}
+  html[data-bl="studio"] body.deck-chat-fullscreen #chatDeckView > .studio-workspace-topbar {min-height:40px!important;height:40px!important;}
+}
+html[data-bl="studio"] #page-modcenter .modcenter-live-chat-view.bl-chat-only > .modcenter-chat-host {grid-column:1/-1;grid-row:1;}
+html[data-bl="login"] #googleLogin {background:#fff!important;color:#151a1c!important;border:1px solid var(--bl-border)!important;}
+/* At short landscape sizes keep actual Google authorization within reach. */
+@media (orientation:landscape) and (max-height:520px) {
+ html[data-bl="login"] body {padding:8px;}
+ html[data-bl="login"] body main.card {max-width:720px!important;width:min(720px,100%);padding:12px 20px!important;display:grid;grid-template-columns:1fr 1fr;gap:8px 16px;align-items:center;}
+ html[data-bl="login"] main.card .brand:before {aspect-ratio:16/7;margin-bottom:8px;}
+ html[data-bl="login"] main.card > .bl-tools {grid-column:1/-1;margin:0;}
+ html[data-bl="login"] main.card > .brand {grid-row:2/5;grid-column:1;}
+ html[data-bl="login"] main.card > :is(.sub,.note,a,button) {margin:0!important;}
+ html[data-bl="login"] main.card > #androidUpdateLoginHost {grid-column:1/-1;}
+}
+html[data-bl="studio"] body.deck-chat-fullscreen #studio > #studioBottomNav.bl-foot {display:flex!important;}
+html[data-bl="studio"] body.deck-chat-fullscreen #studio > #studioHamburgerButton {display:none!important;}
+/* Live MOD workspace takes the available height, with its own tab stripe and
+   fixed bottom navigation, including when the keyboard reduces visualViewport. */
+html[data-bl="studio"] #studio #page-modcenter:not(.hidden):has(.modcenter-module[data-active-mod-view="live"]) {
+ height:min(calc(100dvh - var(--bl-nav-height)),var(--mod-chat-visible-height,100dvh))!important;
+ max-height:none!important; padding:4px 8px!important; gap:4px!important;
+}
+html[data-bl="studio"] #studio #page-modcenter .modcenter-module[data-active-mod-view="live"] {min-height:0!important;overflow:hidden!important;}
+html[data-bl="studio"] #studio #page-modcenter .modcenter-module[data-active-mod-view="live"] > .module-main {min-height:0!important;}
+@media (orientation:landscape) {
+ html[data-bl="studio"] #studio #page-modcenter .modcenter-live-chat-view[data-mod-panel="live"]:not([hidden]) {
+  grid-template-columns:minmax(0,1.45fr) minmax(210px,1fr)!important;
+  grid-template-rows:minmax(0,1fr)!important;
+  height:auto!important;min-height:0!important;flex:1 1 0!important;
+ }
+ html[data-bl="studio"] #studio #page-modcenter .modcenter-live-chat-view[data-mod-panel="live"].bl-chat-only:not([hidden]) {grid-template-columns:minmax(0,1fr)!important;}
+ html[data-bl="studio"] #studio #page-modcenter .modcenter-live-chat-view[data-mod-panel="live"] > .modcenter-chat-host {height:100%!important;max-height:none!important;padding:3px!important;}
+ html[data-bl="studio"] #studio #page-modcenter .modcenter-chat-host [data-mod-chat-list] {min-height:16px!important;}
+ html[data-bl="studio"] #studio #page-modcenter .bl-tabs {min-height:0;padding:0!important;}
+ html[data-bl="studio"] #studio #page-modcenter .bl-tabs button.bl-btn {min-height:32px!important;padding:3px 8px!important;}
+}
+/* Override the ZIP's two-column phone Deck geometry with the already-validated
+   compact arrangement, keeping the ZIP's skins, icons and navigation. */
+@media (orientation:portrait) and (max-width:710px) {
+ html[data-bl="studio"][data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #studio #chatDeckView.active {
+  grid-template-columns:minmax(0,1fr)!important;grid-template-rows:40px minmax(145px,1.20fr) minmax(96px,1fr) auto minmax(110px,1.12fr)!important;
+  grid-template-areas:"top" "preview" "deck" "mixer" "chat"!important;
+ }
+ html[data-bl="studio"][data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #studio #chatDeckView.active > .studio-preview-pane {grid-column:1!important;grid-row:2!important;max-height:none!important;}
+ html[data-bl="studio"][data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #studio #chatDeckView.active > .studio-main-chat-pane {grid-column:1!important;grid-row:5!important;}
+ html[data-bl="studio"][data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #studio #chatDeckView.active > #studioMixerPane {grid-column:1!important;grid-row:4!important;max-height:none!important;}
+ html[data-bl="studio"][data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #studio #chatDeckView.active > .chatdeck-pane:has(#chatDeckButtons) {grid-column:1!important;grid-row:3!important;}
+}
+@media (orientation:landscape) and (min-width:600px) {
+ html[data-bl="studio"][data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #studio #chatDeckView.active {
+  grid-template-columns:minmax(0,52fr) minmax(0,23fr) minmax(0,25fr)!important;
+  grid-template-rows:58px minmax(min-content,max-content) minmax(min-content,max-content)!important;
+  grid-template-areas:"top top top" "preview deck chat" "mixer mixer mixer"!important;
+ }
+}
+@media (orientation:landscape) and (max-height:540px) {
+ html[data-bl="studio"][data-studio-skin="carbon"]:not(.output-mode) body.deck-chat-fullscreen #studio #chatDeckView.active {
+  grid-template-columns:minmax(0,48fr) minmax(0,25fr) minmax(0,27fr)!important;
+  grid-template-rows:34px minmax(145px,1fr) auto!important;
+  grid-template-areas:"top top top" "preview deck chat" "mixer mixer mixer"!important;
+ }
+}
+/* Avoid the old ZIP chat list resizing when message count changes. */
+html[data-bl="studio"] #studio #page-modcenter .modcenter-chat-host > .studio-mod-chat[data-scope="modcenter"] {
+ height:100%!important;max-height:none!important;min-height:0!important;overflow:hidden!important;
+ display:flex!important;flex-direction:column!important;
+}
+html[data-bl="studio"] #studio #page-modcenter .modcenter-chat-host > .studio-mod-chat[data-scope="modcenter"] > [data-mod-chat-list] {
+ flex:1 1 0!important;min-height:32px!important;max-height:none!important;overflow-y:auto!important;
+}
+@media (orientation:landscape) {
+ html[data-bl="studio"] #studio #page-modcenter .modcenter-live-chat-view[data-mod-panel="live"]:not([hidden]):not(.hidden):not(:has(.modcenter-preview-expanded)) {
+  grid-template-columns:minmax(0,1.45fr) minmax(210px,1fr)!important;
+ }
+ html[data-bl="studio"] #studio #page-modcenter .modcenter-live-chat-view.bl-chat-only[data-mod-panel="live"]:not([hidden]):not(.hidden):not(:has(.modcenter-preview-expanded)) {
+  grid-template-columns:minmax(0,1fr)!important;
+ }
+}
+@media (orientation:landscape) and (max-height:340px) {
+ html[data-bl="studio"] #studio #page-modcenter:has(.modcenter-module[data-active-mod-view="live"]) > .bl-tabs {display:none!important;}
+ html[data-bl="studio"] #studio #page-modcenter .modcenter-chat-host .studio-mod-chat[data-scope="modcenter"] {gap:2px!important;padding:2px!important;}
+ html[data-bl="studio"] #studio #page-modcenter .modcenter-chat-host .studio-mod-chat[data-scope="modcenter"] :is(button,select,input) {min-height:28px!important;padding:3px 4px!important;}
+}
+.bl-compact-mod {display:none;}
+@media (orientation:landscape) and (max-height:340px) {
+ .bl-compact-mod {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;}
+ .bl-compact-mod h3 {grid-column:1/-1;}
+}
+@media (orientation:landscape) and (max-height:540px) {
+ html[data-bl="studio"] #studio #page-modcenter .modcenter-chat-host .studio-mod-chat[data-scope="modcenter"] {gap:2px!important;padding:2px!important;}
+ html[data-bl="studio"] #studio #page-modcenter .modcenter-chat-host .studio-mod-chat[data-scope="modcenter"] :is(button,select,input) {min-height:28px!important;padding:3px 4px!important;}
+}
+@media (orientation:portrait) and (max-width:340px) {
+ html[data-bl="studio"] {--bl-nav-size:56px;}
+ html[data-bl="studio"] #studio .bl-foot {padding-top:2px;padding-bottom:calc(3px + env(safe-area-inset-bottom));}
+}

@@ -35,8 +35,8 @@ const release={applicationId:"com.boblost.studio",versionCode:16,versionName:"1.
    await page.goto(origin+"/studio/fixture_room");
    await page.locator("#nativeStudioUpdateSettings").waitFor({state:"attached"});
    // Use actual Studio navigation, not a fabricated Settings node.
-   await page.locator("#studioHamburgerButton").click();
-   await page.locator("#studioMenuDrawer").getByRole("button",{name:"Configurações",exact:true}).click();
+   await page.locator("#zipMenuButton").click();
+   await page.locator("#zipMenuDrawer").getByRole("button",{name:"Ajustes",exact:true}).click();
    const card=page.locator("#nativeStudioUpdateSettings");
    await card.waitFor({state:"visible"});
    await card.getByText("Versão instalada: 1.0.14 (build 15)").waitFor();

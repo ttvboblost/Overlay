@@ -37,16 +37,16 @@ ws.on("connection",c=>{c.send(JSON.stringify({type:"state",state}));c.on("messag
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=360),true);
   const checkQuickNavigation=async()=>{
     assert.equal(await page.locator("#studioBottomNav > button").count(),5);
-    assert.deepEqual(await page.locator("#studioBottomNav > button").allTextContents(),["Início","Cenas","Deck","MOD","Menu"]);
-    assert.equal(await page.locator("#studio > #studioHamburgerButton").count(),0);
+    assert.deepEqual(await page.locator("#studioBottomNav > button").allTextContents(),["Início","Deck","Live Stream","MOD","Menu"]);
+    assert.equal(await page.locator("#studioHamburgerButton").isVisible(),false);
     assert.ok(await page.locator("#studioBottomNav").evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight+1));
   };
   const navigate=async id=>{
-    await page.locator("#studioHamburgerButton").click();
-    await page.locator('#studioMenuDrawer [data-page="'+id+'"]').click();
+    await page.locator("#zipMenuButton").click();
+    await page.locator('#zipMenuDrawer [data-page="'+id+'"]').click();
   };
   await checkQuickNavigation();
-  await page.locator("#studioBottomNav [data-bl-nav=scenes]").click();
+  await navigate("scenes");
   await page.locator("#page-scenes").waitFor();
   // HTTP can finish startup before the socket opens. This check is for the connected command path.
   await page.waitForFunction(()=>document.getElementById("connection")?.textContent?.startsWith("Conectado"));
@@ -59,18 +59,18 @@ ws.on("connection",c=>{c.send(JSON.stringify({type:"state",state}));c.on("messag
   await navigate("audio");
   await page.locator("#page-audio #micGain").waitFor();
   assert.equal(await page.locator("#micGain").count(),1);
-  await page.locator("#studioHamburgerButton").click();
-  await page.locator('#studioMenuDrawer [data-page="settings"]').click();
-  await page.locator("#page-settings #studioThemeToggle").click();
+  await page.locator("#zipMenuButton").click();
+  await page.locator('#zipMenuDrawer [data-page="settings"]').click();
+  await page.getByRole("button",{name:"Alternar tema",exact:true}).click();
   assert.equal(await page.locator("html").getAttribute("data-studio-theme"),"light");
-  await page.locator("#page-settings #studioThemeToggle").click();
+  await page.getByRole("button",{name:"Alternar tema",exact:true}).click();
   await page.locator("#studioBottomNav [data-bl-nav=deck]").click();
   await page.locator("#chatDeckView.active").waitFor();
   await page.locator("#chatDeckButtons .chatdeck-key").first().waitFor();
   await checkQuickNavigation();
-  await page.locator("#studioHamburgerButton").click();
+  await page.locator("#zipMenuButton").click();
   for(const name of ["overview","scenes","overlays","audio","clips","modcenter","links","deck","settings","tutorials","about"])
-   assert.equal(await page.locator('#studioMenuDrawer [data-page="'+name+'"]').count(),1,name);
+   assert.equal(await page.locator('#zipMenuDrawer [data-page="'+name+'"]').count(),1,name);
   await page.goto(origin+"/output/fixture");
   await page.waitForFunction(()=>document.documentElement.classList.contains("output-mode"));
   assert.equal(await page.locator("[data-studio-skin],link[href*='studio-console']").count(),0);

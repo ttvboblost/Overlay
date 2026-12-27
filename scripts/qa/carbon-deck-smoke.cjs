@@ -104,13 +104,14 @@ wss.on("connection", ws=>{
     assert.equal(await page.locator(".carbon-console-nav,[data-console-page]").count(),0);
     if(!legacy){
       const home=page.locator("#page-overview");
-      assert.equal(await home.locator("> .carbon-home-actions button").count(),3);
-      assert.equal(await home.locator(".carbon-home-link-grid button").count(),8);
+      assert.equal(await home.locator(".bl-home [data-quick]").count(),5);
+      assert.deepEqual(await page.locator("#studioBottomNav > button").allTextContents(),["Início","Deck","Live Stream","MOD","Menu"]);
       if(pilot){
         await home.getByRole("button",{name:"Transmissão e gravação",exact:true}).click();
         await page.locator("#page-live").waitFor();
       }
     }
+    if(legacy){
     await page.locator("#studioHamburgerButton").click();
     const drawer=page.locator("#studioMenuDrawer");
     await drawer.waitFor();
@@ -137,6 +138,22 @@ wss.on("connection", ws=>{
     assert.equal(await page.locator("#studioHamburgerButton").evaluate(el=>document.activeElement===el),true);
     await page.locator("#studioHamburgerButton").click();
     await page.locator('#studioMenuDrawer [data-page="deck"]').click();
+    }else{
+      const menu=page.locator("#zipMenuButton"),drawer=page.locator("#zipMenuDrawer");
+      assert.equal(await page.locator("#studioHamburgerButton").isVisible(),false);
+      await menu.click();await drawer.waitFor();
+      const close=drawer.getByRole("button",{name:"Fechar menu do Studio",exact:true});await close.waitFor();
+      assert.deepEqual(await drawer.locator(":scope>button[data-page]").evaluateAll(bs=>bs.map(b=>b.dataset.page)),["overview","live","scenes","editor","overlays","library","audio","clips","modcenter","links","deck","transitions","settings","privacy","bugs","support","tutorials","about"]);
+      const geometry=await drawer.evaluate(el=>{
+        const title=el.querySelector("h2").getBoundingClientRect(),close=el.querySelector(".bl-row button").getBoundingClientRect(),start=el.querySelector('[data-page="overview"]').getBoundingClientRect(),box=el.getBoundingClientRect();
+        return [title.right<=close.left,Math.max(title.bottom,close.bottom)<start.top,close.right<=box.right+1];
+      });
+      assert.deepEqual(geometry,[true,true,true]);
+      if(process.env.CARBON_DECK_SCREENSHOTS==="1")await page.screenshot({path:"/tmp/studio-menu-"+width+".png"});
+      await close.click();await drawer.waitFor({state:"hidden"});
+      assert.equal(await menu.evaluate(el=>document.activeElement===el),true);
+      await page.locator("#studioBottomNav [data-bl-nav=deck]").click();
+    }
     const deck=page.locator("#chatDeckView");
     await deck.waitFor();
     await deck.getByText("BiaPlay",{exact:true}).waitFor();
@@ -172,7 +189,7 @@ wss.on("connection", ws=>{
       assert.equal(spec.columns,width<height?4:width>=1280?3:2,JSON.stringify(spec));
       assert.ok(spec.rows.every(row=>row<=spec.columns));
       assert.deepEqual(spec.heights,[60]);
-      assert.deepEqual(spec.gap,["6px","6px"]);
+      assert.ok(spec.gap.every(g=>g==="5px"||g==="6px"));
       assert.equal(spec.localKeys,true);
       assert.deepEqual(spec.outerButtons,[]);
       assert.equal(spec.mixerClear,true);
@@ -198,7 +215,7 @@ wss.on("connection", ws=>{
         assert.ok(preview.y<keys.y&&keys.y<mixer.y&&mixer.y<chat.y,JSON.stringify(measures));
         assert.ok(preview.x===keys.x&&keys.x===chat.x&&chat.x===mixer.x,JSON.stringify(measures));
       }
-      assert.equal(measures.keyBg,"rgb(0, 214, 143)");
+      assert.equal(measures.keyBg,"rgb(22, 60, 49)");
       assert.equal(measures.keyFx,"none");
       assert.equal(await deck.getByRole("button",{name:"Volto já",exact:true}).getAttribute("aria-pressed"),"true");
       if(mobile){
@@ -371,11 +388,10 @@ wss.on("connection", ws=>{
         assert.equal(await rec.isDisabled(),true);
         assert.equal(await rec.evaluate(node=>node.previousElementSibling?.id),"micStart");
         assert.equal(await deck.locator("#chatDeckButtons > #micSettingsButton").count(),0);
-        await page.locator("#studioHamburgerButton").click();
-        await page.locator('#studioMenuDrawer [data-page="audio"]').click();
+        await page.locator("#zipMenuButton").click();
+        await page.locator('#zipMenuDrawer [data-page="audio"]').click();
         await page.locator("#page-audio #micDevice").waitFor();
-        await page.locator("#studioHamburgerButton").click();
-        await page.locator('#studioMenuDrawer [data-page="deck"]').click();
+        await page.locator("#studioBottomNav [data-bl-nav=deck]").click();
       }else{
         await deck.locator("#micSettingsButton").click();
         const input=page.locator("dialog#micSettings");
@@ -441,8 +457,7 @@ wss.on("connection", ws=>{
     });
     await kickPage.routeWebSocket(u=>u.host!==new URL(origin).host,ws=>ws.close());
     await kickPage.goto(origin+"/studio/pilot_room");
-    await kickPage.locator("#studioHamburgerButton").click();
-    await kickPage.locator('#studioMenuDrawer [data-page="deck"]').click();
+    await kickPage.locator("#studioBottomNav [data-bl-nav=deck]").click();
     const deck=kickPage.locator("#chatDeckView");
     const preview=deck.locator("#studioModCenterPreviewHost");
     await preview.locator("summary").waitFor();

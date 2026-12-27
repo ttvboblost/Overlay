@@ -1,0 +1,337 @@
+@font-face {
+  font-family: StudioManrope;
+  src: url(./font.woff2) format("woff2");
+  font-display: swap;
+}
+html:root[data-studio-theme] {
+  --font-ui: StudioManrope, system-ui, sans-serif;
+  --app-bg: #121415;
+  --app-glow: transparent;
+  --surface-1: #181b1c;
+  --surface-2: #202425;
+  --surface-3: #292e30;
+  --surface-4: #303637;
+  --surface-hover: #343a3c;
+  --border: #343a3c;
+  --border-strong: #51595a;
+  --text: #f5f7f8;
+  --text-soft: #ced6d7;
+  --muted: #adb6b9;
+  --blue: #00d68f;
+  --blue-strong: #00875a;
+  --blue-soft: #00d68f20;
+  --gold: var(--blue);
+  --gold-strong: var(--blue-strong);
+  --gold-soft: var(--blue-soft);
+  --header-bg: #181b1c;
+  --success: var(--blue);
+}
+html:root[data-studio-theme="light"] {
+  --app-bg: #f4f6f7;
+  --surface-1: #fff;
+  --surface-2: #fff;
+  --surface-3: #edf1f2;
+  --surface-4: #e4eaeb;
+  --surface-hover: #e4f4ed;
+  --border: #dfe5e7;
+  --border-strong: #b6c3c4;
+  --text: #151a1c;
+  --text-soft: #384549;
+  --muted: #596569;
+  --blue: #00875a;
+  --blue-strong: #006b47;
+  --blue-soft: #00875a18;
+  --header-bg: #fff;
+}
+html[data-studio-theme] #studio {
+  font-family: var(--font-ui);
+  color: var(--text);
+  background: var(--app-bg);
+}
+html[data-studio-theme]
+  #studio
+  :is(.panel, .module-sidebar, .module-main-header) {
+  background: var(--surface-2);
+  border-color: var(--border);
+  border-radius: 16px;
+}
+html[data-studio-theme] #studio .module-side-link.active {
+  color: var(--blue);
+  background: var(--blue-soft);
+  border-color: var(--blue);
+}
+@media (orientation: landscape) {
+  #page-modcenter
+    .modcenter-live-chat-view[data-mod-panel="live"]:not([hidden]):not(
+      .hidden
+    ):not(:has(.modcenter-preview-expanded)) {
+    display: grid;
+    grid-template-columns: minmax(0, 68fr) minmax(190px, 32fr);
+    gap: 10px;
+    align-items: stretch;
+  }
+  #page-modcenter
+    .modcenter-live-chat-view
+    > :is(.panel, .modcenter-chat-host) {
+    min-width: 0;
+    min-height: 0;
+  }
+  #page-modcenter .modcenter-live-chat-view > .modcenter-chat-host {
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+}
+/* A interface real controla todos os estados de autenticação, captura e visibilidade. */
+html[data-studio-theme] {
+  --bl-action: #00d68f;
+  --bl-ink: #092e22;
+  --bl-focus: #00d68f;
+}
+html[data-studio-theme="light"] {
+  --bl-action: #00875a;
+  --bl-ink: white;
+  --bl-focus: #006b47;
+}
+html[data-studio-theme] body:has(#studio) {
+  background: var(--app-bg) !important;
+  color: var(--text);
+}
+html[data-studio-theme]
+  :is(#studio, #blsLive, .studio-menu-drawer, #studioStartupScreen) {
+  font-family: var(--font-ui) !important;
+  color: var(--text);
+}
+html[data-studio-theme]
+  :is(
+    #studioStartupScreen,
+    #studio .production-workspace,
+    #studio .production-shell,
+    #studio .production-page-content
+  ) {
+  background: var(--app-bg) !important;
+}
+html[data-studio-theme]
+  :is(
+    .production-sidebar,
+    .production-topbar,
+    .studio-menu-drawer,
+    .studio-workspace-topbar,
+    .production-workspace-head,
+    .module-sidebar
+  ) {
+  background: var(--surface-1) !important;
+  border-color: var(--border) !important;
+  color: var(--text) !important;
+}
+html[data-studio-theme]
+  #studio
+  :is(
+    .dashboard-page .panel,
+    .production-module-card,
+    .production-dock,
+    .studio-about-card,
+    .studio-preview-card,
+    .module-main-header,
+    .studio-mod-chat,
+    .studio-live-page-intro,
+    .chatdeck-pane
+  ) {
+  background: var(--surface-2) !important;
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+  border-radius: 16px !important;
+  box-shadow: 0 4px 15px #0000000a !important;
+}
+html[data-studio-theme] #studio .production-home-hero {
+  background:
+    radial-gradient(ellipse at 95% 15%, var(--blue-soft), transparent 60%),
+    var(--surface-2) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 20px !important;
+}
+html[data-studio-theme]
+  #studio
+  :is(
+    .production-home-copy h2,
+    .production-workspace-head h2,
+    .production-module-copy b,
+    .dashboard-heading h2,
+    .studio-live-page-intro h2,
+    .production-nav-item
+  ) {
+  color: var(--text) !important;
+}
+html[data-studio-theme]
+  #studio
+  :is(
+    .production-home-copy em,
+    .production-eyebrow,
+    .production-module-icon,
+    .production-nav-icon,
+    .module-kicker,
+    .production-brand-mark,
+    .studio-live-page-badge
+  ) {
+  color: var(--blue) !important;
+  background: none !important;
+  -webkit-text-fill-color: currentColor;
+}
+html[data-studio-theme]
+  #studio
+  :is(
+    .production-home-copy p,
+    .production-module-copy small,
+    .dashboard-heading p,
+    .production-nav-label,
+    .studio-live-page-intro p,
+    .production-workspace-head p
+  ) {
+  color: var(--muted) !important;
+}
+html[data-studio-theme]
+  #studio
+  :is(
+    .production-nav-item.active,
+    .module-side-link.active,
+    .dashboard-nav .active,
+    .chatdeck-key.active,
+    .chatdeck-key[aria-pressed="true"]
+  ) {
+  background: var(--blue-soft) !important;
+  color: var(--blue) !important;
+  border-color: var(--blue) !important;
+  box-shadow: inset 0 0 0 1px var(--blue) !important;
+}
+html[data-studio-theme]
+  #studio
+  :is(
+    .production-primary-action,
+    .dashboard-heading .primary,
+    #previewPanel .primary
+  ) {
+  background: var(--bl-action) !important;
+  color: var(--bl-ink) !important;
+  border-color: transparent !important;
+}
+html[data-studio-theme]
+  #studio
+  :is(
+    .production-secondary-action,
+    .chatdeck-key:not(.active):not([aria-pressed="true"]):not(.danger),
+    .dashboard-heading .secondary
+  ) {
+  background: var(--surface-3) !important;
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+}
+html[data-studio-theme]
+  #studio
+  :is(
+    .dashboard-heading,
+    .studio-menu-drawer,
+    .module-sidebar,
+    .production-dock,
+    .dashboard-nav,
+    .production-home-actions
+  )
+  button {
+  font-family: inherit;
+  border-radius: 12px;
+}
+html[data-studio-theme]
+  #studio
+  :is(
+    #registeredLayersPanel,
+    #page-audio,
+    #page-settings,
+    #page-links,
+    #page-clips,
+    #page-modcenter,
+    #page-overlays,
+    #page-live
+  )
+  :is(
+    input[type="text"],
+    select,
+    textarea,
+    input[type="number"],
+    input[type="url"]
+  ) {
+  background: var(--surface-3) !important;
+  color: var(--text) !important;
+  border: 1px solid var(--border-strong) !important;
+  border-radius: 11px;
+}
+html[data-studio-theme] #studio input[type="range"] {
+  accent-color: var(--blue);
+}
+html[data-studio-theme]
+  :is(#studio, #blsLive)
+  :is(button, input, select):focus-visible {
+  outline: 2px solid var(--bl-focus) !important;
+  outline-offset: 2px;
+}
+/* Não definir display, pointer-events ou visibility nos controles nativos. */
+html[data-studio-theme]
+  #nativeLiveSetup
+  .bls-live-entry
+  :is(#blsLiveFab:not(.live), #blsRecordFab:not(.live)),
+html[data-studio-theme] #blsLive,
+html[data-studio-theme] #blsLive :is(.wrap, .picker-overlay) {
+  background: var(--surface-2) !important;
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+}
+html[data-studio-theme] #nativeLiveSetup .bls-live-entry button {
+  min-height: 78px;
+  border-radius: 16px;
+  font-family: var(--font-ui);
+}
+html[data-studio-theme] #nativeLiveSetup .entry-icon {
+  background: var(--blue-soft) !important;
+  color: var(--blue) !important;
+}
+html[data-studio-theme] #nativeLiveSetup .entry-copy small,
+html[data-studio-theme]
+  #blsLive
+  :is(.note:not(.warn):not(.error), label, .stats) {
+  color: var(--muted) !important;
+}
+html[data-studio-theme]
+  #blsLive
+  :is(
+    select,
+    input:not([type="checkbox"]),
+    .dst-card,
+    .bls-mode-switch,
+    .bls-mode-switch button
+  ) {
+  background: var(--surface-3) !important;
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+  font-family: inherit;
+}
+html[data-studio-theme]
+  #blsLive
+  :is(.dst-card, .bls-mode-switch button)[aria-pressed="true"] {
+  background: var(--blue-soft) !important;
+  border-color: var(--blue) !important;
+  box-shadow: inset 0 0 0 1px var(--blue) !important;
+  color: var(--blue) !important;
+}
+html[data-studio-theme] #blsLive button.primary:not(:disabled) {
+  background: var(--bl-action) !important;
+  color: var(--bl-ink) !important;
+}
+html[data-studio-theme] #blsLive::backdrop {
+  background: #050909b8;
+}
+@media (max-width: 380px) {
+  html[data-studio-theme] #blsLive .wrap {
+    padding: 12px;
+    gap: 10px;
+  }
+  html[data-studio-theme] #blsLive .row {
+    grid-template-columns: 1fr;
+  }
+}

@@ -25,3 +25,9 @@ Referência: pacote `Bob_Lost_Studio_Frontend(1).zip` (SHA-256 `fde2ab20cf2f5e67
 - O tema é carregado só no documento de Studio autenticado e nas páginas explicitamente opt-in. A saída de vídeo e áudio não recebe o tema.
 - Cache: `studio-app.js?v=83`, `studio-core.js?v=6`, `studio-experience.js?v=13`, Deck CSS v8, MOD CSS v2/JS v48, SW v139, editor v3, visual v2. Revalidar revisões se outras branches forem combinadas.
 - Para reverter a mudança, reverter o commit da integração, preservando o código e dados reais. Não apagar armazenamento nem desconectar serviços.
+
+## Revisão: frontend efetivamente fornecido no segundo ZIP
+
+A pedido de Bob, a interface deixa de ser uma adaptação de `bl-visual` e carrega diretamente os arquivos `bl-ui/theme.css`, `layout.css`, `icons.js`, `font.woff2` e `mountain.svg` do pacote Integrado. São byte a byte idênticos aos do ZIP e protegidos por teste de hash. O shell original do ZIP é a fonte do cabeçalho, cartões, miniaturas, diálogo do menu, login, abas MOD e atalhos. As únicas correções do shell são integrações com os controles existentes, comportamento de navegação, carregamento de mídias sob demanda, suporte, acesso administrativo autorizado e o menu inferior solicitado: Início, Deck, Live Stream, MOD, Menu (Cenas disponível no Menu e no Início). `integration.css` contém ajustes de compatibilidade de viewport, permissão, captura, prévia e chat para que o layout do ZIP não reintroduza falhas anteriores. A saída transparente e os documentos de áudio não carregam os estilos nem o shell.
+
+Cache revisado: Studio app v84, service worker v140, assets bl-ui v20, editor v3 e core v6. A habilitação da transmissão e gravação continua dependendo da sessão e do plugin nativo. Sem testes de transmissão real ou alteração de credenciais/assinatura, sem Premium.

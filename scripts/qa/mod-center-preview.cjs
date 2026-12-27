@@ -71,9 +71,9 @@ async function main(){
    if(navigator.mediaDevices)navigator.mediaDevices.getUserMedia=()=>{window.previewCaptureCount++;return Promise.reject(new Error("No capture in fixture"));};
   });
   await page.goto(origin+"/studio/fixture");
-  await page.locator("#studioHamburgerButton").click();
-  await page.locator('#studioMenuDrawer [data-page="modcenter"]').click();
-  await page.locator('#studioModSections [data-mod-view="live"]').click();
+  await page.locator("#zipMenuButton").click();
+  await page.locator('#zipMenuDrawer [data-page="modcenter"]').click();
+  await page.locator('.bl-tabs [data-bl-mod-tab="live"]').click();
   const view=page.locator('#page-modcenter [data-mod-panel="live"]');
   const player=view.locator("#modCenterPlayer");
   await player.getByText("OFFLINE • ausência confirmada pela API.",{exact:true}).waitFor();
@@ -137,8 +137,8 @@ async function main(){
   await page.waitForFunction(()=>document.querySelector("#modCenterLiveStatus")?.textContent.includes("1 AO VIVO"));
   assert.ok(await initial.evaluate(el=>el===document.querySelector("#modCenterPlayer iframe")));
   assert.equal(await page.evaluate(()=>window.twitchPlayerCalls.length),previousCalls);
-  await page.locator("#studioHamburgerButton").click();
-  await page.locator('#studioMenuDrawer [data-page="deck"]').click();
+  await page.locator("#zipMenuButton").click();
+  await page.locator('#zipMenuDrawer [data-page="deck"]').click();
   const deckFrame=page.locator('#studioModCenterPreviewHost iframe[data-sdk-fixture]');
   await deckFrame.waitFor();
   const calls=await page.evaluate(()=>window.twitchPlayerCalls);
@@ -150,18 +150,18 @@ async function main(){
     assert.equal(call.options.muted,true);
     assert.deepEqual(Object.keys(call.options).sort(),["autoplay","channel","height","muted","parent","width"]);
   }
-  await page.locator("#studioHamburgerButton").click();
-  await page.locator('#studioMenuDrawer [data-page="modcenter"]').click();
-  await page.locator('#studioModSections [data-mod-view="live"]').click();
+  await page.locator("#zipMenuButton").click();
+  await page.locator('#zipMenuDrawer [data-page="modcenter"]').click();
+  await page.locator('.bl-tabs [data-bl-mod-tab="live"]').click();
   await view.waitFor();
   // Other MOD CENTER routes retain their independent, ordinary layout.
-  await page.locator("#studioHamburgerButton").click();
-  await page.locator('#studioMenuDrawer [data-page="modcenter"]').click();
-  await page.locator('#studioModSections [data-mod-view="channels"]').click();
+  await page.locator("#zipMenuButton").click();
+  await page.locator('#zipMenuDrawer [data-page="modcenter"]').click();
+  await page.locator('.bl-tabs [data-bl-mod-tab="channels"]').click();
   assert.notEqual(await page.locator("#page-modcenter").evaluate(e=>getComputedStyle(e).position),"fixed");
-  await page.locator("#studioHamburgerButton").click();
-  await page.locator('#studioMenuDrawer [data-page="modcenter"]').click();
-  await page.locator('#studioModSections [data-mod-view="live"]').click();
+  await page.locator("#zipMenuButton").click();
+  await page.locator('#zipMenuDrawer [data-page="modcenter"]').click();
+  await page.locator('.bl-tabs [data-bl-mod-tab="live"]').click();
   await view.waitFor();
   assert.ok(await initial.evaluate(el=>el===document.querySelector("#modCenterPlayer iframe")));
   // Account scope changes must discard a previously mounted iframe.
