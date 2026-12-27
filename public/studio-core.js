@@ -158,40 +158,43 @@
     }
   }
 
-  // The Web Source lays out widgets against the logical canvas before it scales.
-  // Do the same for Chat Box when showing the much smaller editor canvas.
-  const chatPreviewStages = new WeakMap();
+  // Every Web Source uses the same logical viewport in the compact editor,
+  // fullscreen editor and output. Resize the element, not the browser canvas.
+  const widgetPreviewStages = new WeakMap();
   function resetChatPreviewFrames(stage) {
-    chatPreviewStages.get(stage)?.observer.disconnect();
-    chatPreviewStages.delete(stage);
+    widgetPreviewStages.get(stage)?.observer.disconnect();
+    widgetPreviewStages.delete(stage);
   }
 
-  function fitChatPreviewFrame(stage, layer, frame, portrait) {
-    if (!isStreamlabsChatBox(frame.src) || typeof global.ResizeObserver !== "function") return;
-    let layout = chatPreviewStages.get(stage);
+  function fitChatPreviewFrame(stage, layer, frame, portrait, source = {}) {
+    const fit = (width, height) => {
+      if (!width || !height || !layer.isConnected) return;
+      const w = parseFloat(layer.style.width), h = parseFloat(layer.style.height);
+      if (!(w > 0 && h > 0)) return;
+      const {width:logicalW,height:logicalH} = global.BobLostSceneSources.widgetViewport(
+        {...source,width:w,height:h},portrait);
+      Object.assign(frame.style, {
+        display: "block", position: "absolute", left: "0", top: "0",
+        width: logicalW + "px", height: logicalH + "px",
+        transformOrigin: "0 0", transform: "scale(" + width / logicalW + "," + height / logicalH + ")"
+      });
+    };
+    if (typeof global.ResizeObserver !== "function") {
+      fit(layer.clientWidth,layer.clientHeight);
+      return;
+    }
+    let layout = widgetPreviewStages.get(stage);
     if (!layout) {
       const frames = new Map();
       const observer = new global.ResizeObserver(entries => {
-        for (const entry of entries) {
-          const item = entry.target, data = frames.get(item);
-          const { width, height } = entry.contentRect;
-          if (!data || !width || !height || !item.isConnected) continue;
-          const w = parseFloat(item.style.width), h = parseFloat(item.style.height);
-          if (!(w > 0 && h > 0)) continue;
-          const logicalW = Math.max(1, Math.round((data.portrait ? 1080 : 1920) * w / 100));
-          const logicalH = Math.max(1, Math.round((data.portrait ? 1920 : 1080) * h / 100));
-          Object.assign(data.frame.style, {
-            display: "block", position: "absolute", left: "0", top: "0",
-            width: logicalW + "px", height: logicalH + "px",
-            transformOrigin: "0 0", transform: "scale(" + width / logicalW + "," + height / logicalH + ")"
-          });
-        }
+        for (const entry of entries) frames.get(entry.target)?.(entry.contentRect.width,entry.contentRect.height);
       });
       layout = { frames, observer };
-      chatPreviewStages.set(stage, layout);
+      widgetPreviewStages.set(stage, layout);
     }
-    layout.frames.set(layer, { frame, portrait });
+    layout.frames.set(layer, fit);
     layout.observer.observe(layer);
+    fit(layer.clientWidth,layer.clientHeight);
   }
 
   // Prefer a sharp 1080p scene source, without requiring a specific resolution.
