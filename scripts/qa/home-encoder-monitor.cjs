@@ -37,7 +37,7 @@ wss.on("connection",ws=>ws.send(JSON.stringify({type:"state",state})));
   assert.equal(await page.locator("#carbonHomePreview").isVisible(),false);
   assert.equal(await page.evaluate(()=>window.cameraPrompts),0);
   assert.equal(remoteRequests,0);
-  const navigate=async id=>{await page.locator("#studioHamburgerButton").click();await page.locator('#studioMenuDrawer [data-page="'+id+'"]').click();};
+  const navigate=async id=>{await page.locator("#zipMenuButton").click();await page.locator('#zipMenuDrawer [data-page="'+id+'"]').click();};
   await navigate("scenes");
   const count=await page.evaluate(()=>window.samples);await page.waitForTimeout(3400);
   assert.equal(await page.evaluate(()=>window.samples),count);
