@@ -104,10 +104,10 @@ wss.on("connection", ws=>{
     assert.equal(await page.locator(".carbon-console-nav,[data-console-page]").count(),0);
     if(!legacy){
       const home=page.locator("#page-overview");
-      assert.equal(await home.locator("> .carbon-home-actions button").count(),pilot?4:3);
+      assert.equal(await home.locator("> .carbon-home-actions button").count(),3);
       assert.equal(await home.locator(".carbon-home-link-grid button").count(),8);
       if(pilot){
-        await home.getByRole("button",{name:"Live Stream",exact:true}).click();
+        await home.getByRole("button",{name:"Transmissão e gravação",exact:true}).click();
         await page.locator("#page-live").waitFor();
       }
     }

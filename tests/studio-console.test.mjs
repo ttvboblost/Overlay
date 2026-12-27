@@ -35,7 +35,7 @@ test("Studio keeps real menu routes with one new opt-in bottom navigation",()=>{
  assert.match(js,/ids:\["scenes","overlays","audio","deck"\]/);
  assert.match(js,/navGroups=\[/);
  assert.match(renderStudioDocument(template,{consoleEnabled:true}),/studio-console\.css\?v=5/);
- assert.match(template,/studio-experience\.js\?v=12/);
+ assert.match(template,/studio-experience\.js\?v=13/);
  const app=fs.readFileSync(new URL("../public/studio-app.js",import.meta.url),"utf8");
  assert.match(studioOrNoop(),/data-bl-visual="studio"/);
  assert.match(app,/bottomNav.id="studioBottomNav"/);

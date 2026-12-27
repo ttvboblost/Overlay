@@ -11,6 +11,6 @@ function renderStudioDocument(html,{activeLive=false,consoleEnabled=false,record
   return html.replace(/<html(?=\s|>)/i,'<html data-studio-skin="carbon" data-bl-visual="studio"')
     .replace('/studio-app.js?v=54','/studio-app.js?v=58')
     .replace('/studio-experience.js?v=8','/studio-experience.js?v=9')
-    .replace("</head>",liveMarkup+styles+'<link rel="stylesheet" href="/bl-visual/visual.css?v=1">'+"</head>");
+    .replace("</head>",liveMarkup+styles+'<link rel="stylesheet" href="/bl-visual/visual.css?v=2">'+"</head>");
 }
 module.exports={renderStudioDocument};

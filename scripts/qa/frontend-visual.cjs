@@ -75,6 +75,13 @@ ws.on("connection",socket=>socket.send(JSON.stringify({type:"state",state,sceneV
             else assert.ok(bounds.p.bottom<=bounds.c.top);
             assert.equal(await page.locator(".modcenter-live-chat-view [data-mod-chat-send]").count(),1);
             assert.equal(await page.locator(".modcenter-live-chat-view #studioMixerPane,.modcenter-live-chat-view #chatDeckButtons").count(),0);
+            if(height>width){
+              await page.locator('[data-bl-mod-tab="chat"]').click();
+              assert.equal(await page.locator(".modcenter-live-chat-view>.panel").isVisible(),false);
+              assert.equal(await page.locator(".modcenter-live-chat-view [data-mod-chat-send]").count(),1);
+              await page.locator('[data-bl-mod-tab="live"]').click();
+              await page.locator(".modcenter-live-chat-view>.panel").waitFor();
+            }
           }
           if(id==="deck"){
             assert.equal(await page.locator("#chatDeckView [data-mod-chat-input]").count(),0);
@@ -94,10 +101,20 @@ ws.on("connection",socket=>socket.send(JSON.stringify({type:"state",state,sceneV
       assert.equal(await page.locator("#scenes button").count(),2);
       await page.locator("#studioHamburgerButton").click();
       await page.locator('#studioMenuDrawer [data-bl-shortcut="library"]').click();
-      await page.locator("#page-overlays #assetFile").waitFor();
+      await page.locator("#page-library #assetFile").waitFor();
+      assert.equal(await page.locator("#assetFile").count(),1);
+      await nav("overlays");await page.locator("#page-overlays #assetFile").waitFor();
       await page.locator("#studioHamburgerButton").click();
       await page.locator('#studioMenuDrawer [data-bl-shortcut="transitions"]').click();
-      await page.locator("#page-settings #transitionSettings").waitFor();
+      await page.locator("#page-transitions #transitionSettings").waitFor();
+      assert.equal(await page.locator("#transitionSettings").count(),1);
+      await nav("settings");await page.locator("#page-settings #transitionSettings").waitFor();
+      await nav("scenes");
+      await page.locator('#page-scenes [data-scene-card="scene_b"]').click();
+      await page.waitForURL("**/scene-editor.html?room=fixture&scene=scene_b");
+      await page.locator("#sceneName").getByText("Cena B").waitFor();
+      await page.goto(origin+"/studio/fixture");
+      await page.locator("#carbonHomePreview").getByText("Composição de teste").waitFor();
       await page.locator("#studioHamburgerButton").click();
       await page.locator('#studioMenuDrawer [data-bl-shortcut="editor"]').click();
       await page.waitForURL("**/scene-editor.html?room=fixture");

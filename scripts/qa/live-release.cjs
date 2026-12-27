@@ -12,6 +12,7 @@ const layer=(id,type,extra={})=>({id,sceneId:"scene",type,x:50,y:50,width:40,hei
 const state={currentScene:"scene", scenes:[role("Cena sintética")], deck:["scene"],settings:{},
   layers:[layer("text","text",{text:"Camada visível"}),layer("camera","camera"),layer("widget","iframe",{src:"https://widget.invalid/"})]};
 const html=fs.readFileSync("public/index.html","utf8");
+const {renderStudioDocument}=require("../../server/studio-console");
 let polls=0,command=null,destinationReads=0;
 let dualFixture=false;
 let recState="unknown", recStop=0, recViews=0;
@@ -19,8 +20,7 @@ const jpeg="/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8U
 const session={ok:true,sessionId:"fixture_session",state:"live",live:true,muted:false,audioPeak:37};
 const app=express();app.use(express.json());
 app.get("/studio/:room",(req,res)=>res.type("html").send(req.params.room==="pilot_room"?
-  html.replace("</head>",'<meta name="bls-studio-native-live" content="1">'+
-    (req.query.facecam==='1'?'<meta name="bls-studio-recording-facecam" content="1">':'')+'</head>'):html));
+  renderStudioDocument(html,{consoleEnabled:true,activeLive:true,recordingFacecam:req.query.facecam==="1"}):html));
 app.get("/output/:room",(_,res)=>res.type("html").send(html.replace("</head>",'<script>window.__BOB_LOST_OUTPUT_BOOT__='+JSON.stringify(state)+'</script></head>')));
 const testProfileId="11111111-1111-4111-8111-111111111111";
 app.get("/api/live/destinations",(_,res)=>{destinationReads++;res.json({
@@ -102,7 +102,7 @@ wss.on("connection", ws=>ws.send(JSON.stringify({type:"state",state})));
     await page.waitForFunction(()=>Array.from(document.images).some(img=>img.alt.startsWith("Prévia sem áudio")&&img.naturalWidth===16));
     assert.equal(await page.locator("#studioModCenterPreviewHost iframe,#studioModCenterPreviewHost video,#studioModCenterPreviewHost audio").count(),0);
     page.once("dialog",d=>d.accept());
-    await recCard.getByRole("button",{name:"Parar gravação"}).click();
+    await page.locator("#chatDeckButtons").getByRole("button",{name:"Parar gravação",exact:true}).click();
     await recCard.getByText(/aguardando salvar/).waitFor();
     assert.equal(recStop,1);
     await recordingImage.waitFor({state:"detached"});
@@ -213,10 +213,11 @@ wss.on("connection", ws=>ws.send(JSON.stringify({type:"state",state})));
     dualFixture=false;
     await native.goto(origin+"/studio/pilot_room?build=recording#recording");
     await native.locator("#studioHamburgerButton").click();
-    await native.locator("#studioMenuDrawer .production-nav-start").getByRole("button",{name:/Live Stream/}).click();
+    await native.locator("#studioMenuDrawer .production-nav-start").getByRole("button",{name:/Transmissão e gravação/}).click();
     await native.getByRole("heading",{name:"Transmita ou grave",exact:true}).waitFor();
     await native.locator("#studioMenuDrawer").waitFor({state:"hidden"});
-    await native.locator("#blsLiveFab").waitFor();
+    await native.locator("#page-live #blsLiveFab").waitFor();
+    await native.locator("#page-live #blsRecordFab").waitFor();
     const readsBeforeRecording=destinationReads;
     await native.locator("#blsRecordFab").click();
     const recorder=native.getByRole("dialog",{name:"Gravar no celular"});
