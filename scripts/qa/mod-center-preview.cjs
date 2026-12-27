@@ -15,13 +15,13 @@ const owned=[{id:"tw",platform:"twitch",provider_id:"tw",custom_name:"Principal"
  {id:"yt",platform:"youtube",provider_id:"yt",custom_name:"Principal",display_name:"YouTube de teste"}];
 const message={provider_message_id:"fixture_msg",content:"Chat de teste",received_at:"2026-01-01T14:00:00Z",author_name:"Participante"};
 const mime={".js":"text/javascript",".css":"text/css",".webmanifest":"application/manifest+json",".svg":"image/svg+xml"};
-let goLive=false,streamId="current-live",startedAt="2026-01-01T13:00:00Z";
+let goLive=false,scope="fixture",streamId="current-live",startedAt="2026-01-01T13:00:00Z";
 const newMessage={...message,provider_message_id:"fixture_msg2",content:"Mensagem da nova live",received_at:"2026-01-01T16:00:00Z"};
 const server=createServer((req,res)=>{
  const url=new URL(req.url,"http://localhost");
  const json=(data)=>{res.setHeader("Content-Type","application/json");res.end(JSON.stringify(data));};
  if(url.pathname==="/studio/fixture"){res.setHeader("Content-Type","text/html");res.end(html);return;}
- if(url.pathname==="/api/mod-center/channels"||url.pathname==="/api/mod-center/channels/owned"){json({channels:owned,scope:"fixture"});return;}
+ if(url.pathname==="/api/mod-center/channels"||url.pathname==="/api/mod-center/channels/owned"){json({channels:owned,scope});return;}
  if(url.pathname==="/api/mod-center/live"){json(goLive?{status:"live",streamId,startedAt,videoId:"fixture_video",login:"fixture"}:{status:"offline"});return;}
  if(url.pathname==="/api/mod-center/chat/messages"){json({live:goLive,streamId:goLive?streamId:"",startedAt,messages:streamId==="current-live"?[message]:[message,newMessage]});return;}
  if(url.pathname.startsWith("/api/")){json({authenticated:true,user:{role:"user"},state:studioState,connections:[],channels:[],messages:[]});return;}
@@ -41,6 +41,24 @@ async function main(){
   await page.route("**/*",r=>{
    const u=new URL(r.request().url());
    if(u.origin===origin)return r.continue();
+   if(u.hostname==="player.twitch.tv"&&u.pathname==="/js/embed/v1.js")
+    return r.fulfill({contentType:"text/javascript",body:`
+      window.twitchPlayerCalls=[];
+      class Player {
+        static READY="ready";static PLAY="play";static PLAYING="playing";static PLAYBACK_BLOCKED="blocked";
+        constructor(id,options){
+          window.twitchPlayerCalls.push({id,options});
+          this.muted=options.muted;
+          this.frame=document.createElement("iframe");
+          this.frame.style.cssText="width:100%;height:100%;display:block;border:0";
+          this.frame.src="https://player.twitch.tv/?"+new URLSearchParams({channel:options.channel,parent:options.parent[0],autoplay:String(options.autoplay),muted:String(options.muted)});
+          this.frame.dataset.sdkFixture="true";
+          document.getElementById(id).append(this.frame);
+        }
+        addEventListener(name,handler){if(name===Player.READY)queueMicrotask(handler);}
+        setMuted(value){this.muted=value;}getMuted(){return this.muted;}destroy(){this.frame.remove();}
+      }
+      window.Twitch={Player};`});
    if((u.hostname==="player.twitch.tv"||u.hostname==="www.youtube.com")&&r.request().resourceType()==="document")
     return r.fulfill({contentType:"text/html",body:"<!doctype html><title>Player de teste</title>"});
    return r.abort();
@@ -97,6 +115,39 @@ async function main(){
   await view.locator(".modcenter-chat-host").getByText(message.content,{exact:true}).first().waitFor();
   await check(800,360,true);
   await check(360,800,true);
+  // The MOD CENTER and Deck use the same SDK; refresh of the same account
+  // retains the actual iframe rather than discarding Twitch-owned state.
+  const modFrame=player.locator('iframe[data-sdk-fixture]');
+  await modFrame.waitFor();
+  const initial=await modFrame.elementHandle();
+  const previousCalls=await page.evaluate(()=>window.twitchPlayerCalls.length);
+  await view.locator("#modCenterRefresh").click();
+  await page.waitForFunction(()=>document.querySelector("#modCenterLiveStatus")?.textContent.includes("1 AO VIVO"));
+  assert.ok(await initial.evaluate(el=>el===document.querySelector("#modCenterPlayer iframe")));
+  assert.equal(await page.evaluate(()=>window.twitchPlayerCalls.length),previousCalls);
+  await page.locator("#studioHamburgerButton").click();
+  await page.locator('#studioMenuDrawer [data-page="deck"]').click();
+  const deckFrame=page.locator('#studioModCenterPreviewHost iframe[data-sdk-fixture]');
+  await deckFrame.waitFor();
+  const calls=await page.evaluate(()=>window.twitchPlayerCalls);
+  assert.ok(calls.some(c=>c.options.autoplay===false));
+  assert.ok(calls.some(c=>c.options.autoplay===true));
+  for(const call of calls){
+    assert.equal(call.options.channel,"fixture");
+    assert.deepEqual(call.options.parent,["127.0.0.1"]);
+    assert.equal(call.options.muted,true);
+    assert.deepEqual(Object.keys(call.options).sort(),["autoplay","channel","height","muted","parent","width"]);
+  }
+  await page.locator("#studioHamburgerButton").click();
+  await page.locator('#studioMenuDrawer [data-page="modcenter"]').click();
+  await page.locator('#studioModSections [data-mod-view="live"]').click();
+  await view.waitFor();
+  assert.ok(await initial.evaluate(el=>el===document.querySelector("#modCenterPlayer iframe")));
+  // Account scope changes must discard a previously mounted iframe.
+  scope="different-fixture-account";
+  await view.locator("#modCenterRefresh").click();
+  await page.waitForFunction(el=>!el.isConnected,initial);
+  await player.locator('iframe[data-sdk-fixture]').waitFor();
   assert.equal(await player.locator("iframe").count(),1);
   await view.locator('#modLiveSwitch button[data-platform="youtube"]').click();
   await page.waitForFunction(()=>document.querySelector("#modCenterPlayer iframe")?.src.includes("youtube.com"));
@@ -113,7 +164,7 @@ async function main(){
   await view.locator(".modcenter-chat-host").getByText(newMessage.content,{exact:true}).first().waitFor({state:"detached"});
   assert.equal(await page.evaluate(()=>window.previewCaptureCount),0);
   assert.deepEqual(errors,[]);
-  console.log("PASS Mod Center → Prévia / Chat: 16:9 without crop; chat alongside landscape/below portrait; offline and live provider switching without extra capture.");
+  console.log("PASS Mod Center → Prévia / Chat: same official SDK as Deck, same-account refresh retains iframe, scope change resets; 16:9 and chat, offline/live switching without capture.");
  }finally{await browser.close();}
 }
 main().catch(err=>{console.error(err);process.exitCode=1;}).finally(()=>server.close());

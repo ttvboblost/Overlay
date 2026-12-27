@@ -15,7 +15,7 @@
     const liveView=shell.querySelector('[data-mod-panel="live"]');
     const chatHost=document.createElement("div");chatHost.className="modcenter-chat-host";chatHost.setAttribute("aria-label","Chat unificado");
     liveView.appendChild(chatHost);
-    shell.querySelector("#modCenterRefreshTop").addEventListener("click",()=>{void loadChannels();});
+    shell.querySelector("#modCenterRefreshTop").addEventListener("click",()=>{void loadChannels({preserveModPreview:true});});
 
     const channelSelect = panel.querySelector("#modCenterChannel");
     const status = panel.querySelector("#modCenterLiveStatus");
@@ -608,7 +608,7 @@ function platformName(platform){
           release();
           frame.src=previewSource(channel,data,deck);
           stage.replaceChildren(frame);
-          item.release=twitch?fitDeckTwitch(card,label,stage,frame):null;
+          item.release=twitch?(deck?fitDeckTwitch(card,label,stage,frame):fitPlayerViewport(stage,frame,400,300)):null;
           label.textContent+=" • Áudio pelo player";
         }
       };
@@ -647,6 +647,7 @@ function platformName(platform){
           });
           if(Player.PLAYBACK_BLOCKED)player.addEventListener(Player.PLAYBACK_BLOCKED,blocked);
           if(deck){unfit=fitDeckTwitch(card,label,stage,slot);label.after(button);}
+          else unfit=fitPlayerViewport(stage,slot,400,300);
         }else{
           frame.src+="&enablejsapi=1&origin="+encodeURIComponent(location.origin);
           stage.replaceChildren(frame);
@@ -833,7 +834,10 @@ function platformName(platform){
             return "live";
           }
           if (item.source !== src || !stage.firstChild) {
-            const Player=(deck || channel.platform==="youtube")?await deckPlayerAPI(channel.platform):null;
+            // Both Twitch previews use the exact same Twitch-approved player API and
+            // top-level Studio origin. OAuth stays on the server; the provider owns
+            // its separate player login/cookies. Never append tokens to embeds.
+            const Player=channel.platform!=="kick"?await deckPlayerAPI(channel.platform):null;
             if(!current())return;
             const frame = document.createElement("iframe");
             frame.src = src;
@@ -1115,13 +1119,18 @@ function platformName(platform){
         state.pollTimers.set(channel.id,setTimeout(()=>{if(active())void pollYouTube(channel);},10000));
       }
     }
-    function stopRealtime() {
+    function stopRealtime({preserveModPreview=false} = {}) {
       channelRevision++;
       // Returning from the Twitch iframe triggers focus and a channel refresh.
       // Keep consent on the same player until updatePreview checks the channel and URL.
       const deck=previews.get(state.deckPreviewHost);
-      for(const [host,view] of previews)if(host!==state.deckPreviewHost)view.cards.forEach(item=>item.release?.());
+      // A manual refresh of the same authorized room must not recreate the
+      // MOD CENTER iframe and lose provider-owned consent/playback state.
+      // OAuth/account changes, disconnect and unload use the default (dispose).
+      const mod=preserveModPreview?previews.get(player):null;
+      for(const [host,view] of previews)if(host!==state.deckPreviewHost&&view!==mod)view.cards.forEach(item=>item.release?.());
       previews.clear(); pendingLive.clear();
+      if(mod){mod.version++;previews.set(player,mod);}
       if(deck?.recording || deck?.cards.some(item=>item.release)){
         deck.version++;
         previews.set(state.deckPreviewHost,deck);
@@ -1222,8 +1231,10 @@ function platformName(platform){
       await loadHistory();
       await Promise.all([refreshLive(),refreshChatLive()]);
     }
-    async function loadChannels() {
-      stopRealtime();
+    async function loadChannels({preserveModPreview=false} = {}) {
+      const priorScope=state.deckScope;
+      // Only preserve a mounted provider player for a verified account scope.
+      stopRealtime({preserveModPreview:preserveModPreview&&Boolean(priorScope)});
       const revision=channelRevision;
       try {
         const data=await api("/api/mod-center/channels");
@@ -1241,8 +1252,9 @@ function platformName(platform){
         }
         if(!state.channels.some(c=>c.platform==="kick"&&!c.previewOnly)){for(const mount of state.mounts){const label=mount.querySelector("[data-kick-chat-health]");if(label)label.hidden=true;}}
         state.deckScope=ownedData.scope||"";
+        if(priorScope!==state.deckScope||!state.deckScope)disposeModPreview();
         restoreDeck(ownedData.deck);
-        if(!state.channels.length){state.messages=[];state.selectedPreviewIds=[];state.selectedPreview="";renderMessages();setStatus("Nenhum canal configurado no MOD CENTER.");panel.querySelector("#modLiveSwitch").replaceChildren();player.textContent="Adicione seus canais no MOD CENTER.";await renderDeckPreview();return true;}
+        if(!state.channels.length){disposeModPreview();state.messages=[];state.selectedPreviewIds=[];state.selectedPreview="";renderMessages();setStatus("Nenhum canal configurado no MOD CENTER.");panel.querySelector("#modLiveSwitch").replaceChildren();player.textContent="Adicione seus canais no MOD CENTER.";await renderDeckPreview();return true;}
         state.messages=[];state.chatLives.clear();renderMessages();
         const previous=state.selectedPreviewIds.slice();
         const groups=channelPackages(state.channels),priorGroup=groups.find(group=>group.channels.some(channel=>previous.includes(channel.id))),initial=priorGroup||groups[0];
@@ -1261,13 +1273,18 @@ function platformName(platform){
         state.liveTimer=setInterval(()=>{if(selectedPreviewChannels().length)void refreshLive();if(state.deckPreviewHost)void renderDeckPreview();void refreshChatLive();},30000);
         setChatStatus(state.paused?"Recebimento pausado.":"Chat unificado ativo • pacote "+packageLabel(initial)+".");
         return true;
-      }catch(error){if(revision!==channelRevision)return false;state.channels=[];state.deckChannels=[];state.messages=[];state.chatLives.clear();state.queue=[];state.selectedPreview="";state.selectedPreviewIds=[];channelSelect.replaceChildren();renderMessages();setStatus("Conexão indisponível: "+error.message);panel.querySelector("#modLiveSwitch").replaceChildren();player.textContent="Autorize Twitch, YouTube ou Kick na aba Conexões do Studio.";await renderDeckPreview();return false;}
+      }catch(error){if(revision!==channelRevision)return false;disposeModPreview();state.channels=[];state.deckChannels=[];state.messages=[];state.chatLives.clear();state.queue=[];state.selectedPreview="";state.selectedPreviewIds=[];channelSelect.replaceChildren();renderMessages();setStatus("Conexão indisponível: "+error.message);panel.querySelector("#modLiveSwitch").replaceChildren();player.textContent="Autorize Twitch, YouTube ou Kick na aba Conexões do Studio.";await renderDeckPreview();return false;}
+    }
+    function disposeModPreview() {
+      const view=previews.get(player);
+      if(view){previews.delete(player);view.cards.forEach(item=>item.release?.());}
+      player.replaceChildren();
     }
     function disconnect() {
       state.channels=[];state.deckChannels=[];state.queue=[];state.chatLives.clear();stopRealtime();void renderDeckPreview();state.messages=[];state.selectedPreview="";state.selectedPreviewIds=[];channelSelect.replaceChildren();panel.querySelector("#modLiveSwitch").replaceChildren();player.textContent="Autorize Twitch, YouTube ou Kick na aba Conexões do Studio.";renderMessages();setStatus("MOD CENTER desconectado.");
     }
     channelSelect.addEventListener("change",()=>selectPreviewChannel(channelSelect.value));
-    refreshButton.addEventListener("click",()=>{void loadChannels();});
+    refreshButton.addEventListener("click",()=>{void loadChannels({preserveModPreview:true});});
     function mountChat(chatPane, options={}) {
       const readOnly=options.scope==="deck" || Boolean(options.readOnly);
       const oldControls=chatPane.querySelector(".studio-chat-toolbar");if(oldControls)oldControls.remove();
