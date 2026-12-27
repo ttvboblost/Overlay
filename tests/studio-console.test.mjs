@@ -35,5 +35,7 @@ test("Studio removes the redundant footer without removing menu routes or reserv
  assert.match(js,/ids:\["scenes","overlays","audio","deck"\]/);
  assert.match(js,/navGroups=\[/);
  assert.match(renderStudioDocument(template,{consoleEnabled:true}),/studio-console\.css\?v=5/);
- assert.match(template,/studio-experience\.js\?v=11/);
+ assert.match(template,/studio-experience\.js\?v=12/);
+ assert.match(js,/ids:\["settings","tutorials","report-bugs","privacy-center","about"\]/);
+ assert.match(js,/nav\.querySelector\("\[data-privacy-center\]"\)/);
 });
