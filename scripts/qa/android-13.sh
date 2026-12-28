@@ -88,3 +88,21 @@ if ! adb shell am instrument -w -r -e class com.boblost.studio.StudioImmersiveTe
   adb logcat -d -s AndroidRuntime ActivityManager ActivityTaskManager | tail -90 || true
   exit 1
 fi
+
+# Use a synthetic local recording, without accounts or network media.
+if ! command -v ffmpeg >/dev/null; then
+  sudo apt-get update && sudo apt-get install -y ffmpeg
+fi
+ffmpeg -nostdin -v error -f lavfi -i testsrc2=size=320x180:rate=24 -f lavfi -i sine=frequency=440:sample_rate=44100 \
+  -t 5 -c:v libx264 -g 24 -pix_fmt yuv420p -c:a aac "$RUNNER_TEMP/editor-input.mp4"
+adb shell am force-stop "$app"
+adb exec-in run-as "$app" dd of=cache/editor-input.mp4 < "$RUNNER_TEMP/editor-input.mp4"
+adb logcat -c
+if ! adb shell am instrument -w -r -e class com.boblost.studio.EditorExportTest "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/editor-test.log" ||
+   ! grep -q 'OK (1 test)' "$RUNNER_TEMP/editor-test.log"; then
+  adb logcat -d -b crash -t 100 || true
+  adb logcat -d -s AndroidRuntime TransformerImpl Transformer MediaCodec | tail -80 || true
+  exit 1
+fi
+adb exec-out run-as "$app" cat cache/editor-output.mp4 > "$RUNNER_TEMP/editor-output.mp4"
+ffmpeg -nostdin -v error -xerror -i "$RUNNER_TEMP/editor-output.mp4" -map 0:v:0 -map 0:a:0 -f null -
