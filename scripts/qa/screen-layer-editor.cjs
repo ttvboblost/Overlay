@@ -42,8 +42,20 @@ const origin="http://127.0.0.1:38003",mime={".html":"text/html",".js":"text/java
   const controls=page.locator(".source-filter-controls");
   await controls.getByLabel("Presets de cor").selectOption("youcut");
   await controls.getByRole("button",{name:"Aplicar preset",exact:true}).click();
+  assert.equal(await controls.getByLabel("Presets de cor").inputValue(),"youcut");
+  await page.waitForFunction(()=>document.querySelector("#connection").dataset.state==="saved");
+  assert.equal(state.layers.find(l=>l.id===layer.id).videoFilters[0].params.hue,30);
+  assert.equal(await controls.getByLabel("Presets de cor").inputValue(),"youcut");
+  // The applied preset remains selected even after reopening the drawer or reloading the editor.
+  await page.reload();await page.locator('[data-layer="'+layer.id+'"]').waitFor();
+  await page.locator('[data-panel="layers"]').click();
+  await page.getByRole("button",{name:"Captura de tela · Captura de tela",exact:true}).click();
+  await page.locator('[data-panel="props"]').click();
+  assert.equal(await controls.getByLabel("Presets de cor").inputValue(),"youcut");
+  assert.equal(await controls.getByLabel("Matiz",{exact:true}).inputValue(),"30");
   await controls.getByLabel("Adicionar filtro").selectOption("sharpness");
   await controls.getByRole("button",{name:"＋ Adicionar",exact:true}).click();
+  assert.equal(await controls.getByLabel("Presets de cor").inputValue(),"custom");
   await controls.locator("fieldset").nth(1).getByRole("button",{name:"↑",exact:true}).click();
   await controls.locator("fieldset").first().getByRole("checkbox").uncheck();
   await controls.getByRole("button",{name:"Salvar filtros",exact:true}).click();
@@ -54,7 +66,9 @@ const origin="http://127.0.0.1:38003",mime={".html":"text/html",".js":"text/java
   await page.locator('[data-panel="layers"]').click();
   await page.getByRole("button",{name:"Captura de tela · Captura de tela",exact:true}).click();
   await page.locator('[data-panel="props"]').click();
+  assert.equal(await controls.getByLabel("Presets de cor").inputValue(),"custom");
   await controls.getByRole("button",{name:"Redefinir filtros",exact:true}).click();
+  assert.equal(await controls.getByLabel("Presets de cor").inputValue(),"natural");
   await controls.getByRole("button",{name:"Salvar filtros",exact:true}).click();
   await page.waitForFunction(()=>document.querySelector("#connection").dataset.state==="saved");
   assert.deepEqual(state.layers.find(l=>l.id===layer.id).videoFilters,[]);
