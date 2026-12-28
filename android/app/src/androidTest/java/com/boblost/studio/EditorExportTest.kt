@@ -31,6 +31,13 @@ class EditorExportTest {
             input.outputStream().use { dst -> src.copyTo(dst) }
         }
         assertTrue(input.length() > 0)
+        // Verify the same frame-relative renderer used by both monitor and
+        // export does not exceed the composition's safe frame.
+        val title=SubtitleOverlay(listOf(Subtitle(0L,2000L,"Bob Lost Studio QA")),0.62f)
+        title.configure(androidx.media3.common.util.Size(320,180))
+        val titleFrame=title.getBitmap(500000)
+        assertTrue("Title clipped horizontally",titleFrame.width<=320*.9)
+        assertTrue("Title exceeds safe height",titleFrame.height<=180*.3)
         val probe = MediaMetadataRetriever()
         try {
             probe.setDataSource(input.absolutePath)
@@ -165,7 +172,7 @@ class EditorExportTest {
             }
             scenario.onActivity{model=ViewModelProvider(it)[CutModel::class.java];model.seek(500)}
             waitUntil("Monitor restores after rotation") { model.state.value.previewReady }
-            SystemClock.sleep(1000)
+            SystemClock.sleep(2200)
             capture("editor-nle-landscape.png")
         }
     }

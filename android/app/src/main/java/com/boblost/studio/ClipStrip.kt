@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -110,8 +111,12 @@ internal fun NleTimeline(s:EditState,model:CutModel,viewport:NleViewport,cache:N
         Column(Modifier.width(58.dp).fillMaxHeight().background(Color(0xFF151E28))){
             Box(Modifier.height(25.dp).fillMaxWidth(),contentAlignment=Alignment.Center){Text("TEMPO",style=MaterialTheme.typography.labelSmall,color=Color(0xFF93A4B0))}
             listOf("V1\nVídeo","A1\nOrig.","A2\nÁudio","T1\nTexto").forEach{
-                Box(Modifier.weight(1f).fillMaxWidth().background(Color(0xFF18232E)),contentAlignment=Alignment.Center){
-                    Text(it,style=MaterialTheme.typography.labelSmall,color=Color(0xFFD0DAE0),lineHeight=MaterialTheme.typography.labelSmall.lineHeight)
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().background(Color(0xFF18232E)),contentAlignment=Alignment.Center){
+                    val compact=maxHeight<39.dp
+                    Text(if(compact)it.replace('\n',' ')else it,style=MaterialTheme.typography.labelSmall,
+                        fontSize=if(compact)9.sp else MaterialTheme.typography.labelSmall.fontSize,
+                        color=Color(0xFFD0DAE0),maxLines=if(compact)1 else 2,softWrap=!compact,
+                        lineHeight=MaterialTheme.typography.labelSmall.lineHeight)
                 }
                 HorizontalRule()
             }
@@ -285,7 +290,10 @@ internal fun NleTimeline(s:EditState,model:CutModel,viewport:NleViewport,cache:N
                                     }
                                 }
                             }else if(w>54.dp.toPx())label(if(c.hasAudio)"Lendo onda…" else "Sem áudio",left+4.dp.toPx(),y+h*.66f)
-                        }else if(w>25.dp.toPx())label(c.name.take(32),left+4.dp.toPx(),y+minOf(13.dp.toPx(),h*.55f))
+                        }else if(w>25.dp.toPx()){
+                            if(thumb&&h<34.dp.toPx())drawRect(Color(0xC222303A),Offset(left,y),Size(w,minOf(h,12.dp.toPx())))
+                            label(c.name.take(32),left+4.dp.toPx(),y+minOf(11.dp.toPx(),h*.70f))
+                        }
                     }
                     if(selected){
                         drawRoundRect(accent,Offset(left,y),Size(w,h),CornerRadius(4.dp.toPx()),style=Stroke(2.dp.toPx()))
