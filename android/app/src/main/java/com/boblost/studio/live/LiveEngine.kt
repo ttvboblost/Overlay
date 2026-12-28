@@ -214,15 +214,23 @@ class LiveEngine(
 
     private var screenFacecam: NativeScreenFacecam? = null
     private var facecamArmed = false
+    private var facecamSceneCamera = false
     private var facecamForeground = false
     private var facecamStatus = "off"
     private var facecamFacing = "front"
     private var facecamPlacement = FacecamPlacement.DEFAULT
 
     @MainThread
-    internal fun configureScreenFacecam(enabled: Boolean?, facing: String?, placement: FacecamPlacement?, cameraForeground: Boolean): Boolean {
+    internal fun configureScreenFacecam(enabled: Boolean?, facing: String?, placement: FacecamPlacement?, cameraForeground: Boolean, sceneCamera: Boolean? = null): Boolean {
         if (enabled == true && (state == State.STOPPING ||
-            (state != State.IDLE && (source != LiveConfig.SOURCE_SCREEN || cfg?.competitive == true || !cameraForeground)))) return false
+            (state != State.IDLE && (source != LiveConfig.SOURCE_SCREEN || cfg?.competitive == true || !cameraForeground ||
+                (sceneCamera == true && overlay == null))))) return false
+        if (sceneCamera != null) {
+            facecamSceneCamera = sceneCamera
+            overlay?.setNativeSceneCameraActive(sceneCamera)
+            screenFacecam?.setVisible(!sceneCamera)
+            if (sceneCamera) screenFacecam?.filter?.filters = emptyList()
+        }
         if (placement != null) {
             facecamPlacement = placement
             screenFacecam?.place(placement)
@@ -234,7 +242,9 @@ class LiveEngine(
                 facecamForeground = cameraForeground
                 facecamArmed = true
                 if (screenFacecam == null) facecamStatus = "armed"
-                if (state != State.IDLE) mountScreenFacecam()
+                if (state != State.IDLE) runCatching { mountScreenFacecam() }.onFailure {
+                    suspendScreenFacecam("Facecam indisponível; a captura continua.")
+                }
             }
             false -> {
                 facecamArmed = false
@@ -264,7 +274,7 @@ class LiveEngine(
         }
         screenFacecam = facecam
         facecam.filter.filters = sourceFilterSnapshot?.camera.orEmpty()
-        if (overlayUrl?.contains("facecam=g42") == true) facecam.setVisible(false)
+        if (facecamSceneCamera || overlayUrl?.contains("facecam=g42") == true) facecam.setVisible(false)
         facecamStatus = "opening"
         facecam.mount(facecamPlacement)
         try { s.getGlInterface().addFilter(facecam.filter) }
@@ -484,7 +494,9 @@ class LiveEngine(
                                 if (generation == gen && state == State.STARTING) {
                                     startedAtWall = System.currentTimeMillis()
                                     setState(State.RECORDING, null)
-                                    mountScreenFacecam()
+                                    runCatching { mountScreenFacecam() }.onFailure {
+                                        suspendScreenFacecam("Facecam indisponível; a captura continua.")
+                                    }
                                     if (c.recordingDeck || c.recordingFacecamA01) {
                                         startRecordingRemote(c.apiBase, generation, c.recordingDeck, c.recordingFacecamA01)
                                     }
@@ -548,11 +560,15 @@ class LiveEngine(
         }
 
         withInitialScreenPlacement(s) {
-        mountScreenFacecam()
         setState(State.STARTING, "Conectando à plataforma…")
         try {
             startTransport(s)
             if (source == LiveConfig.SOURCE_SCREEN) projectionScreenUsed = true
+            // Camera2 is optional and must never prevent the screen encoder
+            // and transport from starting. Add it after the base is running.
+            runCatching { mountScreenFacecam() }.onFailure {
+                suspendScreenFacecam("Facecam indisponível; a captura continua.")
+            }
         } catch (e: Exception) {
             fail(if (LiveConfig.isWiredMixer(c.audio)) "Não foi possível iniciar com a mesa V8. O microfone interno não foi usado." else "Falha ao abrir câmera/microfone.")
             return@withInitialScreenPlacement
@@ -1069,6 +1085,7 @@ class LiveEngine(
         oldAudio?.close()
         stopScreenFacecam()
         facecamArmed = false
+        facecamSceneCamera = false
         facecamForeground = false
         facecamStatus = "off"
         stream?.let { s ->
@@ -1144,7 +1161,7 @@ class LiveEngine(
     private fun tick() {
         val s = stream ?: return
         val camera = screenFacecam
-        if (camera != null) overlay?.readNativeFacecamPresentation { position, visible ->
+        if (camera != null) overlay?.readNativeFacecamPresentation(facecamSceneCamera) { position, visible ->
             if (screenFacecam !== camera) return@readNativeFacecamPresentation
             if (position != null && position != facecamPlacement) {
                 facecamPlacement = position
@@ -1470,6 +1487,7 @@ class LiveEngine(
         .put("tier", tier.js)
         .put("competitive", cfg?.competitive == true)
         .put("facecamState", facecamStatus)
+        .put("facecamSceneCamera", facecamSceneCamera)
         .put("facecamFacing", facecamFacing)
         .put("recordingFacecamA01", recordingRemote?.let { it.facecamA01 && !it.facecamOff } == true)
         .put("overlaySuspended", overlaySuspended)

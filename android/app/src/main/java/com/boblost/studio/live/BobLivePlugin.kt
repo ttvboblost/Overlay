@@ -231,6 +231,7 @@ class BobLivePlugin : Plugin() {
             put("sourceVideoFilters", true)
             put("localRecording", Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
             put("nativeScreenFacecam", Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+            put("nativeSceneCamera", Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
             put("cameraPermissionGranted", getPermissionState("camera") == PermissionState.GRANTED)
             put("recordingDeck", Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
             put("recordingFacecamA01", Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
@@ -559,6 +560,11 @@ class BobLivePlugin : Plugin() {
     fun setFacecamConfig(call: PluginCall) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return call.reject("Facecam indisponível.", "UNSUPPORTED")
         val enabled = call.data.opt("enabled")
+        val sceneCamera = call.data.opt("sceneCamera")
+        if (call.data.has("sceneCamera") && sceneCamera !is Boolean)
+            return call.reject("Escopo de câmera inválido.", "INVALID")
+        if (sceneCamera == true && enabled != true)
+            return call.reject("Ative a câmera da cena primeiro.", "INVALID")
         if (call.data.has("enabled") && enabled !is Boolean) return call.reject("Estado de facecam inválido.", "INVALID")
         val placement = if (call.data.has("placement")) {
             val values = call.data.optJSONObject("placement")
@@ -573,7 +579,14 @@ class BobLivePlugin : Plugin() {
                 getPermissionState("camera") != PermissionState.GRANTED)) {
                 return@withService call.reject("Abra o Studio no celular que grava e permita a câmera.", "FACE_CAMERA_PERMISSION")
             }
-            if (!service.engine.configureScreenFacecam(enabled as? Boolean, facing, placement, service.cameraForeground)) {
+            // The foreground service may have started before Camera permission
+            // was granted. Promote only after the user's explicit in-app action.
+            if (enabled == true && service.engine.state != LiveEngine.State.IDLE &&
+                service.engine.source == LiveConfig.SOURCE_SCREEN && !service.cameraForeground &&
+                !service.promote(camera = true, withProjection = service.engine.hasProjection, reportFailure = false)) {
+                return@withService call.reject("Não foi possível liberar a câmera durante a captura.", "FACE_CAMERA_PERMISSION")
+            }
+            if (!service.engine.configureScreenFacecam(enabled as? Boolean, facing, placement, service.cameraForeground, sceneCamera as? Boolean)) {
                 return@withService call.reject("A facecam local precisa da captura de tela com câmera autorizada.", "FACE_CAMERA_UNAVAILABLE")
             }
             call.resolve(JSObject.fromJSONObject(service.engine.status()))
