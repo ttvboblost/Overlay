@@ -54,9 +54,10 @@ final class StudioTwitchPopupChromeClient extends BridgeWebChromeClient {
         final LinearLayout layout = new LinearLayout(activity);
         final Button close = new Button(activity);
         layout.setOrientation(LinearLayout.VERTICAL);
-        address.setPadding(20, 12, 20, 5);
-        address.setText("Abrindo janela segura…");
-        close.setText("Voltar ao Studio");
+        float density = activity.getResources().getDisplayMetrics().density;
+        address.setPadding(Math.round(12*density), Math.round(8*density), Math.round(12*density), Math.round(4*density));
+        address.setText(R.string.twitch_popup_opening);
+        close.setText(R.string.twitch_popup_close);
         close.setOnClickListener(v -> dialog.dismiss());
         layout.addView(address);
         layout.addView(close);
@@ -82,7 +83,7 @@ final class StudioTwitchPopupChromeClient extends BridgeWebChromeClient {
                 if ("about:blank".equals(url) && !twitchPageSeen) return false;
                 if (StudioTwitchPopupPolicy.twitchOrigin(url)) {
                     twitchPageSeen = true;
-                    address.setText("Twitch · " + StudioTwitchPopupPolicy.httpsHost(url));
+                    address.setText(activity.getString(R.string.twitch_popup_address, StudioTwitchPopupPolicy.httpsHost(url)));
                     return false;
                 }
                 // Preserve an ordinary user-initiated target=_blank link without
@@ -92,11 +93,11 @@ final class StudioTwitchPopupChromeClient extends BridgeWebChromeClient {
                     else {
                         try { activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); }
                         catch (ActivityNotFoundException ignored) {
-                            Toast.makeText(activity, "Não foi possível abrir o link.", Toast.LENGTH_SHORT).show();
+                            Toast.makeText(activity, R.string.twitch_popup_link_error, Toast.LENGTH_SHORT).show();
                         }
                     }
                 } else {
-                    Toast.makeText(activity, "Janela externa bloqueada. Volte ao Studio.", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(activity, R.string.twitch_popup_blocked, Toast.LENGTH_SHORT).show();
                 }
                 dialog.dismiss();
                 return true;

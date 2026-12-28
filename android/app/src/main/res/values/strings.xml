@@ -1,4 +1,9 @@
 <resources>
     <string name="app_name">BOB LOST STUDIO</string>
     <string name="title_activity_main">@string/app_name</string>
+    <string name="twitch_popup_opening">Abrindo janela segura…</string>
+    <string name="twitch_popup_close">Voltar ao Studio</string>
+    <string name="twitch_popup_address">Twitch · %1$s</string>
+    <string name="twitch_popup_link_error">Não foi possível abrir o link.</string>
+    <string name="twitch_popup_blocked">Janela externa bloqueada. Volte ao Studio.</string>
 </resources>
