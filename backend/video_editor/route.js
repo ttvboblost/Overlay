@@ -9,6 +9,10 @@ const execute = require("node:util").promisify(execFile);
 module.exports = function editorRoute(session, env = process.env, run = execute) {
   const model = env.BLS_EDITOR_MODEL?.trim() || "gpt-4.1-mini";
   const ready = env.RENDER !== "true" || existsSync(join(__dirname, "../../.editor-python/ready"));
+  const report = join(__dirname, "../../.editor-validation.json");
+  if (env.RENDER === "true" && existsSync(report)) {
+    console.info("BLS_EDITOR_RESULT", require("node:fs").readFileSync(report, "utf8").slice(0, 512));
+  }
   const recent = new Map();
   let active = 0;
   return async function analyze(req, res) {
