@@ -4,14 +4,15 @@ import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 
 const implementation=readFileSync(new URL('../public/studio-app.js',import.meta.url),'utf8');
-const fn=implementation.slice(implementation.indexOf('  async function requestCamera(saved'),implementation.indexOf('  document.getElementById("nativeCameraDevice")?.addEventListener("change"'));
+const facingHelper=implementation.slice(implementation.indexOf('  function localCameraFacing('),implementation.indexOf('  function sceneCameraPlacement('));
+const fn=facingHelper+implementation.slice(implementation.indexOf('  async function requestCamera(saved'),implementation.indexOf('  document.getElementById("nativeCameraDevice")?.addEventListener("change"'));
 const coreSource=readFileSync(new URL("../public/studio-core.js",import.meta.url),"utf8");
 function setup({liveDevice,chosen,savedDevice,pickerUsed=true,error}){
   const status={};const seen=[];
   const makeTrack=id=>({readyState:'live',label:id,getSettings:()=>({deviceId:id}),stop(){}});
   const makeStream=id=>{const track=makeTrack(id);return {getVideoTracks:()=>[track],getTracks:()=>[track]};};
   const layer={id:'a',type:'camera',sceneId:'s',cameraDeviceId:savedDevice};
-  const browser={cameraOpening:false,cameraBlockedByNative:false,cameraPickerUsed:pickerUsed,
+  const browser={nativeCameraDeviceList:[],cameraOpening:false,cameraBlockedByNative:false,cameraPickerUsed:pickerUsed,
     nativeCameraStream:liveDevice?makeStream(liveDevice):null,
     state:{currentScene:'s',layers:[layer]},createCameraPeer:()=>({getSenders:()=>[],addTrack(){}}),
     renderStudio(){},send(){},document:{getElementById:id=>id==='nativeCameraStatus'?status:{value:chosen}},

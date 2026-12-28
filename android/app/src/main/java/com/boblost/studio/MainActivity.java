@@ -12,6 +12,7 @@ import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
     private int immersiveRevision;
+    private StudioTwitchPopupChromeClient twitchPopupClient;
 
     @Override
     public void onResume() {
@@ -41,8 +42,20 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
         if (getBridge() != null && getBridge().getWebView() != null) {
             getBridge().getWebView().setBackgroundColor(ContextCompat.getColor(this, R.color.studio_launch_background));
+            // Capacitor normally has no onCreateWindow implementation. Twitch's
+            // official viewer login needs an actual popup and shared WebView cookies.
+            twitchPopupClient = new StudioTwitchPopupChromeClient(getBridge(), this);
+            getBridge().getWebView().getSettings().setSupportMultipleWindows(true);
+            android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(getBridge().getWebView(), true);
+            getBridge().getWebView().setWebChromeClient(twitchPopupClient);
         }
         applyImmersiveMode();
+    }
+
+    @Override
+    public void onDestroy() {
+        if (twitchPopupClient != null) twitchPopupClient.closePopup();
+        super.onDestroy();
     }
 
     @Override

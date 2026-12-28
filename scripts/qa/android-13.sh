@@ -106,3 +106,9 @@ if ! adb shell am instrument -w -r -e class com.boblost.studio.EditorExportTest 
 fi
 adb exec-out run-as "$app" cat cache/editor-output.mp4 > "$RUNNER_TEMP/editor-output.mp4"
 ffmpeg -nostdin -v error -xerror -i "$RUNNER_TEMP/editor-output.mp4" -map 0:v:0 -map 0:a:0 -f null -
+
+# The official Twitch embed needs a real child window in the Android WebView.
+# No credentials or real provider are involved; check native touch and isolation.
+adb shell am force-stop "$app"
+adb shell am instrument -w -r -e class com.boblost.studio.StudioTwitchPopupTest "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/twitch-popup-test.log"
+grep -q 'OK (1 test)' "$RUNNER_TEMP/twitch-popup-test.log"
