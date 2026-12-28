@@ -90,7 +90,14 @@ class CutModel(private val app:Application):AndroidViewModel(app) {
     }
     fun cancelTrim(){if(state.value.trimFrame!=null)transient{it.copy(trimFrame=null,seekRevision=it.seekRevision+1)}}
     fun playbackTick(ms:Long){if(state.value.playing&&!state.value.busy)transient{it.copy(playhead=ms)}}
-    fun setPlaying(playing:Boolean){transient{it.copy(playing=playing&&!it.busy,trimFrame=if(playing)null else it.trimFrame)}}
+    fun setPlaying(playing:Boolean){transient{
+        val start=playing&&!it.busy&&it.total>0L
+        val restart=start&&it.playhead>=it.total
+        val leaveTrim=start&&it.trimFrame!=null
+        it.copy(playing=start,playhead=if(restart)0L else it.playhead,
+            trimFrame=if(start)null else it.trimFrame,
+            seekRevision=if(restart||leaveTrim)it.seekRevision+1 else it.seekRevision)
+    }}
     fun previewFrame(ready:Boolean){if(state.value.previewReady!=ready)transient{it.copy(previewReady=ready)}}
     fun note(message:String){transient{it.copy(note=message)}}
     fun splitAtPlayhead(){
