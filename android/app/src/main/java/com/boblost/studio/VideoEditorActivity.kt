@@ -8,6 +8,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import androidx.core.net.toUri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.*
@@ -76,7 +77,7 @@ class CutModel(private val app: Application) : AndroidViewModel(app) {
         val list = JSONArray(prefs.getString("clips", "[]") ?: "[]")
         val clips = List(list.length()) { i ->
             val row = list.getJSONObject(i)
-            Cut(Uri.parse(row.getString("uri")), row.getLong("duration"),
+            Cut(row.getString("uri").toUri(), row.getLong("duration"),
                 row.getLong("start"), row.getLong("end"), row.optString("srt"), row.optLong("origin"), row.optBoolean("showText", true))
         }
         EditState(clips, prefs.getInt("index", 0).coerceIn(0, clips.lastIndex.coerceAtLeast(0)))
@@ -363,7 +364,7 @@ class VideoEditorActivity : ComponentActivity() {
             val picker = rememberLauncherForActivityResult(OpenDocument()) { it?.let(model::load) }
             val save = rememberLauncherForActivityResult(CreateDocument("video/mp4")) { it?.let(model::export) }
             val loadSrt = rememberLauncherForActivityResult(OpenDocument()) { it?.let(model::importSubtitles) }
-            var pendingSrt by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(-1) }
+            var pendingSrt by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(-1) }
             val subtitles = rememberLauncherForActivityResult(CreateDocument("application/x-subrip")) { uri ->
                 val selected = model.state.value.suggestions.getOrNull(pendingSrt)
                 val text = if (pendingSrt == -2) model.state.value.cut?.let { clip ->

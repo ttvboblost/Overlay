@@ -35,15 +35,15 @@ repositories {
 }
 
 dependencies {
-    implementation platform("androidx.compose:compose-bom:2025.05.01")
+    implementation platform("androidx.compose:compose-bom:$editorComposeBomVersion")
     implementation "androidx.compose.material3:material3"
     implementation "androidx.activity:activity-compose:$androidxActivityVersion"
-    implementation "androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.0"
-    implementation "androidx.lifecycle:lifecycle-runtime-compose:2.9.0"
-    implementation "androidx.media3:media3-exoplayer:1.6.1"
-    implementation "androidx.media3:media3-ui:1.6.1"
-    implementation "androidx.media3:media3-effect:1.6.1"
-    implementation "androidx.media3:media3-transformer:1.6.1"
+    implementation "androidx.lifecycle:lifecycle-viewmodel-ktx:$editorLifecycleVersion"
+    implementation "androidx.lifecycle:lifecycle-runtime-compose:$editorLifecycleVersion"
+    implementation "androidx.media3:media3-exoplayer:$editorMedia3Version"
+    implementation "androidx.media3:media3-ui:$editorMedia3Version"
+    implementation "androidx.media3:media3-effect:$editorMedia3Version"
+    implementation "androidx.media3:media3-transformer:$editorMedia3Version"
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"

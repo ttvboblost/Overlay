@@ -2,6 +2,7 @@ package com.boblost.studio
 
 import android.content.Context
 import android.graphics.Bitmap
+import androidx.core.graphics.scale
 import android.media.MediaMetadataRetriever
 import android.os.Build
 import android.util.LruCache
@@ -43,7 +44,7 @@ private class Thumbnails {
                 } else {
                     reader.getFrameAtTime(time * 1000, option)?.let { full ->
                         val factor = minOf(180f / full.width, 108f / full.height, 1f)
-                        val small = Bitmap.createScaledBitmap(full, (full.width * factor).toInt().coerceAtLeast(1),
+                        val small = full.scale((full.width * factor).toInt().coerceAtLeast(1),
                             (full.height * factor).toInt().coerceAtLeast(1), true)
                         if (small !== full) full.recycle()
                         small

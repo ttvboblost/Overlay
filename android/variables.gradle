@@ -2,6 +2,10 @@ ext {
     minSdkVersion = 24
     compileSdkVersion = 36
     targetSdkVersion = 36
+    // Keep the editor's tested Media3 effects and Transformer APIs on one version.
+    editorMedia3Version = '1.6.1'
+    editorLifecycleVersion = '2.9.0'
+    editorComposeBomVersion = '2025.05.01'
     androidxActivityVersion = '1.13.1'
     androidxAppCompatVersion = '1.8.0'
     androidxCoordinatorLayoutVersion = '1.4.0'
