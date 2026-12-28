@@ -88,3 +88,9 @@ if ! adb shell am instrument -w -r -e class com.boblost.studio.StudioImmersiveTe
   adb logcat -d -s AndroidRuntime ActivityManager ActivityTaskManager | tail -90 || true
   exit 1
 fi
+
+# The official Twitch embed needs a real child window in the Android WebView.
+# No credentials or real provider are involved; check native touch and isolation.
+adb shell am force-stop "$app"
+adb shell am instrument -w -r -e class com.boblost.studio.StudioTwitchPopupTest "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/twitch-popup-test.log"
+grep -q 'OK (1 test)' "$RUNNER_TEMP/twitch-popup-test.log"
