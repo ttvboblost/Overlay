@@ -19,6 +19,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.background
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -37,8 +40,10 @@ import java.io.File
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 
-data class Cut(val uri: Uri, val duration: Long, val start: Long = 0, val end: Long = duration) {
+data class Cut(val uri: Uri, val duration: Long, val start: Long = 0, val end: Long = duration,
+               val srt: String = "", val origin: Long = 0, val showText: Boolean = true) {
     init { require(start >= 0 && start < end && end <= duration) }
+    val captions by lazy { SubtitleTrack.read(srt, origin) }
     fun media() = MediaItem.Builder().setUri(uri).setClippingConfiguration(
         MediaItem.ClippingConfiguration.Builder().setStartPositionMs(start).setEndPositionMs(end).build()
     ).build()
@@ -46,7 +51,7 @@ data class Cut(val uri: Uri, val duration: Long, val start: Long = 0, val end: L
 
 data class EditState(
     val clips: List<Cut> = emptyList(), val index: Int = 0,
-    val busy: Boolean = false, val note: String = "", val canUndo: Boolean = false,
+    val busy: Boolean = false, val note: String = "", val canUndo: Boolean = false, val canRedo: Boolean = false,
     val suggestions: List<Highlight> = emptyList()
 ) {
     val cut get() = clips.getOrNull(index)
@@ -62,6 +67,7 @@ class CutModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     private val prefs = app.getSharedPreferences("video_draft", 0)
+    private val future = ArrayDeque<EditState>()
     private val history = ArrayDeque<EditState>()
     private val mutable = MutableStateFlow(restore())
     val state: kotlinx.coroutines.flow.StateFlow<EditState> = mutable
@@ -71,7 +77,7 @@ class CutModel(private val app: Application) : AndroidViewModel(app) {
         val clips = List(list.length()) { i ->
             val row = list.getJSONObject(i)
             Cut(Uri.parse(row.getString("uri")), row.getLong("duration"),
-                row.getLong("start"), row.getLong("end"))
+                row.getLong("start"), row.getLong("end"), row.optString("srt"), row.optLong("origin"), row.optBoolean("showText", true))
         }
         EditState(clips, prefs.getInt("index", 0).coerceIn(0, clips.lastIndex.coerceAtLeast(0)))
     }.getOrElse { EditState(note = "Não foi possível recuperar o rascunho.") }
@@ -80,24 +86,33 @@ class CutModel(private val app: Application) : AndroidViewModel(app) {
         val old = mutable.value
         if (old.busy) return
         if (rememberEdit && clips != old.clips) {
+            future.clear()
             if (history.size >= 30) history.removeFirst()
             history.addLast(old.copy(suggestions = emptyList(), note = ""))
         }
         val next = EditState(clips, index.coerceIn(0, clips.lastIndex.coerceAtLeast(0)),
-            canUndo = history.isNotEmpty())
+            canUndo = history.isNotEmpty(), canRedo = future.isNotEmpty())
         mutable.value = next
         val list = JSONArray()
         clips.forEach {
             list.put(JSONObject().put("uri", it.uri.toString()).put("duration", it.duration)
-                .put("start", it.start).put("end", it.end))
+                .put("start", it.start).put("end", it.end).put("srt", it.srt).put("origin", it.origin).put("showText", it.showText))
         }
         prefs.edit().putString("clips", list.toString()).putInt("index", next.index).apply()
     }
 
     fun undo() {
         if (mutable.value.busy || history.isEmpty()) return
+        future.addLast(mutable.value.copy(suggestions = emptyList(), note = ""))
         val old = history.removeLast()
         change(old.clips, old.index, false)
+    }
+
+    fun redo() {
+        if (mutable.value.busy || future.isEmpty()) return
+        history.addLast(mutable.value.copy(suggestions = emptyList(), note = ""))
+        val next = future.removeLast()
+        change(next.clips, next.index, false)
     }
 
     fun select(index: Int) = change(mutable.value.clips, index, false)
@@ -120,6 +135,7 @@ class CutModel(private val app: Application) : AndroidViewModel(app) {
                 clips.add(i + 1, cut.copy(start = at))
                 target++
             }
+            "captions" -> clips[i] = cut.copy(showText = !cut.showText)
             "duplicate" -> { clips.add(i + 1, cut); target++ }
             "remove" -> clips.removeAt(i)
             "left", "right" -> {
@@ -159,8 +175,42 @@ class CutModel(private val app: Application) : AndroidViewModel(app) {
         val current = mutable.value
         if (item !in current.suggestions || current.busy) return
         val clips = current.clips.toMutableList()
-        clips[current.index] = item.cut
+        clips[current.index] = item.cut.copy(srt = item.srt, origin = item.cut.start, showText = true)
         change(clips, current.index)
+    }
+
+    fun importSubtitles(uri: Uri) {
+        val old = mutable.value
+        val cut = old.cut ?: return
+        if (old.busy) return
+        mutable.value = old.copy(busy = true, note = "Lendo legendas…")
+        viewModelScope.launch {
+            try {
+                val content = withContext(Dispatchers.IO) {
+                    requireNotNull(app.contentResolver.openInputStream(uri)).bufferedReader().use {
+                        val chars = CharArray(256001)
+                        var used = 0
+                        while (used < chars.size) {
+                            val read = it.read(chars, used, chars.size - used)
+                            if (read < 0) break
+                            used += read
+                        }
+                        require(used < chars.size)
+                        val cues = SubtitleTrack.read(String(chars, 0, used), 0)
+                        val visible = SubtitleTrack.window(cues, 0, cut.end - cut.start, 0)
+                        require(visible.isNotEmpty())
+                        SubtitleTrack.write(visible)
+                    }
+                }
+                mutable.value = old
+                val clips = old.clips.toMutableList()
+                clips[old.index] = cut.copy(srt = content, origin = cut.start, showText = true)
+                change(clips, old.index)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                mutable.value = old.copy(note = "Confira o formato SRT, o tempo das legendas e o limite de 256 mil caracteres.")
+            }
+        }
     }
 
     fun saveSrt(destination: Uri, text: String) {
@@ -209,7 +259,18 @@ class CutModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
+    var exporting by mutableStateOf(false)
+        private set
+
+    fun cancelExport() {
+        val active = transformer ?: return
+        active.cancel()
+        finishExport(false)
+        mutable.value = mutable.value.copy(note = "Exportação cancelada.")
+    }
+
     private fun finishExport(ok: Boolean) {
+        exporting = false
         temp?.delete()
         temp = null
         transformer = null
@@ -231,6 +292,7 @@ class CutModel(private val app: Application) : AndroidViewModel(app) {
                 }
                 override fun onCompleted(composition: Composition, result: ExportResult) {
                     transformer = null
+                    exporting = false
                     viewModelScope.launch {
                         try {
                             withContext(Dispatchers.IO) {
@@ -247,6 +309,7 @@ class CutModel(private val app: Application) : AndroidViewModel(app) {
                 }
             }).build()
             transformer = engine
+            exporting = true
             val items = clips.map {
                 EditedMediaItem.Builder(it.media())
                     .setRemoveAudio(options.silent)
@@ -254,7 +317,18 @@ class CutModel(private val app: Application) : AndroidViewModel(app) {
                     .build()
             }
             val sequence = EditedMediaItemSequence.Builder(items).build()
-            engine.start(Composition.Builder(sequence).build(), file.absolutePath)
+            val composition = Composition.Builder(sequence)
+            var offset = 0L
+            val captions = clips.flatMap { clip ->
+                val lines = if (clip.showText) SubtitleTrack.window(clip.captions, clip.start, clip.end, offset) else emptyList()
+                offset += clip.end - clip.start
+                lines
+            }
+            if (captions.isNotEmpty()) {
+                val overlay = androidx.media3.effect.OverlayEffect(listOf(SubtitleOverlay(captions)))
+                composition.setEffects(androidx.media3.transformer.Effects(emptyList(), listOf(overlay)))
+            }
+            engine.start(composition.build(), file.absolutePath)
         } catch (_: Exception) { finishExport(false) }
     }
 
@@ -281,10 +355,14 @@ class VideoEditorActivity : ComponentActivity() {
             val state by model.state.collectAsStateWithLifecycle()
             val picker = rememberLauncherForActivityResult(OpenDocument()) { it?.let(model::load) }
             val save = rememberLauncherForActivityResult(CreateDocument("video/mp4")) { it?.let(model::export) }
+            val loadSrt = rememberLauncherForActivityResult(OpenDocument()) { it?.let(model::importSubtitles) }
             var pendingSrt by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(-1) }
             val subtitles = rememberLauncherForActivityResult(CreateDocument("application/x-subrip")) { uri ->
                 val selected = model.state.value.suggestions.getOrNull(pendingSrt)
-                if (uri != null && selected != null) model.saveSrt(uri, selected.srt)
+                val text = if (pendingSrt == -2) model.state.value.cut?.let { clip ->
+                    SubtitleTrack.write(SubtitleTrack.window(clip.captions, clip.start, clip.end, 0))
+                } else selected?.srt
+                if (uri != null && !text.isNullOrBlank()) model.saveSrt(uri, text)
                 pendingSrt = -1
             }
             var consent by remember { mutableStateOf<Boolean?>(null) }
@@ -302,10 +380,19 @@ class VideoEditorActivity : ComponentActivity() {
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("BOB LOST STUDIO", color = MaterialTheme.colorScheme.primary)
                         Text("Editor de vídeo", style = MaterialTheme.typography.headlineMedium)
+                        if (state.note.isNotEmpty()) Text(state.note)
+                        if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        if (model.exporting) TextButton(onClick = model::cancelExport) { Text("Cancelar exportação") }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedButton(enabled = !state.busy, onClick = { finish() }) { Text("Voltar") }
                             Button(enabled = !state.busy, onClick = { picker.launch(arrayOf("video/*")) }) {
                                 Text(if (state.cut == null) "Importar vídeo" else "Adicionar vídeo")
+                            }
+                        }
+                        if (state.canUndo || state.canRedo) {
+                            Row {
+                                TextButton(enabled = state.canUndo && !state.busy, onClick = model::undo) { Text("Desfazer") }
+                                TextButton(enabled = state.canRedo && !state.busy, onClick = model::redo) { Text("Refazer") }
                             }
                         }
                         state.cut?.let { cut ->
@@ -325,8 +412,26 @@ class VideoEditorActivity : ComponentActivity() {
                                     preview.setMediaItems(state.clips.map { it.media() }, state.index, 0L)
                                     preview.prepare()
                                 }
-                                AndroidView(factory = { ctx -> PlayerView(ctx).apply { this.player = preview } },
-                                    modifier = Modifier.fillMaxWidth().height(240.dp))
+                                Box(Modifier.fillMaxWidth().height(240.dp)) {
+                                    AndroidView(factory = { ctx -> PlayerView(ctx).apply { this.player = preview } },
+                                        modifier = Modifier.fillMaxSize())
+                                    var line by remember { mutableStateOf("") }
+                                    LaunchedEffect(preview, state.clips) {
+                                        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                                            while (isActive) {
+                                                val playing = state.clips.getOrNull(preview.currentMediaItemIndex)
+                                                line = if (playing != null && playing.showText && playing.srt.isNotBlank()) {
+                                                    SubtitleTrack.at(playing.captions, playing.start + preview.currentPosition)?.text.orEmpty()
+                                                } else ""
+                                                delay(if (preview.isPlaying) 60L else 250L)
+                                            }
+                                        }
+                                    }
+                                    if (line.isNotEmpty()) {
+                                        Text(line, color = Color.White, textAlign = TextAlign.Center,
+                                            modifier = Modifier.align(Alignment.Center).background(Color(0xBB101522)).padding(4.dp))
+                                    }
+                                }
                                 Text("Linha do tempo  •  %.2f s".format(state.total / 1000.0))
                                 ClipStrip(state) { index ->
                                     model.select(index)
@@ -375,16 +480,30 @@ class VideoEditorActivity : ComponentActivity() {
                                         }
                                     }
                                 }
+                                OutlinedButton(enabled = !state.busy, onClick = {
+                                    preview.pause()
+                                    loadSrt.launch(arrayOf("application/x-subrip", "text/*", "application/octet-stream"))
+                                }) { Text("Importar SRT para este clipe") }
+                                if (cut.srt.isNotBlank()) {
+                                    FilterChip(selected = cut.showText, enabled = !state.busy,
+                                        onClick = { model.edit("captions") }, label = { Text("Legendas animadas no MP4") })
+                                    TextButton(enabled = !state.busy, onClick = {
+                                        pendingSrt = -2
+                                        subtitles.launch("BLS-legenda.srt")
+                                    }) { Text("Salvar SRT deste corte") }
+                                }
                                 OutputPanel(model.output, !state.busy, model::configure)
+                                if (state.busy) Text(state.note)
+                                if (model.exporting) TextButton(onClick = model::cancelExport) { Text("Cancelar exportação") }
                                 Button(enabled = !state.busy, modifier = Modifier.fillMaxWidth(), onClick = {
                                     preview.pause()
                                     save.launch("BLS-${System.currentTimeMillis()}.mp4")
                                 }) { Text("Exportar MP4  •  %.2f s".format(state.total / 1000.0)) }
                             }
                         }
-                        if (state.canUndo) TextButton(enabled = !state.busy, onClick = model::undo) { Text("Desfazer") }
-                        if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                        Text(state.note)
+
+
+
                     }
                 }
             }

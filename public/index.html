@@ -191,9 +191,10 @@ document.getElementById("studioStartupRetry")?.addEventListener("click",()=>loca
 <script>
 window.addEventListener('DOMContentLoaded', () => {
   const button = document.getElementById('openVideoEditor');
-  if (!button || !window.Capacitor?.isPluginAvailable('VideoEditor')) return;
+  const editor = window.Capacitor?.Plugins?.VideoEditor;
+  if (!button || typeof editor?.open !== 'function') return;
   button.hidden = false;
-  button.onclick = () => window.Capacitor.Plugins.VideoEditor.open()
+  button.onclick = () => editor.open()
     .catch(() => alert('Não foi possível abrir o editor de vídeo.'));
 });
 </script>
