@@ -53,7 +53,6 @@ data class Cut(val uri: Uri, val duration: Long, val start: Long = 0, val end: L
 data class EditState(
     val clips: List<Cut> = emptyList(), val index: Int = 0,
     val busy: Boolean = false, val note: String = "", val canUndo: Boolean = false, val canRedo: Boolean = false,
-    val suggestions: List<Highlight> = emptyList()
 ) {
     val cut get() = clips.getOrNull(index)
     val total get() = clips.sumOf { it.end - it.start }
@@ -100,7 +99,7 @@ class CutModel(private val app: Application) : AndroidViewModel(app) {
         if (rememberEdit && clips != old.clips) {
             future.clear()
             if (history.size >= 30) history.removeFirst()
-            history.addLast(old.copy(suggestions = emptyList(), note = ""))
+            history.addLast(old.copy(note = ""))
         }
         val next = EditState(clips, index.coerceIn(0, clips.lastIndex.coerceAtLeast(0)),
             canUndo = history.isNotEmpty(), canRedo = future.isNotEmpty())
@@ -115,14 +114,14 @@ class CutModel(private val app: Application) : AndroidViewModel(app) {
 
     fun undo() {
         if (mutable.value.busy || history.isEmpty()) return
-        future.addLast(mutable.value.copy(suggestions = emptyList(), note = ""))
+        future.addLast(mutable.value.copy(note = ""))
         val old = history.removeLast()
         change(old.clips, old.index, false)
     }
 
     fun redo() {
         if (mutable.value.busy || future.isEmpty()) return
-        history.addLast(mutable.value.copy(suggestions = emptyList(), note = ""))
+        history.addLast(mutable.value.copy(note = ""))
         val next = future.removeLast()
         change(next.clips, next.index, false)
     }
@@ -162,41 +161,6 @@ class CutModel(private val app: Application) : AndroidViewModel(app) {
     private var transformer: Transformer? = null
     private var temp: File? = null
 
-
-    fun analyze(vertical: Boolean, local: Boolean = false) {
-        val old = mutable.value
-        val cut = old.cut ?: return
-        if (old.busy) return
-        mutable.value = old.copy(busy = true, note = if (local) "Analisando legendas…" else "Analisando áudio…", suggestions = emptyList())
-        viewModelScope.launch {
-            try {
-                val suggestions = if (local) withContext(Dispatchers.Default) {
-                    LocalCuts.find(cut.captions, cut.start, cut.end, vertical).map { pick ->
-                        val cues = SubtitleTrack.window(cut.captions, pick.start, pick.end, 0)
-                        Highlight(cut.copy(start = pick.start, end = pick.end), cues.first().text.take(100),
-                            "Seleção local por pausas, variedade de palavras e tempo de fala.",
-                            pick.score, SubtitleTrack.write(cues))
-                    }
-                } else withContext(Dispatchers.IO) {
-                    HighlightClient.request(app, cut, vertical)
-                }
-                mutable.value = old.copy(suggestions = suggestions,
-                    note = if (suggestions.isEmpty()) "Nenhum destaque encontrado." else "Escolha um corte para substituir o clipe selecionado.")
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                mutable.value = old.copy(note = (e as? EditorNotice)?.notice ?: "Falha ao analisar o áudio.")
-            }
-        }
-    }
-
-    fun applyHighlight(item: Highlight) {
-        val current = mutable.value
-        if (item !in current.suggestions || current.busy) return
-        val clips = current.clips.toMutableList()
-        clips[current.index] = item.cut.copy(srt = item.srt, origin = item.cut.start, showText = true)
-        change(clips, current.index)
-    }
 
     fun importSubtitles(uri: Uri) {
         val old = mutable.value
@@ -379,25 +343,14 @@ class VideoEditorActivity : ComponentActivity() {
             val picker = rememberLauncherForActivityResult(OpenDocument()) { it?.let(model::load) }
             val save = rememberLauncherForActivityResult(CreateDocument("video/mp4")) { it?.let(model::export) }
             val loadSrt = rememberLauncherForActivityResult(OpenDocument()) { it?.let(model::importSubtitles) }
-            var pendingSrt by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(-1) }
             val subtitles = rememberLauncherForActivityResult(CreateDocument("application/x-subrip")) { uri ->
-                val selected = model.state.value.suggestions.getOrNull(pendingSrt)
-                val text = if (pendingSrt == -2) model.state.value.cut?.let { clip ->
+                val text = model.state.value.cut?.let { clip ->
                     SubtitleTrack.write(SubtitleTrack.window(clip.captions, clip.start, clip.end, 0))
-                } else selected?.srt
+                }
                 if (uri != null && !text.isNullOrBlank()) model.saveSrt(uri, text)
-                pendingSrt = -1
             }
-            var consent by remember { mutableStateOf<Boolean?>(null) }
             BackHandler(enabled = state.busy) {}
             MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF75E4CE), background = Color(0xFF0C1019))) {
-                consent?.let { vertical ->
-                    AlertDialog(onDismissRequest = { consent = null },
-                        title = { Text("Analisar com IA?") },
-                        text = { Text("O Studio enviará o áudio AAC do trecho selecionado ao servidor e à OpenAI para transcrição e seleção de destaques. O vídeo fica no celular. Limites de 30 minutos e 48 MB. Confirme apenas se tiver autorização para compartilhar esse áudio.") },
-                        confirmButton = { TextButton(onClick = { consent = null; model.analyze(vertical) }) { Text("Enviar áudio") } },
-                        dismissButton = { TextButton(onClick = { consent = null }) { Text("Cancelar") } })
-                }
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -482,34 +435,6 @@ class VideoEditorActivity : ComponentActivity() {
                                             range.endInclusive.toLong().coerceAtMost(cut.duration))
                                     })
                                 FineTrim(cut, !state.busy) { start, end -> model.edit("trim", start, end) }
-                                Text("Cortes com IA", style = MaterialTheme.typography.titleMedium)
-                                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(enabled = !state.busy, onClick = { preview.pause(); consent = true }) { Text("30–60 s") }
-                                    OutlinedButton(enabled = !state.busy, onClick = { preview.pause(); consent = false }) { Text("5–15 min") }
-                                }
-                                if (cut.srt.isNotBlank()) {
-                                    Text("Cortes por legenda • offline")
-                                    Row(Modifier.horizontalScroll(rememberScrollState())) {
-                                        TextButton(enabled = !state.busy, onClick = { preview.pause(); model.analyze(true, true) }) { Text("30–60 s") }
-                                        TextButton(enabled = !state.busy, onClick = { preview.pause(); model.analyze(false, true) }) { Text("5–15 min") }
-                                    }
-                                }
-                                state.suggestions.forEachIndexed { i, item ->
-                                    Card(Modifier.fillMaxWidth()) {
-                                        Column(Modifier.padding(12.dp)) {
-                                            Text("${item.score}/100  •  ${item.title}", style = MaterialTheme.typography.titleMedium)
-                                            Text("%.1f s – %.1f s".format(item.cut.start / 1000.0, item.cut.end / 1000.0))
-                                            Text(item.reason)
-                                            Row(Modifier.horizontalScroll(rememberScrollState())) {
-                                                TextButton(enabled = !state.busy, onClick = { model.applyHighlight(item) }) { Text("Aplicar corte") }
-                                                TextButton(enabled = !state.busy && item.srt.isNotBlank(), onClick = {
-                                                    pendingSrt = i
-                                                    subtitles.launch("BLS-corte-${i+1}.srt")
-                                                }) { Text("Salvar legenda SRT") }
-                                            }
-                                        }
-                                    }
-                                }
                                 OutlinedButton(enabled = !state.busy, onClick = {
                                     preview.pause()
                                     loadSrt.launch(arrayOf("application/x-subrip", "text/*", "application/octet-stream"))
@@ -518,7 +443,6 @@ class VideoEditorActivity : ComponentActivity() {
                                     FilterChip(selected = cut.showText, enabled = !state.busy,
                                         onClick = { model.edit("captions") }, label = { Text("Legendas animadas no MP4") })
                                     TextButton(enabled = !state.busy, onClick = {
-                                        pendingSrt = -2
                                         subtitles.launch("BLS-legenda.srt")
                                     }) { Text("Salvar SRT deste corte") }
                                 }
