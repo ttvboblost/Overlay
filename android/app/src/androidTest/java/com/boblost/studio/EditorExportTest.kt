@@ -110,15 +110,40 @@ class EditorExportTest {
             }
             waitUntil("Composition monitor (audio + title) did not render") { model.state.value.previewReady }
             fun capture(name:String){
-                val bitmap=instrumentation.uiAutomation.takeScreenshot()
-                assertNotNull("Screenshot",bitmap)
-                try { File(context.cacheDir,name).outputStream().use{bitmap!!.compress(Bitmap.CompressFormat.PNG,100,it)} }
-                finally { bitmap?.recycle() }
+                val ui=instrumentation.uiAutomation
+                val monitor=bounds(ui,"Monitor de prévia")
+                val timeline=bounds(ui,"Linha do tempo")
+                val export=bounds(ui,"Exportar MP4")
+                val density=context.resources.displayMetrics.density
+                assertTrue("Timeline four tracks must have usable height",timeline.height()/density>=95)
+                assertTrue("Export must remain visible",export.width()/density>=30&&export.height()/density>=28)
+                val until=SystemClock.elapsedRealtime()+15000
+                var hasColor=false
+                do{
+                    val bitmap=ui.takeScreenshot()
+                    assertNotNull("Screenshot",bitmap)
+                    try {
+                        val image=bitmap!!
+                        var colorful=0;var count=0
+                        for(y in monitor.top+monitor.height()/5 until monitor.bottom-monitor.height()/5 step 12){
+                            for(x in monitor.left+monitor.width()/5 until monitor.right-monitor.width()/5 step 12){
+                                val pixel=image.getPixel(x,y);val r=android.graphics.Color.red(pixel);val g=android.graphics.Color.green(pixel);val b=android.graphics.Color.blue(pixel)
+                                if(maxOf(r,g,b)-minOf(r,g,b)>45)colorful++
+                                count++
+                            }
+                        }
+                        hasColor=count>0&&colorful>count*.12
+                        if(hasColor)File(context.cacheDir,name).outputStream().use{image.compress(Bitmap.CompressFormat.PNG,100,it)}
+                    }finally{bitmap?.recycle()}
+                    if(!hasColor)SystemClock.sleep(300)
+                }while(!hasColor&&SystemClock.elapsedRealtime()<until)
+                assertTrue("Actual screenshot must contain the nonblack synthetic monitor: $name",hasColor)
             }
-            SystemClock.sleep(350)
+            scenario.onActivity{model.select(0);model.seek(500)}
+            SystemClock.sleep(1000)
             capture("editor-nle-portrait.png")
             scenario.onActivity { model.setPlaying(true) }
-            waitUntil("Composition playback did not advance") { model.state.value.playhead >= 350 }
+            waitUntil("Composition playback did not advance") { model.state.value.playhead >= 850 }
             scenario.onActivity { model.setPlaying(false); model.export(Uri.fromFile(multitrack)) }
             waitForIdle()
             assertEquals("Vídeo salvo.", model.state.value.note)
@@ -138,8 +163,9 @@ class EditorExportTest {
                 scenario.onActivity { landscape=it.resources.configuration.orientation==Configuration.ORIENTATION_LANDSCAPE }
                 landscape
             }
+            scenario.onActivity{model=ViewModelProvider(it)[CutModel::class.java];model.seek(500)}
             waitUntil("Monitor restores after rotation") { model.state.value.previewReady }
-            SystemClock.sleep(350)
+            SystemClock.sleep(1000)
             capture("editor-nle-landscape.png")
         }
     }

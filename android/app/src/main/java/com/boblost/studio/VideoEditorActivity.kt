@@ -57,7 +57,11 @@ class VideoEditorActivity:ComponentActivity(){
     @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
+        model.previewFrame(false)
         enableEdgeToEdge()
+        androidx.core.view.WindowCompat.getInsetsController(window,window.decorView).apply{
+            isAppearanceLightStatusBars=false;isAppearanceLightNavigationBars=false
+        }
         setContent{
             val s by model.state.collectAsStateWithLifecycle()
             val video=rememberLauncherForActivityResult(OpenDocument()){it?.let(model::load)}
@@ -88,6 +92,7 @@ class VideoEditorActivity:ComponentActivity(){
                     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(5.dp)){
                         // Root cannot scroll: toolbar, monitor, timeline and inspector
                         // each occupy their own space. Only the inspector/options scroll.
+                        val wide=maxWidth>maxHeight && maxWidth>=560.dp
                         val compact=maxHeight<500.dp
                         val monitorHeight=if(compact)(maxHeight*0.32f).coerceIn(95.dp,170.dp)
                             else (maxHeight*0.34f).coerceIn(160.dp,280.dp)
@@ -113,18 +118,41 @@ class VideoEditorActivity:ComponentActivity(){
                                 NleButton((if(o.shape=="Original")"Orig." else "${o.size}p")+"·"+(if(o.fps==0)"Auto" else "${o.fps}"),"Resolução, FPS e saída",!s.busy){pause();outputDialog=true}
                                 NleButton(if(s.exporting)"..." else "Exportar","Exportar MP4",!s.busy&&s.total>0,selected=true){pause();save.launch("BLS-${System.currentTimeMillis()}.mp4")}
                             }
-                            NleMonitor(s,model,cache,Modifier.height(monitorHeight).fillMaxWidth(),
+                            // Portrait keeps the monitor above the tracks. On a short
+                            // landscape display, placing it beside the tracks avoids
+                            // reducing four lanes to an unusable one-pixel strip.
+                            val monitor: @Composable (Modifier)->Unit = { m ->
+                                NleMonitor(s,model,cache,m,
                                 zoomLabel=if(viewport.zoom<10)"${"%.1f".format(viewport.zoom)}×" else "${viewport.zoom.roundToInt()}×",
                                 zoomOut={viewport.zoomBy(0.5,0.5,s.total)},zoomIn={viewport.zoomBy(2.0,0.5,s.total)},fit=viewport::fit)
+                            }
+                            val trackHeader: @Composable ()->Unit = {
                             Row(Modifier.fillMaxWidth().height(19.dp),verticalAlignment=Alignment.CenterVertically){
                                 Text("TIMELINE  ·  ${s.clips.size} vídeo(s)",fontSize=10.sp,color=Color(0xFF9FAFB8),fontWeight=FontWeight.Bold)
                                 Spacer(Modifier.weight(1f))
                                 Text("SNAP • ${if(s.project.output.fps>0)s.project.output.fps else 30} fps",fontSize=10.sp,color=StudioMint)
                             }
-                            NleTimeline(s,model,viewport,cache,Modifier.weight(1f).fillMaxWidth())
-                            NleInspector(s,model,Modifier.height(inspectorHeight).fillMaxWidth(),onEditTitle={titleEntry(true)},
+                            }
+                            val inspector: @Composable (Modifier)->Unit = { m ->
+                                NleInspector(s,model,m,compact=wide,onEditTitle={titleEntry(true)},
                                 onImportSrt={pause();subtitle.launch(arrayOf("application/x-subrip","text/*","application/octet-stream"))},
                                 onSaveSrt={pause();saveSrt.launch("BLS-legenda.srt")})
+                            }
+                            if(wide){
+                                Row(Modifier.weight(1f).fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){
+                                    monitor(Modifier.weight(.42f).fillMaxHeight())
+                                    Column(Modifier.weight(.58f).fillMaxHeight(),verticalArrangement=Arrangement.spacedBy(3.dp)){
+                                        trackHeader()
+                                        NleTimeline(s,model,viewport,cache,Modifier.weight(1f).fillMaxWidth())
+                                        inspector(Modifier.height((maxHeight*.39f).coerceIn(100.dp,155.dp)).fillMaxWidth())
+                                    }
+                                }
+                            } else {
+                                monitor(Modifier.height(monitorHeight).fillMaxWidth())
+                                trackHeader()
+                                NleTimeline(s,model,viewport,cache,Modifier.weight(1f).fillMaxWidth())
+                                inspector(Modifier.height(inspectorHeight).fillMaxWidth())
+                            }
                             if(s.note.isNotBlank()||s.busy){
                                 Row(Modifier.fillMaxWidth().height(if(s.busy)30.dp else 19.dp),verticalAlignment=Alignment.CenterVertically){
                                     Text(s.note.ifBlank{"Processando…"},modifier=Modifier.weight(1f),fontSize=10.sp,maxLines=1,overflow=TextOverflow.Ellipsis,color=Color(0xFFC5D2DA))
@@ -154,7 +182,7 @@ class VideoEditorActivity:ComponentActivity(){
 
 @androidx.annotation.OptIn(markerClass=[androidx.media3.common.util.UnstableApi::class])
 @Composable
-internal fun NleInspector(s:EditState,model:CutModel,modifier:Modifier=Modifier,
+internal fun NleInspector(s:EditState,model:CutModel,modifier:Modifier=Modifier,compact:Boolean=false,
                          onEditTitle:()->Unit,onImportSrt:()->Unit,onSaveSrt:()->Unit){
     val c=s.cut
     val seg=s.project.segment(s.selectedId)
@@ -185,17 +213,24 @@ internal fun NleInspector(s:EditState,model:CutModel,modifier:Modifier=Modifier,
                         Text("IN ${NleTime.timecode(c.start,fps)}",fontSize=11.sp,modifier=Modifier.weight(1f))
                         Text("OUT ${NleTime.timecode(c.end,fps)}",fontSize=11.sp)
                     }
-                    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(3.dp)){
+                    val stepButtons: @Composable ()->Unit = {
                         listOf(10L,100L,1000L).forEach{ms->NleButton("$ms ms","Passo $ms milissegundos",selected=ms==step){step=ms}}
                         val source=c.sourceAt(s.playhead-seg.from)
                         NleButton("✂ Split","Dividir no cursor",enabled&&s.playhead>seg.from&&s.playhead<seg.until&&source>c.start&&source<c.end){model.splitAtPlayhead()}
                     }
-                    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(3.dp)){
+                    val trimButtons: @Composable ()->Unit = {
                         NleButton("IN −","Diminuir entrada",enabled&&c.start>0){model.trim(c.id,maxOf(0,c.start-step),c.end)}
                         NleButton("IN +","Aumentar entrada",enabled&&c.start+step<c.end){model.trim(c.id,c.start+step,c.end)}
                         NleButton("OUT −","Diminuir saída",enabled&&c.end-step>c.start){model.trim(c.id,c.start,c.end-step)}
                         NleButton("OUT +","Aumentar saída",enabled&&c.end<c.duration){model.trim(c.id,c.start,minOf(c.duration,c.end+step))}
                     }
+                    if(compact)Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(3.dp)){
+                        stepButtons();trimButtons()
+                    }else{
+                        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(3.dp)){stepButtons()}
+                        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(3.dp)){trimButtons()}
+                    }
+
                 }
                 "Velocidade"->{
                     Text("${c.speed/100f}× • áudio acompanha a velocidade",fontSize=11.sp)

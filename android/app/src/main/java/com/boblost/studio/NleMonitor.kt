@@ -20,6 +20,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -98,9 +100,9 @@ internal fun NleMonitor(
     // and pointer motion do not recreate the decoder or reset the timeline.
     LaunchedEffect(s.revision,s.exporting,retry){
         if(s.project.clips.isEmpty()||s.exporting){player=null;rendered=false;loading=false;error="";if(s.project.clips.isEmpty())lastFrame=null;return@LaunchedEffect}
+        rendered=false;loading=true;error="";seeking=false;lastSeek=-1;model.previewFrame(false)
         delay(140)
         val project=current.project;val at=current.playhead
-        rendered=false;loading=true;error="";seeking=false;lastSeek=-1;model.previewFrame(false)
         var p:Player?=null
         try{
             val created:Player=if(project.fastPreview())ExoPlayer.Builder(context.applicationContext).build()
@@ -203,7 +205,7 @@ internal fun NleMonitor(
     }
 
     Column(modifier.background(Color(0xFF0A0D12))){
-        Box(Modifier.weight(1f).fillMaxWidth().background(Color(0xFF121823)).testTag("nle-monitor")){
+        Box(Modifier.weight(1f).fillMaxWidth().background(Color(0xFF121823)).testTag("nle-monitor").semantics{contentDescription="Monitor de prévia"}){
             AndroidView(factory={ctx->
                 (LayoutInflater.from(ctx).inflate(R.layout.editor_monitor,android.widget.FrameLayout(ctx),false) as PlayerView).also{view=it}
             },update={v->if(v.player!==player)v.player=player},modifier=Modifier.fillMaxSize())

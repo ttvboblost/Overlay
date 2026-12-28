@@ -219,10 +219,13 @@ internal fun NleTimeline(s:EditState,model:CutModel,viewport:NleViewport,cache:N
             }
             drawRect(bg)
             drawRect(Color(0xFF1B2835),size=Size(size.width,ruler))
-            val step=NleTime.stepFor(ms,size.width,fps)
+            val step=NleTime.stepFor(ms,size.width/density,fps)
             fun drawTick(tick:Long){
                 val pos=px(tick);drawLine(line,Offset(pos,ruler*.62f),Offset(pos,size.height),strokeWidth=1f)
-                if(pos>=0&&pos<size.width)label(if(step<1000)NleTime.timecode(tick,fps).takeLast(5) else NleTime.timecode(tick,fps).dropLast(3),pos+3.dp.toPx(),ruler*.55f)
+                val tc=NleTime.timecode(tick,fps)
+                val caption=if(step<1000)tc.drop(3) else tc.dropLast(3)
+                val lx=pos+3.dp.toPx()
+                if(pos>=0&&lx+paint.measureText(caption)<=size.width)label(caption,lx,ruler*.55f)
             }
             if(step<250){
                 val frameStep=(step*fps/1000.0).roundToLong().coerceAtLeast(1)
