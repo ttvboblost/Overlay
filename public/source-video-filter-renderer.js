@@ -159,5 +159,41 @@
     }
     return Object.freeze({setFilters,draw,dispose});
   }
-  return Object.freeze({create,uniforms,lutAtlas,vertex,fragment});
+  // Attach to one existing source, not to a composition. No additional
+  // MediaStream or permissions. Neutral profiles use the original video path.
+  function attach(video, next, {onError=()=>{}}={}){
+    let canvas=null,renderer=null,active=false,ended=false,ticket=0,oldOpacity=video.style.opacity;
+    const visible=()=>video.readyState>=2&&!video.paused&&video.videoWidth>0&&video.style.visibility!=="hidden";
+    const cancel=()=>{if(ticket){cancelAnimationFrame(ticket);ticket=0;}};
+    const clean=()=>{cancel();renderer?.dispose();renderer=null;canvas?.remove();canvas=null;video.style.opacity=oldOpacity;active=false;};
+    function tick(){
+      ticket=0;
+      if(ended||!active)return;
+      if(!video.isConnected){clean();return;}
+      canvas.style.objectFit=video.style.objectFit||"cover";canvas.style.transform=video.style.transform;
+      canvas.style.visibility=visible()?"visible":"hidden";
+      try{
+        if(visible()&&!renderer.draw(video))throw Error("A GPU não aplicou os filtros de vídeo.");
+      }catch(error){clean();video.style.opacity="0";onError(error);return;}
+      ticket=requestAnimationFrame(tick);
+    }
+    function update(profile){
+      if(ended)return;
+      const stack=model.normalize(profile).filter(f=>f.enabled);
+      if(!stack.length){clean();return;}
+      if(!renderer){
+        try{
+          canvas=video.ownerDocument.createElement("canvas");
+          Object.assign(canvas.style,{position:"absolute",inset:"0",width:"100%",height:"100%",pointerEvents:"none",visibility:"hidden"});
+          canvas.setAttribute("aria-hidden","true");renderer=create(canvas);
+          video.insertAdjacentElement("afterend",canvas);video.style.opacity="0";active=true;
+        }catch(error){clean();video.style.opacity="0";onError(error);return;}
+      }
+      renderer.setFilters(stack);
+      if(!ticket)ticket=requestAnimationFrame(tick);
+    }
+    update(next);
+    return Object.freeze({update,dispose(){ended=true;clean();}});
+  }
+  return Object.freeze({create,attach,uniforms,lutAtlas,vertex,fragment});
 });

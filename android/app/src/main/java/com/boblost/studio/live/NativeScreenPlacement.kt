@@ -130,7 +130,8 @@ internal class NativeScreenPlacementFilter(initial: ScreenPlacement) : BaseFilte
         GLES20.glUniform1i(samplerHandle, 0)
         GLES20.glUniform1i(effectsHandle, if (active.isNotEmpty()) 1 else 0)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, source)
+        if (active.isEmpty()) GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, previousTexId)
+        else GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, source)
     }
 
     override fun disableResources() { GlUtil.disableResources(uvHandle, positionHandle) }

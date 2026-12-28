@@ -18,7 +18,10 @@ import kotlin.math.sqrt
 internal data class FilterPass(
     val type: Int, val p0: List<Float>, val p1: List<Float> = listOf(0f, 0f, 0f, 0f),
     val lut: FilterLut? = null,
-)
+) {
+    val uniform0 = p0.toFloatArray()
+    val uniform1 = p1.toFloatArray()
+}
 internal data class FilterLut(val size: Int, val min: List<Float>, val max: List<Float>, val values: List<Float>)
 
 internal class SourceVideoFilterGpu(private val context: Context) {
@@ -116,8 +119,8 @@ internal class SourceVideoFilterGpu(private val context: Context) {
                 glBindFramebuffer(GL_FRAMEBUFFER,fbo[index])
                 glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,source)
                 glUniform1i(loc.getValue("uType"),pass.type);glUniform2f(loc.getValue("uPixel"),1f/w,1f/h)
-                glUniform4fv(loc.getValue("p0"),1,pass.p0.toFloatArray(),0)
-                glUniform4fv(loc.getValue("p1"),1,pass.p1.toFloatArray(),0)
+                glUniform4fv(loc.getValue("p0"),1,pass.uniform0,0)
+                glUniform4fv(loc.getValue("p1"),1,pass.uniform1,0)
                 pass.lut?.let { lut ->
                     glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,lutTex[0]);uploadLut(lut)
                 }

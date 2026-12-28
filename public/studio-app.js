@@ -451,11 +451,14 @@
   document.getElementById("testStinger")?.addEventListener("click",()=>runStinger(state.currentScene,false));
   function isStreamlabsChatUrl(value){try{const host=new URL(value,location.href).hostname.toLowerCase();return host==="streamlabs.com"||host.endsWith(".streamlabs.com");}catch{return false;}}
   const studioPreviewWidgetObservers=new WeakMap();
+  const studioPreviewFilterBindings=new WeakMap();
   function renderStudioPreview(stage=document.getElementById("studioLivePreview"),label=document.getElementById("studioPreviewLabel"),compositionOnly=false){
     if(!stage||!state)return;
     const scene=state.scenes.find(item=>String(item.id)===String(state.currentScene));
     studioPreviewWidgetObservers.get(stage)?.disconnect();
     studioPreviewWidgetObservers.delete(stage);
+    for(const binding of studioPreviewFilterBindings.get(stage)||[])binding.dispose();
+    const cameraFilters=[];studioPreviewFilterBindings.set(stage,cameraFilters);
     stage.replaceChildren();
     if(!scene){if(label)label.textContent="Crie ou selecione uma cena para visualizar.";return;}
     if(label)label.textContent="PRÉVIA • "+scene.name+" • "+(scene.orientation==="portrait"?"VERTICAL":"HORIZONTAL");
@@ -499,7 +502,7 @@
       }
       else if(layer.type==="text"){const text=document.createElement("span");text.textContent=layer.text||"";text.style.color=layer.color||"#fff";text.style.fontSize=Math.max(4,stage.clientWidth*Math.max(8,Math.min(240,Number(layer.fontSize)||56))/(portrait?1080:1920))+"px";text.style.textShadow="0 2px 8px #000";item.append(text);}
       else if(layer.type==="countdown"){const timer=document.createElement("div");timer.className="native-countdown";timer.dataset.status=layer.timerStatus||"idle";timer.dataset.endsAt=layer.endsAt||"";timer.dataset.remaining=layer.remainingSeconds??(Number(layer.durationMinutes||5)*60);timer.dataset.finishedAt=layer.finishedAt||"";timer.dataset.fontSize=layer.fontSize||110;timer.textContent=layer.timerStatus==="finished"?"PREPARANDO TRANSMISSÃO...":"05:00";timer.style.cssText="width:100%;height:100%;display:grid;place-items:center;overflow:hidden;box-sizing:border-box;background:transparent;color:"+(layer.color||"#ffffff")+";font-weight:900;font-size:"+Math.max(12,Number(layer.fontSize)||110)*Math.max(.08,stage.clientWidth/1920)+"px;border:0;border-radius:0;text-shadow:0 2px 8px #000";item.append(timer);}
-      else if(layer.type==="camera"){const camera=document.createElement("video");camera.className="studio-preview-camera";camera.autoplay=true;camera.muted=true;camera.playsInline=true;camera.style.width="100%";camera.style.height="100%";camera.srcObject=nativeCameraStream||null;visuals.applyMediaFit(camera,layer,t);item.append(camera);}
+      else if(layer.type==="camera"){const camera=document.createElement("video");camera.className="studio-preview-camera";camera.autoplay=true;camera.muted=true;camera.playsInline=true;camera.style.width="100%";camera.style.height="100%";camera.srcObject=nativeCameraStream||null;visuals.applyMediaFit(camera,layer,t);item.append(camera);if(window.BobSourceVideoFilterRenderer)cameraFilters.push(window.BobSourceVideoFilterRenderer.attach(camera,layer.videoFilters));}
       stage.append(item);
       if(resizeHandlers.has(item)){
         resizeHandlers.get(item)(item.clientWidth,item.clientHeight);
@@ -714,7 +717,7 @@
     pending.resolve?.(ok);
     renderChatDeck();
   }
-  function setGlobalCameraVisibility(visible){
+  function setGlobalCameraVisibility(visible,videoFilters){
     const status=document.getElementById("chatDeckStatus");
     if(pendingDeckFacecam||ws?.readyState!==WebSocket.OPEN||pendingSave){
       if(status)status.textContent="Aguarde a sincronização antes de mudar a facecam.";
@@ -724,7 +727,7 @@
     return new Promise(resolve=>{
       pendingDeckFacecam={requestId,resolve,timer:setTimeout(()=>finishDeckFacecam(requestId,false),8000)};
       try{
-        ws.send(JSON.stringify({type:"deck-facecam",requestId,scope:"global",visible}));
+        ws.send(JSON.stringify({type:"deck-facecam",requestId,...(Array.isArray(videoFilters)?{scope:"global-filters",videoFilters}:{scope:"global",visible})}));
         renderChatDeck();
       }catch{finishDeckFacecam(requestId,false);}
     });
@@ -919,7 +922,19 @@
     }else void requestGlobalFront(false);});
     const retry=document.createElement("button");retry.id="globalCameraRetry";retry.type="button";retry.className="secondary";retry.textContent="Reativar câmera";
     retry.addEventListener("click",()=>void requestGlobalFront(false));
-    panel.append(body,button,retry);page.prepend(panel);refreshGlobalCameraControl();
+    const filters=document.createElement("button");filters.type="button";filters.className="secondary";filters.textContent="Filtros da câmera";
+    filters.addEventListener("click",()=>{
+      if(typeof state?.settings?.globalCamera?.enabled!=="boolean"){setCameraNote("Ative/configure a câmera global primeiro.");return;}
+      const dialog=document.createElement("dialog");dialog.className="source-filter-dialog";
+      const close=document.createElement("button");close.type="button";close.textContent="Fechar";close.addEventListener("click",()=>dialog.close());dialog.append(close);
+      window.BobSourceVideoFilterControls.mount(dialog,state.settings.globalCamera.videoFilters,{
+        title:"Filtros · câmera global",notice:"Estes ajustes não alteram a captura de tela.",
+        onSave:profile=>setGlobalCameraVisibility(undefined,profile)
+      });
+      dialog.addEventListener("close",()=>dialog.remove(),{once:true});
+      document.body.append(dialog);dialog.showModal();
+    });
+    panel.append(body,button,retry,filters);page.prepend(panel);refreshGlobalCameraControl();
   }
   if(mode==="studio"){
     window.BobStudioGlobalCamera=Object.freeze({isLocalEnabled:()=>Boolean(optedIn()&&state?.settings?.globalCamera?.enabled===true)});
@@ -1007,6 +1022,11 @@
     // output, even on old APKs. Only require the new compositor for a scene
     // with actual custom placement. Consider all authored scenes because the
     // Deck may switch between them while streaming.
+    const model=window.BobSourceVideoFilters;
+    event.detail.hasVideoFilters=Boolean(model&&[
+      state?.settings?.globalCamera?.videoFilters,
+      ...(state?.layers||[]).filter(l=>l.type==="screen"||l.type==="camera").map(l=>l.videoFilters)
+    ].some(list=>model.normalize(list).some(f=>f.enabled)));
     event.detail.hasScreenLayer=(state?.scenes||[]).some(scene=>{
       if(!state?.layers?.some(layer=>layer.type==="screen"&&String(layer.sceneId)===String(scene.id)))return false;
       const placement=window.BobLostSceneOutput?.nativeScreenPlacement?.(state.layers,scene.id);
@@ -1575,6 +1595,8 @@
       transform:"scale("+baseWidth/width+","+baseHeight/height+")"
     });
   }
+  let nativeFilterSignature=null,nativeFilterSequence=0;
+  const nativeFilterSession=typeof crypto.randomUUID==="function"?crypto.randomUUID():String(Date.now());
   function renderOutput() {
     output.classList.remove("hidden");
     if(mode==="audio"){renderAudioOutput();return;}
@@ -1591,6 +1613,15 @@
     const visuals=window.BobLostSceneOutput;
     if(outputParams.get("native")==="1"){
       window.BobNativeScreenPlacement=visuals.nativeScreenPlacement(state.layers,sceneId);
+      const sourceFilters=window.BobSourceVideoFilters;
+      if(sourceFilters){
+        const screen=state.layers.find(l=>l.type==="screen"&&String(l.sceneId)===sceneId)?.videoFilters||[];
+        const camera=state.settings?.globalCamera?.videoFilters??sceneLayers.find(l=>l.type==="camera")?.videoFilters??[];
+        const signature=JSON.stringify({screen,camera});
+        if(signature!==nativeFilterSignature){nativeFilterSignature=signature;window.BobNativeSourceFilterError=false;
+          window.BobNativeSourceFilters={revision:nativeFilterSession+":"+(++nativeFilterSequence),screen,camera};
+        }
+      }
     }
     // MediaProjection is a native GPU input behind HTML overlays. Never create
     // a browser screen-capture element or paint a fake screen in the output.
@@ -1690,6 +1721,10 @@
         el.src=url.href;
       }else return;
       frame.append(el);
+      if(layer.type==="camera"&&!hideOutputCamera&&window.BobSourceVideoFilterRenderer){
+        const binding=window.BobSourceVideoFilterRenderer.attach(el,layer.videoFilters,{onError:()=>{window.BobNativeSourceFilterError=true;console.warn("Filtro da câmera indisponível na GPU.");}});
+        outputCameraBindings.push(()=>binding.dispose());
+      }
       outputCanvas.append(frame);
     });
     output.setAttribute("aria-label",scene?.name||"Overlay");

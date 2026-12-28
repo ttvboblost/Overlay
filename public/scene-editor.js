@@ -84,7 +84,7 @@
     if (i<0 || (!allowLocked && s.layers[i].locked)) return;
     const replacement=edit(s.layers[i]);
     if (replacement) s.layers[i]=replacement;
-    commit(s,true,options);
+    return commit(s,true,options);
   }
   function applyHistory(redo) {
     if (!active() || gesture) return;
@@ -344,6 +344,16 @@
       field(host,"Tamanho (px)",l.fontSize||56,v=>update("fontSize",Math.max(8,Math.min(240,v))),{numeric:true,disabled,read:()=>selectionLayer()?.fontSize});
     }
     if(l.type==="countdown")paragraph(host,"A contagem salva permanece nesta cena. O temporizador é controlado no Studio.");
+    if(["screen","camera"].includes(l.type)&&window.BobSourceVideoFilterControls){
+      if(l.type==="camera"&&typeof state.settings?.globalCamera?.enabled==="boolean"){
+        paragraph(host,"A câmera global tem filtros próprios no Início. Esta camada só é usada no modo de câmera por cena.");
+      }
+      window.BobSourceVideoFilterControls.mount(host,l.videoFilters,{
+        title:"Filtros · "+types[l.type],disabled,
+        notice:l.type==="screen"?"Ajustes independentes da câmera. A imagem real aparece na prévia do encoder Android.":"Ajustes independentes da captura de tela.",
+        onSave:filters=>{if(!active()||!selectionLayer()||selectionLayer().id!==l.id)return false;if(JSON.stringify(selectionLayer().videoFilters||[])===JSON.stringify(filters))return true;return layerEdit(l.id,d=>{d.videoFilters=filters;});}
+      });
+    }
   }
   function webURL(value) {
     try {const u=new URL(value.trim());return u.protocol==="https:"&&!u.username&&!u.password&&u.href.length<=4096?u.href:null;} catch {return null;}

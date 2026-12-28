@@ -653,12 +653,16 @@
     }
 
     function requireScreenComposition(source, overlays) {
-      if(source!=="screen")return;
-      const detail={hasScreenLayer:false};
+      const detail={hasScreenLayer:false,hasVideoFilters:false};
       window.dispatchEvent(new CustomEvent("bls-live-check-screen-composition",{detail}));
-      if(!detail.hasScreenLayer)return;
+      if(detail.hasVideoFilters){
+        if(caps?.sourceVideoFilters!==true)throw new Error("Atualize o APK para usar filtros de vídeo ou desative os filtros.");
+        if(!overlays)throw new Error("Para usar filtros de vídeo, ligue as overlays e desligue o modo competitivo.");
+      }
+      if(source!=="screen"||!detail.hasScreenLayer)return detail.hasVideoFilters;
       if(caps?.screenComposition!==true)throw new Error("Atualize o APK para redimensionar a captura de tela; ou retire a geometria da captura para usar tela cheia.");
       if(!overlays)throw new Error("Para usar a geometria da captura, ligue as overlays e desligue o modo competitivo.");
+      return detail.hasVideoFilters;
     }
 
     async function confirmNativeStart() {
@@ -721,7 +725,7 @@
           const competitive = caps?.competitiveMode === true && source === "screen" && competitiveInput.checked;
           say("Preparando…");
           activeOverlay = !competitive && overlayToggle.checked;
-          requireScreenComposition(source,activeOverlay);
+          const requireSourceFilters=requireScreenComposition(source,activeOverlay);
           await requireWiredMixer();
           const preferFront=!liveFacecamChosen&&window.BobStudioGlobalCamera?.isLocalEnabled?.()===true;
           const chosenFacing=preferFront?"front":liveFacecamSource.value;
@@ -743,7 +747,7 @@
               apiBase: location.origin, ...(activeOverlay ? {overlayUrl:overlayUrl(source,facecamFacing?"g42":"off")} : {}),
               ...route,
               title: titleIn.value.trim(), privacy: privSel.value, quality: competitive ? "480p" : qualSel.value,
-              source, audio: audSel.value, cameraFacing: camSel.value, competitive,
+              source, audio: audSel.value, cameraFacing: camSel.value, competitive, requireSourceFilters,
               // Modo Tela com facecam: 24 fps deixa o rosto fluido; sem ela, 15 fps. O Android limita pelo aparelho.
               overlayFps: source === "screen" && hasCameraLayer ? 24 : 15,
               autoRestore: false, ...(plainRtmp ? { allowPlainRtmp: true } : {}),
@@ -769,7 +773,7 @@
         const source = srcSel.value;
         lastNativeError="";
         say("Preparando a gravação…");
-        requireScreenComposition(source,true);
+        const requireSourceFilters=requireScreenComposition(source,true);
         const preferFront=!recordFacecamChosen&&caps?.nativeScreenFacecam===true&&window.BobStudioGlobalCamera?.isLocalEnabled?.()===true;
         const chosen=facecamPilot && source==="screen" ? (preferFront?"g42":facecamSource.value) : "off";
         const mode=chosen==="g42"&&caps?.nativeScreenFacecam===true ? "g42" :
@@ -790,7 +794,7 @@
           }
           await releaseWebMedia(source, mode==="off");
           await plugin("startRecording", {
-            recordingDeck: caps?.recordingDeck === true && recordingDeckInput.checked,
+            requireSourceFilters, recordingDeck: caps?.recordingDeck === true && recordingDeckInput.checked,
             ...(mode==="a01"?{recordingFacecamA01:true}:{}),
             apiBase: location.origin, overlayUrl: overlayUrl(source,mode), source, audio: audSel.value,
             cameraFacing: camSel.value, quality: qualSel.value, overlayFps: source === "screen" && (hasCameraLayer||mode==="a01") ? 24 : 15,

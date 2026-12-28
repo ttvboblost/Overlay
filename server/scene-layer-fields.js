@@ -1,3 +1,4 @@
+const {packStack}=require("../public/source-video-filters.js");
 // The wire contract is mirrored by server/scene-layer-fields.js. Keep both
 // execution targets bounded and do not project private/unknown source config.
 const numberInRange = (value, min, max) => (
@@ -9,10 +10,12 @@ const numberInRange = (value, min, max) => (
 function projectSceneLayerFields(layer, type = layer?.type) {
   if (!layer || !["image", "camera", "iframe", "text", "countdown", "screen"].includes(type)) return {};
   const fields = {};
+  const filterFields=(type === "screen" || type === "camera") && Array.isArray(layer.videoFilters) ? {videoFilters:packStack(layer.videoFilters)} : {};
   // The native MediaProjection is always the bottom input. The first release
   // supports its actual rectangular geometry only, not crop/rotation/opacity.
   if (type === "screen") {
     return {
+      ...filterFields,
       scaleX: numberInRange(layer.scaleX, .01, 10) ?? 1,
       scaleY: numberInRange(layer.scaleY, .01, 10) ?? 1,
       keepAspectRatio: layer.keepAspectRatio !== false,
@@ -48,7 +51,7 @@ function projectSceneLayerFields(layer, type = layer?.type) {
   }
   if (type === "camera" && ["user", "environment"].includes(layer.facingMode)) fields.facingMode = layer.facingMode;
 
-  return fields;
+  return {...fields,...filterFields};
 }
 
 module.exports = { projectSceneLayerFields };

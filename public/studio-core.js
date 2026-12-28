@@ -215,7 +215,7 @@
     if (!config || config.enabled!==true) return null;
     return {id:"@studio-global-camera",sceneId:String(sceneId||""),type:"camera",name:"Câmera frontal global",
       cameraStreamId:"camera",visible:true,mirror:config.mirror!==false,fit:"cover",
-      x:config.x,y:config.y,width:config.width,height:config.height};
+      x:config.x,y:config.y,width:config.width,height:config.height,...(Array.isArray(config.videoFilters)?{videoFilters:config.videoFilters}:{})};
   }
   function visibleCompositionLayers(state, sceneId) {
     const layers=(state?.layers||[]).filter(l=>String(l.sceneId)===String(sceneId||"")&&l.visible!==false);

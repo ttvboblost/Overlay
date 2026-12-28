@@ -33,3 +33,31 @@ test("Android and web use byte-identical fragment and vertex programs",async()=>
    assert.equal(readFileSync(new URL("../android/app/src/main/res/raw/source_filter_"+name+".glsl",import.meta.url),"utf8"),source+"\n");
  }
 });
+test("wire profile is bounded and matches Render and Edge projections",async()=>{
+ const {packStack}= await import("../supabase/functions/_shared/source-video-filters.mjs");
+ const {projectSceneLayerFields:edge}=await import("../supabase/functions/_shared/scene-layer-fields.mjs");
+ const {projectSceneLayerFields:server}=require("../server/scene-layer-fields.js");
+ const lut=filters.parseCube("LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1");
+ const list=[...filters.preset("youcut"),{type:"lut",lut},{type:"lut",lut}];
+ const packed=filters.packStack(list);
+ assert.equal(packed.length,2);assert.equal(packed[1].lut.rgb8.length,32);
+ assert.deepEqual(filters.packStack(packed),packed);
+ assert.deepEqual(packStack(list),packed);
+ for(const type of ["screen","camera"]) {
+   const source={type,videoFilters:list};
+   assert.deepEqual(server(source),edge(source));assert.deepEqual(server(source).videoFilters,packed);
+ }
+ assert.equal(server({type:"image",videoFilters:list}).videoFilters,undefined);
+});
+test("camera profile survives visibility change and stale scene updates",async()=>{
+ const g=require("../server/global-camera.js");
+ const {projectGlobalCamera:edge}=await import("../supabase/functions/studio-sync-v2/global-camera.mjs");
+ const initial={settings:{globalCamera:{enabled:true}},layers:[]};
+ const updated=g.updateGlobalCameraFilters(initial,filters.preset("vibrante"));
+ const cam=updated.settings.globalCamera;
+ assert.equal(cam.enabled,true);assert.equal(cam.videoFilters[0].params.saturation,20);
+ assert.deepEqual(edge(cam),cam);
+ assert.deepEqual(g.updateGlobalCamera(updated,false).settings.globalCamera.videoFilters,cam.videoFilters);
+ assert.deepEqual(g.preserveGlobalCamera({settings:{}},updated).settings.globalCamera,cam);
+ assert.equal(g.updateGlobalCameraFilters(updated,[]).settings.globalCamera.videoFilters.length,0);
+});

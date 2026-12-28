@@ -55,11 +55,19 @@
     return {size,min,max,values};
   }
   function sanitizeLut(lut) {
-    if(!lut || !Number.isInteger(lut.size) || lut.size<2 || lut.size>33 || !Array.isArray(lut.values) || lut.values.length!==lut.size**3*3) return null;
+    if(!lut || !Number.isInteger(lut.size) || lut.size<2 || lut.size>33) return null;
+    let values=lut.values;
+    if(typeof lut.rgb8==="string"){
+      const count=lut.size**3*3;
+      if(lut.size>17 || lut.rgb8.length!==Math.ceil(count/3)*4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(lut.rgb8))return null;
+      try { const bytes=atob(lut.rgb8); if(bytes.length!==count)return null;values=Array.from(bytes,c=>c.charCodeAt(0)/255); }
+      catch{return null;}
+    }
+    if(!Array.isArray(values)||values.length!==lut.size**3*3)return null;
     let validDomain=a=>Array.isArray(a)&&a.length===3&&a.every(n=>typeof n==="number"&&Number.isFinite(n)&&Math.abs(n)<=16);
     if(!validDomain(lut.min)||!validDomain(lut.max)||lut.min.some((n,i)=>n>=lut.max[i]) ||
-       lut.values.some(n=>typeof n!=="number"||!Number.isFinite(n)||n<0||n>1))return null;
-    return {size:lut.size,min:[...lut.min],max:[...lut.max],values:[...lut.values]};
+       values.some(n=>typeof n!=="number"||!Number.isFinite(n)||n<0||n>1))return null;
+    return {size:lut.size,min:[...lut.min],max:[...lut.max],values:[...values]};
   }
   function normalize(stack) {
     if(!Array.isArray(stack))return [];
@@ -76,9 +84,39 @@
     }
     return result;
   }
+  function packLut(lut){
+    // A bounded 17³ 8-bit wire representation avoids multi-megabyte scene
+    // payloads. GPU textures use the same interpolation/quantization.
+    const n=Math.min(lut.size,17),old=lut.size;
+    let bytes="";
+    const sample=(r,g,b,c)=>{
+      const idx=(a,d,e)=>lut.values[3*(a+d*old+e*old*old)+c];
+      const low=[r,g,b].map(Math.floor);const high=low.map(v=>Math.min(old-1,v+1));
+      const t=[r,g,b].map((v,i)=>v-low[i]);
+      let value=0;
+      for(let z=0;z<2;z++)for(let y=0;y<2;y++)for(let x=0;x<2;x++){
+        value+=idx(x?high[0]:low[0],y?high[1]:low[1],z?high[2]:low[2])*
+          (x?t[0]:1-t[0])*(y?t[1]:1-t[1])*(z?t[2]:1-t[2]);
+      }
+      return Math.round(Math.max(0,Math.min(1,value))*255);
+    };
+    for(let b=0;b<n;b++)for(let g=0;g<n;g++)for(let r=0;r<n;r++){
+      const scale=(old-1)/(n-1);
+      for(let c=0;c<3;c++)bytes+=String.fromCharCode(sample(r*scale,g*scale,b*scale,c));
+    }
+    return {size:n,min:lut.min,max:lut.max,rgb8:btoa(bytes)};
+  }
+  function packStack(stack) {
+    let seenLut=false;
+    return normalize(stack).flatMap(f=>{
+      if(f.type!=="lut")return [f];
+      if(seenLut)return [];seenLut=true;
+      return [{...f,lut:packLut(f.lut)}];
+    });
+  }
   function preset(name) {
     if(!own(presets,name))return [];
     return normalize(Object.entries(presets[name]).map(([type,params])=>({type,params})));
   }
-  return Object.freeze({MAX_FILTERS,catalog,rules,presetNames:Object.keys(presets),normalize,preset,parseCube});
+  return Object.freeze({MAX_FILTERS,catalog,rules,presetNames:Object.keys(presets),normalize,packStack,preset,parseCube});
 });

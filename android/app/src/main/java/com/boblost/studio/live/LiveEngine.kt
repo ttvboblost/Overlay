@@ -118,6 +118,16 @@ class LiveEngine(
     private var screenPlacementFilter: NativeScreenPlacementFilter? = null
     private var screenPlacement = ScreenPlacement.FULLSCREEN
     private var screenPlacementEpoch = 0
+    private var sourceFilterSnapshot: SourceFilterSnapshot? = null
+    private fun activeSourceFilters(): List<FilterPass> = if(source==LiveConfig.SOURCE_SCREEN)
+        sourceFilterSnapshot?.screen.orEmpty() else sourceFilterSnapshot?.camera.orEmpty()
+    @MainThread
+    private fun applySourceFilters(s: StreamBase, snapshot: SourceFilterSnapshot) {
+        if(stream!==s)return
+        sourceFilterSnapshot=snapshot
+        screenFacecam?.filter?.filters=snapshot.camera
+        applyScreenPlacement(s,if(source==LiveConfig.SOURCE_SCREEN)screenPlacement else ScreenPlacement.FULLSCREEN)
+    }
 
     /** No additional GPU pass for fullscreen legacy scenes. */
     @MainThread
@@ -125,25 +135,33 @@ class LiveEngine(
         if (stream !== s) return
         screenPlacement = next
         val previous = screenPlacementFilter
-        if (next == ScreenPlacement.FULLSCREEN) {
+        val filters = activeSourceFilters()
+        if (next == ScreenPlacement.FULLSCREEN && filters.isEmpty()) {
             if (previous != null) {
                 s.getGlInterface().removeFilter(previous)
                 screenPlacementFilter = null
             }
         } else if (previous == null) {
-            val filter = NativeScreenPlacementFilter(next)
+            val filter = NativeScreenPlacementFilter(next).apply { this.filters=filters }
             // Always below overlays, stinger and local native facecam.
             s.getGlInterface().addFilter(0, filter)
             screenPlacementFilter = filter
-        } else previous.placement = next
+        } else { previous.placement = next; previous.filters=filters }
     }
 
     @MainThread
     private fun withInitialScreenPlacement(s: StreamBase, ready: () -> Unit) {
         if (stream !== s || state != State.STARTING) return
         val layer = overlay
-        if (source != LiveConfig.SOURCE_SCREEN || layer == null || cfg?.competitive == true) {
-            ready(); return
+        if (layer == null || cfg?.competitive == true) { ready(); return }
+        if(source!=LiveConfig.SOURCE_SCREEN){
+            layer.awaitSourceFilters(cfg?.requireSourceFilters==true){snapshot->
+                if(stream!==s||state!=State.STARTING)return@awaitSourceFilters
+                if(snapshot==null&&cfg?.requireSourceFilters==true){fail("Não foi possível carregar os filtros de vídeo.");return@awaitSourceFilters}
+                if(snapshot!=null)applySourceFilters(s,snapshot)
+                ready()
+            }
+            return
         }
         val generation = gen
         layer.awaitScreenPlacement { placement ->
@@ -153,7 +171,12 @@ class LiveEngine(
                 return@awaitScreenPlacement
             }
             applyScreenPlacement(s, placement)
-            ready()
+            layer.awaitSourceFilters(cfg?.requireSourceFilters==true){snapshot->
+                if(generation!=gen||stream!==s||state!=State.STARTING)return@awaitSourceFilters
+                if(snapshot==null&&cfg?.requireSourceFilters==true){fail("Não foi possível carregar os filtros de vídeo.");return@awaitSourceFilters}
+                if(snapshot!=null)applySourceFilters(s,snapshot)
+                ready()
+            }
         }
     }
 
@@ -165,14 +188,22 @@ class LiveEngine(
             val s = stream ?: return
             val layer = overlay ?: return
             if (epoch != screenPlacementEpoch || generation != gen ||
-                source != LiveConfig.SOURCE_SCREEN || cfg?.competitive == true ||
+                cfg?.competitive == true ||
                 state == State.IDLE || state == State.STOPPING) return
+            fun filters(){
+                layer.readSourceFilters(sourceFilterSnapshot?.revision){snapshot->
+                    if(epoch!=screenPlacementEpoch||generation!=gen||stream!==s||overlay!==layer)return@readSourceFilters
+                    if(snapshot!=null)applySourceFilters(s,snapshot)
+                    main.postDelayed({poll()},500)
+                }
+            }
+            if(source!=LiveConfig.SOURCE_SCREEN){filters();return}
             layer.readScreenPlacement { placement ->
                 if (epoch != screenPlacementEpoch || generation != gen || stream !== s || overlay !== layer) return@readScreenPlacement
                 // Keep the last confirmed geometry on transient renderer failure.
                 // During an explicit source switch it stays black until a valid result.
                 if (placement != null && placement != screenPlacement) applyScreenPlacement(s, placement)
-                main.postDelayed({ poll() }, 500)
+                filters()
             }
         }
         poll()
@@ -229,6 +260,7 @@ class LiveEngine(
             else { facecamStatus = result; emitState() }
         }
         screenFacecam = facecam
+        facecam.filter.filters = sourceFilterSnapshot?.camera.orEmpty()
         if (overlayUrl?.contains("facecam=g42") == true) facecam.setVisible(false)
         facecamStatus = "opening"
         facecam.mount(facecamPlacement)
@@ -749,9 +781,9 @@ class LiveEngine(
             ++screenPlacementEpoch
             if (src != LiveConfig.SOURCE_SCREEN) {
                 suspendScreenFacecam("A facecam local foi encerrada ao sair da captura de tela.")
-                applyScreenPlacement(s, ScreenPlacement.FULLSCREEN)
             }
-            if (src == LiveConfig.SOURCE_SCREEN && overlay != null) applyScreenPlacement(s, ScreenPlacement.BLACK)
+            if (overlay != null) applyScreenPlacement(s, ScreenPlacement.BLACK)
+            else applyScreenPlacement(s, ScreenPlacement.FULLSCREEN)
             s.changeVideoSource(buildVideo(src, cfg?.cameraFacing ?: "back"))
             source = src
             if (src == LiveConfig.SOURCE_SCREEN) projectionScreenUsed = true
@@ -759,7 +791,10 @@ class LiveEngine(
                 overlayUrl = newOverlayUrl
                 overlay?.load(newOverlayUrl)
             }
-            if (src == LiveConfig.SOURCE_SCREEN && overlay != null) startScreenPlacementPoll()
+            if (overlay != null) {
+                applyScreenPlacement(s,if(src==LiveConfig.SOURCE_SCREEN)ScreenPlacement.BLACK else ScreenPlacement.FULLSCREEN)
+                startScreenPlacementPoll()
+            }
             s.requestKeyframe()
             emitState()
             true
@@ -940,7 +975,7 @@ class LiveEngine(
         if (gen != myGen) { runCatching { s.release() }; return false }
         stream = s
         configureStream(s)
-        if (source == LiveConfig.SOURCE_SCREEN && overlay != null) applyScreenPlacement(s, screenPlacement)
+        if (overlay != null) applyScreenPlacement(s, if(source==LiveConfig.SOURCE_SCREEN)screenPlacement else ScreenPlacement.FULLSCREEN)
         overlay?.let { layer ->
             layer.setBaseFps(overlayFpsFor())
             s.getGlInterface().addFilter(layer.rebindFilter())
@@ -1043,6 +1078,7 @@ class LiveEngine(
         stream = null
         ++screenPlacementEpoch
         screenPlacementFilter = null
+        sourceFilterSnapshot = null
         screenPlacement = ScreenPlacement.FULLSCREEN
         AudioInputManager.get(app).clearInternalSelection()
         overlay?.release(); overlay = null

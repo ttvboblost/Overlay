@@ -67,6 +67,7 @@ data class LiveConfig(
     val allowPlainRtmp: Boolean = false,
     val presetId: String? = null,
     val targets: List<String> = emptyList(),
+    val requireSourceFilters: Boolean = false,
 ) {
     val needsProjection: Boolean get() = source == SOURCE_SCREEN || needsPlayback(audio)
 
@@ -119,6 +120,8 @@ data class LiveConfig(
             require(privacy in PRIVACY) { "Privacidade inválida" }
             val facing = if (call.getString("cameraFacing", "back") == "front") "front" else "back"
             val competitive = !record && call.getBoolean("competitive", false) == true
+            val requireSourceFilters = call.getBoolean("requireSourceFilters", false) == true
+            require(!requireSourceFilters || (overlay != null && !competitive)) { "Filtros de vídeo exigem composição ativa." }
             require(!record || overlay != null) { "Carregue a cena do Studio antes de gravar." }
             val recordingFacecamA01 = record && call.getBoolean("recordingFacecamA01", false) == true
             require(!recordingFacecamA01 || (source == SOURCE_SCREEN &&
@@ -144,6 +147,7 @@ data class LiveConfig(
                 allowPlainRtmp = destination in setOf("custom", "kick", FLEXIBLE_MULTISTREAM) && call.getBoolean("allowPlainRtmp", false) == true,
                 presetId = presetId,
                 targets = targets,
+                requireSourceFilters = requireSourceFilters,
             )
         }
     }

@@ -9,6 +9,7 @@ import kotlin.math.pow
  * Strict bounded decoder. These filters are visual parameters only. Unknown
  * types, oversized stacks and malformed LUTs fail closed to neutral.
  */
+internal data class SourceFilterSnapshot(val revision:String,val screen:List<FilterPass>,val camera:List<FilterPass>)
 internal object SourceVideoFilterConfig {
     private fun number(obj: JSONObject?, key: String, min: Float, max: Float, fallback: Float): Float {
         val raw = obj?.opt(key) as? Number ?: return fallback
@@ -33,7 +34,14 @@ internal object SourceVideoFilterConfig {
         val low=floats(o.optJSONArray("min"),3,-16f,16f)?:return null
         val high=floats(o.optJSONArray("max"),3,-16f,16f)?:return null
         if(low.indices.any{low[it]>=high[it]})return null
-        val values=floats(o.optJSONArray("values"),size*size*size*3,0f,1f)?:return null
+        val count=size*size*size*3
+        val packed=o.opt("rgb8")
+        val values=if(packed is String){
+            if(size>17 || packed.length != ((count+2)/3)*4 || !packed.matches(Regex("[A-Za-z0-9+/]+={0,2}")))return null
+            val bytes=runCatching{android.util.Base64.decode(packed,android.util.Base64.NO_WRAP)}.getOrNull()?:return null
+            if(bytes.size!=count)return null
+            bytes.map{(it.toInt() and 255)/255f}
+        }else floats(o.optJSONArray("values"),count,0f,1f)?:return null
         return FilterLut(size,low,high,values)
     }
     fun parse(array: JSONArray?): List<FilterPass> {
