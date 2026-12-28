@@ -44,8 +44,9 @@
     panel.addEventListener("toggle",event=>{if(event.newState==="closed"&&!panel.matches(":popover-open"))setExpanded(false);});
     new MutationObserver(()=>{
       if(page.classList.contains("hidden")||liveView.hidden)setExpanded(false);
+      syncModPlayback();
     }).observe(page,{attributes:true,attributeFilter:["class"]});
-    new MutationObserver(()=>{if(liveView.hidden)setExpanded(false);}).observe(liveView,{attributes:true,attributeFilter:["hidden"]});
+    new MutationObserver(()=>{if(liveView.hidden)setExpanded(false);syncModPlayback();}).observe(liveView,{attributes:true,attributeFilter:["hidden"]});
 
     const state = {
       channels: [], deckChannels: [], selectedPreview: "", selectedPreviewIds: [], messages: [], socket: null, queue: [],
@@ -442,6 +443,31 @@ function platformName(platform){
       return "";
     }
 
+    // A native OAuth authorization uses the browser session, not WebView
+    // cookies. If the provider requires an unavailable popup or age check,
+    // let the user open the official channel in that browser without
+    // disconnecting/re-authorizing Studio or copying credentials.
+    function nativeTwitchViewerAction(item,channel,data,target){
+      const cap=typeof window!=="undefined"?window.Capacitor:null;
+      const browser=cap?.isNativePlatform?.()&&cap.getPlatform?.()==="android"?cap.Plugins?.Browser:null;
+      const url=watchSource(channel,data);
+      if(!browser?.open||channel.platform!=="twitch"||!url||!target)return;
+      if(!item.viewerAction){
+        const control=document.createElement("button");control.type="button";control.className="deck-twitch-size native-twitch-watch";
+        control.setAttribute("aria-label","Assistir na Twitch");
+        const icon=document.createElement("span");icon.textContent="↗";icon.setAttribute("aria-hidden","true");
+        const label=document.createElement("span");label.className="native-twitch-watch-label";label.textContent="Assistir na Twitch";
+        control.append(icon,label);
+        control.title="Abrir o canal oficial no navegador; a conexão do Studio será mantida.";
+        item.viewerAction=control;
+      }
+      item.viewerAction.onclick=()=>{
+        const picker=item.viewerAction.closest?.("details");if(picker)picker.open=false;
+        void Promise.resolve().then(()=>browser.open({url})).catch(()=>window.alert("Não foi possível abrir a Twitch. Sua conexão com o Studio não foi alterada."));
+      };
+      if(item.viewerAction.parentNode!==target)target.appendChild(item.viewerAction);
+    }
+
     function youtubePlaybackError(code) {
       if ([101,150].includes(code)) return "O YouTube não permite reproduzir esta live incorporada.";
       if (code === 100) return "O YouTube não disponibilizou esta live neste player.";
@@ -550,12 +576,14 @@ function platformName(platform){
     let playerSerial=0;
     function deckPlayerAPI(platform){
       if(!document.head||platform==="kick")return null;
-      const get=()=>platform==="twitch"?window.Twitch?.Player:window.YT?.Player;
+      const get=()=>platform==="twitch"?(window.Twitch?.Embed||window.Twitch?.Player):window.YT?.Player;
       if(get())return get();
       if(playerScripts.has(platform))return playerScripts.get(platform);
       const pending=new Promise(resolve=>{
         const script=document.createElement("script");
-        script.src=platform==="twitch"?"https://player.twitch.tv/js/embed/v1.js":"https://www.youtube.com/iframe_api";
+        // Twitch.Embed, with layout:"video", is Twitch's documented viewer sign-in
+        // surface. This is not the Studio's Twitch API OAuth session.
+        script.src=platform==="twitch"?"https://embed.twitch.tv/embed/v1.js":"https://www.youtube.com/iframe_api";
         const finish=()=>{
           clearInterval(check);clearTimeout(deadline);script.onerror=null;
           const api=get();
@@ -608,10 +636,10 @@ function platformName(platform){
       button.textContent="…";
       button.title="Aguardando o player da prévia";
       button.setAttribute("aria-label",button.title);
-      let player,unlock,unfit,disposed=false,loaded=false,deadline;
+      let player,instance,unlock,unfit,disposed=false,loaded=false,deadline,suspended=false,wasPlaying=false,playingNow=false;
       // Keep the consent dialog and the player's own controls accessible on mobile.
       const blocked=()=>{
-        if(disposed || !deck || item.resumeButton)return;
+        if(disposed || suspended || !deck || item.resumeButton)return;
         const resume=document.createElement("button");
         resume.type="button";
         resume.textContent="Reproduzir";
@@ -639,13 +667,38 @@ function platformName(platform){
         }
       };
       const ready=()=>{
-        if(disposed)return;
+        if(disposed||loaded)return;
+        if(twitch&&typeof instance?.getPlayer==="function")player=instance.getPlayer()||instance;
         loaded=true;
         clearTimeout(deadline);
         item.playbackProblem?.remove();item.playbackProblem=null;
         item.nativeAudio=false;
         unlock?.();
         if(deck)unlock=previewLock(player,twitch,button);
+        if(twitch){
+          // A hidden Deck must not keep sounding/decoding, but removing its
+          // iframe loses the Twitch-owned viewer login and content consent.
+          // Only preserve official SDK players that can be safely paused.
+          item.suspend=()=>{
+            if(disposed||!loaded||typeof player?.pause!=="function"||typeof player?.setMuted!=="function")return false;
+            if(suspended)return true;
+            try{
+              wasPlaying=playingNow;
+              player.setMuted(true);player.pause();
+              unlock?.();unlock=null;suspended=true;playingNow=false;
+              return true;
+            }catch{return false;}
+          };
+          item.resume=()=>{
+            if(disposed||!suspended)return;
+            suspended=false;if(deck)unlock=previewLock(player,true,button);
+            // Reopening the Deck resumes only an already-playing preview;
+            // leave any provider sign-in or consent dialog untouched.
+            if(wasPlaying){try{player.play();}catch{blocked();}}
+            wasPlaying=false;
+          };
+          if(deck?state.deckVisible===false:!modPreviewVisible())item.suspend();
+        }
       };
       const release=()=>{
         disposed=true;
@@ -654,7 +707,8 @@ function platformName(platform){
         button.remove();
         clearResume();
         unfit?.();
-        try{player?.destroy?.();}catch{}
+        item.suspend=null;item.resume=null;
+        try{(instance||player)?.destroy?.();}catch{}
       };
       try{
         if(twitch){
@@ -662,16 +716,26 @@ function platformName(platform){
           slot.id="deck-player-"+(++playerSerial);
           slot.style.cssText=frame.style.cssText;
           stage.replaceChildren(slot);
-          player=new Player(slot.id,{channel:data.login||channel.login,parent:[location.hostname],width:"100%",height:"100%",autoplay:deck,muted:true});
-          player.addEventListener(Player.READY,ready);
-          player.addEventListener(Player.PLAY,()=>unlock?.sync());
-          player.addEventListener(Player.PLAYING,()=>{
+          const fullEmbed=Player===window.Twitch?.Embed;
+          instance=player=new Player(slot.id,{channel:data.login||channel.login,parent:[location.hostname],width:"100%",height:"100%",autoplay:deck,muted:true,...(fullEmbed?{layout:"video"}:{})});
+          const events=window.Twitch?.Player||Player;
+          const listen=(event,handler)=>{if(event)instance.addEventListener(event,handler);};
+          listen(fullEmbed?Player.VIDEO_READY:events.READY,ready);
+          if(fullEmbed&&events.READY!==Player.VIDEO_READY)listen(events.READY,ready);
+          listen(events.PLAY,()=>unlock?.sync());
+          const playing=()=>{
             if(disposed)return;
+            // A late provider event must not restart audio in a hidden Deck.
+            if(suspended){try{player.setMuted(true);player.pause();}catch{}return;}
+            playingNow=true;
             clearResume();
             item.playbackProblem?.remove();item.playbackProblem=null;
             unlock?.sync();
-          });
-          if(Player.PLAYBACK_BLOCKED)player.addEventListener(Player.PLAYBACK_BLOCKED,blocked);
+          };
+          listen(fullEmbed?Player.VIDEO_PLAY:events.PLAYING,playing);
+          if(fullEmbed&&events.PLAYING!==Player.VIDEO_PLAY)listen(events.PLAYING,playing);
+          listen(events.PAUSE,()=>{playingNow=false;});
+          listen(events.PLAYBACK_BLOCKED,blocked);
           if(deck){unfit=fitDeckTwitch(card,label,stage,slot);label.after(button);}
           else unfit=fitPlayerViewport(stage,slot,400,300);
         }else{
@@ -771,7 +835,7 @@ function platformName(platform){
           if (!deck) setLiveStatus("Selecione um canal ou pacote.");
           return;
         }
-        const cards = channels.map(() => {
+        const cards = channels.map(channel => {
           const card = document.createElement("div");
           card.style.cssText = "min-width:0;display:flex;flex-direction:column;gap:5px";
           if (deck) {
@@ -788,7 +852,7 @@ function platformName(platform){
           stage.textContent = "Verificando transmissão…";
           card.append(label, stage);
           host.appendChild(card);
-          return {card,label,stage};
+          return {card,label,stage,platform:channel.platform};
         });
         view = {key, cards, first:host.firstChild, version:0, recording:deck && channels[0]?.platform==="recording"};
         previews.set(host, view);
@@ -810,13 +874,15 @@ function platformName(platform){
           const data = await verifyLive(channel);
           if (!current()) return;
           if (data.status === "offline") {
-            item.watch=null;item.imageOnly=!deck;item.displayingImage=false;item.playControl?.remove();item.playControl=null;
+            item.watch=null;item.imageOnly=!deck;item.displayingImage=false;item.playControl?.remove();item.playControl=null;item.viewerAction?.remove();item.viewerAction=null;
             item.release?.();item.release=null;item.source=null;item.playbackProblem=null;
             label.textContent = name + " • OFFLINE";
             stage.textContent = "OFFLINE • ausência confirmada pela API.";
             return "offline";
           }
           const restricted=channel.platform==="youtube" && (data.embeddable===false || data.privacy==="private");
+          if(channel.platform==="twitch"&&typeof window!=="undefined"&&window.Capacitor?.isNativePlatform?.())
+            nativeTwitchViewerAction(item,channel,data,deck?(view.first.querySelector(".deck-preview-options")||view.first):panel.querySelector("#modLiveSwitch"));
           if(deck || channel.platform==="kick"){
             const watch=restricted?"":watchSource(channel,data);
             if(item.watch!==watch){
@@ -860,9 +926,9 @@ function platformName(platform){
             return "live";
           }
           if (item.source !== src || !stage.firstChild) {
-            // Both Twitch previews use the exact same Twitch-approved player API and
-            // top-level Studio origin. OAuth stays on the server; the provider owns
-            // its separate player login/cookies. Never append tokens to embeds.
+            // Both Twitch previews use the documented viewer-auth-capable embed
+            // in video-only mode, with the same Studio origin. The provider owns
+            // its separate viewer login/cookies. Never append tokens to embeds.
             const Player=channel.platform!=="kick"?await deckPlayerAPI(channel.platform):null;
             if(!current())return;
             const frame = document.createElement("iframe");
@@ -886,6 +952,7 @@ function platformName(platform){
             }
             item.source=src;
           }
+          if(item.resume&&(deck?state.deckVisible!==false:modPreviewVisible()))item.resume();
           label.textContent = name + " • AO VIVO" + (item.nativeAudio?" • Áudio pelo player":"");
           return "live";
         } catch (error) {
@@ -948,17 +1015,34 @@ function platformName(platform){
       });
       return updatePreview(player,active?[active]:[],false);
     }
+    function modPreviewVisible(){return !page.classList.contains("hidden")&&!liveView.hidden;}
+    function syncModPlayback(){
+      const visible=modPreviewVisible();
+      if(state.modPreviewVisible===visible)return;
+      state.modPreviewVisible=visible;
+      const view=previews.get(player),item=view?.cards[0];
+      if(visible){if(state.selectedPreviewIds.length)void refreshLive();return;}
+      if(item?.platform!=="twitch")return;
+      if(!item.suspend?.()){
+        // No API means no way to guarantee a user-unmuted fallback stops.
+        // Rebuild only that fallback on return, never a working SDK frame.
+        disposeModPreview();
+      }
+    }
     function setDeckVisible(visible) {
       if(state.deckVisible===visible)return;
       state.deckVisible=visible;
       if(visible){void renderDeckPreview();return;}
-      // Invalidate pending status/SDK responses before disposing the hidden player.
+      // Invalidate pending status/SDK responses and safely pause an existing
+      // interactive Twitch player. Do not destroy its consent/login just for
+      // navigating between Deck and MOD CENTER. Other players keep the previous
+      // disposal path; never retain a fallback iframe that cannot be muted/paused.
       const host=state.deckPreviewHost;
       const view=previews.get(host);
       if(!view || view.recording)return;
-      previews.delete(host);
-      view.cards.forEach(item=>item.release?.());
-      host.replaceChildren();
+      view.version++;
+      if(view.cards.length===1&&view.cards[0].suspend?.())return;
+      disposeDeckPreview();
     }
     function renderDeckPreview() {
       if(!state.deckVisible && !state.deckRecordingSelected)return;
@@ -1278,7 +1362,7 @@ function platformName(platform){
         }
         if(!state.channels.some(c=>c.platform==="kick"&&!c.previewOnly)){for(const mount of state.mounts){const label=mount.querySelector("[data-kick-chat-health]");if(label)label.hidden=true;}}
         state.deckScope=ownedData.scope||"";
-        if(priorScope!==state.deckScope||!state.deckScope)disposeModPreview();
+        if(priorScope!==state.deckScope||!state.deckScope){disposeModPreview();disposeDeckPreview();}
         restoreDeck(ownedData.deck);
         if(!state.channels.length){disposeModPreview();state.messages=[];state.selectedPreviewIds=[];state.selectedPreview="";renderMessages();setStatus("Nenhum canal configurado no MOD CENTER.");panel.querySelector("#modLiveSwitch").replaceChildren();player.textContent="Adicione seus canais no MOD CENTER.";await renderDeckPreview();return true;}
         state.messages=[];state.chatLives.clear();renderMessages();
@@ -1299,15 +1383,20 @@ function platformName(platform){
         state.liveTimer=setInterval(()=>{if(selectedPreviewChannels().length)void refreshLive();if(state.deckPreviewHost)void renderDeckPreview();void refreshChatLive();},30000);
         setChatStatus(state.paused?"Recebimento pausado.":"Chat unificado ativo • pacote "+packageLabel(initial)+".");
         return true;
-      }catch(error){if(revision!==channelRevision)return false;disposeModPreview();state.channels=[];state.deckChannels=[];state.messages=[];state.chatLives.clear();state.queue=[];state.selectedPreview="";state.selectedPreviewIds=[];channelSelect.replaceChildren();renderMessages();setStatus("Conexão indisponível: "+error.message);panel.querySelector("#modLiveSwitch").replaceChildren();player.textContent="Autorize Twitch, YouTube ou Kick na aba Conexões do Studio.";await renderDeckPreview();return false;}
+      }catch(error){if(revision!==channelRevision)return false;disposeModPreview();disposeDeckPreview();state.channels=[];state.deckChannels=[];state.messages=[];state.chatLives.clear();state.queue=[];state.selectedPreview="";state.selectedPreviewIds=[];channelSelect.replaceChildren();renderMessages();setStatus("Conexão indisponível: "+error.message);panel.querySelector("#modLiveSwitch").replaceChildren();player.textContent="Autorize Twitch, YouTube ou Kick na aba Conexões do Studio.";await renderDeckPreview();return false;}
     }
     function disposeModPreview() {
       const view=previews.get(player);
       if(view){previews.delete(player);view.cards.forEach(item=>item.release?.());}
       player.replaceChildren();
     }
+    function disposeDeckPreview(){
+      const host=state.deckPreviewHost,view=previews.get(host);
+      if(!view)return;
+      previews.delete(host);view.cards.forEach(item=>item.release?.());host.replaceChildren();
+    }
     function disconnect() {
-      state.channels=[];state.deckChannels=[];state.queue=[];state.chatLives.clear();stopRealtime();void renderDeckPreview();state.messages=[];state.selectedPreview="";state.selectedPreviewIds=[];channelSelect.replaceChildren();panel.querySelector("#modLiveSwitch").replaceChildren();player.textContent="Autorize Twitch, YouTube ou Kick na aba Conexões do Studio.";renderMessages();setStatus("MOD CENTER desconectado.");
+      state.channels=[];state.deckChannels=[];state.queue=[];state.chatLives.clear();stopRealtime();disposeDeckPreview();void renderDeckPreview();state.messages=[];state.selectedPreview="";state.selectedPreviewIds=[];channelSelect.replaceChildren();panel.querySelector("#modLiveSwitch").replaceChildren();player.textContent="Autorize Twitch, YouTube ou Kick na aba Conexões do Studio.";renderMessages();setStatus("MOD CENTER desconectado.");
     }
     channelSelect.addEventListener("change",()=>selectPreviewChannel(channelSelect.value));
     refreshButton.addEventListener("click",()=>{void loadChannels({preserveModPreview:true});});

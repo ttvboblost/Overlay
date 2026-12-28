@@ -35,7 +35,7 @@ test("Twitch timeout keeps consent iframe mounted, handles late readiness and re
   }
   const button={setAttribute(){},remove(){removed++;}};
   const slot={style:{}};
-  const ctx={playerSerial:0,location:{hostname:"test.invalid"},
+  const ctx={playerSerial:0,location:{hostname:"test.invalid"},window:{Twitch:{Player}},state:{deckVisible:true},
     document:{createElement:n=>n==="button"?button:slot},
     setTimeout(fn){timeout=fn;return 1;},clearTimeout(){},
     setInterval(){return 5;},clearInterval(){disposed++;},fitDeckTwitch:()=>()=>{}};
@@ -98,7 +98,7 @@ for(const twitch of [true,false]){
       play(){attempts++;}
       playVideo(){attempts++;}
     }
-    const ctx={document:{createElement:()=>({style:{},setAttribute(){},remove(){
+    const ctx={window:{Twitch:{Player}},state:{deckVisible:true},document:{createElement:()=>({style:{},setAttribute(){},remove(){
       const i=controls.indexOf(this);if(i>=0)controls.splice(i,1);
     }})},location:{origin:"https://test.invalid",hostname:"test.invalid"},setTimeout(){return 1;},clearTimeout(){}};
     const mount=vm.runInNewContext(mountCode+";fitDeckTwitch=()=>()=>{};mountDeckPlayer",ctx);

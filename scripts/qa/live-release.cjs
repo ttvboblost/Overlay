@@ -14,7 +14,7 @@ const state={currentScene:"scene", scenes:[role("Cena sintética")], deck:["scen
 const html=fs.readFileSync("public/index.html","utf8");
 const {renderStudioDocument}=require("../../server/studio-console");
 let polls=0,command=null,destinationReads=0;
-let dualFixture=false;
+let dualFixture=false, multiFixture=false;
 let recState="unknown", recStop=0, recViews=0;
 const jpeg="/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAJABADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDmaKKK+pPHP//Z";
 const session={ok:true,sessionId:"fixture_session",state:"live",live:true,muted:false,audioPeak:37};
@@ -24,8 +24,8 @@ app.get("/studio/:room",(req,res)=>res.type("html").send(req.params.room==="pilo
 app.get("/output/:room",(_,res)=>res.type("html").send(html.replace("</head>",'<script>window.__BOB_LOST_OUTPUT_BOOT__='+JSON.stringify(state)+'</script></head>')));
 const testProfileId="11111111-1111-4111-8111-111111111111";
 app.get("/api/live/destinations",(_,res)=>{destinationReads++;res.json({
-  savedRtmpProfiles:true,
-  destinations:[{id:"custom",name:"RTMPS de teste",ready:true,auto:false,keyMasked:"••••1234"},...(dualFixture?[
+  savedRtmpProfiles:true,...(multiFixture?{multiTargets:4}:{}),
+  destinations:[{id:"custom",name:"RTMPS de teste",ready:true,auto:false,keyMasked:"••••1234"},...((dualFixture||multiFixture)?[
     {id:"youtube",name:"YouTube",ready:true,auto:true,hint:"Conectado"},
     {id:"twitch",name:"Twitch",ready:true,automaticReady:true,auto:false,ingestUrl:"rtmps://live.twitch.tv/app"},
     {id:"youtube+twitch",name:"YouTube + Twitch",ready:true,auto:true,hint:"Duas plataformas"}
@@ -116,6 +116,7 @@ wss.on("connection", ws=>ws.send(JSON.stringify({type:"state",state})));
     assert.equal(await page.locator("#openNativeLive,#deckLiveControls").count(),0);
     const native=await browser.newPage({viewport:{width:360,height:780},hasTouch:true,isMobile:true,serviceWorkers:"block"});
     native.setDefaultTimeout(10000);
+    native.on("pageerror",e=>errors.push(e.message));
     await native.route("**/*",route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
     await native.addInitScript(()=>{
       window.nativeStarts=[];
@@ -125,23 +126,32 @@ wss.on("connection", ws=>ws.send(JSON.stringify({type:"state",state})));
       Object.defineProperty(document,"hasFocus",{value:()=>true});
       let listeners=new Map();
       const idle={state:"idle",source:"screen"};
+      let nativeStatus=idle;
       window.Capacitor={
         isNativePlatform:()=>true, getPlatform:()=>"android",
-        Plugins:{BobLive:{
-          getCapabilities:async()=>({wiredMixerAudio:location.hash!=="#old-native",wiredMixerDetected:true,nativeScreenFacecam:true,recordingFacecamA01:true,localRecording:location.hash!=="#old-native",recordingDeck:location.hash==="#recording",multistream:location.hash==="#dual",savedRtmpProfiles:location.hash!=="#old-native",competitiveMode:location.hash!=="#old-native",tier:"mid",ramMb:3800,freeRamMb:600,hardware1080p30:true,recommended:"720p30",internalAudio:true,canDrawOverlays:location.hash==="#recording"}),
+        Plugins:{App:{addListener:async()=>({remove:async()=>{}}),getLaunchUrl:async()=>null},BobLive:{
+          getCapabilities:async()=>({screenComposition:location.hash!=="#old-native",wiredMixerAudio:location.hash!=="#old-native",wiredMixerDetected:true,nativeScreenFacecam:true,recordingFacecamA01:true,localRecording:location.hash!=="#old-native",recordingDeck:location.hash==="#recording",multistream:location.hash==="#dual"||location.hash==="#multi",multiTargets:location.hash==="#multi"?4:undefined,savedRtmpProfiles:location.hash!=="#old-native",competitiveMode:location.hash!=="#old-native",tier:"mid",ramMb:3800,freeRamMb:600,hardware1080p30:true,recommended:"720p30",internalAudio:true,canDrawOverlays:location.hash==="#recording"}),
           requestFacecamPermission:async()=>({granted:!new URLSearchParams(location.search).has("deny")}),
           setFacecamConfig:async(options)=>{window.facecamCalls.push(options.enabled);return idle;},
-          getStatus:async()=>idle,
+          getStatus:async()=>nativeStatus,
           addListener:async(type,cb)=>{listeners.set(type,cb);return {remove:async()=>listeners.delete(type)};},
           start:async opts=>{
             window.nativeStarts.push(opts);
-            listeners.get("liveState")?.({state:"live",source:opts.source,competitive:opts.competitive,quality:opts.quality});
+            nativeStatus={state:"live",source:opts.source,competitive:opts.competitive,quality:opts.quality};
+            if(!window.omitNativeStartEvent)listeners.get("liveState")?.(nativeStatus);
+            if(location.hash==="#multi"&&window.failNativeAfterStart){
+              listeners.get("liveState")?.({state:"error",message:"Destino sintético indisponível."});
+              nativeStatus=idle;
+              listeners.get("liveState")?.(idle);
+            }
+            if(window.nativeStartDoesNothing)nativeStatus=idle;
+            return {ok:true};
           },
           startRecording:async opts=>{
             window.recordStarts.push(opts);
             listeners.get("liveState")?.({state:"recording",source:opts.source,recording:true,quality:opts.quality});
           },
-          stop:async()=>listeners.get("liveState")?.(window.recordStarts.length?{...idle,message:"Gravação salva em Vídeos › Bob Lost Studio."}:idle),
+          stop:async()=>{nativeStatus=idle;listeners.get("liveState")?.(window.recordStarts.length?{...idle,message:"Gravação salva em Vídeos › Bob Lost Studio."}:idle);},
         }},
       };
       window.addEventListener("bls-live-release-media",e=>window.keepWebCamera.push(e.detail.keepCamera));
@@ -192,6 +202,43 @@ wss.on("connection", ws=>ws.send(JSON.stringify({type:"state",state})));
       for(const key of ["streamKey","ingestUrl","overlayUrl"]) assert.equal(Object.hasOwn(preset.options,key),false);
       assert.equal(preset.keep,false);
     }
+    // The existing, installed APK may not support custom screen geometry. A
+    // full-frame MediaProjection layer is equivalent to its original output;
+    // requiring a new APK solely because that layer exists blocks normal live.
+    for(const [viewport,geometry] of [
+      [{width:320,height:592},{x:50,y:50,width:100,height:100}],
+      [{width:592,height:320},{x:50,y:50,width:100,height:100}],
+      [{width:320,height:592},{x:42,y:50,width:65,height:80}],
+    ]){
+      const screen=layer("screen","screen",geometry);
+      state.layers.unshift(screen);
+      await native.setViewportSize(viewport);
+      try{
+        await native.goto(origin+"/studio/pilot_room?build=old&screen="+viewport.width+"-"+geometry.width+"#old-native");
+        await native.locator('#studioBottomNav [data-bl-nav="live"]').tap();
+        await native.locator("#liveCompositionPreview").getByText("Camada visível").waitFor();
+        await native.locator("#page-live #blsLiveFab").tap();
+        const panel=native.getByRole("dialog",{name:"Transmissão ao vivo"});
+        await panel.getByRole("button",{name:/RTMPS de teste/}).waitFor();
+        await panel.getByRole("switch",{name:/Ativar overlay/}).check();
+        await panel.getByRole("button",{name:"INICIAR LIVE"}).tap();
+        if(geometry.width===100){
+          await panel.getByRole("button",{name:"ENCERRAR LIVE"}).waitFor();
+          assert.equal(await native.evaluate(()=>window.nativeStarts.length),1);
+          const start=await native.evaluate(()=>window.nativeStarts[0]);
+          assert.equal(start.source,"screen");
+          assert.match(start.overlayUrl,/\/output\/pilot_room\?native=1$/);
+          await panel.getByRole("button",{name:"ENCERRAR LIVE"}).tap();
+        }else{
+          const error=panel.getByText(/Atualize o APK para redimensionar a captura de tela/);
+          await error.waitFor();
+          const visibleError=await error.evaluate(node=>{const rect=node.getBoundingClientRect();return rect.top>=0&&rect.bottom<=innerHeight;});
+          assert.equal(visibleError,true,"Start failure must be visible on screen, not above the scrolled picker.");
+          assert.equal(await native.evaluate(()=>window.nativeStarts.length),0);
+        }
+      }finally{state.layers.shift();}
+    }
+    await native.setViewportSize({width:360,height:780});
     dualFixture=true;
     await native.goto(origin+"/studio/pilot_room?build=dual#dual");
     await native.locator(".bl-home [data-quick=live]").click();
@@ -211,6 +258,45 @@ wss.on("connection", ws=>ws.send(JSON.stringify({type:"state",state})));
     assert.equal(Object.hasOwn(dualStart,"streamKey"),false);
     await dualPanel.getByRole("button",{name:"ENCERRAR LIVE"}).click();
     dualFixture=false;
+    // Newer native multi-destination capability must reach the same start
+    // bridge via the actual bottom navigation. Preserve errors emitted by the
+    // native engine before it publishes the final idle state.
+    multiFixture=true;
+    await native.goto(origin+"/studio/pilot_room?build=multi#multi");
+    await native.locator('#studioBottomNav [data-bl-nav="live"]').tap();
+    await native.locator("#page-live #blsLiveFab").tap();
+    const multiPanel=native.getByRole("dialog",{name:"Transmissão ao vivo"});
+    const multiCards=multiPanel.locator('.dst-card');
+    await multiCards.first().waitFor();
+    for(const card of await multiCards.all()){
+      const id=await card.getAttribute("data-destination");
+      const shouldSelect=["twitch","youtube"].includes(id);
+      if((await card.getAttribute("aria-pressed")==="true")!==shouldSelect)await card.click();
+    }
+    await multiPanel.getByRole("button",{name:"INICIAR LIVE"}).tap();
+    await multiPanel.getByRole("button",{name:"ENCERRAR LIVE"}).waitFor();
+    const multiStart=await native.evaluate(()=>window.nativeStarts[0]);
+    assert.equal(multiStart.destination,"multi");
+    assert.deepEqual([...multiStart.targets].sort(),["twitch","youtube"]);
+    await multiPanel.getByRole("button",{name:"ENCERRAR LIVE"}).tap();
+    await native.evaluate(()=>window.failNativeAfterStart=true);
+    await multiPanel.getByRole("button",{name:"INICIAR LIVE"}).tap();
+    await multiPanel.getByText("Destino sintético indisponível.",{exact:true}).waitFor();
+    assert.equal(await multiPanel.getByRole("button",{name:"INICIAR LIVE"}).isVisible(),true);
+    await native.evaluate(()=>{window.failNativeAfterStart=false;window.omitNativeStartEvent=true;});
+    await multiPanel.getByRole("button",{name:"INICIAR LIVE"}).tap();
+    await multiPanel.getByRole("button",{name:"ENCERRAR LIVE"}).waitFor();
+    assert.equal(await native.evaluate(()=>window.nativeStarts.length),3,"Status recovery must not start a second live.");
+    await multiPanel.getByRole("button",{name:"ENCERRAR LIVE"}).tap();
+    await native.evaluate(()=>window.failNativeAfterStart=true);
+    await multiPanel.getByRole("button",{name:"INICIAR LIVE"}).tap();
+    await multiPanel.getByText("Destino sintético indisponível.",{exact:true}).waitFor();
+    assert.equal(await native.evaluate(()=>window.nativeStarts.length),4);
+    await native.evaluate(()=>{window.failNativeAfterStart=false;window.nativeStartDoesNothing=true;});
+    await multiPanel.getByRole("button",{name:"INICIAR LIVE"}).tap();
+    await multiPanel.getByText(/O Android não confirmou o início da live/).waitFor();
+    assert.equal(await native.evaluate(()=>window.nativeStarts.length),5);
+    multiFixture=false;
     await native.goto(origin+"/studio/pilot_room?build=recording#recording");
     await native.locator("#zipMenuButton").click();
     await native.locator("#zipMenuDrawer").getByRole("button",{name:/Transmissão e gravação/}).click();
@@ -263,7 +349,7 @@ wss.on("connection", ws=>ws.send(JSON.stringify({type:"state",state})));
     }
     await native.close();
     assert.deepEqual(errors,[]);
-    console.log("PASS mobile Studio: off parity; pilot home, silent preview, mute acknowledgement; competitive 480p without overlay; remote recording preview and save acknowledgement; unchanged normal live and Web Source");
+    console.log("PASS mobile Studio: off parity; pilot home, silent preview, mute acknowledgement; competitive 480p, fullscreen legacy and custom geometry; compact bottom Live Stream; multistream and lost native event recovery; visible start errors; normal live, recording, and Web Source");
   }finally{
     await browser.close();
     for(const ws of wss.clients)ws.terminate();

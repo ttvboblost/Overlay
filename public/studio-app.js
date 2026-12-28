@@ -1002,7 +1002,17 @@
     if(typeof releaseCameraPublisher==="function")releaseCameraPublisher();
   });
   if(nativeLiveEnabled)window.addEventListener("bls-live-check-screen-composition",event=>{
-    if(event.detail)event.detail.hasScreenLayer=state?.layers?.some(l=>l.type==="screen")===true;
+    if(!event.detail)return;
+    // A fullscreen screen layer produces exactly the original MediaProjection
+    // output, even on old APKs. Only require the new compositor for a scene
+    // with actual custom placement. Consider all authored scenes because the
+    // Deck may switch between them while streaming.
+    event.detail.hasScreenLayer=(state?.scenes||[]).some(scene=>{
+      if(!state?.layers?.some(layer=>layer.type==="screen"&&String(layer.sceneId)===String(scene.id)))return false;
+      const placement=window.BobLostSceneOutput?.nativeScreenPlacement?.(state.layers,scene.id);
+      return !placement||Math.fround(placement.x)!==50||Math.fround(placement.y)!==50||
+        Math.fround(placement.width)!==100||Math.fround(placement.height)!==100;
+    });
   });
   // BOB LIVE: a live nativa assume câmera e microfone; ao terminar, a câmera da cena volta.
   if(nativeLiveEnabled){window.addEventListener("bls-live-release-media",event=>{const detail=event.detail||{};detail.hasCameraLayer=Boolean(visibleSceneCamera());stopStudioMicrophone("Microfone em uso pela live do app.");cameraBlockedByNative=!detail.keepCamera;cameraResumeAttempt="";if(cameraBlockedByNative&&typeof stopGlobalLocalCamera==="function")stopGlobalLocalCamera();if(cameraBlockedByNative&&nativeCameraStream){nativeCameraStream.getTracks().forEach(t=>t.stop());nativeCameraStream=null;if(typeof releaseCameraPublisher==="function")releaseCameraPublisher();const s=document.getElementById("nativeCameraStatus");if(s)s.textContent="Câmera em uso pela live do app.";}});
