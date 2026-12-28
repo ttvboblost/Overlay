@@ -53,3 +53,15 @@ test('availability check does not upload or charge a job', async () => {
   assert.equal((await call(h,probe)).status,429);
   assert.equal(calls,4);
 });
+
+test('use a server-only model default and isolate other environment values', async () => {
+  let worker;
+  const h = route(session, {OPENAI_API_KEY:'fake',UNRELATED:'private'}, async (_,args,opts) => {
+    worker = opts.env;
+    return {stdout:'{"clips":[]}'};
+  });
+  assert.equal((await call(h)).status,200);
+  assert.equal(worker.BLS_EDITOR_MODEL,'gpt-4.1-mini');
+  assert.equal(worker.UNRELATED, undefined);
+});
+

@@ -258,13 +258,14 @@ class CutModel(private val app: Application) : AndroidViewModel(app) {
                 val duration = withContext(Dispatchers.IO) {
                     val reader = MediaMetadataRetriever()
                     try {
-                        reader.setDataSource(app, uri)
+                        if (uri.scheme == "file") reader.setDataSource(requireNotNull(uri.path))
+                        else reader.setDataSource(app, uri)
                         require(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) == "yes")
                         requireNotNull(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)).toLong()
                     } finally { reader.release() }
                 }
                 require(duration > 0)
-                val persistent = runCatching {
+                val persistent = uri.scheme == "file" || runCatching {
                     app.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }.isSuccess
                 val previous = mutable.value.clips
@@ -273,6 +274,7 @@ class CutModel(private val app: Application) : AndroidViewModel(app) {
                 if (!persistent) mutable.value = mutable.value.copy(note = "Este arquivo pode exigir nova autorização ao reabrir.")
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
+                android.util.Log.w("StudioEditor", "Falha ao importar vídeo: ${e.javaClass.simpleName}")
                 mutable.value = mutable.value.copy(busy = false, note = "Não foi possível ler este vídeo.")
             }
         }

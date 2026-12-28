@@ -1,5 +1,5 @@
 const {mkdtemp, rm} = require("node:fs/promises");
-const {createWriteStream} = require("node:fs");
+const {existsSync, createWriteStream} = require("node:fs");
 const {tmpdir} = require("node:os");
 const {join} = require("node:path");
 const {pipeline} = require("node:stream/promises");
@@ -7,6 +7,8 @@ const {execFile} = require("node:child_process");
 const execute = require("node:util").promisify(execFile);
 
 module.exports = function editorRoute(session, env = process.env, run = execute) {
+  const model = env.BLS_EDITOR_MODEL?.trim() || "gpt-4.1-mini";
+  const ready = env.RENDER !== "true" || existsSync(join(__dirname, "../../.editor-python/ready"));
   const recent = new Map();
   let active = 0;
   return async function analyze(req, res) {
@@ -19,7 +21,7 @@ module.exports = function editorRoute(session, env = process.env, run = execute)
     const bytes = Number(req.get("Content-Length"));
     const probe = req.get("X-BLS-Check") === "1";
     if (!Number.isSafeInteger(bytes) || (probe ? bytes !== 0 : bytes < 1) || bytes > 48 * 1024 * 1024) return res.sendStatus(413);
-    if (!env.OPENAI_API_KEY || !env.BLS_EDITOR_MODEL) return res.sendStatus(503);
+    if (!env.OPENAI_API_KEY || !ready) return res.sendStatus(503);
     const now = Date.now();
     for (const [key, entry] of recent) if (entry.until <= now) recent.delete(key);
     const quota = recent.get(user.sub) || {until: now + 3600000, count: 0};
@@ -38,7 +40,7 @@ module.exports = function editorRoute(session, env = process.env, run = execute)
       const {stdout} = await run("python3", ["-m", "backend.video_editor.worker", path, mode], {
         cwd: join(__dirname, "../.."), timeout: 480000, signal: controller.signal,
         maxBuffer: 2097152, env: {PATH: join(__dirname, "../../.editor-python/bin") + ":" + (env.PATH || "/usr/bin:/bin"), OPENAI_API_KEY: env.OPENAI_API_KEY,
-          BLS_EDITOR_MODEL: env.BLS_EDITOR_MODEL, PYTHONUTF8: "1"}
+          BLS_EDITOR_MODEL: model, PYTHONUTF8: "1"}
       });
       res.json(JSON.parse(stdout));
     } catch {
@@ -49,3 +51,4 @@ module.exports = function editorRoute(session, env = process.env, run = execute)
     }
   };
 };
+

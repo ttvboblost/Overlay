@@ -18,7 +18,15 @@ class EditorExportTest {
         val context = instrumentation.targetContext
         val input = File(context.cacheDir, "editor-input.mp4")
         val output = File(context.cacheDir, "editor-output.mp4")
+        instrumentation.context.assets.open("editor-input.mp4").use { src ->
+            input.outputStream().use { dst -> src.copyTo(dst) }
+        }
         assertTrue(input.length() > 0)
+        val probe = MediaMetadataRetriever()
+        try {
+            probe.setDataSource(input.absolutePath)
+            assertEquals("yes", probe.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO))
+        } finally { probe.release() }
         assertFalse(output.exists())
         ActivityScenario.launch(VideoEditorActivity::class.java).use { scenario ->
             lateinit var model: CutModel
