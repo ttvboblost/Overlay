@@ -69,14 +69,15 @@ class EditorExportTest {
             // Real Activity monitor, not just a thumbnail.
             waitUntil("Monitor did not render first video frame") { model.state.value.previewReady }
             val transport=instrumentation.uiAutomation
-            tap(transport,"Reproduzir")
+            tap(transport,"Reproduzir ou pausar")
             waitUntil("Play button did not advance beyond 00:00") { model.state.value.playhead >= 500 }
-            tap(transport,"Pausar")
+            tap(transport,"Reproduzir ou pausar")
             waitUntil("Pause button did not stop playback") { !model.state.value.playing }
             val paused=model.state.value.playhead
+            assertTrue("Pause must occur before natural end",paused<model.state.value.total-150)
             SystemClock.sleep(350)
             assertEquals("Paused cursor must stay still",paused,model.state.value.playhead)
-            tap(transport,"Reproduzir")
+            tap(transport,"Reproduzir ou pausar")
             waitUntil("Play button did not resume from paused position") {
                 model.state.value.playhead >= paused+150
             }
@@ -236,7 +237,13 @@ class EditorExportTest {
     }
     private fun tap(ui:UiAutomation,label:String){
         val r=bounds(ui,label)
-        gesture(ui,r,.5f,.5f,.5f)
+        val down=SystemClock.uptimeMillis()
+        for(action in listOf(MotionEvent.ACTION_DOWN,MotionEvent.ACTION_UP)){
+            val event=MotionEvent.obtain(down,SystemClock.uptimeMillis(),action,r.exactCenterX(),r.exactCenterY(),0)
+            event.source=InputDevice.SOURCE_TOUCHSCREEN
+            try{assertTrue("Android rejected tap: $label",ui.injectInputEvent(event,true))}finally{event.recycle()}
+            SystemClock.sleep(40)
+        }
     }
     @Test fun longRecordingScrubAndPlayback() {
         val instrumentation=InstrumentationRegistry.getInstrumentation()
@@ -293,7 +300,7 @@ class EditorExportTest {
             await("Long preview scrub advances near ten-minute mark; not at 00:00"){
                 model.state.value.playhead in 600100L..603000L
             }
-            tap(ui,"Pausar")
+            tap(ui,"Reproduzir ou pausar")
             await("Long recording paused"){!model.state.value.playing}
             val paused=model.state.value.playhead
             SystemClock.sleep(350)
