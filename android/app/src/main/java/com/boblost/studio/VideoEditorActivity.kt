@@ -93,6 +93,7 @@ class VideoEditorActivity:ComponentActivity(){
                         // Root cannot scroll: toolbar, monitor, timeline and inspector
                         // each occupy their own space. Only the inspector/options scroll.
                         val wide=maxWidth>maxHeight && maxWidth>=560.dp
+                        val wideInspectorHeight=(maxHeight*.39f).coerceIn(100.dp,155.dp)
                         val compact=maxHeight<500.dp
                         val monitorHeight=if(compact)(maxHeight*0.32f).coerceIn(95.dp,170.dp)
                             else (maxHeight*0.34f).coerceIn(160.dp,280.dp)
@@ -144,7 +145,7 @@ class VideoEditorActivity:ComponentActivity(){
                                     Column(Modifier.weight(.58f).fillMaxHeight(),verticalArrangement=Arrangement.spacedBy(3.dp)){
                                         trackHeader()
                                         NleTimeline(s,model,viewport,cache,Modifier.weight(1f).fillMaxWidth())
-                                        inspector(Modifier.height((maxHeight*.39f).coerceIn(100.dp,155.dp)).fillMaxWidth())
+                                        inspector(Modifier.height(wideInspectorHeight).fillMaxWidth())
                                     }
                                 }
                             } else {
