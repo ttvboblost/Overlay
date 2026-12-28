@@ -194,7 +194,7 @@
         lastResult="Não foi possível confirmar a versão instalada.";return;
       }
       const currentName=String(info.version||"");
-      installedVersion="Versão instalada: "+(/^\d+\.\d+\.\d+$/.test(currentName)&&currentName.length<=24?currentName+" (build "+info.build+")":"build "+info.build);
+      installedVersion="Versão instalada: "+(/^\d+\.\d+\.\d+$/.test(currentName)&&currentName.length<=24?currentName:"indisponível");
       const response=await fetch(onLogin?"/api/android-update/login":"/api/android-update",{
         credentials:"same-origin",cache:"no-store",redirect:"error",signal:abort.signal
       });

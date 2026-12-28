@@ -39,7 +39,7 @@ const release={applicationId:"com.boblost.studio",versionCode:16,versionName:"1.
    await page.locator("#zipMenuDrawer").getByRole("button",{name:"Ajustes",exact:true}).click();
    const card=page.locator("#nativeStudioUpdateSettings");
    await card.waitFor({state:"visible"});
-   await card.getByText("Versão instalada: 1.0.14 (build 15)").waitFor();
+   await card.getByText("Versão instalada: 1.0.14", {exact:true}).waitFor();
    await card.getByText("Nenhuma atualização disponível.").waitFor();
    advertised=true;
    const before=requests;
