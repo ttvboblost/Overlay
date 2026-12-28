@@ -75,7 +75,7 @@ class CutModel(private val app: Application) : AndroidViewModel(app) {
         if (old.busy) return
         if (rememberEdit && clips != old.clips) {
             if (history.size >= 30) history.removeFirst()
-            history.addLast(old)
+            history.addLast(old.copy(suggestions = emptyList(), note = ""))
         }
         val next = EditState(clips, index.coerceIn(0, clips.lastIndex.coerceAtLeast(0)),
             canUndo = history.isNotEmpty())
@@ -312,12 +312,9 @@ class VideoEditorActivity : ComponentActivity() {
                                 AndroidView(factory = { ctx -> PlayerView(ctx).apply { this.player = preview } },
                                     modifier = Modifier.fillMaxWidth().height(240.dp))
                                 Text("Linha do tempo  •  %.2f s".format(state.total / 1000.0))
-                                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    state.clips.forEachIndexed { i, item ->
-                                        FilterChip(selected = i == state.index, enabled = !state.busy,
-                                            onClick = { model.select(i); preview.seekTo(i, 0L) },
-                                            label = { Text("%02d   %.2f s".format(i + 1, (item.end - item.start) / 1000.0)) })
-                                    }
+                                ClipStrip(state) { index ->
+                                    model.select(index)
+                                    preview.seekTo(index, 0L)
                                 }
                                 Row(Modifier.horizontalScroll(rememberScrollState())) {
                                     TextButton(enabled = !state.busy && state.index > 0, onClick = { model.edit("left") }) { Text("← Mover") }
@@ -340,6 +337,7 @@ class VideoEditorActivity : ComponentActivity() {
                                         model.edit("trim", range.start.toLong(),
                                             range.endInclusive.toLong().coerceAtMost(cut.duration))
                                     })
+                                FineTrim(cut, !state.busy) { start, end -> model.edit("trim", start, end) }
                                 Text("Cortes com IA", style = MaterialTheme.typography.titleMedium)
                                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(enabled = !state.busy, onClick = { preview.pause(); consent = true }) { Text("30–60 s") }
