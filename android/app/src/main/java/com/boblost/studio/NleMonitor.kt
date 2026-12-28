@@ -275,7 +275,8 @@ internal fun NleMonitor(
         }
         Row(Modifier.fillMaxWidth().height(36.dp).padding(horizontal=4.dp),verticalAlignment=Alignment.CenterVertically){
             NleButton(icon="|◀",label="Ir ao início",enabled=s.total>0&&!s.busy){model.seek(0)}
-            NleButton(icon=if(s.playing)"Ⅱ" else "▶",label=if(s.playing)"Pausar" else "Reproduzir",
+            NleButton(icon=if(s.playing)"Ⅱ" else "▶",label="Reproduzir ou pausar",
+                stateLabel=if(s.playing)"Reproduzindo" else "Pausado",
                 enabled=s.total>0&&!s.busy&&error.isEmpty(),selected=s.playing){model.setPlaying(!model.state.value.playing)}
             NleButton(icon="▶|",label="Ir ao fim",enabled=s.total>0&&!s.busy){model.seek(s.total)}
             Text(NleTime.timecode(s.total,fps),style=MaterialTheme.typography.labelSmall,color=Color(0xFF9BAAB5))
