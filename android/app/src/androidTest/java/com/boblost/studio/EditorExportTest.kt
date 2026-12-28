@@ -189,7 +189,7 @@ class EditorExportTest {
         val down=SystemClock.uptimeMillis()
         fun event(action:Int,points:List<Pair<Float,Float>>){
             val ids=Array(points.size){i->MotionEvent.PointerProperties().apply{id=i;toolType=MotionEvent.TOOL_TYPE_FINGER}}
-            val coords=Array(points.size){i->MotionEvent.PointerCoords().apply{x=points[i].first;y=points[i].second;pressure=1f;size=.1f}}
+            val coords=Array(points.size){i->MotionEvent.PointerCoords().apply{this.x=points[i].first;this.y=points[i].second;this.pressure=1f;this.size=.1f}}
             val e=MotionEvent.obtain(down,SystemClock.uptimeMillis(),action,points.size,ids,coords,0,0,1f,1f,0,0,InputDevice.SOURCE_TOUCHSCREEN,0)
             try{assertTrue("Android rejected touch: $action",ui.injectInputEvent(e,true))}finally{e.recycle()}
             SystemClock.sleep(20)
