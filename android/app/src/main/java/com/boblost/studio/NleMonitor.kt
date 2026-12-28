@@ -142,6 +142,7 @@ internal fun NleMonitor(
     LaunchedEffect(s.seekRevision,player){
         val p=player?:return@LaunchedEffect
         if(lastSeek==s.seekRevision)return@LaunchedEffect
+        if(s.trimFrame!=null){p.pause();seeking=true;return@LaunchedEffect}
         retainFrame();seeking=true
         p.pause()
         // Cancel pending seeks as the finger moves; only the newest cursor
@@ -167,10 +168,13 @@ internal fun NleMonitor(
         }
     }
     LaunchedEffect(s.revision,s.seekRevision,rendered,seeking,s.exporting){
-        if(s.exporting||rendered&&!seeking)return@LaunchedEffect
-        val seg=s.project.videoAt(s.playhead)?:return@LaunchedEffect
-        delay(90)
-        val frame=cache.frame(seg.clip,seg.clip.sourceAt(s.playhead-seg.from),true)
+        if(s.exporting||rendered&&!seeking&&s.trimFrame==null)return@LaunchedEffect
+        val trim=s.trimFrame
+        val seg=if(trim==null)s.project.videoAt(s.playhead)else s.project.segment(trim.id)
+        if(seg==null)return@LaunchedEffect
+        delay(85)
+        val sourceTime=trim?.sourceMs?:seg.clip.sourceAt(s.playhead-seg.from)
+        val frame=cache.frame(seg.clip,sourceTime,true)
         if(frame!=null){lastFrame=frame;sourceFallback=true}
     }
     DisposableEffect(owner,player){
@@ -184,18 +188,19 @@ internal fun NleMonitor(
             AndroidView(factory={ctx->
                 (LayoutInflater.from(ctx).inflate(R.layout.editor_monitor,null,false) as PlayerView).also{view=it}
             },update={v->if(v.player!==player)v.player=player},modifier=Modifier.fillMaxSize())
-            if(!rendered||seeking||error.isNotEmpty()){
+            if(!rendered||seeking||s.trimFrame!=null||error.isNotEmpty()){
                 if(lastFrame!=null)Image(lastFrame!!.asImageBitmap(), "Último quadro disponível",Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
                 else Box(Modifier.fillMaxSize().background(Color(0xFF171E28)),contentAlignment=Alignment.Center){
                     Text(if(s.total==0L)"Adicione um vídeo" else if(s.exporting)"Exportando…" else "Carregando imagem…",color=Color(0xFFCAD3D8))
                 }
             }
-            if(s.total>0L&&(!rendered||seeking||error.isNotEmpty())){
+            if(s.total>0L&&(!rendered||seeking||s.trimFrame!=null||error.isNotEmpty())){
                 Surface(color=Color(0xDC141D28),modifier=Modifier.align(Alignment.BottomCenter).padding(5.dp)){
                     Row(Modifier.padding(horizontal=8.dp,vertical=3.dp),verticalAlignment=Alignment.CenterVertically){
                         Text(when{
                             error.isNotEmpty()->error
                             s.exporting->"Exportando"
+                            s.trimFrame!=null->"Quadro de corte · fonte"
                             seeking->"Buscando quadro"
                             sourceFallback->"Quadro de apoio · preparando prévia"
                             loading->"Bufferizando"

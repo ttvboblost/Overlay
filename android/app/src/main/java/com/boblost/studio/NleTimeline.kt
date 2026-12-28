@@ -29,6 +29,8 @@ object NleTime {
     }
     fun snap(value: Long, candidates: Iterable<Long>, tolerance: Long): Long =
         candidates.minByOrNull { abs(it - value) }?.takeIf { abs(it-value) <= tolerance } ?: value
+    fun magnetic(value:Long,candidates:Iterable<Long>,tolerance:Long,fps:Int):Long =
+        candidates.minByOrNull{abs(it-value)}?.takeIf{abs(it-value)<=tolerance}?:nearestFrame(value,fps)
     fun stepFor(visibleMs: Double, width: Float, fps: Int): Long {
         val target = visibleMs * 62.0 / width.coerceAtLeast(1f)
         val frame = (1000.0/fps.coerceAtLeast(1)).roundToLong().coerceAtLeast(1)
@@ -230,6 +232,8 @@ object NleEdit {
         runCatching { normalize(block()) }.getOrDefault(previous)
 }
 
+data class TrimFrame(val id:String,val sourceMs:Long)
+
 data class EditState(
     val project:NleProject=NleProject(),
     val selectedId:String?=null,
@@ -241,6 +245,7 @@ data class EditState(
     val playing:Boolean=false,
     val exporting:Boolean=false,
     val previewReady:Boolean=false,
+    val trimFrame:TrimFrame?=null,
     val progress:Int?=null,
     val canUndo:Boolean=false,
     val canRedo:Boolean=false
@@ -266,10 +271,13 @@ class NleHistory(initial:EditState) {
     }
     fun commit(project:NleProject,id:String?=state.selectedId,at:Long=state.playhead):EditState {
         if(state.busy)return state
-        if(project==state.project)return state
+        if(project==state.project){
+            if(state.trimFrame!=null)state=state.copy(trimFrame=null,seekRevision=state.seekRevision+1)
+            return state
+        }
         if(past.size>=40)past.removeFirst()
         past.addLast(state.copy(playing=false,note=""));future.clear()
-        state=normalize(state.copy(project=project,selectedId=id,playhead=at,playing=false,previewReady=false,
+        state=normalize(state.copy(project=project,selectedId=id,playhead=at,playing=false,previewReady=false,trimFrame=null,
             revision=state.revision+1,seekRevision=state.seekRevision+1,note=""))
         return state
     }
@@ -285,14 +293,14 @@ class NleHistory(initial:EditState) {
         if(state.busy||past.isEmpty())return state
         future.addLast(state.copy(playing=false,note=""))
         val old=past.removeLast()
-        state=normalize(old.copy(revision=state.revision+1,seekRevision=state.seekRevision+1,playing=false,previewReady=false))
+        state=normalize(old.copy(revision=state.revision+1,seekRevision=state.seekRevision+1,playing=false,previewReady=false,trimFrame=null))
         return state
     }
     fun redo():EditState {
         if(state.busy||future.isEmpty())return state
         past.addLast(state.copy(playing=false,note=""))
         val next=future.removeLast()
-        state=normalize(next.copy(revision=state.revision+1,seekRevision=state.seekRevision+1,playing=false,previewReady=false))
+        state=normalize(next.copy(revision=state.revision+1,seekRevision=state.seekRevision+1,playing=false,previewReady=false,trimFrame=null))
         return state
     }
 }

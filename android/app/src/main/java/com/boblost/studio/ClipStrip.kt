@@ -152,7 +152,7 @@ internal fun NleTimeline(s:EditState,model:CutModel,viewport:NleViewport,cache:N
                         val pressed=event.changes.count{it.pressed}
                         if(pressed==0)break
                         if(pressed>1){
-                            pinched=true;drag=null;preview=null
+                            pinched=true;drag=null;preview=null;model.cancelTrim()
                             val zoom=event.calculateZoom()
                             val centroid=event.calculateCentroid()
                             val pan=event.calculatePan()
@@ -175,19 +175,19 @@ internal fun NleTimeline(s:EditState,model:CutModel,viewport:NleViewport,cache:N
                                 val c=hit.clip
                                 when(mode){
                                     TRIM_IN->{
-                                        val snapped=NleTime.snap(hit.from+dt,p.boundaries(c.id)+current.playhead+NleTime.nearestFrame(hit.from+dt,fps),tolerance)
+                                        val snapped=NleTime.magnetic(hit.from+dt,p.boundaries(c.id)+current.playhead,tolerance,fps)
                                         val source=(c.start+(snapped-hit.from)*c.speed/100L).coerceIn(0,c.end-1)
                                         preview=DragPreview(c.id,source,c.end,hit.from,mode)
-                                        model.seek(snapped)
+                                        model.previewTrim(c.id,source,snapped)
                                     }
                                     TRIM_OUT->{
-                                        val snapped=NleTime.snap(hit.until+dt,p.boundaries(c.id)+current.playhead+NleTime.nearestFrame(hit.until+dt,fps),tolerance)
+                                        val snapped=NleTime.magnetic(hit.until+dt,p.boundaries(c.id)+current.playhead,tolerance,fps)
                                         val source=(c.end+(snapped-hit.until)*c.speed/100L).coerceIn(c.start+1,c.duration)
                                         preview=DragPreview(c.id,c.start,source,hit.from,mode)
-                                        model.seek(snapped)
+                                        model.previewTrim(c.id,source,snapped)
                                     }
                                     MOVE->{
-                                        val target=NleTime.snap(hit.from+dt,p.boundaries(c.id)+current.playhead+NleTime.nearestFrame(hit.from+dt,fps),tolerance).coerceIn(0,p.total)
+                                        val target=NleTime.magnetic(hit.from+dt,p.boundaries(c.id)+current.playhead,tolerance,fps).coerceIn(0,p.total)
                                         preview=DragPreview(c.id,c.start,c.end,target,mode)
                                     }
                                 }
@@ -203,7 +203,7 @@ internal fun NleTimeline(s:EditState,model:CutModel,viewport:NleViewport,cache:N
                             else model.trim(d.id,d.sourceIn,d.sourceOut)
                         }else if(!moved&&hit!=null)model.seek(downTime)
                     }
-                    drag=null
+                    drag=null;model.cancelTrim()
                 }
             }){
             val bg=Color(0xFF111922);val accent=Color(0xFF76E1C5);val line=Color(0xFF354657)
@@ -242,7 +242,10 @@ internal fun NleTimeline(s:EditState,model:CutModel,viewport:NleViewport,cache:N
                     var from=seg.from;var until=seg.until
                     if(d!=null){
                         if(d.mode==MOVE){from=d.target;until=from+c.length}
-                        else{
+                        else if(d.mode==TRIM_IN){
+                            until=seg.until
+                            from=until-NleTime.duration(d.sourceOut-d.sourceIn,c.speed)
+                        }else{
                             from=seg.from
                             until=from+NleTime.duration(d.sourceOut-d.sourceIn,c.speed)
                         }
@@ -252,8 +255,8 @@ internal fun NleTimeline(s:EditState,model:CutModel,viewport:NleViewport,cache:N
                     val left=l.coerceAtLeast(0f);val right=r.coerceAtMost(size.width)
                     val w=(right-left).coerceAtLeast(1f);val selected=c.id==s.selectedId
                     if(selected && c.lane!=NleLane.TEXT){
-                        val fullL=px(from-NleTime.timelineAt(c.start,c.speed)).coerceAtLeast(0f)
-                        val fullR=px(until+NleTime.timelineAt(c.duration-c.end,c.speed)).coerceAtMost(size.width)
+                        val fullL=px(from-NleTime.timelineAt(d?.sourceIn?:c.start,c.speed)).coerceAtLeast(0f)
+                        val fullR=px(until+NleTime.timelineAt(c.duration-(d?.sourceOut?:c.end),c.speed)).coerceAtMost(size.width)
                         if(fullL<left)drawRect(Color(0x662C3741),Offset(fullL,y),Size(left-fullL,h))
                         if(fullR>right)drawRect(Color(0x662C3741),Offset(right,y),Size(fullR-right,h))
                     }
@@ -306,7 +309,7 @@ internal fun NleTimeline(s:EditState,model:CutModel,viewport:NleViewport,cache:N
                 drawLine(Color(0xFFFFC96B),Offset(cursor,0f),Offset(cursor,size.height),2.dp.toPx())
                 drawCircle(Color(0xFFFFC96B),4.dp.toPx(),Offset(cursor,4.dp.toPx()))
             }
-        })
+        }
     }
 }
 @Composable private fun HorizontalRule(){Box(Modifier.height(1.dp).fillMaxWidth().background(Color(0xFF344554)))}

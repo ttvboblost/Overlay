@@ -81,9 +81,16 @@ class CutModel(private val app:Application):AndroidViewModel(app) {
     fun redo(){mutable.value=history.redo();persist()}
     fun select(index:Int){state.value.clips.getOrNull(index)?.let{selectId(it.id)}}
     fun selectId(id:String){if(!state.value.busy&&state.value.project.segment(id)!=null)transient{it.copy(selectedId=id)}}
-    fun seek(ms:Long){if(!state.value.busy)transient{it.copy(playhead=ms,playing=false,seekRevision=it.seekRevision+1)}}
+    fun seek(ms:Long){if(!state.value.busy)transient{it.copy(playhead=ms,playing=false,trimFrame=null,seekRevision=it.seekRevision+1)}}
+    fun previewTrim(id:String,sourceMs:Long,timelineMs:Long){
+        val c=state.value.project.segment(id)?.clip?:return
+        if(state.value.busy||c.lane!=NleLane.VIDEO){seek(timelineMs);return}
+        transient{it.copy(playhead=timelineMs,playing=false,
+            trimFrame=TrimFrame(id,sourceMs.coerceIn(0,c.duration-1)),seekRevision=it.seekRevision+1)}
+    }
+    fun cancelTrim(){if(state.value.trimFrame!=null)transient{it.copy(trimFrame=null,seekRevision=it.seekRevision+1)}}
     fun playbackTick(ms:Long){if(state.value.playing&&!state.value.busy)transient{it.copy(playhead=ms)}}
-    fun setPlaying(playing:Boolean){transient{it.copy(playing=playing&&!it.busy)}}
+    fun setPlaying(playing:Boolean){transient{it.copy(playing=playing&&!it.busy,trimFrame=if(playing)null else it.trimFrame)}}
     fun previewFrame(ready:Boolean){if(state.value.previewReady!=ready)transient{it.copy(previewReady=ready)}}
     fun note(message:String){transient{it.copy(note=message)}}
     fun splitAtPlayhead(){

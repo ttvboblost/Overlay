@@ -85,5 +85,7 @@ class NleTimelineTest {
         assertEquals("00:00:00:01",NleTime.timecode(NleTime.frameTime(1,30),30))
         assertEquals(1000L,NleTime.snap(1011,listOf(1000,2000),20))
         assertEquals(1200L,NleTime.snap(1200,listOf(1000),20))
+        assertEquals(1000L,NleTime.magnetic(1024,listOf(1000),30,30))
+        assertEquals(1034L,NleTime.magnetic(1024,listOf(1000),10,30))
     }
 }
