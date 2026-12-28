@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import route from '../backend/video_editor/route.js';
 
 function call(handler, headers = {}) {
-  const req = Object.assign(Readable.from(['abc']), {
+  const req = Object.assign(Readable.from(headers['Content-Length']==='0' ? [] : ['abc']), {
     query: {mode:'vertical'}, is: () => true,
     get: k => ({'Content-Length':'3','X-BLS-Consent':'audio-ai-v1', ...headers})[k]
   });
@@ -38,4 +38,18 @@ test('clean up successful and failed jobs, enforce per-user limit', async () => 
   const broken=route(session,config,async (_,args)=>{file=args[2];throw Error('failure')});
   assert.equal((await call(broken)).status,502);
   assert.ok(!fs.existsSync(file));
+});
+
+test('availability check does not upload or charge a job', async () => {
+  const probe = {'Content-Length':'0','X-BLS-Check':'1'};
+  let calls = 0;
+  const h = route(session,config,async () => { calls++; return {stdout:'{"clips":[]}'} });
+  assert.equal((await call(route(session,{}),probe)).status,503);
+  assert.equal((await call(route(()=>null,config),probe)).status,401);
+  assert.equal((await call(h,{'X-BLS-Check':'1'})).status,413);
+  for(let i=0;i<6;i++) assert.equal((await call(h,probe)).status,204);
+  assert.equal(calls,0);
+  for(let i=0;i<4;i++) assert.equal((await call(h)).status,200);
+  assert.equal((await call(h,probe)).status,429);
+  assert.equal(calls,4);
 });

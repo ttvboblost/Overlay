@@ -61,13 +61,24 @@ data class EditState(
 
 @UnstableApi
 class CutModel(private val app: Application) : AndroidViewModel(app) {
-    var output by mutableStateOf(OutputOptions())
+    private val prefs = app.getSharedPreferences("video_draft", 0)
+    var output by mutableStateOf(OutputOptions(
+        shape = prefs.getString("shape", null) ?: "Original",
+        size = prefs.getInt("size", 1080), crop = prefs.getBoolean("crop", false),
+        fps = prefs.getInt("fps", 0), mbps = prefs.getInt("mbps", 0),
+        silent = prefs.getBoolean("silent", false), brightness = prefs.getInt("brightness", 0),
+        contrast = prefs.getInt("contrast", 0), saturation = prefs.getInt("saturation", 0)
+    ))
         private set
     fun configure(options: OutputOptions) {
-        if (!mutable.value.busy) output = options
+        if (mutable.value.busy) return
+        output = options
+        prefs.edit().putString("shape", options.shape).putInt("size", options.size)
+            .putBoolean("crop", options.crop).putInt("fps", options.fps).putInt("mbps", options.mbps)
+            .putBoolean("silent", options.silent).putInt("brightness", options.brightness)
+            .putInt("contrast", options.contrast).putInt("saturation", options.saturation).apply()
     }
 
-    private val prefs = app.getSharedPreferences("video_draft", 0)
     private val future = ArrayDeque<EditState>()
     private val history = ArrayDeque<EditState>()
     private val mutable = MutableStateFlow(restore())

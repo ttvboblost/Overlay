@@ -60,6 +60,29 @@ internal object HighlightClient {
         } finally { source.release() }
     }
 
+    private fun checkAvailability(mode: String, cookie: String) {
+        val probe = URL("$endpoint?mode=$mode").openConnection() as HttpURLConnection
+        try {
+            probe.instanceFollowRedirects = false
+            probe.connectTimeout = 15000
+            probe.readTimeout = 20000
+            probe.requestMethod = "POST"
+            probe.doOutput = true
+            probe.setFixedLengthStreamingMode(0)
+            probe.setRequestProperty("Cookie", cookie)
+            probe.setRequestProperty("X-BLS-Consent", "audio-ai-v1")
+            probe.setRequestProperty("X-BLS-Check", "1")
+            probe.setRequestProperty("Content-Type", "audio/mp4")
+            probe.outputStream.close()
+            when (probe.responseCode) {
+                204 -> Unit
+                401 -> throw EditorNotice("Entre novamente na conta do Studio.")
+                429 -> throw EditorNotice("Limite de análises atingido. Tente mais tarde.")
+                else -> throw EditorNotice("IA indisponível. Nenhum áudio enviado. Importe um SRT para usar cortes offline.")
+            }
+        } finally { probe.disconnect() }
+    }
+
     suspend fun request(context: Context, cut: Cut, vertical: Boolean): List<Highlight> {
         val min = if (vertical) 30000L else 300000L
         val max = if (vertical) 60000L else 900000L
@@ -68,6 +91,8 @@ internal object HighlightClient {
         val cookie = CookieManager.getInstance().getCookie(endpoint)
         if (cookie.isNullOrBlank()) throw EditorNotice("Entre na sua conta do Studio.")
         val mode = if (vertical) "vertical" else "horizontal"
+        checkAvailability(mode, cookie)
+        currentCoroutineContext().ensureActive()
         val file = File.createTempFile("bls-ai-", ".m4a", context.cacheDir)
         try {
             val offset = audio(context, cut, file)

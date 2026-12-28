@@ -17,12 +17,14 @@ module.exports = function editorRoute(session, env = process.env, run = execute)
     const mode = req.query.mode;
     if (!["vertical", "horizontal"].includes(mode) || !req.is("audio/mp4")) return res.sendStatus(400);
     const bytes = Number(req.get("Content-Length"));
-    if (!Number.isSafeInteger(bytes) || bytes < 1 || bytes > 48 * 1024 * 1024) return res.sendStatus(413);
+    const probe = req.get("X-BLS-Check") === "1";
+    if (!Number.isSafeInteger(bytes) || (probe ? bytes !== 0 : bytes < 1) || bytes > 48 * 1024 * 1024) return res.sendStatus(413);
     if (!env.OPENAI_API_KEY || !env.BLS_EDITOR_MODEL) return res.sendStatus(503);
     const now = Date.now();
     for (const [key, entry] of recent) if (entry.until <= now) recent.delete(key);
     const quota = recent.get(user.sub) || {until: now + 3600000, count: 0};
     if (active >= 2 || quota.count >= 4) return res.sendStatus(429);
+    if (probe) return res.sendStatus(204);
     quota.count++;
     recent.set(user.sub, quota);
     active++;

@@ -13,6 +13,9 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.FrameDropEffect
 import androidx.media3.effect.Presentation
+import androidx.media3.effect.Brightness
+import androidx.media3.effect.Contrast
+import androidx.media3.effect.HslAdjustment
 import androidx.media3.transformer.*
 
 data class OutputOptions(
@@ -21,7 +24,10 @@ data class OutputOptions(
     val crop: Boolean = false,
     val fps: Int = 0,
     val mbps: Int = 0,
-    val silent: Boolean = false
+    val silent: Boolean = false,
+    val brightness: Int = 0,
+    val contrast: Int = 0,
+    val saturation: Int = 0
 ) {
     fun dimensions(): Pair<Int, Int>? {
         val long = size * 16 / 9
@@ -35,6 +41,9 @@ data class OutputOptions(
 
     @UnstableApi
     fun effects(): List<Effect> = buildList {
+        if (brightness != 0) add(Brightness(brightness / 100f))
+        if (contrast != 0) add(Contrast(contrast / 100f))
+        if (saturation != 0) add(HslAdjustment.Builder().adjustSaturation(saturation.toFloat()).build())
         dimensions()?.let { (w, h) ->
             add(Presentation.createForWidthAndHeight(w, h, if (crop)
                 Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP else Presentation.LAYOUT_SCALE_TO_FIT))
@@ -69,6 +78,18 @@ private fun <T> Choices(label: String, options: List<T>, selected: T, enabled: B
 
 @Composable
 internal fun OutputPanel(value: OutputOptions, enabled: Boolean, change: (OutputOptions) -> Unit) {
+    Text("Cor e luz • todos os clipes", style = MaterialTheme.typography.titleMedium)
+    Row(Modifier.horizontalScroll(rememberScrollState())) {
+        TextButton(enabled = enabled, onClick = { change(value.copy(brightness = 0, contrast = 0, saturation = 0)) }) { Text("Natural") }
+        TextButton(enabled = enabled, onClick = { change(value.copy(brightness = 0, contrast = 10, saturation = 25)) }) { Text("Vibrante") }
+        TextButton(enabled = enabled, onClick = { change(value.copy(brightness = 0, contrast = 15, saturation = -100)) }) { Text("Preto e branco") }
+    }
+    Choices("Brilho", listOf(-20, -10, 0, 10, 20), value.brightness, enabled,
+        { "$it%" }) { change(value.copy(brightness = it)) }
+    Choices("Contraste", listOf(-20, -10, 0, 10, 15, 20), value.contrast, enabled,
+        { "$it%" }) { change(value.copy(contrast = it)) }
+    Choices("Saturação", listOf(-100, -50, -25, 0, 25, 50), value.saturation, enabled,
+        { "$it%" }) { change(value.copy(saturation = it)) }
     Text("Saída MP4", style = MaterialTheme.typography.titleMedium)
     Choices("Proporção", listOf("Original", "16:9", "9:16", "1:1"), value.shape, enabled,
         { it }) { change(value.copy(shape = it)) }
