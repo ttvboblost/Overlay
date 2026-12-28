@@ -68,8 +68,18 @@ class EditorExportTest {
             }
             // Real Activity monitor, not just a thumbnail.
             waitUntil("Monitor did not render first video frame") { model.state.value.previewReady }
-            scenario.onActivity { model.setPlaying(true) }
-            waitUntil("Preview playhead did not advance beyond 00:00") { model.state.value.playhead >= 500 }
+            val transport=instrumentation.uiAutomation
+            tap(transport,"Reproduzir")
+            waitUntil("Play button did not advance beyond 00:00") { model.state.value.playhead >= 500 }
+            tap(transport,"Pausar")
+            waitUntil("Pause button did not stop playback") { !model.state.value.playing }
+            val paused=model.state.value.playhead
+            SystemClock.sleep(350)
+            assertEquals("Paused cursor must stay still",paused,model.state.value.playhead)
+            tap(transport,"Reproduzir")
+            waitUntil("Play button did not resume from paused position") {
+                model.state.value.playhead >= paused+150
+            }
             scenario.onActivity { model.setPlaying(false); model.seek(2700) }
             waitUntil("Scrub did not preserve global target") { model.state.value.playhead == 2700L }
             scenario.onActivity {
@@ -149,8 +159,11 @@ class EditorExportTest {
             scenario.onActivity{model.select(0);model.seek(500)}
             SystemClock.sleep(1000)
             capture("editor-nle-portrait.png")
-            scenario.onActivity { model.setPlaying(true) }
-            waitUntil("Composition playback did not advance") { model.state.value.playhead >= 850 }
+            // Request Play with a new seek still pending on the composition graph.
+            scenario.onActivity { model.seek(400); model.setPlaying(true) }
+            waitUntil("Composition playback did not advance after pending seek") {
+                model.state.value.playhead in 850L..model.state.value.total
+            }
             scenario.onActivity { model.setPlaying(false); model.export(Uri.fromFile(multitrack)) }
             waitForIdle()
             assertEquals("Vídeo salvo.", model.state.value.note)
@@ -274,11 +287,21 @@ class EditorExportTest {
             await("One undo restores the unsplit clip"){model.state.value.clips.size==1}
             assertEquals(originalDuration,model.state.value.total)
             // Verify actual playback resumes from a known long-file target.
-            scenario.onActivity{model.seek(600000)}
-            SystemClock.sleep(800)
-            scenario.onActivity{model.setPlaying(true)}
+            // No sleep between seeking and pressing Play: this used to allow
+            // the delayed seek to pause a newer playback request.
+            scenario.onActivity{model.seek(600000);model.setPlaying(true)}
             await("Long preview scrub advances near ten-minute mark; not at 00:00"){
                 model.state.value.playhead in 600100L..603000L
+            }
+            tap(ui,"Pausar")
+            await("Long recording paused"){!model.state.value.playing}
+            val paused=model.state.value.playhead
+            SystemClock.sleep(350)
+            assertEquals("Paused long recording cursor moved",paused,model.state.value.playhead)
+            // Jump to the end and replay without requiring a second press.
+            scenario.onActivity{model.seek(model.state.value.total);model.setPlaying(true)}
+            await("Play from project end must restart at zero"){
+                model.state.value.playhead in 150L..3000L && model.state.value.playing
             }
             scenario.onActivity{model.setPlaying(false);model.edit("trim",195870L,model.state.value.cut!!.end)}
             assertTrue(model.state.value.total in 722000L..723000L)
