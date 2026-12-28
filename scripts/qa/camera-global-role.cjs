@@ -57,8 +57,8 @@ wss.on("connection",w=>{
   const catalog=control.locator(".source-filter-dialog");
   await catalog.getByLabel("Presets de cor").selectOption("vibrante");
   await catalog.getByRole("button",{name:"Aplicar preset",exact:true}).click();
-  await catalog.getByRole("button",{name:"Salvar filtros",exact:true}).click();
   await catalog.getByText("Filtros salvos nesta fonte.").waitFor();
+  assert.equal(await catalog.getByLabel("Presets de cor").inputValue(),"vibrante");
   assert.equal(state.settings.globalCamera.enabled,true);
   assert.equal(state.settings.globalCamera.videoFilters[0].params.saturation,20);
   await catalog.getByRole("button",{name:"Fechar",exact:true}).click();

@@ -5,6 +5,12 @@
     amount:"Intensidade",red:"Vermelho",green:"Verde",blue:"Azul",similarity:"Similaridade",smoothness:"Suavidade",
     left:"Esquerda",right:"Direita",top:"Superior",bottom:"Inferior",radius:"Arredondamento",feather:"Suavização",strength:"Intensidade"};
   const model=global.BobSourceVideoFilters;
+  const presetFor=stack=>{
+    const normalized=model.normalize(stack);
+    if(!normalized.length)return "natural";
+    const key=JSON.stringify(normalized);
+    return Object.keys(names).find(name=>JSON.stringify(model.preset(name))===key)||"custom";
+  };
   function mount(host,initial,{onSave,onPreview=()=>{},disabled=false,title="Filtros de vídeo",notice=""}={}){
     let stack=model.normalize(initial),saving=false;
     const doc=host.ownerDocument;
@@ -14,11 +20,27 @@
     const section=el("section");section.className="source-filter-controls";
     const feedback=el("p",notice);feedback.setAttribute("role","status");
     const preview=()=>{if(!disabled)onPreview(model.normalize(stack));};
+    const saveStack=async()=>{
+      if(disabled||saving)return;
+      const packed=model.packStack(stack);saving=true;redraw();
+      try{const ok=await onSave(packed);if(ok===false)throw Error("Não foi possível confirmar. Tente novamente.");feedback.textContent="Filtros salvos nesta fonte.";}
+      catch(e){feedback.textContent=e.message||"Não foi possível salvar.";}
+      finally{saving=false;redraw();}
+    };
     const redraw=()=>{
       preview();
       section.replaceChildren(el("h2",title),feedback);
-      const presets=select(Object.entries(names),"Presets de cor");
-      section.append(presets,button("Aplicar preset",()=>{stack=model.preset(presets.value);redraw();}));
+      const presets=select([...Object.entries(names),["custom","Personalizado"]],"Presets de cor");
+      presets.querySelector('option[value="custom"]').disabled=true;
+      const apply=button("Aplicar preset",async()=>{
+        if(!Object.hasOwn(names,presets.value))return;
+        stack=model.preset(presets.value);
+        await saveStack();
+      },presetFor(stack)==="custom");
+      const syncPreset=()=>{presets.value=presetFor(stack);apply.disabled=disabled||saving||presets.value==="custom";};
+      presets.addEventListener("change",()=>{apply.disabled=disabled||saving||presets.value==="custom";});
+      syncPreset();
+      section.append(presets,apply);
       const catalog=select(Object.entries(model.catalog),"Adicionar filtro");
       const file=el("input");file.type="file";file.accept=".cube";file.hidden=true;
       file.addEventListener("change",async()=>{
@@ -41,7 +63,7 @@
         const card=el("fieldset");card.className="source-filter-card";
         const legend=el("legend",model.catalog[f.type]);card.append(legend);
         const enable=el("input");enable.type="checkbox";enable.checked=f.enabled;enable.disabled=disabled||saving;
-        enable.addEventListener("change",()=>{f.enabled=enable.checked;preview();});
+        enable.addEventListener("change",()=>{f.enabled=enable.checked;syncPreset();preview();});
         const toggle=el("label"," Ativo");toggle.prepend(enable);card.append(toggle);
         const reorder=(dir)=>{const j=i+dir;[stack[i],stack[j]]=[stack[j],stack[i]];redraw();};
         const actions=el("div");actions.className="source-filter-actions";
@@ -49,18 +71,13 @@
         for(const [k,[min,max]] of Object.entries(model.rules[f.type])){
           const label=el("label",labels[k]||k);const range=el("input");range.type="range";range.min=min;range.max=max;range.step=1;range.value=f.params[k];range.disabled=disabled||saving;
           const value=el("output",String(f.params[k]));range.setAttribute("aria-label",labels[k]||k);
-          range.addEventListener("input",()=>{f.params[k]=Number(range.value);value.textContent=range.value;preview();});
+          range.addEventListener("input",()=>{f.params[k]=Number(range.value);value.textContent=range.value;syncPreset();preview();});
           label.append(range,value);card.append(label);
         }
         section.append(card);
       });
       const actions=el("div");actions.className="source-filter-actions";
-      actions.append(button("Redefinir filtros",()=>{stack=[];redraw();}),button("Salvar filtros",async()=>{
-        const packed=model.packStack(stack);saving=true;redraw();
-        try{const ok=await onSave(packed);if(ok===false)throw Error("Não foi possível confirmar. Tente novamente.");feedback.textContent="Filtros salvos nesta fonte.";}
-        catch(e){feedback.textContent=e.message||"Não foi possível salvar.";}
-        finally{saving=false;redraw();}
-      }));
+      actions.append(button("Redefinir filtros",()=>{stack=[];redraw();}),button("Salvar filtros",saveStack));
       section.append(actions);
     };
     redraw();host.append(section);
