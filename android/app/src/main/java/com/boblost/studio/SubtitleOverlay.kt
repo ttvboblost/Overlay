@@ -8,6 +8,8 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import androidx.core.graphics.createBitmap
+import androidx.core.graphics.withTranslation
+import androidx.core.graphics.withScale
 import androidx.media3.common.OverlaySettings
 import androidx.media3.common.util.Size
 import androidx.media3.common.util.UnstableApi
@@ -67,11 +69,9 @@ internal class SubtitleOverlay(private val cues: List<Subtitle>, anchorY: Float 
         val bitmap=createBitmap(width,height)
         val canvas=Canvas(bitmap)
         canvas.drawColor(0xBB101522.toInt())
-        canvas.save()
-        canvas.translate((width-width*scale)/2f+pad*scale,pad*scale)
-        canvas.scale(scale,scale)
-        textLayout.draw(canvas)
-        canvas.restore()
+        canvas.withTranslation((width-width*scale)/2f+pad*scale,pad*scale) {
+            withScale(scale,scale) { textLayout.draw(this) }
+        }
         rendered=bitmap
         return bitmap
     }
