@@ -76,6 +76,13 @@ PY
 # Actual Android insets, not just a browser CSS viewport. Camera/mic have
 # already been tested; use a passive fixture here so rotation cannot reopen them.
 printf '%s\n' '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Studio fullscreen QA</title><p>Fullscreen fixture</p>' > "$assets/public/index.html"
+mkdir -p android/app/src/androidTest/assets
+# Use a synthetic local recording, without accounts or network media.
+if ! command -v ffmpeg >/dev/null; then
+  sudo apt-get update && sudo apt-get install -y ffmpeg
+fi
+ffmpeg -nostdin -v error -f lavfi -i testsrc2=size=320x180:rate=24 -f lavfi -i sine=frequency=440:sample_rate=44100 \
+  -t 5 -c:v libx264 -g 24 -pix_fmt yuv420p -c:a aac -movflags +faststart android/app/src/androidTest/assets/editor-input.mp4
 (cd android && ./gradlew assembleDebug assembleDebugAndroidTest --console=plain)
 adb shell am force-stop "$app"
 adb install -r "$apk"
@@ -88,6 +95,17 @@ if ! adb shell am instrument -w -r -e class com.boblost.studio.StudioImmersiveTe
   adb logcat -d -s AndroidRuntime ActivityManager ActivityTaskManager | tail -90 || true
   exit 1
 fi
+
+adb shell am force-stop "$app"
+adb logcat -c
+if ! adb shell am instrument -w -r -e class com.boblost.studio.EditorExportTest "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/editor-test.log" ||
+   ! grep -q 'OK (1 test)' "$RUNNER_TEMP/editor-test.log"; then
+  adb logcat -d -b crash -t 100 || true
+  adb logcat -d -s AndroidRuntime TransformerImpl Transformer MediaCodec | tail -80 || true
+  exit 1
+fi
+adb exec-out run-as "$app" cat cache/editor-output.mp4 > "$RUNNER_TEMP/editor-output.mp4"
+ffmpeg -nostdin -v error -xerror -i "$RUNNER_TEMP/editor-output.mp4" -map 0:v:0 -map 0:a:0 -f null -
 
 # The official Twitch embed needs a real child window in the Android WebView.
 # No credentials or real provider are involved; check native touch and isolation.

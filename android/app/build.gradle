@@ -1,7 +1,10 @@
 apply plugin: 'com.android.application'
 apply plugin: 'org.jetbrains.kotlin.android' // BOB LIVE
 
+apply plugin: 'org.jetbrains.kotlin.plugin.compose'
+
 android {
+    buildFeatures { compose true }
     namespace = "com.boblost.studio"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
@@ -32,6 +35,14 @@ repositories {
 }
 
 dependencies {
+    implementation platform("androidx.compose:compose-bom:$editorComposeBomVersion")
+    implementation "androidx.compose.material3:material3"
+    implementation "androidx.activity:activity-compose:$androidxActivityVersion"
+    implementation "androidx.lifecycle:lifecycle-runtime-compose:$editorLifecycleVersion"
+    implementation "androidx.media3:media3-exoplayer:$editorMedia3Version"
+    implementation "androidx.media3:media3-ui:$editorMedia3Version"
+    implementation "androidx.media3:media3-effect:$editorMedia3Version"
+    implementation "androidx.media3:media3-transformer:$editorMedia3Version"
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
