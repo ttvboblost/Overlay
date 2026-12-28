@@ -8,6 +8,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 
 @CapacitorPlugin(name = "VideoEditor")
 public class VideoEditorPlugin extends Plugin {
+    @androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
     @PluginMethod
     public void open(PluginCall call) {
         getActivity().runOnUiThread(() -> {
