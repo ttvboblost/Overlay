@@ -152,6 +152,7 @@ class VideoEditorActivity:ComponentActivity(){
     }
 }
 
+@androidx.annotation.OptIn(markerClass=[androidx.media3.common.util.UnstableApi::class])
 @Composable
 internal fun NleInspector(s:EditState,model:CutModel,modifier:Modifier=Modifier,
                          onEditTitle:()->Unit,onImportSrt:()->Unit,onSaveSrt:()->Unit){

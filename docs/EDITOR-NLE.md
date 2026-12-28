@@ -10,7 +10,7 @@ NleHistory guarda projeto, seleção, playhead e opções de saída em snapshots
 
 ## Componentes
 - Toolbar fixa: voltar, desfazer, refazer, adicionar vídeo/áudio/texto/SRT, resolução/FPS e exportar.
-- Monitor de altura limitada e controles próprios, PlayerView com TextureView, cache de quadro, aviso de buffer/erro e tentativa de recuperação. ExoPlayer sem efeitos para vídeo neutro; CompositionPlayer quando há efeitos, velocidade, áudio independente ou texto. A mesma fábrica de Composition alimenta exportação e prévia complexa.
+- Monitor de altura limitada e controles próprios, PlayerView com SurfaceView compatível com CompositionPlayer, cache de quadro via PixelCopy, aviso de buffer/erro e tentativa de recuperação. ExoPlayer sem efeitos para vídeo neutro; CompositionPlayer quando há efeitos, velocidade, áudio independente ou texto. A mesma fábrica de Composition alimenta exportação e prévia complexa.
 - Timeline Canvas virtualizada: escala proporcional ao tempo, régua adaptativa segundo/quadro, playhead dourado, clipes com thumbnails e envelope PCM real (amostragem limitada em mídias longas), áreas fora do trim escurecidas e alças. A2 e T1 são editáveis; A1 acompanha V1.
 - Inspector de altura estável com scroll apenas interno: Trim/Split (10/100/1000 ms), velocidade, volume, duplicação/exclusão/movimento e texto. Resolução/cor em diálogo independente. Safe drawing insets respeitados em portrait/landscape.
 

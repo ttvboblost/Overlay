@@ -63,6 +63,7 @@ private const val MOVE=1
 private const val TRIM_IN=2
 private const val TRIM_OUT=3
 
+@androidx.annotation.OptIn(markerClass=[androidx.media3.common.util.UnstableApi::class])
 @Composable
 internal fun NleTimeline(s:EditState,model:CutModel,viewport:NleViewport,cache:NleMediaCache,modifier:Modifier=Modifier){
     val current by rememberUpdatedState(s)

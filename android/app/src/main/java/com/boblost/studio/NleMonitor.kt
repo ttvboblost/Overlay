@@ -2,7 +2,10 @@ package com.boblost.studio
 
 import android.graphics.Bitmap
 import android.view.LayoutInflater
-import android.view.TextureView
+import android.view.SurfaceView
+import android.view.PixelCopy
+import android.os.Handler
+import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -50,6 +53,8 @@ internal fun NleMonitor(
     var lastFrame by remember{mutableStateOf<Bitmap?>(null)}
     var sourceFallback by remember{mutableStateOf(false)}
     var lastSeek by remember{mutableLongStateOf(-1)}
+    var copyPending by remember{mutableStateOf(false)}
+    val copyHandler=remember{Handler(Looper.getMainLooper())}
     val fps=if(s.project.output.fps>0)s.project.output.fps else 30
 
     fun position(p:Player,project:NleProject):Long {
@@ -67,12 +72,25 @@ internal fun NleMonitor(
         }
     }
     fun retainFrame(){
-        if(!rendered)return
-        val texture=view?.videoSurfaceView as? TextureView ?:return
-        if(!texture.isAvailable)return
-        val factor=minOf(640f/texture.width.coerceAtLeast(1),480f/texture.height.coerceAtLeast(1),1f)
-        runCatching{texture.getBitmap((texture.width*factor).toInt().coerceAtLeast(1),(texture.height*factor).toInt().coerceAtLeast(1))}
-            .getOrNull()?.let{lastFrame=it;sourceFallback=false}
+        if(!rendered||seeking||copyPending)return
+        val active=player?:return
+        val surface=view?.videoSurfaceView as? SurfaceView ?:return
+        if(!surface.holder.surface.isValid||surface.width<=0||surface.height<=0)return
+        val revision=current.revision
+        val seekRevision=current.seekRevision
+        val factor=minOf(640f/surface.width,480f/surface.height,1f)
+        val bitmap=Bitmap.createBitmap((surface.width*factor).toInt().coerceAtLeast(1),
+            (surface.height*factor).toInt().coerceAtLeast(1),Bitmap.Config.ARGB_8888)
+        copyPending=true
+        try {
+            PixelCopy.request(surface,bitmap,{ result->
+                copyPending=false
+                if(result==PixelCopy.SUCCESS&&player===active&&current.revision==revision&&
+                    current.seekRevision==seekRevision&&!seeking){
+                    lastFrame=bitmap;sourceFallback=false
+                }else bitmap.recycle()
+            },copyHandler)
+        }catch(_:IllegalArgumentException){copyPending=false;bitmap.recycle()}
     }
 
     // Only committed media edits restart/replace the graph. Selection, time
@@ -90,7 +108,7 @@ internal fun NleMonitor(
             created.addListener(object:Player.Listener{
                 override fun onRenderedFirstFrame(){
                     if(player!==created)return
-                    rendered=true;loading=false;seeking=false;error="";model.previewFrame(true)
+                    rendered=true;loading=false;seeking=false;error="";model.previewFrame(true);retainFrame()
                 }
                 override fun onPlaybackStateChanged(playbackState:Int){
                     if(player!==created)return
@@ -186,7 +204,7 @@ internal fun NleMonitor(
     Column(modifier.background(Color(0xFF0A0D12))){
         Box(Modifier.weight(1f).fillMaxWidth().background(Color(0xFF121823)).testTag("nle-monitor")){
             AndroidView(factory={ctx->
-                (LayoutInflater.from(ctx).inflate(R.layout.editor_monitor,null,false) as PlayerView).also{view=it}
+                (LayoutInflater.from(ctx).inflate(R.layout.editor_monitor,android.widget.FrameLayout(ctx),false) as PlayerView).also{view=it}
             },update={v->if(v.player!==player)v.player=player},modifier=Modifier.fillMaxSize())
             if(!rendered||seeking||s.trimFrame!=null||error.isNotEmpty()){
                 if(lastFrame!=null)Image(lastFrame!!.asImageBitmap(), "Último quadro disponível",Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
