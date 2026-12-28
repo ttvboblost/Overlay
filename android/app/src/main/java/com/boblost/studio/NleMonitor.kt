@@ -47,6 +47,7 @@ internal fun NleMonitor(
     val owner=LocalLifecycleOwner.current
     val current by rememberUpdatedState(s)
     var player by remember{mutableStateOf<Player?>(null)}
+    var playerRevision by remember{mutableLongStateOf(-1L)}
     var view by remember{mutableStateOf<PlayerView?>(null)}
     var rendered by remember{mutableStateOf(false)}
     var loading by remember{mutableStateOf(false)}
@@ -66,7 +67,9 @@ internal fun NleMonitor(
         return (project.clips.take(index).sumOf{it.length}+p.currentPosition).coerceIn(0,project.total)
     }
     fun seek(p:Player,project:NleProject,at:Long){
-        val target=at.coerceIn(0,project.total)
+        // The cursor can sit exactly at the project end, but the decoder
+        // needs a position inside the final clip to show its last frame.
+        val target=at.coerceIn(0,(project.total-1).coerceAtLeast(0))
         if(p is CompositionPlayer)p.seekTo(target)
         else {
             val segment=project.videoAt(target)?:return
@@ -102,7 +105,9 @@ internal fun NleMonitor(
         if(s.project.clips.isEmpty()||s.exporting){player=null;rendered=false;loading=false;error="";if(s.project.clips.isEmpty())lastFrame=null;return@LaunchedEffect}
         rendered=false;loading=true;error="";seeking=false;lastSeek=-1;model.previewFrame(false)
         delay(140)
-        val project=current.project;val at=current.playhead
+        val snapshot=model.state.value
+        val project=snapshot.project;val at=snapshot.playhead
+        if(snapshot.revision!=s.revision||snapshot.exporting||project.clips.isEmpty())return@LaunchedEffect
         var p:Player?=null
         try{
             val created:Player=if(project.fastPreview())ExoPlayer.Builder(context.applicationContext).build()
@@ -110,20 +115,20 @@ internal fun NleMonitor(
             p=created
             created.addListener(object:Player.Listener{
                 override fun onRenderedFirstFrame(){
-                    if(player!==created)return
+                    if(player!==created||model.state.value.revision!=snapshot.revision)return
                     rendered=true;loading=false;seeking=false;error="";model.previewFrame(true);retainFrame()
                 }
                 override fun onPlaybackStateChanged(playbackState:Int){
-                    if(player!==created)return
+                    if(player!==created||model.state.value.revision!=snapshot.revision)return
                     loading=playbackState==Player.STATE_BUFFERING||playbackState==Player.STATE_IDLE
-                    if(playbackState==Player.STATE_ENDED){model.playbackTick(current.total);model.setPlaying(false)}
                 }
                 override fun onPlayerError(exception:PlaybackException){
-                    if(player!==created)return
+                    if(player!==created||model.state.value.revision!=snapshot.revision)return
                     error="Prévia não abriu: ${exception.errorCodeName}"
                     loading=false;seeking=false;rendered=false;model.previewFrame(false);model.setPlaying(false)
                 }
             })
+            playerRevision=snapshot.revision
             player=created
             if(created is CompositionPlayer){
                 created.setComposition(NleComposition.build(project),at.coerceAtMost((project.total-1).coerceAtLeast(0)))
@@ -134,19 +139,29 @@ internal fun NleMonitor(
                 seek(created,project,at)
                 created.volume=if(project.output.silent)0f else 1f
             }
-            created.prepare();lastSeek=current.seekRevision
+            created.prepare();lastSeek=snapshot.seekRevision
             var askedAt=SystemClockCompat.now()
+            var observedSeek=lastSeek
             var lastRetained=0L
             while(isActive){
                 delay(40)
-                if(created.isPlaying){
-                    model.playbackTick(position(created,current.project))
-                    val now=SystemClockCompat.now()
-                    if(now-lastRetained>=1600){retainFrame();lastRetained=now}
-                    askedAt=now
-                }else if(!rendered && error.isEmpty() && SystemClockCompat.now()-askedAt>6500){
+                val live=model.state.value
+                if(live.revision!=snapshot.revision||live.exporting)continue
+                if(observedSeek!=lastSeek){observedSeek=lastSeek;askedAt=SystemClockCompat.now()}
+                if(live.seekRevision==lastSeek&&live.playing&&!live.busy&&created.playWhenReady){
+                    if(created.playbackState==Player.STATE_ENDED){
+                        model.playbackTick(live.total)
+                        model.setPlaying(false)
+                    }else if(created.isPlaying){
+                        seeking=false
+                        model.playbackTick(position(created,live.project))
+                        val now=SystemClockCompat.now()
+                        if(now-lastRetained>=1600){retainFrame();lastRetained=now}
+                    }
+                }
+                if(!rendered&&error.isEmpty()&&SystemClockCompat.now()-askedAt>15000){
                     error="Sem quadro decodificado. Tente novamente ou confira o formato."
-                    loading=false;model.setPlaying(false)
+                    loading=false;seeking=false;model.setPlaying(false)
                 }
             }
         }catch(e:Exception){
@@ -160,32 +175,56 @@ internal fun NleMonitor(
             p?.release()
         }
     }
-    LaunchedEffect(s.seekRevision,player){
+    // One owner for transport commands: a delayed scrub must never pause
+    // a newer Play request. Playback starts only after the newest seek has
+    // been submitted to this graph, and stale decoder ticks cannot move it.
+    LaunchedEffect(s.seekRevision,s.playing,s.busy,s.trimFrame,player,error){
         val p=player?:return@LaunchedEffect
-        if(lastSeek==s.seekRevision)return@LaunchedEffect
-        if(s.trimFrame!=null){p.pause();seeking=true;return@LaunchedEffect}
-        retainFrame();seeking=true
-        p.pause()
-        // Cancel pending seeks as the finger moves; only the newest cursor
-        // position reaches the player and async fallback decoder.
-        delay(65)
-        if(player!==p)return@LaunchedEffect
-        seek(p,current.project,current.playhead)
-        lastSeek=current.seekRevision
-        delay(450)
-        if(player===p && p.playbackState==Player.STATE_READY && error.isEmpty()){
-            // PlayerView keeps the previous genuine frame until a new frame
-            // is emitted. The last decoded fallback remains available.
-            seeking=false
-        }
-    }
-    LaunchedEffect(s.playing,player,s.busy){
-        val p=player?:return@LaunchedEffect
-        if(s.playing&&!s.busy&&error.isEmpty()){
-            if(s.playhead>=s.total){seek(p,s.project,0)}
-            p.play()
-        }else{
-            p.pause();retainFrame()
+        if(playerRevision!=s.revision)return@LaunchedEffect
+        val requested=model.state.value
+        if(requested.revision!=playerRevision||requested.exporting)return@LaunchedEffect
+        if(error.isNotEmpty()){p.pause();return@LaunchedEffect}
+        if(requested.trimFrame!=null){p.pause();seeking=true;return@LaunchedEffect}
+        try{
+            if(lastSeek!=requested.seekRevision){
+                retainFrame();seeking=true
+                p.pause()
+                // Coalesce finger movement, but apply a pending seek immediately
+                // if Play was requested. Changing the intent cancels this effect.
+                if(!requested.playing)delay(65)
+                val live=model.state.value
+                if(player!==p||live.revision!=playerRevision||
+                    live.seekRevision!=requested.seekRevision||
+                    live.trimFrame!=null||live.exporting)return@LaunchedEffect
+                seek(p,live.project,live.playhead)
+                lastSeek=live.seekRevision
+            }
+            val live=model.state.value
+            if(player!==p||live.revision!=playerRevision||
+                live.seekRevision!=lastSeek||live.trimFrame!=null||live.exporting)return@LaunchedEffect
+            if(live.playing&&!live.busy&&error.isEmpty()){
+                p.play()
+            }else{
+                p.pause();retainFrame()
+            }
+            // onRenderedFirstFrame does not fire for every seek on the same
+            // surface. Drop the retained still once the current seek is ready.
+            if(seeking){
+                while(player===p&&error.isEmpty()&&
+                    (p.playbackState==Player.STATE_BUFFERING||p.playbackState==Player.STATE_IDLE))delay(40)
+                if(player===p&&error.isEmpty()&&model.state.value.seekRevision==lastSeek&&
+                    model.state.value.trimFrame==null&&(p.playbackState==Player.STATE_READY||
+                        p.playbackState==Player.STATE_ENDED)){
+                    seeking=false
+                    retainFrame()
+                }
+            }
+        }catch(e:Exception){
+            if(e is CancellationException)throw e
+            if(player===p&&model.state.value.revision==playerRevision){
+                error="Não foi possível reproduzir a prévia. Tente novamente."
+                loading=false;seeking=false;model.setPlaying(false)
+            }
         }
     }
     LaunchedEffect(s.revision,s.seekRevision,rendered,seeking,s.exporting){
@@ -236,8 +275,9 @@ internal fun NleMonitor(
         }
         Row(Modifier.fillMaxWidth().height(36.dp).padding(horizontal=4.dp),verticalAlignment=Alignment.CenterVertically){
             NleButton(icon="|◀",label="Ir ao início",enabled=s.total>0&&!s.busy){model.seek(0)}
-            NleButton(icon=if(s.playing)"Ⅱ" else "▶",label=if(s.playing)"Pausar" else "Reproduzir",
-                enabled=player!=null&&!s.busy&&error.isEmpty(),selected=s.playing){model.setPlaying(!s.playing)}
+            NleButton(icon=if(s.playing)"Ⅱ" else "▶",label="Reproduzir ou pausar",
+                stateLabel=if(s.playing)"Reproduzindo" else "Pausado",
+                enabled=s.total>0&&!s.busy&&error.isEmpty(),selected=s.playing){model.setPlaying(!model.state.value.playing)}
             NleButton(icon="▶|",label="Ir ao fim",enabled=s.total>0&&!s.busy){model.seek(s.total)}
             Text(NleTime.timecode(s.total,fps),style=MaterialTheme.typography.labelSmall,color=Color(0xFF9BAAB5))
             Spacer(Modifier.weight(1f))
