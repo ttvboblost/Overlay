@@ -35,7 +35,7 @@ module.exports = function editorRoute(session, env = process.env, run = execute)
       await pipeline(req, createWriteStream(path, {mode: 0o600}), {signal: controller.signal});
       const {stdout} = await run("python3", ["-m", "backend.video_editor.worker", path, mode], {
         cwd: join(__dirname, "../.."), timeout: 480000, signal: controller.signal,
-        maxBuffer: 2097152, env: {PATH: env.PATH, OPENAI_API_KEY: env.OPENAI_API_KEY,
+        maxBuffer: 2097152, env: {PATH: join(__dirname, "../../.editor-python/bin") + ":" + (env.PATH || "/usr/bin:/bin"), OPENAI_API_KEY: env.OPENAI_API_KEY,
           BLS_EDITOR_MODEL: env.BLS_EDITOR_MODEL, PYTHONUTF8: "1"}
       });
       res.json(JSON.parse(stdout));

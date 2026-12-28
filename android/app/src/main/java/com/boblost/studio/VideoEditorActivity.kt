@@ -151,14 +151,21 @@ class CutModel(private val app: Application) : AndroidViewModel(app) {
     private var temp: File? = null
 
 
-    fun analyze(vertical: Boolean) {
+    fun analyze(vertical: Boolean, local: Boolean = false) {
         val old = mutable.value
         val cut = old.cut ?: return
         if (old.busy) return
-        mutable.value = old.copy(busy = true, note = "Analisando áudio…", suggestions = emptyList())
+        mutable.value = old.copy(busy = true, note = if (local) "Analisando legendas…" else "Analisando áudio…", suggestions = emptyList())
         viewModelScope.launch {
             try {
-                val suggestions = withContext(Dispatchers.IO) {
+                val suggestions = if (local) withContext(Dispatchers.Default) {
+                    LocalCuts.find(cut.captions, cut.start, cut.end, vertical).map { pick ->
+                        val cues = SubtitleTrack.window(cut.captions, pick.start, pick.end, 0)
+                        Highlight(cut.copy(start = pick.start, end = pick.end), cues.first().text.take(100),
+                            "Seleção local por pausas, variedade de palavras e tempo de fala.",
+                            pick.score, SubtitleTrack.write(cues))
+                    }
+                } else withContext(Dispatchers.IO) {
                     HighlightClient.request(app, cut, vertical)
                 }
                 mutable.value = old.copy(suggestions = suggestions,
@@ -463,6 +470,13 @@ class VideoEditorActivity : ComponentActivity() {
                                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(enabled = !state.busy, onClick = { preview.pause(); consent = true }) { Text("30–60 s") }
                                     OutlinedButton(enabled = !state.busy, onClick = { preview.pause(); consent = false }) { Text("5–15 min") }
+                                }
+                                if (cut.srt.isNotBlank()) {
+                                    Text("Cortes por legenda • offline")
+                                    Row(Modifier.horizontalScroll(rememberScrollState())) {
+                                        TextButton(enabled = !state.busy, onClick = { preview.pause(); model.analyze(true, true) }) { Text("30–60 s") }
+                                        TextButton(enabled = !state.busy, onClick = { preview.pause(); model.analyze(false, true) }) { Text("5–15 min") }
+                                    }
                                 }
                                 state.suggestions.forEachIndexed { i, item ->
                                     Card(Modifier.fillMaxWidth()) {

@@ -2,6 +2,11 @@ name: Video editor checks
 on:
   push:
     branches: [feature/native-ai-video-editor]
+  pull_request:
+    paths:
+      - 'backend/video_editor/**'
+      - 'tests/editor-route.test.mjs'
+      - '.github/workflows/video-editor-check.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -13,11 +18,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install -r backend/video_editor/requirements.txt
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
-      - run: python -m unittest backend.video_editor.test_highlights backend.video_editor.test_transcribe backend.video_editor.test_worker
+      - run: bash backend/video_editor/setup.sh
       - run: node --test tests/editor-route.test.mjs
   compile:
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
