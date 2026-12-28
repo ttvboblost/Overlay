@@ -113,12 +113,24 @@ class OverlayLayer(
     }
 
     @MainThread
-    internal fun readNativeFacecamPresentation(onPlacement: (FacecamPlacement?, Boolean?) -> Unit) {
+    internal fun setNativeSceneCameraActive(active: Boolean) {
         val view = webView ?: return
         val url = view.url ?: return
-        if (released || runCatching { requireAllowed(url) }.isFailure ||
-            url.toUri().getQueryParameter("facecam") != "g42") return
-        view.evaluateJavascript("JSON.stringify({placement:window.BobNativeFacecamPlacement || null, visible:window.BobNativeFacecamVisible ?? null,ready:typeof window.BobNativeFacecamVisible!=='undefined'})") { encoded ->
+        if (released || url != lastUrl || runCatching { requireAllowed(url) }.isFailure ||
+            url.toUri().getQueryParameter("native") != "1") return
+        view.evaluateJavascript("window.BobNativeSceneCamera?.setActive($active)", null)
+    }
+
+    @MainThread
+    internal fun readNativeFacecamPresentation(sceneCamera: Boolean, onPlacement: (FacecamPlacement?, Boolean?) -> Unit) {
+        val view = webView ?: return
+        val url = view.url ?: return
+        if (released || url != lastUrl || runCatching { requireAllowed(url) }.isFailure ||
+            url.toUri().getQueryParameter("native") != "1" ||
+            (!sceneCamera && url.toUri().getQueryParameter("facecam") != "g42")) return
+        // Retry the pinned document's opt-in on every tick; no WebView reload
+        // or second producer, including when a camera is enabled mid-session.
+        view.evaluateJavascript("(function(){if($sceneCamera&&window.BobNativeSceneCamera?.setActive(true)!==true)return null;return JSON.stringify({placement:window.BobNativeFacecamPlacement || null, visible:window.BobNativeFacecamVisible ?? null,ready:typeof window.BobNativeFacecamVisible!=='undefined'})})()") { encoded ->
             if (released || view !== webView || url != view.url || encoded == null || encoded.length > 512) return@evaluateJavascript
             val presentation = runCatching {
                 val value = org.json.JSONTokener(encoded).nextValue() as? String ?: return@runCatching null

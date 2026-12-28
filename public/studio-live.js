@@ -76,7 +76,8 @@
 
     // Modo Câmera: a câmera nativa é o fundo, então a camada de câmera do /output fica oculta.
     const overlayUrl = (source,facecam="off") => location.origin + "/output/" + encodeURIComponent(roomKey) + "?native=1" +
-      (source === "camera" || facecam==="g42" ? "&hideCamera=1" : "") + (facecam!=="off" ? "&facecam="+facecam : "");
+      (source === "camera" || facecam==="g42" || facecam==="scene" ? "&hideCamera=1" : "") +
+      (facecam==="scene"?"&facecam=g42&sceneCamera=1":facecam!=="off"?"&facecam="+facecam:"");
 
     async function api(path, options = {}) {
       const ctrl = new AbortController();
@@ -665,7 +666,7 @@
       return detail.hasVideoFilters;
     }
 
-    async function confirmNativeStart() {
+    async function confirmNativeStart(kind="live") {
       // The native bridge may acknowledge start before a WebView event becomes
       // visible (or the event may be lost during Android permission screens).
       // Reconcile with the local service, never send a second start request.
@@ -686,7 +687,7 @@
             if(lastNativeError)applyState(status);
             else{
               if(mediaReleased())restoreWebMedia();
-              say("O Android não confirmou o início da live. Confira as permissões e tente novamente.","err");
+              say("O Android não confirmou o início da "+kind+". Confira as permissões e tente novamente.","err");
             }
             return;
           }
@@ -697,7 +698,7 @@
       }
       // Status unavailable: do not claim failure or reopen Web mic/camera while
       // the native service might still be capturing. Never retry automatically.
-      if(!lastNativeError)say("O Android não respondeu com o estado da live. Volte ao app para conferir antes de tentar novamente.","err");
+      if(!lastNativeError)say("O Android não respondeu com o estado da "+kind+". Volte ao app para conferir antes de tentar novamente.","err");
     }
 
     async function goLive() {
@@ -729,8 +730,10 @@
           await requireWiredMixer();
           const preferFront=!liveFacecamChosen&&window.BobStudioGlobalCamera?.isLocalEnabled?.()===true;
           const chosenFacing=preferFront?"front":liveFacecamSource.value;
-          const facecamFacing=!competitive && source==="screen" && caps?.nativeScreenFacecam===true &&
-            ["front","back"].includes(chosenFacing) ? chosenFacing : null;
+          const sceneCamera=!competitive&&activeOverlay&&source==="screen"&&caps?.nativeSceneCamera===true&&chosenFacing==="off"
+            ?window.BobStudioLocalSceneCamera?.intent?.():null;
+          const facecamFacing=sceneCamera?.facing||(!competitive && source==="screen" && caps?.nativeScreenFacecam===true &&
+            ["front","back"].includes(chosenFacing) ? chosenFacing : null);
           let facecamRequested=false, mediaReleased=false;
           liveFacecamFacing=null;
           try {
@@ -739,12 +742,12 @@
             await releaseWebMedia(source,activeOverlay&&!facecamFacing);
             if(facecamFacing){
               facecamRequested=true;
-              await plugin("setFacecamConfig",{enabled:true,facing:facecamFacing});
+              await plugin("setFacecamConfig",{enabled:true,facing:facecamFacing,...(sceneCamera?{sceneCamera:true,...(sceneCamera.placement?{placement:sceneCamera.placement}:{})}:{})});
               liveFacecamFacing=facecamFacing;
             }
             // Sem prazo curto: o Android pode mostrar pedidos de permissão e de captura de tela.
             const res = await plugin("start", {
-              apiBase: location.origin, ...(activeOverlay ? {overlayUrl:overlayUrl(source,facecamFacing?"g42":"off")} : {}),
+              apiBase: location.origin, ...(activeOverlay ? {overlayUrl:overlayUrl(source,sceneCamera?"scene":facecamFacing?"g42":"off")} : {}),
               ...route,
               title: titleIn.value.trim(), privacy: privSel.value, quality: competitive ? "480p" : qualSel.value,
               source, audio: audSel.value, cameraFacing: camSel.value, competitive, requireSourceFilters,
@@ -775,7 +778,10 @@
         say("Preparando a gravação…");
         const requireSourceFilters=requireScreenComposition(source,true);
         const preferFront=!recordFacecamChosen&&caps?.nativeScreenFacecam===true&&window.BobStudioGlobalCamera?.isLocalEnabled?.()===true;
-        const chosen=facecamPilot && source==="screen" ? (preferFront?"g42":facecamSource.value) : "off";
+        const selected=facecamPilot && source==="screen" ? (preferFront?"g42":facecamSource.value) : "off";
+        const sceneCamera=source==="screen"&&caps?.nativeSceneCamera===true&&selected==="off"
+          ?window.BobStudioLocalSceneCamera?.intent?.():null;
+        const chosen=sceneCamera?"g42":selected;
         const mode=chosen==="g42"&&caps?.nativeScreenFacecam===true ? "g42" :
           chosen==="a01"&&caps?.recordingFacecamA01===true ? "a01" : "off";
         if(mode!==chosen)throw new Error("Atualize o Studio para usar essa facecam.");
@@ -786,20 +792,24 @@
             const permission=await plugin("requestFacecamPermission",undefined,120_000);
             if(permission?.granted!==true)throw new Error("Permita a câmera neste aparelho ou selecione outra fonte.");
             for(let i=0; !document.hasFocus()&&i<12; i++)await new Promise(resolve=>later(resolve,150));
-            window.dispatchEvent(new Event("bls-native-facecam-release-web"));
-            await plugin("setFacecamConfig",{enabled:true,facing:"front"});
+            if(!document.hasFocus())throw Error("Volte para o Studio neste celular para ativar a facecam.");
+            if(!sceneCamera)window.dispatchEvent(new Event("bls-native-facecam-release-web"));
+            // For the scene hand-off, release the single browser producer before arming Android.
+            if(sceneCamera)await releaseWebMedia(source,false);
+            await plugin("setFacecamConfig",{enabled:true,facing:sceneCamera?.facing||"front",...(sceneCamera?{sceneCamera:true,...(sceneCamera.placement?{placement:sceneCamera.placement}:{})}:{})});
             armed=true;
           }else if(caps?.nativeScreenFacecam===true){
             await plugin("setFacecamConfig",{enabled:false});
           }
-          await releaseWebMedia(source, mode==="off");
+          if(!sceneCamera)await releaseWebMedia(source, mode==="off");
           await plugin("startRecording", {
             requireSourceFilters, recordingDeck: caps?.recordingDeck === true && recordingDeckInput.checked,
             ...(mode==="a01"?{recordingFacecamA01:true}:{}),
-            apiBase: location.origin, overlayUrl: overlayUrl(source,mode), source, audio: audSel.value,
+            apiBase: location.origin, overlayUrl: overlayUrl(source,sceneCamera?"scene":mode), source, audio: audSel.value,
             cameraFacing: camSel.value, quality: qualSel.value, overlayFps: source === "screen" && (hasCameraLayer||mode==="a01") ? 24 : 15,
           }, 180_000);
-          if(mode==="a01")say("No outro celular, deixe o Deck aberto e ative a câmera de lá.");
+          await confirmNativeStart("gravação");
+          if(mode==="a01"&&LIVE_STATES.includes(state))say("No outro celular, deixe o Deck aberto e ative a câmera de lá.");
         } catch (e) {
           if(armed)try{await plugin("setFacecamConfig",{enabled:false});}catch{}
           restoreWebMedia(); throw e;

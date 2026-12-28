@@ -980,9 +980,70 @@
   // Persisted room layers alone must not turn either phone into a camera.
   let intentionalCamera=null,cameraBlockedByNative=false,cameraResumeAttempt="";
   const visibleSceneCamera=()=>window.BobLostStudioCore.visibleCompositionLayers(state,state?.currentScene).find(l=>l.type==="camera");
+  const authoredSceneCamera=()=>state?.layers?.find(l=>l.type==="camera"&&String(l.sceneId)===String(state.currentScene)&&l.visible!==false);
+  function localCameraFacing(track,layer,device){
+    const actual=track?.getSettings?.().facingMode;
+    if(actual==="user"||actual==="environment")return actual==="user"?"front":"back";
+    const desc=nativeCameraDeviceList.find(item=>item.deviceId===device)?.label||track?.label||"";
+    if(/(?:\bfront\b|frontal|dianteira)/i.test(desc))return "front";
+    if(/(?:\bback\b|rear|traseira|environment)/i.test(desc))return "back";
+    if(layer?.facingMode==="user"||layer?.facingMode==="environment")return layer.facingMode==="user"?"front":"back";
+    return null;
+  }
+  function sceneCameraPlacement(layer){
+    return window.BobLostSceneOutput?.compatibleNativeFacecamPlacement(layer)||null;
+  }
+  function localSceneCameraIntent(){
+    const layer=authoredSceneCamera(),track=nativeCameraStream?.getVideoTracks().find(t=>t.readyState==="live");
+    if(!layer||!track||globalLocalActive||!intentionalCamera)return null;
+    if(layer.cameraDeviceId&&layer.cameraDeviceId!=="default"&&layer.cameraDeviceId!==intentionalCamera.device)return null;
+    const facing=localCameraFacing(track,layer,intentionalCamera.device);
+    return facing?{facing,placement:sceneCameraPlacement(layer)}:null;
+  }
+  if(mode==="studio")window.BobStudioLocalSceneCamera=Object.freeze({intent:localSceneCameraIntent});
+  // An explicit Overlays selection during a native screen capture belongs to
+  // the existing Android compositor, not a second getUserMedia publisher.
+  async function activateNativeSceneCamera(saved,add){
+    if(!nativeLiveEnabled||!isAndroidCameraDevice())return null;
+    const bridge=window.Capacitor?.Plugins?.BobLive;
+    if(!bridge?.getStatus||!bridge?.getCapabilities)return null;
+    const status=await bridge.getStatus();
+    if(!status||status.state==="idle")return null;
+    if(!["live","recording","reconnecting","adjusting"].includes(status.state)||status.source!=="screen"||status.competitive===true){
+      throw Error("Encerre a captura atual ou use Tela com overlays para ativar a câmera da cena.");
+    }
+    if(status.overlayEnabled===false)throw Error("Ative as overlays da transmissão para usar a câmera da cena.");
+    const caps=await bridge.getCapabilities();
+    if(caps?.nativeSceneCamera!==true){
+      if(cameraBlockedByNative)throw Error("Atualize o APK para ativar a câmera da cena durante a captura.");
+      return null; // keep the legacy WebRTC path on older APKs
+    }
+    const scene=state?.currentScene;
+    const selected=document.getElementById("nativeCameraDevice")?.value||saved?.cameraDeviceId||"";
+    let layer=saved||authoredSceneCamera();
+    if(!layer&&add)layer={id:crypto.randomUUID(),type:"camera",sceneId:scene,name:"Câmera",cameraStreamId:"camera",visible:true,x:68,y:65,width:28,height:30,mirror:document.getElementById("nativeCameraMirror")?.checked===true};
+    if(!layer)throw Error("Adicione uma camada de câmera à cena primeiro.");
+    const selectedTrack=nativeCameraStream?.getVideoTracks().find(t=>t.readyState==="live"&&(!selected||t.getSettings?.().deviceId===selected));
+    const facing=localCameraFacing(selectedTrack,(!selected||selected===layer.cameraDeviceId)?layer:null,selected);
+    if(!facing)throw Error("Não foi possível identificar se a câmera selecionada é frontal ou traseira. Escolha o dispositivo correspondente antes de iniciar.");
+    const permission=await bridge.requestFacecamPermission();
+    if(permission?.granted!==true)throw Error("Autorize a câmera neste aparelho.");
+    if(state?.currentScene!==scene)throw Error("A cena mudou. Ative a câmera novamente.");
+    // Preserve source intent after the Web producer releases the hardware.
+    window.dispatchEvent(new Event("bls-native-facecam-release-web"));
+    await new Promise(resolve=>setTimeout(resolve,400));
+    const placement=sceneCameraPlacement(layer);
+    const result=await bridge.setFacecamConfig({enabled:true,facing,sceneCamera:true,...(placement?{placement}:{})});
+    if(result?.facecamState==="unavailable")throw Error("O Android não conseguiu abrir a câmera da cena.");
+    layer.cameraDeviceId=selected;layer.cameraStreamId="camera";layer.facingMode=facing==="front"?"user":"environment";
+    if(add&&!state.layers.some(l=>l.id===layer.id)){state.layers.push(layer);selectedLayerId=layer.id;}
+    intentionalCamera={device:selected};
+    send();renderStudio();
+    return result?.facecamState==="active"?"Câmera da cena ativa no encoder.":"Abrindo câmera da cena no encoder…";
+  }
   const outputTrackAlive=(stream)=>Boolean(stream?.getVideoTracks().some(track=>track.readyState==="live"));
   function scheduleIntentionalSceneCamera(){
-    const layer=visibleSceneCamera(),intent=intentionalCamera;
+    const intent=intentionalCamera,layer=intent?authoredSceneCamera():visibleSceneCamera();
     if(!layer||!intent||cameraBlockedByNative){
       cameraResumeAttempt="";
       return;
@@ -997,7 +1058,7 @@
     if(cameraOpening||stamp===cameraResumeAttempt||!navigator.permissions?.query)return;
     cameraResumeAttempt=stamp;
     const eligible=()=>intentionalCamera===intent&&!cameraBlockedByNative&&
-      String(state?.currentScene)+"/"+visibleSceneCamera()?.id===stamp;
+      String(state?.currentScene)+"/"+authoredSceneCamera()?.id===stamp;
     void Promise.resolve().then(async()=>{
       // Do not initiate a camera permission prompt on a scene switch.
       const permission=await navigator.permissions.query({name:"camera"});
@@ -1044,12 +1105,25 @@
     });
   });
   // BOB LIVE: a live nativa assume câmera e microfone; ao terminar, a câmera da cena volta.
-  if(nativeLiveEnabled){window.addEventListener("bls-live-release-media",event=>{const detail=event.detail||{};detail.hasCameraLayer=Boolean(visibleSceneCamera());stopStudioMicrophone("Microfone em uso pela live do app.");cameraBlockedByNative=!detail.keepCamera;cameraResumeAttempt="";if(cameraBlockedByNative&&typeof stopGlobalLocalCamera==="function")stopGlobalLocalCamera();if(cameraBlockedByNative&&nativeCameraStream){nativeCameraStream.getTracks().forEach(t=>t.stop());nativeCameraStream=null;if(typeof releaseCameraPublisher==="function")releaseCameraPublisher();const s=document.getElementById("nativeCameraStatus");if(s)s.textContent="Câmera em uso pela live do app.";}});
+  if(nativeLiveEnabled){window.addEventListener("bls-live-release-media",event=>{const detail=event.detail||{};detail.hasCameraLayer=Boolean(visibleSceneCamera());stopStudioMicrophone("Microfone em uso pela live do app.");cameraBlockedByNative=!detail.keepCamera;cameraResumeAttempt="";if(cameraBlockedByNative&&typeof stopGlobalLocalCamera==="function")stopGlobalLocalCamera();if(cameraBlockedByNative&&nativeCameraStream){nativeCameraStream.getTracks().forEach(t=>t.stop());nativeCameraStream=null;if(cameraPeer){try{cameraPeer.close();}catch{}cameraPeer=null;cameraPendingCandidates=[];}if(typeof releaseCameraPublisher==="function")releaseCameraPublisher();const s=document.getElementById("nativeCameraStatus");if(s)s.textContent="Câmera em uso pela live do app.";}});
   window.addEventListener("bls-live-restore-media",()=>{cameraBlockedByNative=false;cameraResumeAttempt="";if(typeof syncGlobalCamera==="function"){globalRestoreAttempted=false;syncGlobalCamera();}scheduleIntentionalSceneCamera();const s=document.getElementById("micStatus");if(s)s.textContent="Live encerrada. Ative o microfone de novo quando quiser.";});}
   async function addNativeCameraLayer(){return requestCamera(null,true);}
   async function requestCamera(saved,add,automatic=null){
-    if(cameraOpening||cameraBlockedByNative||(automatic&&!automatic.eligible())||(typeof globalLocalActive!=="undefined"&&globalLocalActive))return false;
+    if(cameraOpening||(automatic&&!automatic.eligible()))return false;
     const status=document.getElementById("nativeCameraStatus");
+    if(!automatic&&typeof nativeLiveEnabled!=="undefined"&&nativeLiveEnabled&&window.Capacitor?.isNativePlatform?.()===true){
+      cameraOpening=true;
+      if(status)status.textContent="Verificando a captura e a câmera…";
+      try{
+        const native=await activateNativeSceneCamera(saved,add);
+        if(native!==null){if(status)status.textContent=native;return true;}
+      }catch(error){if(status)status.textContent=error.message||"Não foi possível ativar a câmera da cena.";return false;}
+      finally{cameraOpening=false;}
+    }
+    if(cameraBlockedByNative||(typeof globalLocalActive!=="undefined"&&globalLocalActive)){
+      if(status&&!automatic)status.textContent="A câmera deste aparelho está reservada por outra captura.";
+      return false;
+    }
     if(!navigator.mediaDevices?.getUserMedia){status.textContent="Captura de câmera indisponível.";return false;}
     const scene=state?.currentScene;
     const chosen=document.getElementById("nativeCameraDevice")?.value;
@@ -1093,6 +1167,8 @@
         intentionalCamera={device:actual||device||""};
         layer.cameraDeviceId=actual||device;
         layer.cameraStreamId="camera";
+        const facing=localCameraFacing(track,(!device||device===saved?.cameraDeviceId)?saved:null,actual||device);
+        if(facing)layer.facingMode=facing==="front"?"user":"environment";
         if(add){state.layers.push(layer);selectedLayerId=layer.id;}
       }
       const resolution=window.BobLostStudioCore.cameraResolution(track);
@@ -1604,6 +1680,12 @@
       transform:"scale("+baseWidth/width+","+baseHeight/height+")"
     });
   }
+  let nativeSceneCameraOutput=mode==="output"&&outputParams.get("native")==="1"&&outputParams.get("sceneCamera")==="1";
+  if(mode==="output"&&outputParams.get("native")==="1")window.BobNativeSceneCamera=Object.freeze({setActive(active){
+    const next=active===true;
+    if(next!==nativeSceneCameraOutput){nativeSceneCameraOutput=next;lastOutputSignature="";if(state)renderOutput();}
+    return next;
+  }});
   let nativeFilterSignature=null,nativeFilterSequence=0;
   const nativeFilterSession=typeof crypto.randomUUID==="function"?crypto.randomUUID():String(Date.now());
   function renderOutput() {
@@ -1614,6 +1696,7 @@
     const scene=state.scenes.find(item=>String(item.id)===String(state.currentScene))||null;
     const sceneId=scene?String(scene.id):"";
     let sceneLayers=sceneId?studioCore.visibleCompositionLayers(state,sceneId):[];
+    const authoredCamera=sceneId?state.layers.find(l=>l.type==="camera"&&String(l.sceneId)===sceneId&&l.visible!==false):null;
     if(a01CameraOutput&&typeof state.settings?.globalCamera?.enabled!=="boolean"){
       const firstCamera=sceneLayers.findIndex(layer=>layer.type==="camera");
       if(firstCamera<0)sceneLayers=[...sceneLayers,{type:"camera",x:82,y:80,width:24,height:30,mirror:true}];
@@ -1625,7 +1708,7 @@
       const sourceFilters=window.BobSourceVideoFilters;
       if(sourceFilters){
         const screen=state.layers.find(l=>l.type==="screen"&&String(l.sceneId)===sceneId)?.videoFilters||[];
-        const camera=state.settings?.globalCamera?.videoFilters??sceneLayers.find(l=>l.type==="camera")?.videoFilters??[];
+        const camera=nativeSceneCameraOutput?(authoredCamera?.videoFilters||[]):(state.settings?.globalCamera?.videoFilters??sceneLayers.find(l=>l.type==="camera")?.videoFilters??[]);
         const placement=window.BobNativeScreenPlacement;
         const signature=JSON.stringify({screen,camera,placement});
         if(signature!==nativeFilterSignature){nativeFilterSignature=signature;window.BobNativeSourceFilterError=false;
@@ -1636,12 +1719,13 @@
     // MediaProjection is a native GPU input behind HTML overlays. Never create
     // a browser screen-capture element or paint a fake screen in the output.
     sceneLayers=sceneLayers.filter(layer=>layer.type!=="screen");
-    if(mode==="output"&&outputParams.get("native")==="1"&&outputParams.get("facecam")==="g42"){
-      const camera=sceneLayers.find(layer=>layer.type==="camera");
+    if(mode==="output"&&outputParams.get("native")==="1"&&(nativeSceneCameraOutput||outputParams.get("facecam")==="g42")){
+      const camera=nativeSceneCameraOutput?authoredCamera:sceneLayers.find(layer=>layer.type==="camera");
       window.BobNativeFacecamPlacement=visuals.compatibleNativeFacecamPlacement(camera);
       const configured=state.settings?.globalCamera;
-      window.BobNativeFacecamVisible=typeof configured?.enabled==="boolean"?configured.enabled:null;
+      window.BobNativeFacecamVisible=nativeSceneCameraOutput?Boolean(camera):(typeof configured?.enabled==="boolean"?configured.enabled:null);
     }
+    if(nativeSceneCameraOutput)sceneLayers=sceneLayers.filter(layer=>layer.type!=="camera");
     const portrait=scene?.orientation==="portrait";
     outputCanvas.style.width=(portrait?1080:1920)+"px";
     outputCanvas.style.height=(portrait?1920:1080)+"px";

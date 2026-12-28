@@ -99,7 +99,7 @@ class LiveService : Service() {
     var cameraForeground = false
         private set
 
-    fun promote(camera: Boolean, withProjection: Boolean): Boolean {
+    fun promote(camera: Boolean, withProjection: Boolean, reportFailure: Boolean = true): Boolean {
         var type = 0
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             if (granted(Manifest.permission.RECORD_AUDIO)) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
@@ -113,7 +113,7 @@ class LiveService : Service() {
         } catch (e: Exception) {
             // Android 12+: ForegroundServiceStartNotAllowedException (app em segundo plano);
             // Android 14+: SecurityException se faltar permissão do tipo pedido.
-            eventSink?.invoke("liveState", JSONObject().put("state", "error")
+            if (reportFailure) eventSink?.invoke("liveState", JSONObject().put("state", "error")
                 .put("message", "O Android não deixou iniciar a live agora. Abra o Studio e tente de novo."))
             return false
         }
