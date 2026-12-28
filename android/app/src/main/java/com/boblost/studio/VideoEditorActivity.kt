@@ -324,7 +324,9 @@ class CutModel(private val app: Application) : AndroidViewModel(app) {
                     .setEffects(androidx.media3.transformer.Effects(emptyList(), options.effects()))
                     .build()
             }
-            val sequence = EditedMediaItemSequence.Builder(items).build()
+            val tracks = if (options.silent) setOf(C.TRACK_TYPE_VIDEO)
+                else setOf(C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_AUDIO)
+            val sequence = EditedMediaItemSequence.Builder(tracks).addItems(items).build()
             val composition = Composition.Builder(sequence)
             var offset = 0L
             val captions = clips.flatMap { clip ->

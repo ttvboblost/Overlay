@@ -38,7 +38,6 @@ dependencies {
     implementation platform("androidx.compose:compose-bom:$editorComposeBomVersion")
     implementation "androidx.compose.material3:material3"
     implementation "androidx.activity:activity-compose:$androidxActivityVersion"
-    implementation "androidx.lifecycle:lifecycle-viewmodel-ktx:$editorLifecycleVersion"
     implementation "androidx.lifecycle:lifecycle-runtime-compose:$editorLifecycleVersion"
     implementation "androidx.media3:media3-exoplayer:$editorMedia3Version"
     implementation "androidx.media3:media3-ui:$editorMedia3Version"
