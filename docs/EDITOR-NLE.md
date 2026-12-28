@@ -22,3 +22,5 @@ NleTimelineTest: 918 s, limites In/Out, split, speed/volume, trilhas e gaps, his
 
 ## Escopo móvel
 V1 é sequencial; A1 acompanha o vídeo, A2 é independente e pode conter vários clipes sem sobreposição; T1 admite títulos e SRT. Não há múltiplas faixas simultâneas de vídeo/PIP, crossfade ou IA nesta etapa: composição multivídeo em tempo real ainda tem limitações do Media3 e pode exceder os recursos de celulares antigos. Não prometer ausência absoluta de bugs. A interface e o modelo permitem extensão controlada.
+
+A QA Android também injeta gestos reais na régua, pinça, alça IN, Split e Undo, além de verificar os pulsos audiovisuais sintéticos em exportações normal e 2× (tolerância de 100 ms).

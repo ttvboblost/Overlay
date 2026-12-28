@@ -7,7 +7,8 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
-import android.net.Uri
+import androidx.core.net.toUri
+import androidx.core.graphics.scale
 import android.os.Build
 import android.os.SystemClock
 import android.util.LruCache
@@ -36,7 +37,7 @@ internal class NleMediaCache(private val context:Context) {
             frames.get(key)?.let{return@withLock it}
             val r=MediaMetadataRetriever()
             val result=try{
-                val u=Uri.parse(clip.uri)
+                val u=clip.uri.toUri()
                 if(u.scheme=="file")r.setDataSource(requireNotNull(u.path))else r.setDataSource(context,u)
                 val w=if(monitor)640 else 180
                 val h=if(monitor)480 else 102
@@ -44,7 +45,7 @@ internal class NleMediaCache(private val context:Context) {
                 if(Build.VERSION.SDK_INT>=27)r.getScaledFrameAtTime(ms*1000,option,w,h)
                 else r.getFrameAtTime(ms*1000,option)?.let{b->
                     val factor=minOf(w.toFloat()/b.width,h.toFloat()/b.height,1f)
-                    val small=Bitmap.createScaledBitmap(b,(b.width*factor).toInt().coerceAtLeast(1),(b.height*factor).toInt().coerceAtLeast(1),true)
+                    val small=b.scale((b.width*factor).toInt().coerceAtLeast(1),(b.height*factor).toInt().coerceAtLeast(1),true)
                     if(small!==b)b.recycle();small
                 }
             }catch(e:Exception){if(e is CancellationException)throw e;null}finally{runCatching{r.release()}}
@@ -70,7 +71,7 @@ internal class NleMediaCache(private val context:Context) {
         val extractor=MediaExtractor()
         var codec:MediaCodec?=null
         try {
-            val uri=Uri.parse(clip.uri)
+            val uri=clip.uri.toUri()
             if(uri.scheme=="file")extractor.setDataSource(requireNotNull(uri.path)) else extractor.setDataSource(context,uri,null)
             val track=(0 until extractor.trackCount).firstOrNull{extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/")==true}?:return null
             val format=extractor.getTrackFormat(track)

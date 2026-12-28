@@ -4,6 +4,11 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.SystemClock
 import android.graphics.Bitmap
+import android.graphics.Rect
+import android.app.UiAutomation
+import android.view.MotionEvent
+import android.view.InputDevice
+import android.view.accessibility.AccessibilityNodeInfo
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import androidx.lifecycle.ViewModelProvider
@@ -89,8 +94,12 @@ class EditorExportTest {
                 model.speed(200)
                 model.volume(50)
                 model.seek(0)
-                model.loadAudio(Uri.fromFile(input))
+                model.export(Uri.fromFile(File(context.cacheDir,"editor-speed.mp4")))
             }
+            waitForIdle()
+            assertEquals("Vídeo salvo.",model.state.value.note)
+            assertTrue(File(context.cacheDir,"editor-speed.mp4").length()>0)
+            scenario.onActivity{model.seek(0);model.loadAudio(Uri.fromFile(input))}
             waitForIdle()
             assertEquals(1, model.state.value.project.audio.size)
             scenario.onActivity {
@@ -134,6 +143,55 @@ class EditorExportTest {
             capture("editor-nle-landscape.png")
         }
     }
+    // Find the real Compose accessibility node, then inject pointer events
+    // through Android's input system (not direct model calls).
+    private fun bounds(ui:UiAutomation,description:String):Rect {
+        fun find(node:AccessibilityNodeInfo?):Rect? {
+            if(node==null)return null
+            if(node.contentDescription?.toString()?.startsWith(description)==true&&node.isVisibleToUser){
+                val r=Rect();node.getBoundsInScreen(r)
+                if(!r.isEmpty)return r
+            }
+            for(i in 0 until node.childCount){val found=find(node.getChild(i));if(found!=null)return found}
+            return null
+        }
+        val until=SystemClock.elapsedRealtime()+10000
+        do{find(ui.rootInActiveWindow)?.let{return it};SystemClock.sleep(100)}while(SystemClock.elapsedRealtime()<until)
+        error("Controle acessível não encontrado: $description")
+    }
+    private fun gesture(ui:UiAutomation,r:Rect,from:Float,to:Float,y:Float,pinch:Boolean=false){
+        val down=SystemClock.uptimeMillis()
+        fun event(action:Int,points:List<Pair<Float,Float>>){
+            val ids=Array(points.size){i->MotionEvent.PointerProperties().apply{id=i;toolType=MotionEvent.TOOL_TYPE_FINGER}}
+            val coords=Array(points.size){i->MotionEvent.PointerCoords().apply{x=points[i].first;y=points[i].second;pressure=1f;size=.1f}}
+            val e=MotionEvent.obtain(down,SystemClock.uptimeMillis(),action,points.size,ids,coords,0,0,1f,1f,0,0,InputDevice.SOURCE_TOUCHSCREEN,0)
+            try{assertTrue("Android rejected touch: $action",ui.injectInputEvent(e,true))}finally{e.recycle()}
+            SystemClock.sleep(20)
+        }
+        val x1=r.left+r.width()*from;val x2=r.left+r.width()*to
+        val yy=r.top+r.height()*y
+        if(!pinch){
+            event(MotionEvent.ACTION_DOWN,listOf(x1 to yy))
+            for(i in 1..12)event(MotionEvent.ACTION_MOVE,listOf((x1+(x2-x1)*i/12f) to yy))
+            event(MotionEvent.ACTION_UP,listOf(x2 to yy))
+        }else{
+            val center=(x1+x2)/2
+            event(MotionEvent.ACTION_DOWN,listOf(x1 to yy))
+            event(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT),listOf(x1 to yy,x2 to yy))
+            var left=x1;var right=x2
+            for(i in 1..12){
+                val half=(x2-x1)/2*(1+i/12f)
+                left=center-half;right=center+half
+                event(MotionEvent.ACTION_MOVE,listOf(left to yy,right to yy))
+            }
+            event(MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT),listOf(left to yy,right to yy))
+            event(MotionEvent.ACTION_UP,listOf(left to yy))
+        }
+    }
+    private fun tap(ui:UiAutomation,label:String){
+        val r=bounds(ui,label)
+        gesture(ui,r,.5f,.5f,.5f)
+    }
     @Test fun longRecordingScrubAndPlayback() {
         val instrumentation=InstrumentationRegistry.getInstrumentation()
         val context=instrumentation.targetContext
@@ -142,7 +200,10 @@ class EditorExportTest {
         instrumentation.context.assets.open("editor-long.mp4").use{src->input.outputStream().use{src.copyTo(it)}}
         ActivityScenario.launch(VideoEditorActivity::class.java).use{scenario->
             lateinit var model:CutModel
-            scenario.onActivity{a->model=ViewModelProvider(a)[CutModel::class.java];model.load(Uri.fromFile(input))}
+            scenario.onActivity{a->
+                a.requestedOrientation=ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                model=ViewModelProvider(a)[CutModel::class.java];model.load(Uri.fromFile(input))
+            }
             fun await(label:String,predicate:()->Boolean){
                 val until=SystemClock.elapsedRealtime()+30000
                 while(!predicate()&&SystemClock.elapsedRealtime()<until)SystemClock.sleep(100)
@@ -150,6 +211,36 @@ class EditorExportTest {
             }
             await("Long fixture imported"){!model.state.value.busy&&model.state.value.total>918000}
             await("Long preview first frame"){model.state.value.previewReady}
+            val ui=instrumentation.uiAutomation
+            val timeline=bounds(ui,"Linha do tempo")
+            // Real scrub through the ruler, moving from 30% to 65.3%.
+            gesture(ui,timeline,.30f,.653f,.035f)
+            await("Finger scrub advanced the long timeline to roughly 10:00"){
+                model.state.value.playhead in 595000L..605000L
+            }
+            // Pinch out centered, then scrub a fixed 30% of the new viewport.
+            val originalDuration=model.state.value.total
+            val originalRevision=model.state.value.revision
+            gesture(ui,timeline,.30f,.70f,.035f,true)
+            gesture(ui,timeline,.35f,.65f,.035f)
+            val zoomedTarget=model.state.value.playhead
+            assertTrue("Pinch must change the time mapped at 65%",zoomedTarget in 515000L..550000L)
+            assertEquals("Scrub and pinch do not create history",originalRevision,model.state.value.revision)
+            tap(ui,"Enquadrar timeline")
+            // Rightward drag on V1's left trim handle, then undo via toolbar.
+            // At full fit the four lane rows begin below the ruler.
+            gesture(ui,bounds(ui,"Linha do tempo"),.008f,.21f,.30f)
+            await("In handle updated source trim"){model.state.value.cut!!.start in 165000L..220000L}
+            assertTrue(model.state.value.total<originalDuration)
+            tap(ui,"Desfazer")
+            await("One undo restores the entire handle drag"){model.state.value.total==originalDuration}
+            gesture(ui,bounds(ui,"Linha do tempo"),.30f,.653f,.035f)
+            tap(ui,"Dividir no cursor")
+            await("UI Split creates two media segments"){model.state.value.clips.size==2}
+            tap(ui,"Desfazer")
+            await("One undo restores the unsplit clip"){model.state.value.clips.size==1}
+            assertEquals(originalDuration,model.state.value.total)
+            // Verify actual playback resumes from a known long-file target.
             scenario.onActivity{model.seek(600000)}
             SystemClock.sleep(800)
             scenario.onActivity{model.setPlaying(true)}

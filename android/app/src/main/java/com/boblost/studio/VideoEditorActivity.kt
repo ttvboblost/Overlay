@@ -38,9 +38,9 @@ private val StudioPanel=Color(0xFF151F2A)
 
 @Composable
 internal fun NleButton(icon:String,label:String=icon,enabled:Boolean=true,selected:Boolean=false,
-                       modifier:Modifier=Modifier,onClick:()->Unit){
+                       onClick:()->Unit){
     val shape=RoundedCornerShape(5.dp)
-    Box(modifier.height(32.dp).widthIn(min=30.dp)
+    Box(Modifier.height(32.dp).widthIn(min=30.dp)
         .background(if(selected)StudioMint else StudioPanel,shape)
         .border(1.dp,if(selected)StudioMint else Color(0xFF293A46),shape)
         .clickable(enabled=enabled,role=Role.Button,onClick=onClick)

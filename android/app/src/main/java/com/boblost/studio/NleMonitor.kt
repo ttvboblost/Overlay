@@ -1,6 +1,7 @@
 package com.boblost.studio
 
 import android.graphics.Bitmap
+import androidx.core.graphics.createBitmap
 import android.view.LayoutInflater
 import android.view.SurfaceView
 import android.view.PixelCopy
@@ -79,7 +80,7 @@ internal fun NleMonitor(
         val revision=current.revision
         val seekRevision=current.seekRevision
         val factor=minOf(640f/surface.width,480f/surface.height,1f)
-        val bitmap=Bitmap.createBitmap((surface.width*factor).toInt().coerceAtLeast(1),
+        val bitmap=createBitmap((surface.width*factor).toInt().coerceAtLeast(1),
             (surface.height*factor).toInt().coerceAtLeast(1),Bitmap.Config.ARGB_8888)
         copyPending=true
         try {
