@@ -32,4 +32,4 @@ jobs:
       - run: npm ci
       - run: npx cap sync android
       - working-directory: android
-        run: bash gradlew :app:compileDebugKotlin :app:compileDebugJavaWithJavac --stacktrace
+        run: bash gradlew :app:compileDebugKotlin :app:compileDebugJavaWithJavac :app:testDebugUnitTest --tests com.boblost.studio.OutputOptionsTest --stacktrace

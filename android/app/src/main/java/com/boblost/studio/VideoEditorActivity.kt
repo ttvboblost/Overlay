@@ -55,6 +55,12 @@ data class EditState(
 
 @UnstableApi
 class CutModel(private val app: Application) : AndroidViewModel(app) {
+    var output by mutableStateOf(OutputOptions())
+        private set
+    fun configure(options: OutputOptions) {
+        if (!mutable.value.busy) output = options
+    }
+
     private val prefs = app.getSharedPreferences("video_draft", 0)
     private val history = ArrayDeque<EditState>()
     private val mutable = MutableStateFlow(restore())
@@ -218,7 +224,8 @@ class CutModel(private val app: Application) : AndroidViewModel(app) {
         try {
             val file = File.createTempFile("bls-", ".mp4", app.cacheDir)
             temp = file
-            val engine = Transformer.Builder(app).addListener(object : Transformer.Listener {
+            val options = output
+            val engine = options.transformer(app).addListener(object : Transformer.Listener {
                 override fun onError(composition: Composition, result: ExportResult, exception: ExportException) {
                     finishExport(false)
                 }
@@ -240,7 +247,12 @@ class CutModel(private val app: Application) : AndroidViewModel(app) {
                 }
             }).build()
             transformer = engine
-            val items = clips.map { EditedMediaItem.Builder(it.media()).build() }
+            val items = clips.map {
+                EditedMediaItem.Builder(it.media())
+                    .setRemoveAudio(options.silent)
+                    .setEffects(androidx.media3.transformer.Effects(emptyList(), options.effects()))
+                    .build()
+            }
             val sequence = EditedMediaItemSequence.Builder(items).build()
             engine.start(Composition.Builder(sequence).build(), file.absolutePath)
         } catch (_: Exception) { finishExport(false) }
@@ -304,6 +316,10 @@ class VideoEditorActivity : ComponentActivity() {
                                     player = preview
                                     onDispose { player = null; preview.release() }
                                 }
+                                LaunchedEffect(model.output) {
+                                    preview.volume = if (model.output.silent) 0f else 1f
+                                    preview.setVideoEffects(model.output.effects())
+                                }
                                 LaunchedEffect(state.clips, state.index) {
                                     preview.pause()
                                     preview.setMediaItems(state.clips.map { it.media() }, state.index, 0L)
@@ -359,6 +375,7 @@ class VideoEditorActivity : ComponentActivity() {
                                         }
                                     }
                                 }
+                                OutputPanel(model.output, !state.busy, model::configure)
                                 Button(enabled = !state.busy, modifier = Modifier.fillMaxWidth(), onClick = {
                                     preview.pause()
                                     save.launch("BLS-${System.currentTimeMillis()}.mp4")
