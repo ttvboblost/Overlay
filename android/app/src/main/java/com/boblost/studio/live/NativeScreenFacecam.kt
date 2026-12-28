@@ -53,7 +53,7 @@ internal class NativeScreenFacecam(
     @Volatile private var shown = true
     private var closed = false
     private val timeout = Runnable { if (!closed && !firstFrame) problem() }
-    val filter: SourceFilteredCameraRender = object : SourceFilteredCameraRender({ texture -> handler.post { open(texture) } }) {
+    val filter: SourceFilteredCameraRender = object : SourceFilteredCameraRender({ texture -> handler.post { open(texture) } },{handler.post{problem()}}) {
         override fun drawFilter() {
             alpha = if (firstFrame && canDraw && shown) 1f else 0f
             super.drawFilter()

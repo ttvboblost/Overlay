@@ -401,6 +401,14 @@
     global.addEventListener("resize",resize);
     return Object.freeze({
       mount, reconcile, startCamera,
+      previewFilters(id,profile){
+        const entry=entries.get(id);
+        if(entry?.kind==="camera"&&entry.filterBinding)entry.filterBinding.update(profile);
+      },
+      clearFilterPreview(id){
+        const entry=entries.get(id);
+        if(entry?.kind==="camera"&&entry.filterBinding)entry.filterBinding.update(entry.source.videoFilters);
+      },
       stopCamera(id) { const entry = entries.get(id); if (entry?.kind === "camera") cameraIdle(entry); },
       reload(id) {
         const entry = entries.get(id);

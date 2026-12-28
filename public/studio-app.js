@@ -927,11 +927,20 @@
       if(typeof state?.settings?.globalCamera?.enabled!=="boolean"){setCameraNote("Ative/configure a câmera global primeiro.");return;}
       const dialog=document.createElement("dialog");dialog.className="source-filter-dialog";
       const close=document.createElement("button");close.type="button";close.textContent="Fechar";close.addEventListener("click",()=>dialog.close());dialog.append(close);
+      let binding=null;
+      const local=nativeCameraStream?.getVideoTracks().some(track=>track.readyState==="live");
+      if(local){
+        const frame=document.createElement("div");frame.className="source-filter-local-preview";
+        const media=document.createElement("video");media.muted=true;media.autoplay=true;media.playsInline=true;media.srcObject=nativeCameraStream;
+        media.style.cssText="width:100%;height:100%;object-fit:cover";frame.append(media);dialog.append(frame);
+        binding=window.BobSourceVideoFilterRenderer.attach(media,state.settings.globalCamera.videoFilters);
+      }
       window.BobSourceVideoFilterControls.mount(dialog,state.settings.globalCamera.videoFilters,{
-        title:"Filtros · câmera global",notice:"Estes ajustes não alteram a captura de tela.",
+        title:"Filtros · câmera global",notice:local?"Prévia neste aparelho. Estes ajustes não alteram a captura de tela.":"Estes ajustes não alteram a captura de tela. Veja a prévia no aparelho da câmera ou no retorno do encoder.",
+        onPreview:profile=>binding?.update(profile),
         onSave:profile=>setGlobalCameraVisibility(undefined,profile)
       });
-      dialog.addEventListener("close",()=>dialog.remove(),{once:true});
+      dialog.addEventListener("close",()=>{binding?.dispose();const preview=dialog.querySelector("video");if(preview)preview.srcObject=null;dialog.remove();},{once:true});
       document.body.append(dialog);dialog.showModal();
     });
     panel.append(body,button,retry,filters);page.prepend(panel);refreshGlobalCameraControl();
@@ -1026,7 +1035,7 @@
     event.detail.hasVideoFilters=Boolean(model&&[
       state?.settings?.globalCamera?.videoFilters,
       ...(state?.layers||[]).filter(l=>l.type==="screen"||l.type==="camera").map(l=>l.videoFilters)
-    ].some(list=>model.normalize(list).some(f=>f.enabled)));
+    ].some(list=>model.activeStack(list).length>0));
     event.detail.hasScreenLayer=(state?.scenes||[]).some(scene=>{
       if(!state?.layers?.some(layer=>layer.type==="screen"&&String(layer.sceneId)===String(scene.id)))return false;
       const placement=window.BobLostSceneOutput?.nativeScreenPlacement?.(state.layers,scene.id);
@@ -1617,9 +1626,10 @@
       if(sourceFilters){
         const screen=state.layers.find(l=>l.type==="screen"&&String(l.sceneId)===sceneId)?.videoFilters||[];
         const camera=state.settings?.globalCamera?.videoFilters??sceneLayers.find(l=>l.type==="camera")?.videoFilters??[];
-        const signature=JSON.stringify({screen,camera});
+        const placement=window.BobNativeScreenPlacement;
+        const signature=JSON.stringify({screen,camera,placement});
         if(signature!==nativeFilterSignature){nativeFilterSignature=signature;window.BobNativeSourceFilterError=false;
-          window.BobNativeSourceFilters={revision:nativeFilterSession+":"+(++nativeFilterSequence),screen,camera};
+          window.BobNativeSourceFilters={revision:nativeFilterSession+":"+(++nativeFilterSequence),screen,camera,placement};
         }
       }
     }

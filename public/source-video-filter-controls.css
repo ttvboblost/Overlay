@@ -9,3 +9,4 @@
 .source-filter-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .source-filter-dialog{width:min(460px,94vw);max-height:90dvh;overflow:auto;border:1px solid var(--line,#454d57);border-radius:12px;background:var(--card,#19252a);color:var(--ink,#e9f0f3);padding:14px}
 .source-filter-dialog::backdrop{background:#000a}
+.source-filter-local-preview{position:relative;width:100%;aspect-ratio:4/3;max-height:30dvh;background:#101417;border-radius:8px;overflow:hidden}

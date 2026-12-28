@@ -242,7 +242,9 @@
     const list=layers(), i=list.findIndex(l=>l.id===id);
     if(i>=0 && list[i+step]) reorder(id,list[i+step].id,step>0);
   }
+  let filterPreviewSource=null;
   function renderPanel() {
+    if(filterPreviewSource){renderer.clearFilterPreview(filterPreviewSource);filterPreviewSource=null;}
     const body=$("drawerBody"), drawer=$("drawer");
     drawer.classList.toggle("open",!!panel);body.hidden=!panel;$("closeDrawer").hidden=!panel;
     for(const b of drawer.querySelectorAll("[data-panel]"))b.setAttribute("aria-pressed",String(b.dataset.panel===panel));
@@ -350,6 +352,7 @@
       }
       window.BobSourceVideoFilterControls.mount(host,l.videoFilters,{
         title:"Filtros · "+types[l.type],disabled,
+        onPreview:profile=>{if(l.type==="camera"){filterPreviewSource=l.id;renderer.previewFilters(l.id,profile);}},
         notice:l.type==="screen"?"Ajustes independentes da câmera. A imagem real aparece na prévia do encoder Android.":"Ajustes independentes da captura de tela.",
         onSave:filters=>{if(!active()||!selectionLayer()||selectionLayer().id!==l.id)return false;if(JSON.stringify(selectionLayer().videoFilters||[])===JSON.stringify(filters))return true;return layerEdit(l.id,d=>{d.videoFilters=filters;});}
       });

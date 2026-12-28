@@ -56,9 +56,17 @@ internal data class ScreenPlacement(val x: Float, val y: Float, val width: Float
  * framebuffer reads or extra MediaProjection. The rect is a single immutable
  * volatile value, so the GL thread cannot observe half a geometry update.
  */
-internal class NativeScreenPlacementFilter(initial: ScreenPlacement) : BaseFilterRender() {
-    @Volatile var placement = initial
-    @Volatile var filters: List<FilterPass> = emptyList()
+internal class NativeScreenPlacementFilter(initial: ScreenPlacement, private val onGpuError: (() -> Unit)?=null) : BaseFilterRender() {
+    private data class Input(val placement:ScreenPlacement,val filters:List<FilterPass>)
+    @Volatile private var input = Input(initial,emptyList())
+    var placement: ScreenPlacement
+        get()=input.placement
+        set(value){ input=input.copy(placement=value) }
+    var filters: List<FilterPass>
+        get()=input.filters
+        set(value){ input=input.copy(filters=value) }
+    fun update(placement:ScreenPlacement,filters:List<FilterPass>){input=Input(placement,filters)}
+    private var failed=false
     private lateinit var gpu: SourceVideoFilterGpu
     private var program = -1
     private var positionHandle = -1
@@ -113,9 +121,14 @@ internal class NativeScreenPlacementFilter(initial: ScreenPlacement) : BaseFilte
     }
 
     override fun drawFilter() {
-        val p = placement
-        val active = filters
-        val source = gpu.apply(previousTexId, width, height, active)
+        val next = input
+        val p = next.placement
+        val active = if(p.visible&&!failed)next.filters else emptyList()
+        val source = try { gpu.apply(previousTexId, width, height, active) }
+            catch (_:Throwable) {
+                if(!failed){failed=true;onGpuError?.invoke()}
+                previousTexId
+            }
         GLES20.glUseProgram(program)
         squareVertex.position(BaseRenderOffScreen.SQUARE_VERTEX_DATA_POS_OFFSET)
         GLES20.glVertexAttribPointer(positionHandle, 3, GLES20.GL_FLOAT, false,
@@ -126,7 +139,7 @@ internal class NativeScreenPlacementFilter(initial: ScreenPlacement) : BaseFilte
             BaseRenderOffScreen.SQUARE_VERTEX_DATA_STRIDE_BYTES, squareVertex)
         GLES20.glEnableVertexAttribArray(uvHandle)
         GLES20.glUniform4f(rectHandle, p.left, p.top, p.w, p.h)
-        GLES20.glUniform1i(visibleHandle, if (p.visible) 1 else 0)
+        GLES20.glUniform1i(visibleHandle, if (p.visible&&!failed) 1 else 0)
         GLES20.glUniform1i(samplerHandle, 0)
         GLES20.glUniform1i(effectsHandle, if (active.isNotEmpty()) 1 else 0)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)

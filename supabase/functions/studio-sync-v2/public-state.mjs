@@ -114,11 +114,12 @@ export function toPublicState(input) {
     imageUrl: httpsUrl(rawStinger.imageUrl),
     audioUrl: httpsUrl(rawStinger.audioUrl)
   };
+  const globalCamera=projectGlobalCamera(rawSettings.globalCamera);
   return {
     currentScene, scenes, deck,
     cameraUrl: httpsUrl(state.cameraUrl),
     layers: scenes.length ? layers : [],
-    settings: { stinger, countdown, ...(projectGlobalCamera(rawSettings.globalCamera) ? {globalCamera:projectGlobalCamera(rawSettings.globalCamera)} : {}) },
+    settings: { stinger, countdown, ...(globalCamera?{globalCamera}:{}) },
     updatedAt: clamp(state.updatedAt, 0, Date.now() + 86400000, Date.now())
   };
 }

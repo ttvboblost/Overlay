@@ -5,7 +5,7 @@
     amount:"Intensidade",red:"Vermelho",green:"Verde",blue:"Azul",similarity:"Similaridade",smoothness:"Suavidade",
     left:"Esquerda",right:"Direita",top:"Superior",bottom:"Inferior",radius:"Arredondamento",feather:"Suavização",strength:"Intensidade"};
   const model=global.BobSourceVideoFilters;
-  function mount(host,initial,{onSave,disabled=false,title="Filtros de vídeo",notice=""}={}){
+  function mount(host,initial,{onSave,onPreview=()=>{},disabled=false,title="Filtros de vídeo",notice=""}={}){
     let stack=model.normalize(initial),saving=false;
     const doc=host.ownerDocument;
     const el=(tag,text)=>{const x=doc.createElement(tag);if(text!==undefined)x.textContent=text;return x;};
@@ -13,7 +13,9 @@
     const select=(entries,label)=>{const s=el("select");s.setAttribute("aria-label",label);for(const [k,v] of entries){const o=el("option",v);o.value=k;s.append(o);}s.disabled=disabled||saving;return s;};
     const section=el("section");section.className="source-filter-controls";
     const feedback=el("p",notice);feedback.setAttribute("role","status");
+    const preview=()=>{if(!disabled)onPreview(model.normalize(stack));};
     const redraw=()=>{
+      preview();
       section.replaceChildren(el("h2",title),feedback);
       const presets=select(Object.entries(names),"Presets de cor");
       section.append(presets,button("Aplicar preset",()=>{stack=model.preset(presets.value);redraw();}));
@@ -39,7 +41,7 @@
         const card=el("fieldset");card.className="source-filter-card";
         const legend=el("legend",model.catalog[f.type]);card.append(legend);
         const enable=el("input");enable.type="checkbox";enable.checked=f.enabled;enable.disabled=disabled||saving;
-        enable.addEventListener("change",()=>{f.enabled=enable.checked;});
+        enable.addEventListener("change",()=>{f.enabled=enable.checked;preview();});
         const toggle=el("label"," Ativo");toggle.prepend(enable);card.append(toggle);
         const reorder=(dir)=>{const j=i+dir;[stack[i],stack[j]]=[stack[j],stack[i]];redraw();};
         const actions=el("div");actions.className="source-filter-actions";
@@ -47,7 +49,7 @@
         for(const [k,[min,max]] of Object.entries(model.rules[f.type])){
           const label=el("label",labels[k]||k);const range=el("input");range.type="range";range.min=min;range.max=max;range.step=1;range.value=f.params[k];range.disabled=disabled||saving;
           const value=el("output",String(f.params[k]));range.setAttribute("aria-label",labels[k]||k);
-          range.addEventListener("input",()=>{f.params[k]=Number(range.value);value.textContent=range.value;});
+          range.addEventListener("input",()=>{f.params[k]=Number(range.value);value.textContent=range.value;preview();});
           label.append(range,value);card.append(label);
         }
         section.append(card);

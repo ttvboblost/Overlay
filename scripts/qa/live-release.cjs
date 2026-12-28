@@ -130,7 +130,7 @@ wss.on("connection", ws=>ws.send(JSON.stringify({type:"state",state})));
       window.Capacitor={
         isNativePlatform:()=>true, getPlatform:()=>"android",
         Plugins:{App:{addListener:async()=>({remove:async()=>{}}),getLaunchUrl:async()=>null},BobLive:{
-          getCapabilities:async()=>({screenComposition:location.hash!=="#old-native",wiredMixerAudio:location.hash!=="#old-native",wiredMixerDetected:true,nativeScreenFacecam:true,recordingFacecamA01:true,localRecording:location.hash!=="#old-native",recordingDeck:location.hash==="#recording",multistream:location.hash==="#dual"||location.hash==="#multi",multiTargets:location.hash==="#multi"?4:undefined,savedRtmpProfiles:location.hash!=="#old-native",competitiveMode:location.hash!=="#old-native",tier:"mid",ramMb:3800,freeRamMb:600,hardware1080p30:true,recommended:"720p30",internalAudio:true,canDrawOverlays:location.hash==="#recording"}),
+          getCapabilities:async()=>({screenComposition:location.hash!=="#old-native",sourceVideoFilters:location.hash!=="#old-native",wiredMixerAudio:location.hash!=="#old-native",wiredMixerDetected:true,nativeScreenFacecam:true,recordingFacecamA01:true,localRecording:location.hash!=="#old-native",recordingDeck:location.hash==="#recording",multistream:location.hash==="#dual"||location.hash==="#multi",multiTargets:location.hash==="#multi"?4:undefined,savedRtmpProfiles:location.hash!=="#old-native",competitiveMode:location.hash!=="#old-native",tier:"mid",ramMb:3800,freeRamMb:600,hardware1080p30:true,recommended:"720p30",internalAudio:true,canDrawOverlays:location.hash==="#recording"}),
           requestFacecamPermission:async()=>({granted:!new URLSearchParams(location.search).has("deny")}),
           setFacecamConfig:async(options)=>{window.facecamCalls.push(options.enabled);return idle;},
           getStatus:async()=>nativeStatus,
@@ -234,6 +234,32 @@ wss.on("connection", ws=>ws.send(JSON.stringify({type:"state",state})));
           await error.waitFor();
           const visibleError=await error.evaluate(node=>{const rect=node.getBoundingClientRect();return rect.top>=0&&rect.bottom<=innerHeight;});
           assert.equal(visibleError,true,"Start failure must be visible on screen, not above the scrolled picker.");
+          assert.equal(await native.evaluate(()=>window.nativeStarts.length),0);
+        }
+      }finally{state.layers.shift();}
+    }
+    // Old APKs must permit neutral filters, reject a real effect before starting,
+    // and capable clients must send the native requirement with the start.
+    for(const [profile,hash,allowed] of [
+      ["natural","#old-native",true],["youcut","#old-native",false],["youcut","#filter-native",true]
+    ]){
+      const model=require("../../public/source-video-filters");
+      state.layers.unshift(layer("screen","screen",{x:50,y:50,width:100,height:100,videoFilters:model.preset(profile)}));
+      try{
+        await native.setViewportSize({width:360,height:780});
+        await native.goto(origin+"/studio/pilot_room?filter="+profile+"&cap="+hash.slice(1)+hash);
+        await native.locator('#studioBottomNav [data-bl-nav="live"]').tap();
+        await native.locator("#page-live #blsLiveFab").tap();
+        const panel=native.getByRole("dialog",{name:"Transmissão ao vivo"});
+        await panel.getByRole("button",{name:/RTMPS de teste/}).waitFor();
+        await panel.getByRole("switch",{name:/Ativar overlay/}).check();
+        await panel.getByRole("button",{name:"INICIAR LIVE"}).tap();
+        if(allowed){
+          await panel.getByRole("button",{name:"ENCERRAR LIVE"}).waitFor();
+          assert.equal(await native.evaluate(()=>window.nativeStarts[0].requireSourceFilters),profile!=="natural");
+          await panel.getByRole("button",{name:"ENCERRAR LIVE"}).tap();
+        }else{
+          await panel.getByText(/Atualize o APK para usar filtros de vídeo/).waitFor();
           assert.equal(await native.evaluate(()=>window.nativeStarts.length),0);
         }
       }finally{state.layers.shift();}

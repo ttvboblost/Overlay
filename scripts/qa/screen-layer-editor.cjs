@@ -38,6 +38,26 @@ const origin="http://127.0.0.1:38003",mime={".html":"text/html",".js":"text/java
   const width=page.getByLabel("Largura (%)",{exact:true});await width.fill("60");await width.press("Enter");
   await page.waitForFunction(()=>document.querySelector("#connection").dataset.state==="saved");
   const resized=nativeScreenPlacement(state.layers,"s");assert.equal(resized.width,60);assert.equal(resized.height,60);
+  // Actual editor controls save only the selected screen source, keep the other scene layer intact.
+  const controls=page.locator(".source-filter-controls");
+  await controls.getByLabel("Presets de cor").selectOption("youcut");
+  await controls.getByRole("button",{name:"Aplicar preset",exact:true}).click();
+  await controls.getByLabel("Adicionar filtro").selectOption("sharpness");
+  await controls.getByRole("button",{name:"＋ Adicionar",exact:true}).click();
+  await controls.locator("fieldset").nth(1).getByRole("button",{name:"↑",exact:true}).click();
+  await controls.locator("fieldset").first().getByRole("checkbox").uncheck();
+  await controls.getByRole("button",{name:"Salvar filtros",exact:true}).click();
+  await page.waitForFunction(()=>document.querySelector("#connection").dataset.state==="saved");
+  const stored=state.layers.find(l=>l.id===layer.id).videoFilters;assert.equal(stored[0].type,"sharpness");assert.equal(stored[0].enabled,false);assert.equal(stored[1].params.hue,30);
+  assert.equal(state.layers.find(l=>l.id==="text").videoFilters,undefined);
+  await page.reload();await page.locator('[data-layer="'+layer.id+'"]').waitFor();
+  await page.locator('[data-panel="layers"]').click();
+  await page.getByRole("button",{name:"Captura de tela · Captura de tela",exact:true}).click();
+  await page.locator('[data-panel="props"]').click();
+  await controls.getByRole("button",{name:"Redefinir filtros",exact:true}).click();
+  await controls.getByRole("button",{name:"Salvar filtros",exact:true}).click();
+  await page.waitForFunction(()=>document.querySelector("#connection").dataset.state==="saved");
+  assert.deepEqual(state.layers.find(l=>l.id===layer.id).videoFilters,[]);
   await page.getByRole("button",{name:"Recolher painel"}).click();
   const before=await item.boundingBox(),canvas=await page.locator("#stage").boundingBox();
   assert.ok(before&&canvas);

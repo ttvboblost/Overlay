@@ -126,7 +126,7 @@ class LiveEngine(
         if(stream!==s)return
         sourceFilterSnapshot=snapshot
         screenFacecam?.filter?.filters=snapshot.camera
-        applyScreenPlacement(s,if(source==LiveConfig.SOURCE_SCREEN)screenPlacement else ScreenPlacement.FULLSCREEN)
+        applyScreenPlacement(s,if(source==LiveConfig.SOURCE_SCREEN)snapshot.placement?:screenPlacement else ScreenPlacement.FULLSCREEN)
     }
 
     /** No additional GPU pass for fullscreen legacy scenes. */
@@ -142,11 +142,13 @@ class LiveEngine(
                 screenPlacementFilter = null
             }
         } else if (previous == null) {
-            val filter = NativeScreenPlacementFilter(next).apply { this.filters=filters }
+            val filter = NativeScreenPlacementFilter(next){
+                main.post{if(stream===s&&state!=State.STOPPING&&state!=State.IDLE)fail("Não foi possível aplicar os filtros de vídeo na GPU.")}
+            }.apply { update(next,filters) }
             // Always below overlays, stinger and local native facecam.
             s.getGlInterface().addFilter(0, filter)
             screenPlacementFilter = filter
-        } else { previous.placement = next; previous.filters=filters }
+        } else previous.update(next,filters)
     }
 
     @MainThread
@@ -190,20 +192,21 @@ class LiveEngine(
             if (epoch != screenPlacementEpoch || generation != gen ||
                 cfg?.competitive == true ||
                 state == State.IDLE || state == State.STOPPING) return
-            fun filters(){
-                layer.readSourceFilters(sourceFilterSnapshot?.revision){snapshot->
-                    if(epoch!=screenPlacementEpoch||generation!=gen||stream!==s||overlay!==layer)return@readSourceFilters
-                    if(snapshot!=null)applySourceFilters(s,snapshot)
-                    main.postDelayed({poll()},500)
-                }
-            }
-            if(source!=LiveConfig.SOURCE_SCREEN){filters();return}
-            layer.readScreenPlacement { placement ->
-                if (epoch != screenPlacementEpoch || generation != gen || stream !== s || overlay !== layer) return@readScreenPlacement
-                // Keep the last confirmed geometry on transient renderer failure.
-                // During an explicit source switch it stays black until a valid result.
-                if (placement != null && placement != screenPlacement) applyScreenPlacement(s, placement)
-                filters()
+            layer.readSourceFilters(sourceFilterSnapshot?.revision,onGpuError={
+                if(epoch==screenPlacementEpoch&&generation==gen&&stream===s&&overlay===layer)
+                    fail("Não foi possível aplicar os filtros da câmera na GPU.")
+            }){snapshot->
+                if(epoch!=screenPlacementEpoch||generation!=gen||stream!==s||overlay!==layer)return@readSourceFilters
+                if(snapshot!=null)applySourceFilters(s,snapshot)
+                // Modern bundles publish geometry and filter lists as one revision.
+                // The legacy geometry reader is only used when that metadata is absent.
+                if(source==LiveConfig.SOURCE_SCREEN&&sourceFilterSnapshot?.placement==null){
+                    layer.readScreenPlacement { placement ->
+                        if(epoch!=screenPlacementEpoch||generation!=gen||stream!==s||overlay!==layer)return@readScreenPlacement
+                        if(placement!=null&&placement!=screenPlacement)applyScreenPlacement(s,placement)
+                        main.postDelayed({poll()},500)
+                    }
+                }else main.postDelayed({poll()},500)
             }
         }
         poll()
@@ -792,7 +795,7 @@ class LiveEngine(
                 overlay?.load(newOverlayUrl)
             }
             if (overlay != null) {
-                applyScreenPlacement(s,if(src==LiveConfig.SOURCE_SCREEN)ScreenPlacement.BLACK else ScreenPlacement.FULLSCREEN)
+                applyScreenPlacement(s,if(src==LiveConfig.SOURCE_SCREEN)sourceFilterSnapshot?.placement?:ScreenPlacement.BLACK else ScreenPlacement.FULLSCREEN)
                 startScreenPlacementPoll()
             }
             s.requestKeyframe()

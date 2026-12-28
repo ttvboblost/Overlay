@@ -39,7 +39,7 @@ jobs:
           java-version: '21'
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
       - name: Decode the exact requested time in the historical camera control
-        if: matrix.target == 'camera-before-v8' && github.event.pull_request.head.ref == 'fix/studio-global-camera-screen-home'
+        if: matrix.target == 'camera-before-v8' && (github.event.pull_request.head.ref == 'fix/studio-global-camera-screen-home' || github.event.pull_request.head.ref == 'feat/source-video-filters')
         run: |
           python3 - <<'PYTEST'
           from pathlib import Path

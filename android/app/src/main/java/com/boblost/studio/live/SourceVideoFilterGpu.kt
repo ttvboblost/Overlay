@@ -42,6 +42,7 @@ internal class SourceVideoFilterGpu(private val context: Context) {
         if (program != 0) return
         program = GlUtil.createProgram(GlUtil.getStringFromRaw(context, R.raw.source_filter_vertex),
             GlUtil.getStringFromRaw(context, R.raw.source_filter_fragment))
+        check(program!=0) { "Could not link source-filter program" }
         pos = glGetAttribLocation(program, "aPos")
         for (name in listOf("uInput","uLut","uType","uPixel","p0","p1","uDomainMin","uDomainMax","uLutSize","uLutTiles")) {
             loc[name] = glGetUniformLocation(program,name)
@@ -127,7 +128,7 @@ internal class SourceVideoFilterGpu(private val context: Context) {
                 glDrawArrays(GL_TRIANGLE_STRIP,0,4)
                 source=tex[index]
             }
-            GlUtil.checkGlError("source filters")
+            check(glGetError()==GL_NO_ERROR) { "Source filter GPU error" }
             return source
         }finally{
             if(pos>=0)glDisableVertexAttribArray(pos)

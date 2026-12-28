@@ -89,6 +89,10 @@
     // payloads. GPU textures use the same interpolation/quantization.
     const n=Math.min(lut.size,17),old=lut.size;
     let bytes="";
+    if(n===old){
+      for(const value of lut.values)bytes+=String.fromCharCode(Math.round(value*255));
+      return {size:n,min:lut.min,max:lut.max,rgb8:btoa(bytes)};
+    }
     const sample=(r,g,b,c)=>{
       const idx=(a,d,e)=>lut.values[3*(a+d*old+e*old*old)+c];
       const low=[r,g,b].map(Math.floor);const high=low.map(v=>Math.min(old-1,v+1));
@@ -114,9 +118,19 @@
       return [{...f,lut:packLut(f.lut)}];
     });
   }
+  function activeStack(stack){
+    return normalize(stack).filter(f=>{
+      if(!f.enabled)return false;
+      const p=f.params;
+      if(f.type==="color"||f.type==="crop"||f.type==="mask")return Object.values(p).some(v=>v!==0);
+      if(f.type==="sharpness"||f.type==="denoise")return p.amount!==0;
+      if(f.type==="lut")return p.strength!==0;
+      return true;
+    });
+  }
   function preset(name) {
     if(!own(presets,name))return [];
     return normalize(Object.entries(presets[name]).map(([type,params])=>({type,params})));
   }
-  return Object.freeze({MAX_FILTERS,catalog,rules,presetNames:Object.keys(presets),normalize,packStack,preset,parseCube});
+  return Object.freeze({MAX_FILTERS,catalog,rules,presetNames:Object.keys(presets),normalize,activeStack,packStack,preset,parseCube});
 });

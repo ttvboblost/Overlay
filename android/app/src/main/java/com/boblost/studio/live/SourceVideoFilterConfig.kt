@@ -9,7 +9,7 @@ import kotlin.math.pow
  * Strict bounded decoder. These filters are visual parameters only. Unknown
  * types, oversized stacks and malformed LUTs fail closed to neutral.
  */
-internal data class SourceFilterSnapshot(val revision:String,val screen:List<FilterPass>,val camera:List<FilterPass>)
+internal data class SourceFilterSnapshot(val revision:String,val screen:List<FilterPass>,val camera:List<FilterPass>,val placement:ScreenPlacement?)
 internal object SourceVideoFilterConfig {
     private fun number(obj: JSONObject?, key: String, min: Float, max: Float, fallback: Float): Float {
         val raw = obj?.opt(key) as? Number ?: return fallback
@@ -68,6 +68,14 @@ internal object SourceVideoFilterConfig {
                 "mask"->FilterPass(7,vec(amt("radius")/200f,amt("feather")/500f))
                 "lut"->lut(f.optJSONObject("lut"))?.let { FilterPass(8,vec(amt("strength",100f)/100f),lut=it) }
                 else->null
+            }
+        }.filterNot { pass ->
+            when(pass.type) {
+                1 -> pass.p0==listOf(0f,1f,1f,0f) && pass.p1==listOf(1f,0f,0f,0f)
+                2,3,8 -> pass.p0[0]==0f
+                6 -> pass.p0.all{it==0f}
+                7 -> pass.p0[0]==0f && pass.p0[1]==0f
+                else -> false
             }
         }
     }

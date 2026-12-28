@@ -61,3 +61,23 @@ test("camera profile survives visibility change and stale scene updates",async()
  assert.deepEqual(g.preserveGlobalCamera({settings:{}},updated).settings.globalCamera,cam);
  assert.equal(g.updateGlobalCameraFilters(updated,[]).settings.globalCamera.videoFilters.length,0);
 });
+test("neutral or disabled profiles require no GPU pass or new native capability",async()=>{
+ const {activeStack:edge}=await import("../supabase/functions/_shared/source-video-filters.mjs");
+ const list=[...filters.preset("natural"),{type:"sharpness",params:{amount:0}},{type:"denoise",enabled:false,params:{amount:100}},{type:"crop"},{type:"mask"}];
+ assert.equal(filters.activeStack(list).length,0);
+ assert.deepEqual(edge(list),filters.activeStack(list));
+ assert.equal(filters.activeStack(filters.preset("gaming")).length,2);
+});
+test("staging and production public projection preserve independent camera and screen stacks",async()=>{
+ const {toPublicState:prod}=await import("../supabase/functions/studio-sync-v2/public-state.mjs");
+ const {toPublicState:staging}=await import("../supabase/functions/studio-sync-staging/public-state.mjs");
+ const input={currentScene:"scene",scenes:[{id:"scene",name:"Fixture"}],layers:[
+   {id:"screen",sceneId:"scene",type:"screen",videoFilters:filters.preset("youcut"),secret:"never expose"},
+   {id:"camera",sceneId:"scene",type:"camera",videoFilters:filters.preset("natural")},],
+   settings:{globalCamera:{enabled:true,videoFilters:filters.preset("vibrante")}},updatedAt:1};
+ const a=prod(input),b=staging(input);
+ assert.deepEqual(a,b);
+ assert.equal(b.layers[0].type,"screen");assert.equal(b.layers[0].videoFilters[0].params.hue,30);
+ assert.equal(b.settings.globalCamera.videoFilters[0].params.saturation,20);
+ assert.equal(b.layers[0].secret,undefined);
+});

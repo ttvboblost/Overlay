@@ -120,7 +120,7 @@
       }
       gl.bindFramebuffer(gl.FRAMEBUFFER,null);
     }
-    function setFilters(next){stack=model.normalize(next).filter(x=>x.enabled);lutCache=null;}
+    function setFilters(next){stack=model.activeStack(next);lutCache=null;}
     function draw(input) {
       if(released||gl.isContextLost())return false;
       const w=input.videoWidth||input.naturalWidth||input.width,h=input.videoHeight||input.naturalHeight||input.height;
@@ -162,7 +162,7 @@
   // Attach to one existing source, not to a composition. No additional
   // MediaStream or permissions. Neutral profiles use the original video path.
   function attach(video, next, {onError=()=>{}}={}){
-    let canvas=null,renderer=null,active=false,ended=false,ticket=0,oldOpacity=video.style.opacity;
+    let canvas=null,renderer=null,active=false,ended=false,ticket=0,oldOpacity=video.style.opacity,lastTime=-1,dirty=true;
     const visible=()=>video.readyState>=2&&!video.paused&&video.videoWidth>0&&video.style.visibility!=="hidden";
     const cancel=()=>{if(ticket){cancelAnimationFrame(ticket);ticket=0;}};
     const clean=()=>{cancel();renderer?.dispose();renderer=null;canvas?.remove();canvas=null;video.style.opacity=oldOpacity;active=false;};
@@ -173,13 +173,16 @@
       canvas.style.objectFit=video.style.objectFit||"cover";canvas.style.transform=video.style.transform;
       canvas.style.visibility=visible()?"visible":"hidden";
       try{
-        if(visible()&&!renderer.draw(video))throw Error("A GPU não aplicou os filtros de vídeo.");
+        if(visible()&&(dirty||video.currentTime!==lastTime)){
+          if(!renderer.draw(video))throw Error("A GPU não aplicou os filtros de vídeo.");
+          dirty=false;lastTime=video.currentTime;
+        }
       }catch(error){clean();video.style.opacity="0";onError(error);return;}
       ticket=requestAnimationFrame(tick);
     }
     function update(profile){
       if(ended)return;
-      const stack=model.normalize(profile).filter(f=>f.enabled);
+      const stack=model.activeStack(profile);
       if(!stack.length){clean();return;}
       if(!renderer){
         try{
@@ -189,7 +192,7 @@
           video.insertAdjacentElement("afterend",canvas);video.style.opacity="0";active=true;
         }catch(error){clean();video.style.opacity="0";onError(error);return;}
       }
-      renderer.setFilters(stack);
+      renderer.setFilters(stack);dirty=true;
       if(!ticket)ticket=requestAnimationFrame(tick);
     }
     update(next);

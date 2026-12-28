@@ -52,6 +52,18 @@ wss.on("connection",w=>{
   const ctrl=await newContext(),control=await ctrl.newPage();await control.goto(origin+"/studio/roomA");
   await control.locator("#globalCameraLocalToggle").waitFor();await control.waitForTimeout(400);
   assert.equal(await control.evaluate(()=>cameraCalls.length),0);
+  // Controller may edit the room-wide camera look without opening a new camera or changing visibility.
+  await control.getByRole("button",{name:"Filtros da câmera",exact:true}).click();
+  const catalog=control.locator(".source-filter-dialog");
+  await catalog.getByLabel("Presets de cor").selectOption("vibrante");
+  await catalog.getByRole("button",{name:"Aplicar preset",exact:true}).click();
+  await catalog.getByRole("button",{name:"Salvar filtros",exact:true}).click();
+  await catalog.getByText("Filtros salvos nesta fonte.").waitFor();
+  assert.equal(state.settings.globalCamera.enabled,true);
+  assert.equal(state.settings.globalCamera.videoFilters[0].params.saturation,20);
+  await catalog.getByRole("button",{name:"Fechar",exact:true}).click();
+  assert.equal(await control.evaluate(()=>cameraCalls.length),0);
+  assert.equal(await page.evaluate(()=>cameraCalls.length),1);
   state={...state,currentScene:"B"};broadcast();await page.waitForTimeout(100);
   assert.equal(await page.evaluate(()=>fixtureCamera.getVideoTracks()[0].readyState),"live");
   assert.equal(await page.evaluate(()=>cameraCalls.length),1);

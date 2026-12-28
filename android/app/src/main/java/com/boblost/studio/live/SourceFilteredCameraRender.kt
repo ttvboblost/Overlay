@@ -19,7 +19,8 @@ import java.nio.ByteOrder
  * is only sampled by the final compositor; it never enters the graph.
  */
 internal open class SourceFilteredCameraRender(
-    private val ready: (SurfaceTexture) -> Unit
+    private val ready: (SurfaceTexture) -> Unit,
+    private val onGpuError: (() -> Unit)?=null
 ) : BaseObjectFilterRender() {
     var surfaceTexture: SurfaceTexture? = null
         private set
@@ -33,6 +34,7 @@ internal open class SourceFilteredCameraRender(
     private var oesProgram = 0
     private var rgbaWidth=0
     private var rgbaHeight=0
+    private var failed=false
     private val quad=ByteBuffer.allocateDirect(8*4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply{
         put(floatArrayOf(-1f,-1f,1f,-1f,-1f,1f,1f,1f)).position(0)
     }
@@ -56,6 +58,7 @@ internal open class SourceFilteredCameraRender(
                 oesProgram=GlUtil.createProgram(
                     "attribute vec2 aPos; varying vec2 uv; void main(){gl_Position=vec4(aPos,0.,1.);uv=aPos*.5+.5;}",
                     "#extension GL_OES_EGL_image_external : require\nprecision mediump float;uniform samplerExternalOES uCamera;varying vec2 uv;void main(){gl_FragColor=texture2D(uCamera,uv);}")
+                check(oesProgram!=0) { "Could not link camera conversion shader" }
                 glGenTextures(1,rgba,0);glGenFramebuffers(1,fbo,0)
             }
             glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,rgba[0])
@@ -72,7 +75,7 @@ internal open class SourceFilteredCameraRender(
             quad.position(0);glVertexAttribPointer(position,2,GL_FLOAT,false,0,quad);glEnableVertexAttribArray(position)
             glBindTexture(GL_TEXTURE_EXTERNAL_OES,streamObjectTextureId[0]);glUniform1i(glGetUniformLocation(oesProgram,"uCamera"),0)
             glDrawArrays(GL_TRIANGLE_STRIP,0,4);glDisableVertexAttribArray(position)
-            GlUtil.checkGlError("camera source conversion")
+            check(glGetError()==GL_NO_ERROR) { "Camera source conversion GPU error" }
             return rgba[0]
         }finally{
             glBindFramebuffer(GL_FRAMEBUFFER,oldFbo[0]);glViewport(viewport[0],viewport[1],viewport[2],viewport[3])
@@ -83,11 +86,13 @@ internal open class SourceFilteredCameraRender(
         surfaceTexture?.updateTexImage()
         val passes=filters
         val (w,h)=sourceSize
-        val processed=if(passes.isNotEmpty()&&alpha>0f&&streamObjectTextureId[0]>0)
-            gpu.apply(toRgba(w,h),w,h,passes) else 0
+        val processed=if(!failed&&passes.isNotEmpty()&&alpha>0f&&streamObjectTextureId[0]>0)
+            try{gpu.apply(toRgba(w,h),w,h,passes)}catch(_:Throwable){
+                failed=true;onGpuError?.invoke();0
+            } else 0
         super.drawFilter()
         glBindTexture(GL_TEXTURE_EXTERNAL_OES,streamObjectTextureId[0])
-        glUniform1f(uAlphaHandle,if(streamObjectTextureId[0]==-1)0f else alpha)
+        glUniform1f(uAlphaHandle,if(streamObjectTextureId[0]==-1||failed)0f else alpha)
         // BaseObjectFilterRender intentionally owns its private program.
         // It has just selected that program and bound both samplers.
         val active=IntArray(1);glGetIntegerv(GL_CURRENT_PROGRAM,active,0)
