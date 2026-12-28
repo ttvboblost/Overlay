@@ -248,3 +248,13 @@
 #page-modcenter .modcenter-chat-host > .studio-mod-chat[data-scope="modcenter"] > [data-mod-chat-form] {
   grid-area: 7 / 1 / 8 / -1;
 }
+
+/* The native browser fallback must not wrap the MOD picker onto another row
+   in short landscape: keep its full accessible name and a visible link icon. */
+#modLiveSwitch .native-twitch-watch {display:inline-flex;align-items:center;justify-content:center;gap:4px;}
+@media screen and (orientation:landscape) and (max-height:360px) and (min-width:480px) {
+  #page-modcenter .preview-picker:has(.native-twitch-watch) {flex-wrap:nowrap!important;}
+  #modLiveSwitch:has(.native-twitch-watch) {flex-shrink:1;min-width:0;}
+  #modLiveSwitch .native-twitch-watch {flex:0 0 34px!important;min-width:34px!important;}
+  #modLiveSwitch .native-twitch-watch-label {display:none!important;}
+}

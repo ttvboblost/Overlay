@@ -96,6 +96,11 @@ async function main(){
     const rect={panel:b(":scope > .panel"),player:b("#modCenterPlayer"),stage:b(".single-live-stage"),chat:b(".modcenter-chat-host"),
      composer:b("[data-mod-chat-form]"),history:b("[data-mod-chat-list]"),filter:b("[data-mod-chat-channel]"),send:b("[data-mod-chat-send]"),viewport:window.innerWidth,viewH:window.innerHeight,landscape:matchMedia("(orientation:landscape)").matches,wide:matchMedia("(min-width:480px)").matches,grid:getComputedStyle(el).gridTemplateColumns,doc:document.documentElement.scrollWidth};
     if(el.querySelector("#modCenterPlayer iframe"))rect.frame=b("#modCenterPlayer iframe");
+    if(el.querySelector("#modLiveSwitch .native-twitch-watch")){
+      rect.watch=b("#modLiveSwitch .native-twitch-watch");rect.picker=b(".preview-picker");
+      rect.select=b("#modCenterChannel");rect.switcher=b("#modLiveSwitch");
+      rect.watchLabel=getComputedStyle(el.querySelector("#modLiveSwitch .native-twitch-watch-label")).display;
+    }
     return rect;
    });
    const {panel,player:box,stage,chat,viewport,doc,frame}=geometry;
@@ -114,6 +119,12 @@ async function main(){
     assert.ok(panel.bottom<=chat.top&&Math.abs(panel.left-chat.left)<1.5,details);
    }
    if(live)assert.ok(frame&&Math.abs(frame.width-box.width)<1.5&&Math.abs(frame.height-box.height)<1.5,details);
+   if(geometry.watch&&width>height&&width>=480&&height<=360){
+    assert.equal(geometry.watchLabel,"none",details);
+    assert.ok(Math.abs(geometry.select.top-geometry.switcher.top)<3,details);
+    assert.ok(geometry.watch.width>=32&&geometry.watch.height>=32,details);
+    assert.ok(geometry.watch.left>=geometry.picker.left-1&&geometry.watch.right<=geometry.picker.right+1,details);
+   }
   }
   for(const [width,height] of [[360,800],[412,915],[568,320],[800,360],[915,412],[1366,768]])await check(width,height);
   assert.equal(await player.locator("iframe").count(),0);

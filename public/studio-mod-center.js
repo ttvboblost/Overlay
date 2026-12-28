@@ -453,8 +453,11 @@ function platformName(platform){
       const url=watchSource(channel,data);
       if(!browser?.open||channel.platform!=="twitch"||!url||!target)return;
       if(!item.viewerAction){
-        const control=document.createElement("button");control.type="button";control.className="deck-twitch-size";
-        control.textContent="Assistir na Twitch";
+        const control=document.createElement("button");control.type="button";control.className="deck-twitch-size native-twitch-watch";
+        control.setAttribute("aria-label","Assistir na Twitch");
+        const icon=document.createElement("span");icon.textContent="↗";icon.setAttribute("aria-hidden","true");
+        const label=document.createElement("span");label.className="native-twitch-watch-label";label.textContent="Assistir na Twitch";
+        control.append(icon,label);
         control.title="Abrir o canal oficial no navegador; a conexão do Studio será mantida.";
         item.viewerAction=control;
       }
