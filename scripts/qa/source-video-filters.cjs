@@ -1,0 +1,32 @@
+const {chromium}=require("playwright-core");
+const assert=require("node:assert/strict");
+const path=require("node:path");
+(async()=>{
+  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,args:["--no-sandbox","--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
+  try {
+    const page=await browser.newPage({viewport:{width:480,height:300}});
+    await page.setContent("<body><canvas id='screen'></canvas><canvas id='camera'></canvas><canvas id='overlay'></canvas></body>");
+    for(const file of ["source-video-filters.js","source-video-filter-renderer.js"])await page.addScriptTag({path:path.join(__dirname,"../../public",file)});
+    const result=await page.evaluate(()=>{
+      function sampleCanvas(rgb){const c=document.createElement("canvas");c.width=c.height=32;const x=c.getContext("2d");x.fillStyle=rgb;x.fillRect(0,0,32,32);return c;}
+      const screen=document.getElementById("screen"),camera=document.getElementById("camera"),overlay=document.getElementById("overlay");const s=BobSourceVideoFilterRenderer.create(screen),c=BobSourceVideoFilterRenderer.create(camera);
+      const frame=sampleCanvas("rgb(80,120,160)"),cam=sampleCanvas("rgb(180,120,100)");
+      overlay.width=overlay.height=32;overlay.getContext("2d").fillStyle="#ff9900";overlay.getContext("2d").fillRect(0,0,32,32);
+      function snapshot(){const merged=document.createElement("canvas");merged.width=96;merged.height=32;const x=merged.getContext("2d");x.drawImage(screen,0,0);x.drawImage(camera,32,0);x.drawImage(overlay,64,0);return [16,48,80].map(i=>Array.from(x.getImageData(i,16,1,1).data));}
+      function draw(){if(!s.draw(frame)||!c.draw(cam))throw Error("GPU draw failed");return snapshot();}
+      const neutral=draw();
+      s.setFilters(BobSourceVideoFilters.preset("youcut"));const screenOnly=draw();
+      c.setFilters([{type:"color",params:{saturation:-100}}]);const both=draw();
+      s.setFilters([]);const cameraOnly=draw();
+      c.setFilters([{type:"colorKey",params:{red:180,green:120,blue:100,similarity:10,smoothness:5}}]);const keyed=draw();
+      c.setFilters([]);const reset=draw();s.dispose();c.dispose();
+      return {neutral,screenOnly,both,cameraOnly,keyed,reset};
+    });
+    assert.deepEqual(result.neutral,[[80,120,160,255],[180,120,100,255],[255,153,0,255]]);
+    assert.notDeepEqual(result.screenOnly[0],result.neutral[0]);assert.deepEqual(result.screenOnly.slice(1),result.neutral.slice(1));
+    assert.deepEqual(result.both[0],result.screenOnly[0]);assert.notDeepEqual(result.both[1],result.screenOnly[1]);
+    assert.deepEqual(result.cameraOnly[0],result.neutral[0]);assert.deepEqual(result.keyed[1],[0,0,0,0]);
+    assert.deepEqual(result.reset,result.neutral);
+    console.log(JSON.stringify(result));console.log("Source filter pixel isolation passed (WebGL fixture)");
+  }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exit(1)});
