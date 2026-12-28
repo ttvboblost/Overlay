@@ -1,6 +1,11 @@
 package com.boblost.studio
 
 import android.app.Application
+import android.content.Intent
+import androidx.compose.foundation.horizontalScroll
+import androidx.media3.transformer.EditedMediaItemSequence
+import org.json.JSONArray
+import org.json.JSONObject
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Bundle
@@ -33,22 +38,98 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 
 data class Cut(val uri: Uri, val duration: Long, val start: Long = 0, val end: Long = duration) {
+    init { require(start >= 0 && start < end && end <= duration) }
     fun media() = MediaItem.Builder().setUri(uri).setClippingConfiguration(
         MediaItem.ClippingConfiguration.Builder().setStartPositionMs(start).setEndPositionMs(end).build()
     ).build()
 }
 
-data class EditState(val cut: Cut? = null, val busy: Boolean = false, val note: String = "")
+data class EditState(
+    val clips: List<Cut> = emptyList(), val index: Int = 0,
+    val busy: Boolean = false, val note: String = "", val canUndo: Boolean = false
+) {
+    val cut get() = clips.getOrNull(index)
+    val total get() = clips.sumOf { it.end - it.start }
+}
 
 @UnstableApi
 class CutModel(private val app: Application) : AndroidViewModel(app) {
-    val state = MutableStateFlow(EditState())
+    private val prefs = app.getSharedPreferences("video_draft", 0)
+    private val history = ArrayDeque<EditState>()
+    private val mutable = MutableStateFlow(restore())
+    val state: kotlinx.coroutines.flow.StateFlow<EditState> = mutable
+
+    private fun restore(): EditState = runCatching {
+        val list = JSONArray(prefs.getString("clips", "[]") ?: "[]")
+        val clips = List(list.length()) { i ->
+            val row = list.getJSONObject(i)
+            Cut(Uri.parse(row.getString("uri")), row.getLong("duration"),
+                row.getLong("start"), row.getLong("end"))
+        }
+        EditState(clips, prefs.getInt("index", 0).coerceIn(0, clips.lastIndex.coerceAtLeast(0)))
+    }.getOrElse { EditState(note = "Não foi possível recuperar o rascunho.") }
+
+    private fun change(clips: List<Cut>, index: Int, rememberEdit: Boolean = true) {
+        val old = mutable.value
+        if (old.busy) return
+        if (rememberEdit && clips != old.clips) {
+            if (history.size >= 30) history.removeFirst()
+            history.addLast(old)
+        }
+        val next = EditState(clips, index.coerceIn(0, clips.lastIndex.coerceAtLeast(0)),
+            canUndo = history.isNotEmpty())
+        mutable.value = next
+        val list = JSONArray()
+        clips.forEach {
+            list.put(JSONObject().put("uri", it.uri.toString()).put("duration", it.duration)
+                .put("start", it.start).put("end", it.end))
+        }
+        prefs.edit().putString("clips", list.toString()).putInt("index", next.index).apply()
+    }
+
+    fun undo() {
+        if (mutable.value.busy || history.isEmpty()) return
+        val old = history.removeLast()
+        change(old.clips, old.index, false)
+    }
+
+    fun select(index: Int) = change(mutable.value.clips, index, false)
+
+    fun edit(action: String, position: Long = 0, end: Long = 0) {
+        val current = mutable.value
+        val cut = current.cut ?: return
+        val i = current.index
+        val clips = current.clips.toMutableList()
+        var target = i
+        when (action) {
+            "trim" -> {
+                if (position < 0 || position >= end || end > cut.duration) return
+                clips[i] = cut.copy(start = position, end = end)
+            }
+            "split" -> {
+                val at = cut.start + position
+                if (at <= cut.start || at >= cut.end) return
+                clips[i] = cut.copy(end = at)
+                clips.add(i + 1, cut.copy(start = at))
+                target++
+            }
+            "duplicate" -> { clips.add(i + 1, cut); target++ }
+            "remove" -> clips.removeAt(i)
+            "left", "right" -> {
+                target += if (action == "left") -1 else 1
+                if (target !in clips.indices) return
+                clips.add(target, clips.removeAt(i))
+            }
+            else -> return
+        }
+        change(clips, target)
+    }
     private var transformer: Transformer? = null
     private var temp: File? = null
 
     fun load(uri: Uri) {
-        if (state.value.busy) return
-        state.value = state.value.copy(busy = true, note = "Lendo vídeo…")
+        if (mutable.value.busy) return
+        mutable.value = mutable.value.copy(busy = true, note = "Lendo vídeo…")
         viewModelScope.launch {
             try {
                 val duration = withContext(Dispatchers.IO) {
@@ -60,10 +141,16 @@ class CutModel(private val app: Application) : AndroidViewModel(app) {
                     } finally { reader.release() }
                 }
                 require(duration > 0)
-                state.value = EditState(Cut(uri, duration))
+                val persistent = runCatching {
+                    app.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }.isSuccess
+                val previous = mutable.value.clips
+                mutable.value = mutable.value.copy(busy = false)
+                change(previous + Cut(uri, duration), previous.size)
+                if (!persistent) mutable.value = mutable.value.copy(note = "Este arquivo pode exigir nova autorização ao reabrir.")
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                state.value = state.value.copy(busy = false, note = "Não foi possível ler este vídeo.")
+                mutable.value = mutable.value.copy(busy = false, note = "Não foi possível ler este vídeo.")
             }
         }
     }
@@ -72,14 +159,14 @@ class CutModel(private val app: Application) : AndroidViewModel(app) {
         temp?.delete()
         temp = null
         transformer = null
-        state.value = state.value.copy(busy = false, note =
+        mutable.value = mutable.value.copy(busy = false, note =
             if (ok) "Vídeo salvo." else "Falha na exportação. Confira o espaço e o formato do vídeo.")
     }
 
     fun export(destination: Uri) {
-        val cut = state.value.cut ?: return
-        if (state.value.busy || destination == cut.uri) return
-        state.value = state.value.copy(busy = true, note = "Exportando… Mantenha o editor aberto.")
+        val clips = mutable.value.clips
+        if (mutable.value.busy || clips.isEmpty() || clips.any { it.uri == destination }) return
+        mutable.value = mutable.value.copy(busy = true, note = "Exportando… Mantenha o editor aberto.")
         try {
             val file = File.createTempFile("bls-", ".mp4", app.cacheDir)
             temp = file
@@ -105,7 +192,9 @@ class CutModel(private val app: Application) : AndroidViewModel(app) {
                 }
             }).build()
             transformer = engine
-            engine.start(EditedMediaItem.Builder(cut.media()).build(), file.absolutePath)
+            val items = clips.map { EditedMediaItem.Builder(it.media()).build() }
+            val sequence = EditedMediaItemSequence.Builder(items).build()
+            engine.start(Composition.Builder(sequence).build(), file.absolutePath)
         } catch (_: Exception) { finishExport(false) }
     }
 
@@ -142,37 +231,60 @@ class VideoEditorActivity : ComponentActivity() {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedButton(enabled = !state.busy, onClick = { finish() }) { Text("Voltar") }
                             Button(enabled = !state.busy, onClick = { picker.launch(arrayOf("video/*")) }) {
-                                Text(if (state.cut == null) "Importar vídeo" else "Trocar vídeo")
+                                Text(if (state.cut == null) "Importar vídeo" else "Adicionar vídeo")
                             }
                         }
                         state.cut?.let { cut ->
-                            key(cut.uri, cut.duration) {
-                                var range by remember { mutableStateOf(cut.start.toFloat()..cut.end.toFloat()) }
+                            key("timeline") {
+                                var range by remember(cut, state.index) { mutableStateOf(cut.start.toFloat()..cut.end.toFloat()) }
                                 val preview = remember { ExoPlayer.Builder(applicationContext).build() }
                                 DisposableEffect(preview) {
                                     player = preview
                                     onDispose { player = null; preview.release() }
                                 }
-                                LaunchedEffect(cut) {
-                                    preview.setMediaItem(cut.media())
+                                LaunchedEffect(state.clips, state.index) {
+                                    preview.pause()
+                                    preview.setMediaItems(state.clips.map { it.media() }, state.index, 0L)
                                     preview.prepare()
                                 }
                                 AndroidView(factory = { ctx -> PlayerView(ctx).apply { this.player = preview } },
                                     modifier = Modifier.fillMaxWidth().height(240.dp))
+                                Text("Linha do tempo  •  %.2f s".format(state.total / 1000.0))
+                                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    state.clips.forEachIndexed { i, item ->
+                                        FilterChip(selected = i == state.index, enabled = !state.busy,
+                                            onClick = { model.select(i); preview.seekTo(i, 0L) },
+                                            label = { Text("%02d   %.2f s".format(i + 1, (item.end - item.start) / 1000.0)) })
+                                    }
+                                }
+                                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                                    TextButton(enabled = !state.busy && state.index > 0, onClick = { model.edit("left") }) { Text("← Mover") }
+                                    TextButton(enabled = !state.busy, onClick = {
+                                        val index = preview.currentMediaItemIndex
+                                        val position = preview.currentPosition
+                                        model.select(index)
+                                        model.edit("split", position)
+                                    }) { Text("Dividir no cursor") }
+                                    TextButton(enabled = !state.busy, onClick = { model.edit("duplicate") }) { Text("Duplicar") }
+                                    TextButton(enabled = !state.busy, onClick = { model.edit("remove") }) { Text("Remover") }
+                                    TextButton(enabled = !state.busy && state.index < state.clips.lastIndex, onClick = { model.edit("right") }) { Text("Mover →") }
+                                }
+                                Text("Clipe ${state.index + 1}  •  Ajustar corte")
                                 Text("Entrada  %.2f s     •     Saída  %.2f s".format(range.start / 1000, range.endInclusive / 1000))
                                 RangeSlider(value = range, enabled = !state.busy,
                                     valueRange = 0f..cut.duration.toFloat(),
                                     onValueChange = { if (it.endInclusive.toLong() > it.start.toLong()) range = it },
                                     onValueChangeFinished = {
-                                        model.state.value = EditState(cut.copy(start = range.start.toLong(),
-                                            end = range.endInclusive.toLong().coerceAtMost(cut.duration)))
+                                        model.edit("trim", range.start.toLong(),
+                                            range.endInclusive.toLong().coerceAtMost(cut.duration))
                                     })
                                 Button(enabled = !state.busy, modifier = Modifier.fillMaxWidth(), onClick = {
                                     preview.pause()
                                     save.launch("BLS-${System.currentTimeMillis()}.mp4")
-                                }) { Text("Exportar MP4  •  %.2f s".format((cut.end - cut.start) / 1000.0)) }
+                                }) { Text("Exportar MP4  •  %.2f s".format(state.total / 1000.0)) }
                             }
                         }
+                        if (state.canUndo) TextButton(enabled = !state.busy, onClick = model::undo) { Text("Desfazer") }
                         if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                         Text(state.note)
                     }
