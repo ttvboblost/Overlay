@@ -153,3 +153,10 @@ jobs:
       - uses: android-actions/setup-android@v4
       - name: Build isolated WebView fixture and test in a disposable emulator
         run: bash scripts/qa/android-13.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: editor-nle-preview
+          path: ${{ runner.temp }}/editor-nle-*.png
+          if-no-files-found: ignore
+          retention-days: 7

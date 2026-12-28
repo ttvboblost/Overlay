@@ -9,9 +9,13 @@ import android.text.style.RelativeSizeSpan
 import android.text.style.StyleSpan
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.TextOverlay
+import androidx.media3.effect.StaticOverlaySettings
+import androidx.media3.common.OverlaySettings
 
 @UnstableApi
-internal class SubtitleOverlay(private val cues: List<Subtitle>) : TextOverlay() {
+internal class SubtitleOverlay(private val cues: List<Subtitle>, anchorY: Float = 0f) : TextOverlay() {
+    private val placement = StaticOverlaySettings.Builder().setBackgroundFrameAnchor(0f, anchorY).build()
+    override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings = placement
     private val blank = SpannableString(" ")
     private var previous: Subtitle? = null
     private var lastPhase = -1

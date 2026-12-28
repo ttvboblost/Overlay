@@ -1,463 +1,238 @@
 package com.boblost.studio
 
-import android.app.Application
-import android.content.Intent
-import androidx.compose.foundation.horizontalScroll
-import androidx.media3.transformer.EditedMediaItemSequence
-import org.json.JSONArray
-import org.json.JSONObject
-import android.media.MediaMetadataRetriever
-import android.net.Uri
-import androidx.core.net.toUri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.*
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts.*
 import androidx.activity.viewModels
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
-import androidx.compose.foundation.background
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.*
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.media3.common.*
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.transformer.Transformer
-import androidx.media3.transformer.EditedMediaItem
-import androidx.media3.transformer.ExportResult
-import androidx.media3.transformer.ExportException
-import androidx.media3.transformer.Composition
-import androidx.media3.ui.PlayerView
-import java.io.File
-import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlin.math.roundToInt
 
-data class Cut(val uri: Uri, val duration: Long, val start: Long = 0, val end: Long = duration,
-               val srt: String = "", val origin: Long = 0, val showText: Boolean = true) {
-    init { require(start >= 0 && start < end && end <= duration) }
-    val captions by lazy { SubtitleTrack.read(srt, origin) }
-    fun media() = MediaItem.Builder().setUri(uri).setClippingConfiguration(
-        MediaItem.ClippingConfiguration.Builder().setStartPositionMs(start).setEndPositionMs(end).build()
-    ).build()
-}
+private val StudioMint=Color(0xFF76E1C5)
+private val StudioPanel=Color(0xFF151F2A)
 
-data class EditState(
-    val clips: List<Cut> = emptyList(), val index: Int = 0,
-    val busy: Boolean = false, val note: String = "", val canUndo: Boolean = false, val canRedo: Boolean = false,
-) {
-    val cut get() = clips.getOrNull(index)
-    val total get() = clips.sumOf { it.end - it.start }
-}
-
-@UnstableApi
-class CutModel(private val app: Application) : AndroidViewModel(app) {
-    private val prefs = app.getSharedPreferences("video_draft", 0)
-    var output by mutableStateOf(OutputOptions(
-        shape = prefs.getString("shape", null) ?: "Original",
-        size = prefs.getInt("size", 1080), crop = prefs.getBoolean("crop", false),
-        fps = prefs.getInt("fps", 0), mbps = prefs.getInt("mbps", 0),
-        silent = prefs.getBoolean("silent", false), brightness = prefs.getInt("brightness", 0),
-        contrast = prefs.getInt("contrast", 0), saturation = prefs.getInt("saturation", 0)
-    ))
-        private set
-    fun configure(options: OutputOptions) {
-        if (mutable.value.busy) return
-        output = options
-        prefs.edit().putString("shape", options.shape).putInt("size", options.size)
-            .putBoolean("crop", options.crop).putInt("fps", options.fps).putInt("mbps", options.mbps)
-            .putBoolean("silent", options.silent).putInt("brightness", options.brightness)
-            .putInt("contrast", options.contrast).putInt("saturation", options.saturation).apply()
-    }
-
-    private val future = ArrayDeque<EditState>()
-    private val history = ArrayDeque<EditState>()
-    private val mutable = MutableStateFlow(restore())
-    val state: kotlinx.coroutines.flow.StateFlow<EditState> = mutable
-
-    private fun restore(): EditState = runCatching {
-        val list = JSONArray(prefs.getString("clips", "[]") ?: "[]")
-        val clips = List(list.length()) { i ->
-            val row = list.getJSONObject(i)
-            Cut(row.getString("uri").toUri(), row.getLong("duration"),
-                row.getLong("start"), row.getLong("end"), row.optString("srt"), row.optLong("origin"), row.optBoolean("showText", true))
-        }
-        EditState(clips, prefs.getInt("index", 0).coerceIn(0, clips.lastIndex.coerceAtLeast(0)))
-    }.getOrElse { EditState(note = "Não foi possível recuperar o rascunho.") }
-
-    private fun change(clips: List<Cut>, index: Int, rememberEdit: Boolean = true) {
-        val old = mutable.value
-        if (old.busy) return
-        if (rememberEdit && clips != old.clips) {
-            future.clear()
-            if (history.size >= 30) history.removeFirst()
-            history.addLast(old.copy(note = ""))
-        }
-        val next = EditState(clips, index.coerceIn(0, clips.lastIndex.coerceAtLeast(0)),
-            canUndo = history.isNotEmpty(), canRedo = future.isNotEmpty())
-        mutable.value = next
-        val list = JSONArray()
-        clips.forEach {
-            list.put(JSONObject().put("uri", it.uri.toString()).put("duration", it.duration)
-                .put("start", it.start).put("end", it.end).put("srt", it.srt).put("origin", it.origin).put("showText", it.showText))
-        }
-        prefs.edit().putString("clips", list.toString()).putInt("index", next.index).apply()
-    }
-
-    fun undo() {
-        if (mutable.value.busy || history.isEmpty()) return
-        future.addLast(mutable.value.copy(note = ""))
-        val old = history.removeLast()
-        change(old.clips, old.index, false)
-    }
-
-    fun redo() {
-        if (mutable.value.busy || future.isEmpty()) return
-        history.addLast(mutable.value.copy(note = ""))
-        val next = future.removeLast()
-        change(next.clips, next.index, false)
-    }
-
-    fun select(index: Int) = change(mutable.value.clips, index, false)
-
-    fun edit(action: String, position: Long = 0, end: Long = 0) {
-        val current = mutable.value
-        val cut = current.cut ?: return
-        val i = current.index
-        val clips = current.clips.toMutableList()
-        var target = i
-        when (action) {
-            "trim" -> {
-                if (position < 0 || position >= end || end > cut.duration) return
-                clips[i] = cut.copy(start = position, end = end)
-            }
-            "split" -> {
-                val at = cut.start + position
-                if (at <= cut.start || at >= cut.end) return
-                clips[i] = cut.copy(end = at)
-                clips.add(i + 1, cut.copy(start = at))
-                target++
-            }
-            "captions" -> clips[i] = cut.copy(showText = !cut.showText)
-            "duplicate" -> { clips.add(i + 1, cut); target++ }
-            "remove" -> clips.removeAt(i)
-            "left", "right" -> {
-                target += if (action == "left") -1 else 1
-                if (target !in clips.indices) return
-                clips.add(target, clips.removeAt(i))
-            }
-            else -> return
-        }
-        change(clips, target)
-    }
-    private var transformer: Transformer? = null
-    private var temp: File? = null
-
-
-    fun importSubtitles(uri: Uri) {
-        val old = mutable.value
-        val cut = old.cut ?: return
-        if (old.busy) return
-        mutable.value = old.copy(busy = true, note = "Lendo legendas…")
-        viewModelScope.launch {
-            try {
-                val content = withContext(Dispatchers.IO) {
-                    requireNotNull(app.contentResolver.openInputStream(uri)).bufferedReader().use {
-                        val chars = CharArray(256001)
-                        var used = 0
-                        while (used < chars.size) {
-                            val read = it.read(chars, used, chars.size - used)
-                            if (read < 0) break
-                            used += read
-                        }
-                        require(used < chars.size)
-                        val cues = SubtitleTrack.read(String(chars, 0, used), 0)
-                        val visible = SubtitleTrack.window(cues, 0, cut.end - cut.start, 0)
-                        require(visible.isNotEmpty())
-                        SubtitleTrack.write(visible)
-                    }
-                }
-                mutable.value = old
-                val clips = old.clips.toMutableList()
-                clips[old.index] = cut.copy(srt = content, origin = cut.start, showText = true)
-                change(clips, old.index)
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                mutable.value = old.copy(note = "Confira o formato SRT, o tempo das legendas e o limite de 256 mil caracteres.")
-            }
-        }
-    }
-
-    fun saveSrt(destination: Uri, text: String) {
-        if (mutable.value.busy || mutable.value.clips.any { it.uri == destination }) return
-        mutable.value = mutable.value.copy(busy = true)
-        viewModelScope.launch {
-            val message = try {
-                withContext(Dispatchers.IO) {
-                    requireNotNull(app.contentResolver.openOutputStream(destination, "wt"))
-                        .bufferedWriter(Charsets.UTF_8).use { it.write(text) }
-                }
-                "Legendas salvas."
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                "Não foi possível salvar as legendas."
-            }
-            mutable.value = mutable.value.copy(busy = false, note = message)
-        }
-    }
-
-    fun load(uri: Uri) {
-        if (mutable.value.busy) return
-        mutable.value = mutable.value.copy(busy = true, note = "Lendo vídeo…")
-        viewModelScope.launch {
-            try {
-                val duration = withContext(Dispatchers.IO) {
-                    val reader = MediaMetadataRetriever()
-                    try {
-                        if (uri.scheme == "file") reader.setDataSource(requireNotNull(uri.path))
-                        else reader.setDataSource(app, uri)
-                        require(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) == "yes")
-                        requireNotNull(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)).toLong()
-                    } finally { reader.release() }
-                }
-                require(duration > 0)
-                val persistent = uri.scheme == "file" || runCatching {
-                    app.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }.isSuccess
-                val previous = mutable.value.clips
-                mutable.value = mutable.value.copy(busy = false)
-                change(previous + Cut(uri, duration), previous.size)
-                if (!persistent) mutable.value = mutable.value.copy(note = "Este arquivo pode exigir nova autorização ao reabrir.")
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                android.util.Log.w("StudioEditor", "Falha ao importar vídeo: ${e.javaClass.simpleName}")
-                mutable.value = mutable.value.copy(busy = false, note = "Não foi possível ler este vídeo.")
-            }
-        }
-    }
-
-    var exporting by mutableStateOf(false)
-        private set
-
-    fun cancelExport() {
-        val active = transformer ?: return
-        active.cancel()
-        finishExport(false)
-        mutable.value = mutable.value.copy(note = "Exportação cancelada.")
-    }
-
-    private fun finishExport(ok: Boolean) {
-        exporting = false
-        temp?.delete()
-        temp = null
-        transformer = null
-        mutable.value = mutable.value.copy(busy = false, note =
-            if (ok) "Vídeo salvo." else "Falha na exportação. Confira o espaço e o formato do vídeo.")
-    }
-
-    fun export(destination: Uri) {
-        val clips = mutable.value.clips
-        if (mutable.value.busy || clips.isEmpty() || clips.any { it.uri == destination }) return
-        mutable.value = mutable.value.copy(busy = true, note = "Exportando… Mantenha o editor aberto.")
-        try {
-            val file = File.createTempFile("bls-", ".mp4", app.cacheDir)
-            temp = file
-            val options = output
-            val engine = options.transformer(app).addListener(object : Transformer.Listener {
-                override fun onError(composition: Composition, result: ExportResult, exception: ExportException) {
-                    finishExport(false)
-                }
-                override fun onCompleted(composition: Composition, result: ExportResult) {
-                    transformer = null
-                    exporting = false
-                    viewModelScope.launch {
-                        try {
-                            withContext(Dispatchers.IO) {
-                                requireNotNull(app.contentResolver.openOutputStream(destination, "wt")).use { out ->
-                                    file.inputStream().use { it.copyTo(out) }
-                                }
-                            }
-                            finishExport(true)
-                        } catch (e: Exception) {
-                            if (e is CancellationException) throw e
-                            finishExport(false)
-                        }
-                    }
-                }
-            }).build()
-            transformer = engine
-            exporting = true
-            val items = clips.map {
-                EditedMediaItem.Builder(it.media())
-                    .setRemoveAudio(options.silent)
-                    .setEffects(androidx.media3.transformer.Effects(emptyList(), options.effects()))
-                    .build()
-            }
-            val tracks = if (options.silent) setOf(C.TRACK_TYPE_VIDEO)
-                else setOf(C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_AUDIO)
-            val sequence = EditedMediaItemSequence.Builder(tracks).addItems(items).build()
-            val composition = Composition.Builder(sequence)
-            var offset = 0L
-            val captions = clips.flatMap { clip ->
-                val lines = if (clip.showText) SubtitleTrack.window(clip.captions, clip.start, clip.end, offset) else emptyList()
-                offset += clip.end - clip.start
-                lines
-            }
-            if (captions.isNotEmpty()) {
-                val overlay = androidx.media3.effect.OverlayEffect(listOf(SubtitleOverlay(captions)))
-                composition.setEffects(androidx.media3.transformer.Effects(emptyList(), listOf(overlay)))
-            }
-            engine.start(composition.build(), file.absolutePath)
-        } catch (_: Exception) { finishExport(false) }
-    }
-
-    override fun onCleared() {
-        transformer?.cancel()
-        temp?.delete()
+@Composable
+internal fun NleButton(icon:String,label:String=icon,enabled:Boolean=true,selected:Boolean=false,
+                       modifier:Modifier=Modifier,onClick:()->Unit){
+    val shape=RoundedCornerShape(5.dp)
+    Box(modifier.height(32.dp).widthIn(min=30.dp)
+        .background(if(selected)StudioMint else StudioPanel,shape)
+        .border(1.dp,if(selected)StudioMint else Color(0xFF293A46),shape)
+        .clickable(enabled=enabled,role=Role.Button,onClick=onClick)
+        .semantics{contentDescription=label}.padding(horizontal=5.dp),contentAlignment=Alignment.Center){
+        Text(icon,color=if(!enabled)Color(0xFF6D7C86) else if(selected)Color(0xFF0C2120) else Color(0xFFD9E6E9),
+            fontSize=12.sp,maxLines=1,fontWeight=FontWeight.Medium)
     }
 }
 
 @UnstableApi
-class VideoEditorActivity : ComponentActivity() {
+class VideoEditorActivity:ComponentActivity(){
     private val model by viewModels<CutModel>()
-    private var player: ExoPlayer? = null
-
-    override fun onStop() {
-        player?.pause()
-        super.onStop()
-    }
-
+    override fun onStop(){model.setPlaying(false);model.persist();super.onStop()}
     @OptIn(ExperimentalMaterial3Api::class)
-    override fun onCreate(savedInstanceState: Bundle?) {
+    override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
-        setContent {
-            val state by model.state.collectAsStateWithLifecycle()
-            val picker = rememberLauncherForActivityResult(OpenDocument()) { it?.let(model::load) }
-            val save = rememberLauncherForActivityResult(CreateDocument("video/mp4")) { it?.let(model::export) }
-            val loadSrt = rememberLauncherForActivityResult(OpenDocument()) { it?.let(model::importSubtitles) }
-            val subtitles = rememberLauncherForActivityResult(CreateDocument("application/x-subrip")) { uri ->
-                val text = model.state.value.cut?.let { clip ->
-                    SubtitleTrack.write(SubtitleTrack.window(clip.captions, clip.start, clip.end, 0))
-                }
-                if (uri != null && !text.isNullOrBlank()) model.saveSrt(uri, text)
+        enableEdgeToEdge()
+        setContent{
+            val s by model.state.collectAsStateWithLifecycle()
+            val video=rememberLauncherForActivityResult(OpenDocument()){it?.let(model::load)}
+            val audio=rememberLauncherForActivityResult(OpenDocument()){it?.let(model::loadAudio)}
+            val subtitle=rememberLauncherForActivityResult(OpenDocument()){it?.let(model::importSubtitles)}
+            val save=rememberLauncherForActivityResult(CreateDocument("video/mp4")){it?.let(model::export)}
+            val saveSrt=rememberLauncherForActivityResult(CreateDocument("application/x-subrip")){uri->
+                val c=model.state.value.cut
+                if(uri!=null&&c!=null&&c.srt.isNotBlank())model.saveSrt(uri,SubtitleTrack.write(
+                    SubtitleTrack.window(SubtitleTrack.read(c.srt,c.origin),c.start,c.end,0)))
             }
-            BackHandler(enabled = state.busy) {}
-            MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF75E4CE), background = Color(0xFF0C1019))) {
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("BOB LOST STUDIO", color = MaterialTheme.colorScheme.primary)
-                        Text("Editor de vídeo", style = MaterialTheme.typography.headlineMedium)
-                        if (state.note.isNotEmpty()) Text(state.note)
-                        if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                        if (model.exporting) TextButton(onClick = model::cancelExport) { Text("Cancelar exportação") }
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedButton(enabled = !state.busy, onClick = { finish() }) { Text("Voltar") }
-                            Button(enabled = !state.busy, onClick = { picker.launch(arrayOf("video/*")) }) {
-                                Text(if (state.cut == null) "Importar vídeo" else "Adicionar vídeo")
-                            }
-                        }
-                        if (state.canUndo || state.canRedo) {
-                            Row {
-                                TextButton(enabled = state.canUndo && !state.busy, onClick = model::undo) { Text("Desfazer") }
-                                TextButton(enabled = state.canRedo && !state.busy, onClick = model::redo) { Text("Refazer") }
-                            }
-                        }
-                        state.cut?.let { cut ->
-                            key("timeline") {
-                                var range by remember(cut, state.index) { mutableStateOf(cut.start.toFloat()..cut.end.toFloat()) }
-                                val preview = remember { ExoPlayer.Builder(applicationContext).build() }
-                                DisposableEffect(preview) {
-                                    player = preview
-                                    onDispose { player = null; preview.release() }
-                                }
-                                LaunchedEffect(model.output) {
-                                    preview.volume = if (model.output.silent) 0f else 1f
-                                    preview.setVideoEffects(model.output.effects())
-                                }
-                                LaunchedEffect(state.clips, state.index) {
-                                    preview.pause()
-                                    preview.setMediaItems(state.clips.map { it.media() }, state.index, 0L)
-                                    preview.prepare()
-                                }
-                                Box(Modifier.fillMaxWidth().height(240.dp)) {
-                                    AndroidView(factory = { ctx -> PlayerView(ctx).apply { this.player = preview } },
-                                        modifier = Modifier.fillMaxSize())
-                                    var line by remember { mutableStateOf("") }
-                                    LaunchedEffect(preview, state.clips) {
-                                        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                                            while (isActive) {
-                                                val playing = state.clips.getOrNull(preview.currentMediaItemIndex)
-                                                line = if (playing != null && playing.showText && playing.srt.isNotBlank()) {
-                                                    SubtitleTrack.at(playing.captions, playing.start + preview.currentPosition)?.text.orEmpty()
-                                                } else ""
-                                                delay(if (preview.isPlaying) 60L else 250L)
-                                            }
-                                        }
-                                    }
-                                    if (line.isNotEmpty()) {
-                                        Text(line, color = Color.White, textAlign = TextAlign.Center,
-                                            modifier = Modifier.align(Alignment.Center).background(Color(0xBB101522)).padding(4.dp))
+            val viewport=remember{NleViewport()}
+            val cache=remember{NleMediaCache(applicationContext)}
+            var mediaMenu by remember{mutableStateOf(false)}
+            var outputDialog by remember{mutableStateOf(false)}
+            var titleDialog by remember{mutableStateOf(false)}
+            var editTitle by remember{mutableStateOf(false)}
+            var title by remember{mutableStateOf("")}
+            BackHandler(enabled=s.busy){}
+            fun pause(){model.setPlaying(false)}
+            fun titleEntry(edit:Boolean){
+                pause();editTitle=edit;title=if(edit)s.cut?.text.orEmpty() else "";titleDialog=true
+            }
+
+            MaterialTheme(colorScheme=darkColorScheme(primary=StudioMint,background=Color(0xFF0D1218),
+                surface=StudioPanel,onSurface=Color(0xFFE2EDF2),surfaceVariant=Color(0xFF22303C))){
+                Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){
+                    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(5.dp)){
+                        // Root cannot scroll: toolbar, monitor, timeline and inspector
+                        // each occupy their own space. Only the inspector/options scroll.
+                        val compact=maxHeight<500.dp
+                        val monitorHeight=if(compact)(maxHeight*0.32f).coerceIn(95.dp,170.dp)
+                            else (maxHeight*0.34f).coerceIn(160.dp,280.dp)
+                        val inspectorHeight=if(compact)(maxHeight*0.31f).coerceIn(84.dp,140.dp)
+                            else (maxHeight*0.25f).coerceIn(140.dp,198.dp)
+                        Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                            Row(Modifier.fillMaxWidth().height(36.dp),verticalAlignment=Alignment.CenterVertically,
+                                horizontalArrangement=Arrangement.spacedBy(3.dp)){
+                                NleButton("‹","Voltar",!s.busy){pause();finish()}
+                                NleButton("↶","Desfazer",s.canUndo&&!s.busy){pause();model.undo()}
+                                NleButton("↷","Refazer",s.canRedo&&!s.busy){pause();model.redo()}
+                                Box {
+                                    NleButton("+ Mídia","Adicionar mídia",!s.busy,onClick={pause();mediaMenu=true})
+                                    DropdownMenu(expanded=mediaMenu,onDismissRequest={mediaMenu=false}){
+                                        DropdownMenuItem(text={Text("Importar vídeo")},onClick={mediaMenu=false;video.launch(arrayOf("video/*"))})
+                                        DropdownMenuItem(text={Text("Importar áudio • A2")},enabled=s.total>0,onClick={mediaMenu=false;audio.launch(arrayOf("audio/*"))})
+                                        DropdownMenuItem(text={Text("Adicionar texto • T1")},enabled=s.total>0,onClick={mediaMenu=false;titleEntry(false)})
+                                        DropdownMenuItem(text={Text("Importar SRT neste vídeo")},enabled=s.cut?.lane==NleLane.VIDEO,onClick={mediaMenu=false;subtitle.launch(arrayOf("application/x-subrip","text/*","application/octet-stream"))})
                                     }
                                 }
-                                Text("Linha do tempo  •  %.2f s".format(state.total / 1000.0))
-                                ClipStrip(state) { index ->
-                                    model.select(index)
-                                    preview.seekTo(index, 0L)
+                                Spacer(Modifier.weight(1f))
+                                val o=s.project.output
+                                NleButton((if(o.shape=="Original")"Orig." else "${o.size}p")+"·"+(if(o.fps==0)"Auto" else "${o.fps}"),"Resolução, FPS e saída",!s.busy){pause();outputDialog=true}
+                                NleButton(if(s.exporting)"..." else "Exportar","Exportar MP4",!s.busy&&s.total>0,selected=true){pause();save.launch("BLS-${System.currentTimeMillis()}.mp4")}
+                            }
+                            NleMonitor(s,model,cache,Modifier.height(monitorHeight).fillMaxWidth(),
+                                zoomLabel=if(viewport.zoom<10)"${"%.1f".format(viewport.zoom)}×" else "${viewport.zoom.roundToInt()}×",
+                                zoomOut={viewport.zoomBy(0.5,0.5,s.total)},zoomIn={viewport.zoomBy(2.0,0.5,s.total)},fit=viewport::fit)
+                            Row(Modifier.fillMaxWidth().height(19.dp),verticalAlignment=Alignment.CenterVertically){
+                                Text("TIMELINE  ·  ${s.clips.size} vídeo(s)",fontSize=10.sp,color=Color(0xFF9FAFB8),fontWeight=FontWeight.Bold)
+                                Spacer(Modifier.weight(1f))
+                                Text("SNAP • ${if(s.project.output.fps>0)s.project.output.fps else 30} fps",fontSize=10.sp,color=StudioMint)
+                            }
+                            NleTimeline(s,model,viewport,cache,Modifier.weight(1f).fillMaxWidth())
+                            NleInspector(s,model,Modifier.height(inspectorHeight).fillMaxWidth(),onEditTitle={titleEntry(true)},
+                                onImportSrt={pause();subtitle.launch(arrayOf("application/x-subrip","text/*","application/octet-stream"))},
+                                onSaveSrt={pause();saveSrt.launch("BLS-legenda.srt")})
+                            if(s.note.isNotBlank()||s.busy){
+                                Row(Modifier.fillMaxWidth().height(if(s.busy)30.dp else 19.dp),verticalAlignment=Alignment.CenterVertically){
+                                    Text(s.note.ifBlank{"Processando…"},modifier=Modifier.weight(1f),fontSize=10.sp,maxLines=1,overflow=TextOverflow.Ellipsis,color=Color(0xFFC5D2DA))
+                                    if(s.exporting)NleButton("Cancelar","Cancelar exportação",onClick=model::cancelExport)
                                 }
-                                Row(Modifier.horizontalScroll(rememberScrollState())) {
-                                    TextButton(enabled = !state.busy && state.index > 0, onClick = { model.edit("left") }) { Text("← Mover") }
-                                    TextButton(enabled = !state.busy, onClick = {
-                                        val index = preview.currentMediaItemIndex
-                                        val position = preview.currentPosition
-                                        model.select(index)
-                                        model.edit("split", position)
-                                    }) { Text("Dividir no cursor") }
-                                    TextButton(enabled = !state.busy, onClick = { model.edit("duplicate") }) { Text("Duplicar") }
-                                    TextButton(enabled = !state.busy, onClick = { model.edit("remove") }) { Text("Remover") }
-                                    TextButton(enabled = !state.busy && state.index < state.clips.lastIndex, onClick = { model.edit("right") }) { Text("Mover →") }
+                                if(s.busy){
+                                    val progress=s.progress
+                                    if(progress==null)LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
+                                    else LinearProgressIndicator(progress={progress/100f},modifier=Modifier.fillMaxWidth().height(2.dp))
                                 }
-                                Text("Clipe ${state.index + 1}  •  Ajustar corte")
-                                Text("Entrada  %.2f s     •     Saída  %.2f s".format(range.start / 1000, range.endInclusive / 1000))
-                                RangeSlider(value = range, enabled = !state.busy,
-                                    valueRange = 0f..cut.duration.toFloat(),
-                                    onValueChange = { if (it.endInclusive.toLong() > it.start.toLong()) range = it },
-                                    onValueChangeFinished = {
-                                        model.edit("trim", range.start.toLong(),
-                                            range.endInclusive.toLong().coerceAtMost(cut.duration))
-                                    })
-                                FineTrim(cut, !state.busy) { start, end -> model.edit("trim", start, end) }
-                                OutlinedButton(enabled = !state.busy, onClick = {
-                                    preview.pause()
-                                    loadSrt.launch(arrayOf("application/x-subrip", "text/*", "application/octet-stream"))
-                                }) { Text("Importar SRT para este clipe") }
-                                if (cut.srt.isNotBlank()) {
-                                    FilterChip(selected = cut.showText, enabled = !state.busy,
-                                        onClick = { model.edit("captions") }, label = { Text("Legendas animadas no MP4") })
-                                    TextButton(enabled = !state.busy, onClick = {
-                                        subtitles.launch("BLS-legenda.srt")
-                                    }) { Text("Salvar SRT deste corte") }
-                                }
-                                OutputPanel(model.output, !state.busy, model::configure)
-                                if (state.busy) Text(state.note)
-                                if (model.exporting) TextButton(onClick = model::cancelExport) { Text("Cancelar exportação") }
-                                Button(enabled = !state.busy, modifier = Modifier.fillMaxWidth(), onClick = {
-                                    preview.pause()
-                                    save.launch("BLS-${System.currentTimeMillis()}.mp4")
-                                }) { Text("Exportar MP4  •  %.2f s".format(state.total / 1000.0)) }
                             }
                         }
+                    }
+                }
+                if(outputDialog)AlertDialog(onDismissRequest={outputDialog=false},title={Text("Saída e cor")},
+                    text={Column(Modifier.fillMaxWidth().heightIn(max=460.dp).verticalScroll(rememberScrollState())){
+                        OutputPanel(s.project.output,!s.busy,model::configure)
+                    }},confirmButton={TextButton(onClick={outputDialog=false}){Text("Concluir")}})
+                if(titleDialog)AlertDialog(onDismissRequest={titleDialog=false},title={Text(if(editTitle)"Editar texto" else "Adicionar texto")},
+                    text={OutlinedTextField(value=title,onValueChange={title=it.take(200)},label={Text("Texto")},maxLines=3)},
+                    confirmButton={TextButton(enabled=title.isNotBlank(),onClick={if(editTitle)model.updateTitle(title)else model.addTitle(title);titleDialog=false}){Text("Aplicar")}},
+                    dismissButton={TextButton(onClick={titleDialog=false}){Text("Cancelar")}})
+            }
+        }
+    }
+}
 
-
-
+@Composable
+internal fun NleInspector(s:EditState,model:CutModel,modifier:Modifier=Modifier,
+                         onEditTitle:()->Unit,onImportSrt:()->Unit,onSaveSrt:()->Unit){
+    val c=s.cut
+    val seg=s.project.segment(s.selectedId)
+    var tab by rememberSaveable{mutableStateOf("Trim / Split")}
+    var step by rememberSaveable{mutableLongStateOf(100L)}
+    val enabled=!s.busy&&c!=null
+    val fps=if(s.project.output.fps>0)s.project.output.fps else 30
+    Column(modifier.background(StudioPanel,RoundedCornerShape(5.dp)).padding(5.dp)){
+        Row(Modifier.fillMaxWidth().height(21.dp),verticalAlignment=Alignment.CenterVertically){
+            Text(if(c==null)"INSPECTOR" else "INSPECTOR · ${c.name}",fontSize=11.sp,fontWeight=FontWeight.SemiBold,
+                modifier=Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis,color=StudioMint)
+            if(c!=null)Text(NleTime.timecode(c.length,fps),fontSize=10.sp,color=Color(0xFFB4C0CC))
+        }
+        if(c==null||seg==null){
+            Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){Text("Selecione uma mídia na timeline",color=Color(0xFF98AAB4),fontSize=12.sp)}
+            return
+        }
+        val tabs=buildList{add("Trim / Split");if(c.lane!=NleLane.TEXT)add("Velocidade");if(c.lane!=NleLane.TEXT&&c.hasAudio)add("Volume");add("Ações");if(c.lane!=NleLane.AUDIO)add("Texto")}
+        if(tab !in tabs)tab=tabs.first()
+        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+            for(t in tabs)NleButton(t,t,selected=tab==t,enabled=true){tab=t}
+        }
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(top=4.dp),
+            verticalArrangement=Arrangement.spacedBy(4.dp)){
+            when(tab){
+                "Trim / Split"->{
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                        Text("IN ${NleTime.timecode(c.start,fps)}",fontSize=11.sp,modifier=Modifier.weight(1f))
+                        Text("OUT ${NleTime.timecode(c.end,fps)}",fontSize=11.sp)
+                    }
+                    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(3.dp)){
+                        listOf(10L,100L,1000L).forEach{ms->NleButton("$ms ms","Passo $ms milissegundos",selected=ms==step){step=ms}}
+                        val source=c.sourceAt(s.playhead-seg.from)
+                        NleButton("✂ Split","Dividir no cursor",enabled&&s.playhead>seg.from&&s.playhead<seg.until&&source>c.start&&source<c.end){model.splitAtPlayhead()}
+                    }
+                    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(3.dp)){
+                        NleButton("IN −","Diminuir entrada",enabled&&c.start>0){model.trim(c.id,maxOf(0,c.start-step),c.end)}
+                        NleButton("IN +","Aumentar entrada",enabled&&c.start+step<c.end){model.trim(c.id,c.start+step,c.end)}
+                        NleButton("OUT −","Diminuir saída",enabled&&c.end-step>c.start){model.trim(c.id,c.start,c.end-step)}
+                        NleButton("OUT +","Aumentar saída",enabled&&c.end<c.duration){model.trim(c.id,c.start,minOf(c.duration,c.end+step))}
+                    }
+                }
+                "Velocidade"->{
+                    Text("${c.speed/100f}× • áudio acompanha a velocidade",fontSize=11.sp)
+                    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                        listOf(25,50,75,100,125,150,200,300,400).forEach{v->
+                            NleButton("${v/100f}×","Velocidade ${v/100f} vezes",enabled,c.speed==v){model.speed(v)}
+                        }
+                    }
+                }
+                "Volume"->{
+                    var volume by remember(c.id,c.volume){mutableFloatStateOf(c.volume.toFloat())}
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                        Text("${volume.roundToInt()}%",fontSize=12.sp,color=StudioMint)
+                        Slider(value=volume,valueRange=0f..100f,onValueChange={volume=it},
+                            onValueChangeFinished={model.volume(volume.roundToInt())},enabled=enabled,modifier=Modifier.weight(1f))
+                    }
+                    Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                        NleButton("Mudo","Silenciar clipe",enabled){model.volume(0)}
+                        NleButton("50%","Meio volume",enabled){model.volume(50)}
+                        NleButton("100%","Volume original",enabled){model.volume(100)}
+                    }
+                }
+                "Ações"->Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                    NleButton("← Mover","Mover para esquerda",enabled&&(c.lane!=NleLane.VIDEO||s.index>0)){model.edit("left")}
+                    NleButton("Duplicar","Duplicar clipe",enabled&&NleEdit.canDuplicate(s.project,c.id)){model.edit("duplicate")}
+                    NleButton("Excluir","Excluir da timeline",enabled){model.edit("remove")}
+                    NleButton("Mover →","Mover para direita",enabled&&(c.lane!=NleLane.VIDEO||s.index<s.clips.lastIndex)){model.edit("right")}
+                }
+                "Texto"->{
+                    if(c.lane==NleLane.TEXT){
+                        Text(c.text,fontSize=12.sp,maxLines=3,overflow=TextOverflow.Ellipsis)
+                        NleButton("Editar","Editar texto",enabled,onClick=onEditTitle)
+                    }else{
+                        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                            NleButton("Importar SRT","Importar legendas",enabled,onClick=onImportSrt)
+                            NleButton(if(c.showText)"Ocultar" else "Mostrar","Alternar legenda",enabled&&c.srt.isNotBlank()){model.edit("captions")}
+                            NleButton("Salvar SRT","Salvar legendas",enabled&&c.srt.isNotBlank(),onClick=onSaveSrt)
+                        }
                     }
                 }
             }

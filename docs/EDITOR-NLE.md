@@ -1,0 +1,24 @@
+# Editor NLE nativo — Bob Lost Studio
+
+## Diagnóstico da referência
+O vídeo enviado mostra o editor 1.0.18 após importar aproximadamente 918,36 s: a prévia permanece preta, o contador fica em 00:00 e, ao alterar o recorte, o total chega a 00:00. A timeline antiga representa cada vídeo por um chip de largura fixa, não pelo tempo real, e a tela toda é rolável (controles superior/inferior cortados). O código anterior reabria a playlist em 0 ao mudar a seleção ou o corte; além disso chamava a cadeia de efeitos de vídeo até quando neutra. O erro exato de decodificador no aparelho não foi observado; a nova arquitetura elimina esses gatilhos e exibe falhas de preview em vez de um preto silencioso.
+
+## Modelo único
+NleProject: vídeo V1 sequencial/ripple, áudio original ligado A1, áudio extra A2 posicionado no projeto, texto/overlay T1 com títulos e SRT importado (ancorado ao vídeo). Cada item tem ID estável, URI local, duração do original, In/Out, velocidade percentual, volume, posição e metadados. NleTime usa milissegundos inteiros, mapeia fonte/timeline e calcula timecode de quadro. A faixa de vídeo define o fim; áudio/texto podem ter lacunas, não sobrepor itens na mesma trilha. Um corte que reduz o vídeo limita o fim das trilhas secundárias sem apagar os originais.
+
+NleHistory guarda projeto, seleção, playhead e opções de saída em snapshots limitados. Cada edição confirmada produz uma revisão; gestos temporários, seleção, busca e reprodução não criam histórico. Undo/Redo recuperam o estado anterior e limitam o cursor ao total. CutModel é o único ViewModel, persiste rascunho local e migra clipes da versão anterior; importação e exportação usam permissões SAF, sem upload.
+
+## Componentes
+- Toolbar fixa: voltar, desfazer, refazer, adicionar vídeo/áudio/texto/SRT, resolução/FPS e exportar.
+- Monitor de altura limitada e controles próprios, PlayerView com TextureView, cache de quadro, aviso de buffer/erro e tentativa de recuperação. ExoPlayer sem efeitos para vídeo neutro; CompositionPlayer quando há efeitos, velocidade, áudio independente ou texto. A mesma fábrica de Composition alimenta exportação e prévia complexa.
+- Timeline Canvas virtualizada: escala proporcional ao tempo, régua adaptativa segundo/quadro, playhead dourado, clipes com thumbnails e envelope PCM real (amostragem limitada em mídias longas), áreas fora do trim escurecidas e alças. A2 e T1 são editáveis; A1 acompanha V1.
+- Inspector de altura estável com scroll apenas interno: Trim/Split (10/100/1000 ms), velocidade, volume, duplicação/exclusão/movimento e texto. Resolução/cor em diálogo independente. Safe drawing insets respeitados em portrait/landscape.
+
+## Gestos e sincronia
+Toque seleciona/posiciona; arrastar régua/espaço vazio faz scrub, bordas alteram In/Out com visual de referência, corpo move (V1 reordena/ripple; A2/T1 deslocam com snap para bordas/cursor/quadro). Pinça ancora zoom no ponto entre dedos e permite pan com dois dedos. A confirmação acontece ao soltar; zoom e scrub não alteram a composição. Uma revisão de mídia recompõe o pipeline com cursor preservado. Solicitações de busca obsoletas são canceladas/debounced; callbacks são vinculados ao player atual. O cursor durante reprodução deriva do codec/player, nunca de relógio artificial. O último quadro válido ou frame de apoio local permanece com indicador explícito até a nova prévia. Cache de thumbnails 16 MiB, áudio PCM em janela limitada, nunca onda aleatória. Exporta novo arquivo, não altera original.
+
+## Validação
+NleTimelineTest: 918 s, limites In/Out, split, speed/volume, trilhas e gaps, histórico, 200 seeks preservando revisão, snap/timecode. EditorExportTest: Activity real, primeiro frame, playhead saindo de 00:00, scrub, trim/split/undo/redo e MP4 H.264/AAC decodificável; depois composição áudio independente + texto + velocidade com duração verificada e segundo MP4. CI Android 13 usa fixture sintético, sem vídeo privado, conta, upload ou transmissão. Verificação física em Moto G42 permanece indispensável (codec e recursos do aparelho).
+
+## Escopo móvel
+V1 é sequencial; A1 acompanha o vídeo, A2 é independente e pode conter vários clipes sem sobreposição; T1 admite títulos e SRT. Não há múltiplas faixas simultâneas de vídeo/PIP, crossfade ou IA nesta etapa: composição multivídeo em tempo real ainda tem limitações do Media3 e pode exceder os recursos de celulares antigos. Não prometer ausência absoluta de bugs. A interface e o modelo permitem extensão controlada.
