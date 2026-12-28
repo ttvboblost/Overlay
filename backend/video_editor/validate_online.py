@@ -33,7 +33,20 @@ def validate():
             print('BLS_VALIDATION PASS',len(picks),picks[0].end_ms-picks[0].start_ms,flush=True)
     except Exception as exc:
         code = getattr(exc,'code',None)
-        allowed = ('invalid_api_key','insufficient_quota','rate_limit_exceeded','model_not_found','invalid_request_error','invalid_json_schema','billing_hard_limit_reached')
+        # Classify only known billing and traffic errors. Never log the response body.
+        body = getattr(exc, 'body', None)
+        if isinstance(body, dict):
+            details = body.get('error', body)
+            if isinstance(details, dict):
+                code = code or details.get('code') or details.get('type')
+        if getattr(exc, 'status_code', None) == 429 and not code:
+            message = str(exc).lower()
+            if 'quota' in message or 'billing' in message or 'credit balance' in message:
+                code = 'quota_or_billing'
+            elif 'requests per' in message or 'tokens per' in message:
+                code = 'traffic_limit'
+        allowed = ('credit_balance_exhausted','organization_spend_limit_exceeded','api_key_spend_limit_exceeded',
+                   'quota_or_billing','traffic_limit','rate_limit_reached','billing_not_active','invalid_api_key','insufficient_quota','rate_limit_exceeded','model_not_found','invalid_request_error','invalid_json_schema','billing_hard_limit_reached')
         print('BLS_VALIDATION FAIL',stage,type(exc).__name__,getattr(exc,'status_code',None),code if code in allowed else 'unspecified',flush=True)
         raise SystemExit(1)
 if __name__ == "__main__":
