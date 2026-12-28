@@ -46,7 +46,8 @@ data class Cut(val uri: Uri, val duration: Long, val start: Long = 0, val end: L
 
 data class EditState(
     val clips: List<Cut> = emptyList(), val index: Int = 0,
-    val busy: Boolean = false, val note: String = "", val canUndo: Boolean = false
+    val busy: Boolean = false, val note: String = "", val canUndo: Boolean = false,
+    val suggestions: List<Highlight> = emptyList()
 ) {
     val cut get() = clips.getOrNull(index)
     val total get() = clips.sumOf { it.end - it.start }
@@ -126,6 +127,53 @@ class CutModel(private val app: Application) : AndroidViewModel(app) {
     }
     private var transformer: Transformer? = null
     private var temp: File? = null
+
+
+    fun analyze(vertical: Boolean) {
+        val old = mutable.value
+        val cut = old.cut ?: return
+        if (old.busy) return
+        mutable.value = old.copy(busy = true, note = "Analisando áudio…", suggestions = emptyList())
+        viewModelScope.launch {
+            try {
+                val suggestions = withContext(Dispatchers.IO) {
+                    HighlightClient.request(app, cut, vertical)
+                }
+                mutable.value = old.copy(suggestions = suggestions,
+                    note = if (suggestions.isEmpty()) "Nenhum destaque encontrado." else "Escolha um corte para substituir o clipe selecionado.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                mutable.value = old.copy(note = (e as? EditorNotice)?.notice ?: "Falha ao analisar o áudio.")
+            }
+        }
+    }
+
+    fun applyHighlight(item: Highlight) {
+        val current = mutable.value
+        if (item !in current.suggestions || current.busy) return
+        val clips = current.clips.toMutableList()
+        clips[current.index] = item.cut
+        change(clips, current.index)
+    }
+
+    fun saveSrt(destination: Uri, text: String) {
+        if (mutable.value.busy || mutable.value.clips.any { it.uri == destination }) return
+        mutable.value = mutable.value.copy(busy = true)
+        viewModelScope.launch {
+            val message = try {
+                withContext(Dispatchers.IO) {
+                    requireNotNull(app.contentResolver.openOutputStream(destination, "wt"))
+                        .bufferedWriter(Charsets.UTF_8).use { it.write(text) }
+                }
+                "Legendas salvas."
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                "Não foi possível salvar as legendas."
+            }
+            mutable.value = mutable.value.copy(busy = false, note = message)
+        }
+    }
 
     fun load(uri: Uri) {
         if (mutable.value.busy) return
@@ -221,8 +269,22 @@ class VideoEditorActivity : ComponentActivity() {
             val state by model.state.collectAsStateWithLifecycle()
             val picker = rememberLauncherForActivityResult(OpenDocument()) { it?.let(model::load) }
             val save = rememberLauncherForActivityResult(CreateDocument("video/mp4")) { it?.let(model::export) }
+            var pendingSrt by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(-1) }
+            val subtitles = rememberLauncherForActivityResult(CreateDocument("application/x-subrip")) { uri ->
+                val selected = model.state.value.suggestions.getOrNull(pendingSrt)
+                if (uri != null && selected != null) model.saveSrt(uri, selected.srt)
+                pendingSrt = -1
+            }
+            var consent by remember { mutableStateOf<Boolean?>(null) }
             BackHandler(enabled = state.busy) {}
             MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF75E4CE), background = Color(0xFF0C1019))) {
+                consent?.let { vertical ->
+                    AlertDialog(onDismissRequest = { consent = null },
+                        title = { Text("Analisar com IA?") },
+                        text = { Text("O Studio enviará o áudio AAC do trecho selecionado ao servidor e à OpenAI para transcrição e seleção de destaques. O vídeo fica no celular. Limites de 30 minutos e 48 MB. Confirme apenas se tiver autorização para compartilhar esse áudio.") },
+                        confirmButton = { TextButton(onClick = { consent = null; model.analyze(vertical) }) { Text("Enviar áudio") } },
+                        dismissButton = { TextButton(onClick = { consent = null }) { Text("Cancelar") } })
+                }
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -278,6 +340,27 @@ class VideoEditorActivity : ComponentActivity() {
                                         model.edit("trim", range.start.toLong(),
                                             range.endInclusive.toLong().coerceAtMost(cut.duration))
                                     })
+                                Text("Cortes com IA", style = MaterialTheme.typography.titleMedium)
+                                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(enabled = !state.busy, onClick = { preview.pause(); consent = true }) { Text("30–60 s") }
+                                    OutlinedButton(enabled = !state.busy, onClick = { preview.pause(); consent = false }) { Text("5–15 min") }
+                                }
+                                state.suggestions.forEachIndexed { i, item ->
+                                    Card(Modifier.fillMaxWidth()) {
+                                        Column(Modifier.padding(12.dp)) {
+                                            Text("${item.score}/100  •  ${item.title}", style = MaterialTheme.typography.titleMedium)
+                                            Text("%.1f s – %.1f s".format(item.cut.start / 1000.0, item.cut.end / 1000.0))
+                                            Text(item.reason)
+                                            Row(Modifier.horizontalScroll(rememberScrollState())) {
+                                                TextButton(enabled = !state.busy, onClick = { model.applyHighlight(item) }) { Text("Aplicar corte") }
+                                                TextButton(enabled = !state.busy && item.srt.isNotBlank(), onClick = {
+                                                    pendingSrt = i
+                                                    subtitles.launch("BLS-corte-${i+1}.srt")
+                                                }) { Text("Salvar legenda SRT") }
+                                            }
+                                        }
+                                    }
+                                }
                                 Button(enabled = !state.busy, modifier = Modifier.fillMaxWidth(), onClick = {
                                     preview.pause()
                                     save.launch("BLS-${System.currentTimeMillis()}.mp4")
