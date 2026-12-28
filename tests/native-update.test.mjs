@@ -152,7 +152,7 @@ test("Settings always shows installed version and explicitly checks again withou
  const card=app.settingsPage.children[0];
  const [title,version,row,status,host]=card.children;
  assert.equal(title.textContent,"Atualização do aplicativo");
- assert.match(version.textContent,/2.0.0 \(build 20\)/);
+ assert.equal(version.textContent,"Versão instalada: 2.0.0");
  assert.equal(status.textContent,"Nenhuma atualização disponível.");
  const check=row.children[0];
  assert.equal(check.disabled,false);
