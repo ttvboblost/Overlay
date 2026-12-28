@@ -14,7 +14,8 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r backend/video_editor/requirements.txt
-      - run: python -m unittest backend.video_editor.test_highlights
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: python -m unittest backend.video_editor.test_highlights backend.video_editor.test_transcribe
   compile:
     runs-on: ubuntu-latest
     timeout-minutes: 25
