@@ -245,6 +245,7 @@ app.post("/auth/logout",async(req,res)=>{
 });
 
 
+app.post("/api/video-editor/analyze", require("./backend/video_editor/route")(readStudioSession));
 app.post("/api/studio-sync",async(req,res)=>{const user=readStudioSession(req);if(!user)return res.status(401).json({error:"authentication_required"});const payload=req.body&&typeof req.body==="object"?req.body:{};if(!["load","create-upload","list-assets","delete-asset"].includes(payload.action))return res.status(400).json({error:"invalid_action"});try{const data=await callSyncFunction({...payload,roomKey:String(payload.roomKey||"")},user.sid);return res.json(data);}catch(error){console.error("Studio sync proxy error");return res.status(502).json({error:"sync_failed",message:"Falha ao acessar os arquivos do Studio."});}});
 // Namespace native MOD CENTER records: staging and production share the same Supabase project.
 const MOD_CENTER_SCOPE=process.env.STUDIO_STAGING==="true"?"STAGING ":"";
