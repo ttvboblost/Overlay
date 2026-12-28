@@ -121,6 +121,7 @@
     }
 
     function detachMedia(entry) {
+      entry.filterBinding?.dispose();entry.filterBinding=null;
       global.clearTimeout(entry.timeout);
       entry.timeout = 0;
       entry.generation++;
@@ -165,6 +166,14 @@
       if (!media || !["camera","image"].includes(entry.kind)) return;
       media.style.objectFit = ["contain","cover","fill"].includes(layer.fit) ? layer.fit : (entry.kind === "camera" ? "cover" : "contain");
       media.style.transform = entry.kind === "camera" && layer.mirror ? "scaleX(-1)" : "";
+      if(entry.kind==="camera"&&media.tagName==="VIDEO"&&global.BobSourceVideoFilterRenderer){
+        const signature=JSON.stringify(layer.videoFilters||[]);
+        if(signature!==entry.filterSignature||!entry.filterBinding){
+          entry.filterSignature=signature;
+          if(!entry.filterBinding)entry.filterBinding=global.BobSourceVideoFilterRenderer.attach(media,layer.videoFilters,{onError:()=>status(entry,"error","Não foi possível aplicar os filtros nesta GPU.")});
+          else entry.filterBinding.update(layer.videoFilters);
+        }
+      }
     }
 
     function startImage(entry) {
@@ -392,6 +401,14 @@
     global.addEventListener("resize",resize);
     return Object.freeze({
       mount, reconcile, startCamera,
+      previewFilters(id,profile){
+        const entry=entries.get(id);
+        if(entry?.kind==="camera"&&entry.filterBinding)entry.filterBinding.update(profile);
+      },
+      clearFilterPreview(id){
+        const entry=entries.get(id);
+        if(entry?.kind==="camera"&&entry.filterBinding)entry.filterBinding.update(entry.source.videoFilters);
+      },
       stopCamera(id) { const entry = entries.get(id); if (entry?.kind === "camera") cameraIdle(entry); },
       reload(id) {
         const entry = entries.get(id);

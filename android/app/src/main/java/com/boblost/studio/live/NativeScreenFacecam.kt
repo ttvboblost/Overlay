@@ -14,7 +14,6 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Surface
 import androidx.annotation.MainThread
-import com.pedro.encoder.input.gl.render.filters.`object`.SurfaceFilterRender
 import org.json.JSONObject
 import kotlin.math.abs
 
@@ -54,7 +53,7 @@ internal class NativeScreenFacecam(
     @Volatile private var shown = true
     private var closed = false
     private val timeout = Runnable { if (!closed && !firstFrame) problem() }
-    val filter: SurfaceFilterRender = object : SurfaceFilterRender({ texture -> handler.post { open(texture) } }) {
+    val filter: SourceFilteredCameraRender = object : SourceFilteredCameraRender({ texture -> handler.post { open(texture) } },{handler.post{problem()}}) {
         override fun drawFilter() {
             alpha = if (firstFrame && canDraw && shown) 1f else 0f
             super.drawFilter()
@@ -101,6 +100,7 @@ internal class NativeScreenFacecam(
             val size = sizes.filter { it.width.toLong() * it.height in 76_800L..480_000L }
                 .minByOrNull { abs(it.width-640) + abs(it.height-480) } ?: return problem()
             texture.setDefaultBufferSize(size.width, size.height)
+            filter.sourceSize = size.width to size.height
             // The camera buffer is in sensor orientation. RootEncoder accepts degrees via the sprite.
             val orientation = chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
             filter.rotation = orientation

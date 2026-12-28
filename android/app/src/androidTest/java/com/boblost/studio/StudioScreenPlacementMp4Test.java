@@ -30,12 +30,13 @@ public class StudioScreenPlacementMp4Test {
     @Test public void recordsActualScreenWithAsymmetricRectangle() throws Exception {
         Context app=InstrumentationRegistry.getInstrumentation().getTargetContext();
         assertEquals("com.boblost.studio.recordingqa",app.getPackageName());
+        boolean filtered="1".equals(InstrumentationRegistry.getArguments().getString("sourceFilters","0"));
         ContentResolver resolver=app.getContentResolver();
         Uri file=null;
         try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
             await(scenario,"Pronto para gravar",30_000);
             // Recognizable real screen input; not part of the HTML overlay served to the encoder.
-            js(scenario,"document.querySelector('#source').value='screen';document.querySelector('#start').click()");
+            js(scenario,"window.__sourceFilterQA="+filtered+";document.querySelector('#source').value='screen';document.querySelector('#start').click()");
             consentProjection();
             await(scenario,"Gravando.",40_000);
             // Actual handset display, not the overlay WebView or a synthetic GL input.
@@ -80,7 +81,7 @@ public class StudioScreenPlacementMp4Test {
                     int greenInside=0,greenOutside=0,greenOutsideRect=0,outsideDark=0,outside=0,bottomDark=0,bottom=0,purple=0,greenTotal=0,minGreenX=frame.getWidth(),maxGreenX=0,minGreenY=frame.getHeight(),maxGreenY=0;
                     for(int y=0;y<frame.getHeight();y+=4)for(int x=0;x<frame.getWidth();x+=4){
                         int color=frame.getPixel(x,y),red=Color.red(color),g=Color.green(color),blue=Color.blue(color);
-                        boolean green=g>130&&g-red>65&&g-blue>65;
+                        boolean green=filtered?blue>130&&red<45&&g<45&&blue-red>65&&blue-g>65:g>130&&g-red>65&&g-blue>65;
                         if(green){greenTotal++;minGreenX=Math.min(minGreenX,x);maxGreenX=Math.max(maxGreenX,x);minGreenY=Math.min(minGreenY,y);maxGreenY=Math.max(maxGreenY,y);}
                         float u=x/(float)frame.getWidth(),v=y/(float)frame.getHeight();
                         if(u>.07&&u<.43&&v>.55&&v<.85&&green)greenInside++;
@@ -90,7 +91,7 @@ public class StudioScreenPlacementMp4Test {
                         if(red>=30&&red<=66&&g>=30&&g<=66&&blue>=96&&blue<=145&&Math.abs(red-g)<=10&&blue-red>45)purple++;
                     }
                     android.util.Log.i("BLSRecorderQA","Screen geometry pixels at "+sampleTime+" greenTotal="+greenTotal+" bbox="+minGreenX+","+minGreenY+"-"+maxGreenX+","+maxGreenY+" greenInside="+greenInside+" greenOutside="+greenOutside+" darkOutside="+outsideDark+"/"+outside+" bottomDark="+bottomDark+"/"+bottom+" overlay="+purple+" dimensions="+frame.getWidth()+"x"+frame.getHeight());
-                    assertTrue("real green source missing inside the authored rectangle",greenInside>=20);
+                    assertTrue("real source color missing inside the authored rectangle",greenInside>=20);
                     assertTrue("screen source escaped rectangle",greenOutside<=2&&greenOutsideRect<=2);
                     assertTrue("black margin missing",(float)outsideDark/outside>.9&&(float)bottomDark/bottom>.9);
                     assertTrue("overlay not composited over screen",purple>=16);

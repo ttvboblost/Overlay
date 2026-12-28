@@ -37,7 +37,7 @@ async function init() {
    try{
     if(mode!=="camera"&&!(await live.getCapabilities()).canDrawOverlays){say("Permita overlay antes de gravar a tela com outro app aberto.");return;}
     buttons(true);say("Solicitando permissões do Android…");
-    await live.startRecording({apiBase,overlayUrl:apiBase+"/output/recording-qa?native=1",
+    await live.startRecording({apiBase,overlayUrl:apiBase+"/output/recording-qa?native=1"+(window.__sourceFilterQA?"&filters=1":""),requireSourceFilters:Boolean(window.__sourceFilterQA),
       source:mode==="camera"?"camera":"screen",audio:mode==="screen-mix"?"mic+internal":"mic",quality:"720p",cameraFacing:"front",overlayFps:10});
    }catch(e){buttons(false);say(e.message||"Não foi possível iniciar o teste.");}
  };

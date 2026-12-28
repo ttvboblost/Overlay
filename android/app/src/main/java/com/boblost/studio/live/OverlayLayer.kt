@@ -160,6 +160,50 @@ class OverlayLayer(
         }
     }
 
+    /** Request a compact profile only on a new output revision, never each poll. */
+    @MainThread
+    internal fun readSourceFilters(known: String?, onGpuError: (() -> Unit)?=null, done: (SourceFilterSnapshot?) -> Unit) {
+        val view=webView ?: run { done(null); return }
+        val url=view.url ?: run { done(null); return }
+        if(released || url!=lastUrl || runCatching { requireAllowed(url) }.isFailure ||
+            url.toUri().getQueryParameter("native")!="1") { done(null);return }
+        val knownJson=org.json.JSONObject.quote(known ?: "")
+        view.evaluateJavascript(
+            "JSON.stringify((function(){const p=window.BobNativeSourceFilters;" +
+                "if(window.BobNativeSourceFilterError===true)return {gpuError:true};" +
+                "return p&&p.revision!=="+knownJson+"?p:null;})())"
+        ) { encoded ->
+            if(released||view!==webView||url!=view.url||url!=lastUrl||encoded==null||encoded.length>100000){
+                done(null);return@evaluateJavascript
+            }
+            val result=runCatching{
+                val value=org.json.JSONTokener(encoded).nextValue() as? String ?: return@runCatching null
+                if(value=="null")return@runCatching null
+                val json=org.json.JSONObject(value)
+                if(json.opt("gpuError")==true){onGpuError?.invoke();return@runCatching null}
+                val rev=json.optString("revision")
+                if(!rev.matches(Regex("[A-Za-z0-9:-]{1,80}")))return@runCatching null
+                SourceFilterSnapshot(rev,SourceVideoFilterConfig.parse(json.optJSONArray("screen")),
+                    SourceVideoFilterConfig.parse(json.optJSONArray("camera")),json.optJSONObject("placement")?.let{ScreenPlacement.from(it)})
+            }.getOrNull()
+            done(result)
+        }
+    }
+
+    @MainThread
+    internal fun awaitSourceFilters(required: Boolean, done: (SourceFilterSnapshot?) -> Unit) {
+        val view=webView ?: run { done(null);return }
+        val deadline=SystemClock.elapsedRealtime()+12_000
+        fun check(){
+            if(released||view!==webView){done(null);return}
+            readSourceFilters(null){result->
+                if(result!=null||!required||SystemClock.elapsedRealtime()>=deadline)done(result)
+                else view.postDelayed({check()},250)
+            }
+        }
+        check()
+    }
+
     @MainThread
     internal fun awaitScreenPlacement(done: (ScreenPlacement?) -> Unit) {
         val view = webView ?: run { done(null); return }

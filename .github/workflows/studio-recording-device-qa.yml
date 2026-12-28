@@ -12,7 +12,8 @@ jobs:
       (github.event.pull_request.head.ref == 'fix/studio-android-recording-followup' ||
        github.event.pull_request.head.ref == 'feat/studio-camera-v8-release' ||
        github.event.pull_request.head.ref == 'studio/parallel-live-recording' ||
-       github.event.pull_request.head.ref == 'fix/studio-global-camera-screen-home') &&
+       github.event.pull_request.head.ref == 'fix/studio-global-camera-screen-home' ||
+       github.event.pull_request.head.ref == 'feat/source-video-filters') &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -38,7 +39,7 @@ jobs:
           java-version: '21'
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
       - name: Decode the exact requested time in the historical camera control
-        if: matrix.target == 'camera-before-v8' && github.event.pull_request.head.ref == 'fix/studio-global-camera-screen-home'
+        if: matrix.target == 'camera-before-v8' && (github.event.pull_request.head.ref == 'fix/studio-global-camera-screen-home' || github.event.pull_request.head.ref == 'feat/source-video-filters')
         run: |
           python3 - <<'PYTEST'
           from pathlib import Path
@@ -50,7 +51,8 @@ jobs:
           PYTEST
       - name: Record and decode a local MP4 on Android 13
         env:
-          STUDIO_SCREEN_GEOMETRY_QA: ${{ (matrix.target == 'candidate' && github.event.pull_request.head.ref == 'fix/studio-global-camera-screen-home') && '1' || '0' }}
+          STUDIO_SCREEN_GEOMETRY_QA: ${{ (matrix.target == 'candidate' && (github.event.pull_request.head.ref == 'fix/studio-global-camera-screen-home' || github.event.pull_request.head.ref == 'feat/source-video-filters')) && '1' || '0' }}
+          STUDIO_SOURCE_FILTER_QA: ${{ (matrix.target == 'candidate' && github.event.pull_request.head.ref == 'feat/source-video-filters') && '1' || '0' }}
         run: bash scripts/qa/recording-device/emulator.sh
       - name: Keep only the Android test log
         if: always()

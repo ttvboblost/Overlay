@@ -31,11 +31,12 @@ public class StudioLocalMp4Test {
     @Test public void recordsAndPublishesDecodableLocalMp4() throws Exception {
         Context app = InstrumentationRegistry.getInstrumentation().getTargetContext();
         assertEquals("com.boblost.studio.recordingqa", app.getPackageName());
+        boolean sourceFilters="1".equals(InstrumentationRegistry.getArguments().getString("sourceFilters","0"));
         ContentResolver resolver = app.getContentResolver();
         Uri file = null;
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             await(scenario, "Pronto para gravar", 30_000);
-            js(scenario, "document.querySelector('#start').click()");
+            js(scenario, "window.__sourceFilterQA="+sourceFilters+";document.querySelector('#start').click()");
             await(scenario, "Gravando.", 35_000);
             long startMs=SystemClock.elapsedRealtime();
             while (SystemClock.elapsedRealtime()-startMs < 25_000) {
@@ -123,10 +124,15 @@ public class StudioLocalMp4Test {
                 Bitmap frame = retriever.getFrameAtTime(2_000_000, MediaMetadataRetriever.OPTION_CLOSEST);
                 assertNotNull("video frame could not decode", frame);
                 try {
-                    int marked = 0;
+                    int marked = 0, monochrome=0, backgroundPixels=0, bright=0;
                     for(int y=0;y<frame.getHeight();y+=4) for(int x=0;x<frame.getWidth();x+=4) {
                         int px=frame.getPixel(x,y);
                         int red=Color.red(px),green=Color.green(px),blue=Color.blue(px);
+                        if(x>frame.getWidth()*.22 && y>frame.getHeight()*.2){
+                            backgroundPixels++;
+                            if(Math.max(red,Math.max(green,blue))-Math.min(red,Math.min(green,blue))<=8)monochrome++;
+                            if(red+green+blue>90)bright++;
+                        }
                         if(red>=30 && red<=66 && green>=30 && green<=66 && blue>=96 && blue<=145 &&
                            Math.abs(red-green)<=10 && blue-red>45) marked++;
                     }
@@ -150,6 +156,11 @@ public class StudioLocalMp4Test {
                         }
                     }
                     assertTrue("synthetic purple overlay was not composited", marked>=16);
+                    if(sourceFilters){
+                        android.util.Log.i("BLSRecorderQA","Camera-only filter gray="+monochrome+"/"+backgroundPixels+" nonBlack="+bright+" purple="+marked);
+                        assertTrue("camera source missing",bright>backgroundPixels*.1);
+                        assertTrue("camera source was not monochrome",monochrome>backgroundPixels*.95);
+                    }
                 } finally { frame.recycle(); }
             } finally { retriever.release(); }
         } finally {

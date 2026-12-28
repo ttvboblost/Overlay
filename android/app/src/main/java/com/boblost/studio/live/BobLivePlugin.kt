@@ -228,6 +228,7 @@ class BobLivePlugin : Plugin() {
             put("competitiveMode", true)
             put("localLivePreview", true)
             put("screenComposition", true)
+            put("sourceVideoFilters", true)
             put("localRecording", Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
             put("nativeScreenFacecam", Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
             put("cameraPermissionGranted", getPermissionState("camera") == PermissionState.GRANTED)

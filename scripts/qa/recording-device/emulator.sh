@@ -45,4 +45,20 @@ if [[ "${STUDIO_SCREEN_GEOMETRY_QA:-}" == 1 ]]; then
   cat "$RUNNER_TEMP/screen-placement-test.log" >> "$RUNNER_TEMP/recording-test.log"
 fi
 
+if [[ "${STUDIO_SOURCE_FILTER_QA:-}" == 1 ]]; then
+  adb shell am force-stop "$app"
+  adb shell am instrument -w -r -e sourceFilters 1 -e class com.boblost.studio.StudioLocalMp4Test "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/camera-source-filters-test.log" || status=1
+  grep -q 'OK (1 test)' "$RUNNER_TEMP/camera-source-filters-test.log" || status=1
+  cat "$RUNNER_TEMP/camera-source-filters-test.log" >> "$RUNNER_TEMP/recording-test.log"
+  adb shell appops set "$app" SYSTEM_ALERT_WINDOW allow
+  adb shell am force-stop "$app"
+  adb shell am instrument -w -r -e sourceFilters 1 -e class com.boblost.studio.StudioScreenPlacementMp4Test "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/source-filters-test.log" || status=1
+  grep -q 'OK (1 test)' "$RUNNER_TEMP/source-filters-test.log" || status=1
+  cat "$RUNNER_TEMP/source-filters-test.log" >> "$RUNNER_TEMP/recording-test.log"
+  adb shell am force-stop "$app"
+  adb shell am instrument -w -r -e class com.boblost.studio.live.SourceFiltersGpuTest "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/source-filters-gpu.log" || status=1
+  grep -q 'OK (1 test)' "$RUNNER_TEMP/source-filters-gpu.log" || status=1
+  cat "$RUNNER_TEMP/source-filters-gpu.log" >> "$RUNNER_TEMP/recording-test.log"
+fi
+
 exit "$status"

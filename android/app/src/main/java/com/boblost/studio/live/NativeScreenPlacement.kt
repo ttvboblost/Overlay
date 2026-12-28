@@ -56,14 +56,25 @@ internal data class ScreenPlacement(val x: Float, val y: Float, val width: Float
  * framebuffer reads or extra MediaProjection. The rect is a single immutable
  * volatile value, so the GL thread cannot observe half a geometry update.
  */
-internal class NativeScreenPlacementFilter(initial: ScreenPlacement) : BaseFilterRender() {
-    @Volatile var placement = initial
+internal class NativeScreenPlacementFilter(initial: ScreenPlacement, private val onGpuError: (() -> Unit)?=null) : BaseFilterRender() {
+    private data class Input(val placement:ScreenPlacement,val filters:List<FilterPass>)
+    @Volatile private var input = Input(initial,emptyList())
+    var placement: ScreenPlacement
+        get()=input.placement
+        set(value){ input=input.copy(placement=value) }
+    var filters: List<FilterPass>
+        get()=input.filters
+        set(value){ input=input.copy(filters=value) }
+    fun update(placement:ScreenPlacement,filters:List<FilterPass>){input=Input(placement,filters)}
+    private var failed=false
+    private lateinit var gpu: SourceVideoFilterGpu
     private var program = -1
     private var positionHandle = -1
     private var uvHandle = -1
     private var samplerHandle = -1
     private var rectHandle = -1
     private var visibleHandle = -1
+    private var effectsHandle = -1
 
     init {
         val vertices = floatArrayOf(
@@ -78,6 +89,7 @@ internal class NativeScreenPlacementFilter(initial: ScreenPlacement) : BaseFilte
     }
 
     override fun initGlFilter(context: Context) {
+        gpu = SourceVideoFilterGpu(context)
         program = GlUtil.createProgram(
             """attribute vec4 aPosition;
                 attribute vec2 aTextureCoord;
@@ -87,6 +99,7 @@ internal class NativeScreenPlacementFilter(initial: ScreenPlacement) : BaseFilte
                 uniform sampler2D uSampler;
                 uniform vec4 uRect;
                 uniform int uVisible;
+                uniform int uEffects;
                 varying vec2 uv;
                 void main() {
                   vec2 p = vec2(uv.x, 1.0 - uv.y);
@@ -94,7 +107,8 @@ internal class NativeScreenPlacementFilter(initial: ScreenPlacement) : BaseFilte
                   if (uVisible == 0 || local.x < 0.0 || local.x > 1.0 || local.y < 0.0 || local.y > 1.0) {
                     gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
                   } else {
-                    gl_FragColor = texture2D(uSampler, vec2(local.x, 1.0 - local.y));
+                    vec4 source = texture2D(uSampler, vec2(local.x, 1.0 - local.y));
+                    gl_FragColor = uEffects == 1 ? vec4(source.rgb * source.a, 1.0) : source;
                   }
                 }"""
         )
@@ -103,10 +117,18 @@ internal class NativeScreenPlacementFilter(initial: ScreenPlacement) : BaseFilte
         samplerHandle = GLES20.glGetUniformLocation(program, "uSampler")
         rectHandle = GLES20.glGetUniformLocation(program, "uRect")
         visibleHandle = GLES20.glGetUniformLocation(program, "uVisible")
+        effectsHandle = GLES20.glGetUniformLocation(program, "uEffects")
     }
 
     override fun drawFilter() {
-        val p = placement
+        val next = input
+        val p = next.placement
+        val active = if(p.visible&&!failed)next.filters else emptyList()
+        val source = try { gpu.apply(previousTexId, width, height, active) }
+            catch (_:Throwable) {
+                if(!failed){failed=true;onGpuError?.invoke()}
+                previousTexId
+            }
         GLES20.glUseProgram(program)
         squareVertex.position(BaseRenderOffScreen.SQUARE_VERTEX_DATA_POS_OFFSET)
         GLES20.glVertexAttribPointer(positionHandle, 3, GLES20.GL_FLOAT, false,
@@ -117,12 +139,14 @@ internal class NativeScreenPlacementFilter(initial: ScreenPlacement) : BaseFilte
             BaseRenderOffScreen.SQUARE_VERTEX_DATA_STRIDE_BYTES, squareVertex)
         GLES20.glEnableVertexAttribArray(uvHandle)
         GLES20.glUniform4f(rectHandle, p.left, p.top, p.w, p.h)
-        GLES20.glUniform1i(visibleHandle, if (p.visible) 1 else 0)
+        GLES20.glUniform1i(visibleHandle, if (p.visible&&!failed) 1 else 0)
         GLES20.glUniform1i(samplerHandle, 0)
+        GLES20.glUniform1i(effectsHandle, if (active.isNotEmpty()) 1 else 0)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, previousTexId)
+        if (active.isEmpty()) GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, previousTexId)
+        else GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, source)
     }
 
     override fun disableResources() { GlUtil.disableResources(uvHandle, positionHandle) }
-    override fun release() { GLES20.glDeleteProgram(program) }
+    override fun release() { if (::gpu.isInitialized) gpu.release(); GLES20.glDeleteProgram(program) }
 }

@@ -48,7 +48,7 @@ replace(app+"/java/com/boblost/studio/live/OverlayLayer.kt",
   "        private val ref = WeakReference(owner)",
   `        private val ref = WeakReference(owner)
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): android.webkit.WebResourceResponse? {
-            if (request.isForMainFrame && request.url.toString() == "https://bob-lost-studio.onrender.com/output/recording-qa?native=1") {
+            if (request.isForMainFrame && request.url.toString() in setOf("https://bob-lost-studio.onrender.com/output/recording-qa?native=1","https://bob-lost-studio.onrender.com/output/recording-qa?native=1&filters=1")) {
                 val scene = view.context.assets.open("recording-qa-overlay.html")
                 return android.webkit.WebResourceResponse("text/html", "UTF-8", scene)
             }
@@ -59,14 +59,13 @@ replace(app+"/java/com/boblost/studio/live/OverlayLayer.kt",
   `        android.util.Log.i("BLSRecorderQA", "Pinned screen fixture URL verified")
         // Legacy web bundles have no screen layer at all;`);
 replace(app+"/java/com/boblost/studio/live/OverlayLayer.kt",
-  "            onPlacement(placement)\n        }\n    }\n\n    @MainThread\n    internal fun awaitScreenPlacement",
+  "            onPlacement(placement)\n        }\n    }\n\n    /** Request a compact profile only on a new output revision, never each poll. */",
   `            android.util.Log.i("BLSRecorderQA", "Screen fixture geometry: " + placement)
             onPlacement(placement)
         }
     }
 
-    @MainThread
-    internal fun awaitScreenPlacement`);
+    /** Request a compact profile only on a new output revision, never each poll. */`);
 const engine=app+"/java/com/boblost/studio/live/LiveEngine.kt";
 replace(engine, "        for ((p, codec) in attempts) {", `        for ((p, codec) in attempts) {
             android.util.Log.i("BLSRecorderQA", "Trying " + p.label + " via " + codec)

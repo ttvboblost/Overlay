@@ -1,4 +1,5 @@
 "use strict";
+const {packStack}=require("../public/source-video-filters.js");
 
 // Shared room setting controls visibility/layout, not permission or capture.
 function projectGlobalCamera(value) {
@@ -6,7 +7,7 @@ function projectGlobalCamera(value) {
   const bound=(n,min,max,fallback)=>typeof n==="number"&&Number.isFinite(n)?Math.min(max,Math.max(min,n)):fallback;
   const width=bound(value.width,5,100,28),height=bound(value.height,5,100,30);
   return {enabled:value.enabled,x:bound(value.x,width/2,100-width/2,Math.min(100-width/2,68)),
-    y:bound(value.y,height/2,100-height/2,Math.min(100-height/2,65)),width,height,mirror:value.mirror!==false};
+    y:bound(value.y,height/2,100-height/2,Math.min(100-height/2,65)),width,height,mirror:value.mirror!==false,...(Array.isArray(value.videoFilters)?{videoFilters:packStack(value.videoFilters)}:{})};
 }
 
 function updateGlobalCamera(state,enabled) {
@@ -24,4 +25,11 @@ function preserveGlobalCamera(next,current) {
   else delete next.settings.globalCamera;
   return next;
 }
-module.exports={projectGlobalCamera,updateGlobalCamera,preserveGlobalCamera};
+function updateGlobalCameraFilters(state,filters) {
+  if(!state||!Array.isArray(filters))return null;
+  const current=state.settings?.globalCamera;
+  if(typeof current?.enabled!=="boolean")return null;
+  const camera=projectGlobalCamera({...current,videoFilters:packStack(filters)});
+  return {...state,settings:{...state.settings,globalCamera:camera},updatedAt:Date.now()};
+}
+module.exports={projectGlobalCamera,updateGlobalCamera,preserveGlobalCamera,updateGlobalCameraFilters};
