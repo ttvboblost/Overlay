@@ -3,6 +3,9 @@ package com.boblost.studio
 import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -107,15 +110,15 @@ internal fun NleTimeline(s:EditState,model:CutModel,viewport:NleViewport,cache:N
             if(map[seg.clip.uri]==null)cache.waveform(seg.clip)?.let{map[seg.clip.uri]=it;value=map.toMap()}
         }
     }
-    Row(modifier.fillMaxWidth().background(Color(0xFF101720))){
-        Column(Modifier.width(58.dp).fillMaxHeight().background(Color(0xFF151E28))){
-            Box(Modifier.height(25.dp).fillMaxWidth(),contentAlignment=Alignment.Center){Text("TEMPO",style=MaterialTheme.typography.labelSmall,color=Color(0xFF93A4B0))}
+    Row(modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(Color(0xFF12161C)).border(1.dp,Color(0xFF343B43),RoundedCornerShape(9.dp))){
+        Column(Modifier.width(58.dp).fillMaxHeight().background(Color(0xFF181D26))){
+            Box(Modifier.height(25.dp).fillMaxWidth(),contentAlignment=Alignment.Center){Text("TEMPO",style=MaterialTheme.typography.labelSmall,color=Color(0xFF8993A0))}
             listOf("V1\nVídeo","A1\nOrig.","A2\nÁudio","T1\nTexto").forEach{
-                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().background(Color(0xFF18232E)),contentAlignment=Alignment.Center){
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().background(Color(0xFF181D26)),contentAlignment=Alignment.Center){
                     val compact=maxHeight<39.dp
                     Text(if(compact)it.replace('\n',' ')else it,style=MaterialTheme.typography.labelSmall,
                         fontSize=if(compact)9.sp else MaterialTheme.typography.labelSmall.fontSize,
-                        color=Color(0xFFD0DAE0),maxLines=if(compact)1 else 2,softWrap=!compact,
+                        color=Color(0xFFC5CBD2),maxLines=if(compact)1 else 2,softWrap=!compact,
                         lineHeight=MaterialTheme.typography.labelSmall.lineHeight)
                 }
                 HorizontalRule()
@@ -212,18 +215,18 @@ internal fun NleTimeline(s:EditState,model:CutModel,viewport:NleViewport,cache:N
                     drag=null;model.cancelTrim()
                 }
             }){
-            val bg=Color(0xFF111922);val accent=Color(0xFF76E1C5);val line=Color(0xFF354657)
+            val bg=Color(0xFF12161C);val accent=Color(0xFFA8B8A6);val line=Color(0xFF343B43)
             val ruler=minOf(25.dp.toPx(),size.height*.22f);val row=(size.height-ruler)/4f
             val ms=viewport.visible(project.total)
             val offset=viewport.offset
             val sx=size.width/ms
             fun px(t:Long)=((t-offset)*sx).toFloat()
-            val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply{textSize=10.dp.toPx();color=android.graphics.Color.rgb(179,193,204);typeface=Typeface.create("sans-serif",Typeface.NORMAL)}
-            fun label(txt:String,x:Float,y:Float,color:Int=android.graphics.Color.rgb(193,211,221)){
+            val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply{textSize=10.dp.toPx();color=android.graphics.Color.rgb(197,203,210);typeface=Typeface.create("sans-serif",Typeface.NORMAL)}
+            fun label(txt:String,x:Float,y:Float,color:Int=android.graphics.Color.rgb(241,243,245)){
                 paint.color=color;drawContext.canvas.nativeCanvas.drawText(txt,x,y,paint)
             }
             drawRect(bg)
-            drawRect(Color(0xFF1B2835),size=Size(size.width,ruler))
+            drawRect(Color(0xFF202733),size=Size(size.width,ruler))
             val step=NleTime.stepFor(ms,size.width/density,fps)
             fun drawTick(tick:Long){
                 val pos=px(tick);drawLine(line,Offset(pos,ruler*.62f),Offset(pos,size.height),strokeWidth=1f)
@@ -266,8 +269,8 @@ internal fun NleTimeline(s:EditState,model:CutModel,viewport:NleViewport,cache:N
                     if(selected && c.lane!=NleLane.TEXT){
                         val fullL=px(from-NleTime.timelineAt(d?.sourceIn?:c.start,c.speed)).coerceAtLeast(0f)
                         val fullR=px(until+NleTime.timelineAt(c.duration-(d?.sourceOut?:c.end),c.speed)).coerceAtMost(size.width)
-                        if(fullL<left)drawRect(Color(0x662C3741),Offset(fullL,y),Size(left-fullL,h))
-                        if(fullR>right)drawRect(Color(0x662C3741),Offset(right,y),Size(fullR-right,h))
+                        if(fullL<left)drawRect(Color(0x66343B43),Offset(fullL,y),Size(left-fullL,h))
+                        if(fullR>right)drawRect(Color(0x66343B43),Offset(right,y),Size(fullR-right,h))
                     }
                     drawRoundRect(color,Offset(left,y),Size(w,h),CornerRadius(4.dp.toPx()))
                     clipRect(left,y,right.coerceAtLeast(left+1),y+h){
@@ -286,12 +289,12 @@ internal fun NleTimeline(s:EditState,model:CutModel,viewport:NleViewport,cache:N
                                     if(source>=c.start&&source<c.end){
                                         val t=from+((source-c.start)*100/c.speed).roundToLong();val xp=px(t)
                                         val amp=(peaks[i]*c.volume/100f*h*.43f).coerceAtLeast(1f)
-                                        drawLine(Color(0xFFC0E0D5),Offset(xp,y+h/2-amp),Offset(xp,y+h/2+amp),2.dp.toPx())
+                                        drawLine(Color(0xFFD3E0D1),Offset(xp,y+h/2-amp),Offset(xp,y+h/2+amp),2.dp.toPx())
                                     }
                                 }
                             }else if(w>54.dp.toPx())label(if(c.hasAudio)"Lendo onda…" else "Sem áudio",left+4.dp.toPx(),y+h*.66f)
                         }else if(w>25.dp.toPx()){
-                            if(thumb&&h<34.dp.toPx())drawRect(Color(0xC222303A),Offset(left,y),Size(w,minOf(h,12.dp.toPx())))
+                            if(thumb&&h<34.dp.toPx())drawRect(Color(0xD912161C),Offset(left,y),Size(w,minOf(h,12.dp.toPx())))
                             label(c.name.take(32),left+4.dp.toPx(),y+minOf(11.dp.toPx(),h*.70f))
                         }
                     }
@@ -302,8 +305,8 @@ internal fun NleTimeline(s:EditState,model:CutModel,viewport:NleViewport,cache:N
                         if(r<=size.width)drawRect(accent,Offset(right-hw,y),Size(hw,h))
                     }
                 }
-                segments.filter{it.clip.lane==NleLane.VIDEO}.forEach{drawClip(it,0,Color(0xFF2A5364),true,false);if(it.clip.hasAudio)drawClip(it,1,Color(0xFF205747),false,true)}
-                segments.filter{it.clip.lane==NleLane.AUDIO}.forEach{drawClip(it,2,Color(0xFF294D43),false,true)}
+                segments.filter{it.clip.lane==NleLane.VIDEO}.forEach{drawClip(it,0,Color(0xFF394D58),true,false);if(it.clip.hasAudio)drawClip(it,1,Color(0xFF355744),false,true)}
+                segments.filter{it.clip.lane==NleLane.AUDIO}.forEach{drawClip(it,2,Color(0xFF34483E),false,true)}
                 // Imported SRT is anchored to its video; independent titles
                 // are movable clips on the text/overlay lane.
                 for(seg in segments.filter{it.clip.lane==NleLane.VIDEO&&it.clip.showText&&it.clip.srt.isNotBlank()}){
@@ -311,17 +314,17 @@ internal fun NleTimeline(s:EditState,model:CutModel,viewport:NleViewport,cache:N
                     for(cue in SubtitleTrack.window(SubtitleTrack.read(c.srt,c.origin),c.start,c.end,0)){
                         val l=px(seg.from+NleTime.timelineAt(cue.from,c.speed)).coerceAtLeast(0f)
                         val r=px(seg.from+NleTime.timelineAt(cue.until,c.speed)).coerceAtMost(size.width)
-                        if(r>l)drawRect(Color(0xFF756498),Offset(l,ruler+3.65f*row),Size(r-l,row*.27f))
+                        if(r>l)drawRect(Color(0xFF796D91),Offset(l,ruler+3.65f*row),Size(r-l,row*.27f))
                     }
                 }
-                segments.filter{it.clip.lane==NleLane.TEXT}.forEach{drawClip(it,3,Color(0xFF634B82),false,false)}
+                segments.filter{it.clip.lane==NleLane.TEXT}.forEach{drawClip(it,3,Color(0xFF594B70),false,false)}
             }
             val cursor=px(s.playhead)
             if(cursor>=0&&cursor<=size.width){
-                drawLine(Color(0xFFFFC96B),Offset(cursor,0f),Offset(cursor,size.height),2.dp.toPx())
-                drawCircle(Color(0xFFFFC96B),4.dp.toPx(),Offset(cursor,4.dp.toPx()))
+                drawLine(Color(0xFFD7BC8F),Offset(cursor,0f),Offset(cursor,size.height),2.dp.toPx())
+                drawCircle(Color(0xFFD7BC8F),4.dp.toPx(),Offset(cursor,4.dp.toPx()))
             }
         }
     }
 }
-@Composable private fun HorizontalRule(){Box(Modifier.height(1.dp).fillMaxWidth().background(Color(0xFF344554)))}
+@Composable private fun HorizontalRule(){Box(Modifier.height(1.dp).fillMaxWidth().background(Color(0xFF343B43)))}

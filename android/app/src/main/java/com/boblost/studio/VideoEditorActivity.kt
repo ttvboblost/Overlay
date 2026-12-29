@@ -34,19 +34,20 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
 import kotlin.math.roundToInt
 
-private val StudioMint=Color(0xFF76E1C5)
-private val StudioPanel=Color(0xFF151F2A)
+// Matches the premium Deck + Chat palette in public/studio-premium.css.
+private val StudioAccent=Color(0xFFA8B8A6)
+private val StudioPanel=Color(0xFF181D26)
 
 @Composable
 internal fun NleButton(icon:String,label:String=icon,enabled:Boolean=true,selected:Boolean=false,
                        stateLabel:String?=null,onClick:()->Unit){
-    val shape=RoundedCornerShape(5.dp)
+    val shape=RoundedCornerShape(9.dp)
     Box(Modifier.height(32.dp).widthIn(min=30.dp)
-        .background(if(selected)StudioMint else StudioPanel,shape)
-        .border(1.dp,if(selected)StudioMint else Color(0xFF293A46),shape)
+        .background(if(selected&&enabled)StudioAccent.copy(alpha=.12f) else StudioPanel,shape)
+        .border(1.dp,if(selected&&enabled)StudioAccent.copy(alpha=.5f) else Color(0xFF343B43),shape)
         .clickable(enabled=enabled,role=Role.Button,onClick=onClick)
         .semantics{contentDescription=label;stateLabel?.let{stateDescription=it}}.padding(horizontal=5.dp),contentAlignment=Alignment.Center){
-        Text(icon,color=if(!enabled)Color(0xFF6D7C86) else if(selected)Color(0xFF0C2120) else Color(0xFFD9E6E9),
+        Text(icon,color=if(!enabled)Color(0xFF8993A0) else if(selected)StudioAccent else Color(0xFFC5CBD2),
             fontSize=12.sp,maxLines=1,fontWeight=FontWeight.Medium)
     }
 }
@@ -87,8 +88,11 @@ class VideoEditorActivity:ComponentActivity(){
                 pause();editTitle=edit;title=if(edit)s.cut?.text.orEmpty() else "";titleDialog=true
             }
 
-            MaterialTheme(colorScheme=darkColorScheme(primary=StudioMint,background=Color(0xFF0D1218),
-                surface=StudioPanel,onSurface=Color(0xFFE2EDF2),surfaceVariant=Color(0xFF22303C))){
+            MaterialTheme(colorScheme=darkColorScheme(primary=StudioAccent,background=Color(0xFF0B0D10),
+                surface=StudioPanel,onSurface=Color(0xFFF1F3F5),surfaceVariant=Color(0xFF202733),
+                onPrimary=Color(0xFF12161C),onSurfaceVariant=Color(0xFFC5CBD2),
+                outline=Color(0xFF343B43),secondary=Color(0xFF8EB69A),
+                error=Color(0xFFC98282),onError=Color(0xFF12161C))){
                 Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){
                     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(5.dp)){
                         // Root cannot scroll: toolbar, monitor, timeline and inspector
@@ -130,9 +134,9 @@ class VideoEditorActivity:ComponentActivity(){
                             }
                             val trackHeader: @Composable ()->Unit = {
                             Row(Modifier.fillMaxWidth().height(19.dp),verticalAlignment=Alignment.CenterVertically){
-                                Text("TIMELINE  ·  ${s.clips.size} vídeo(s)",fontSize=10.sp,color=Color(0xFF9FAFB8),fontWeight=FontWeight.Bold)
+                                Text("TIMELINE  ·  ${s.clips.size} vídeo(s)",fontSize=10.sp,color=Color(0xFF8993A0),fontWeight=FontWeight.Bold)
                                 Spacer(Modifier.weight(1f))
-                                Text("SNAP • ${if(s.project.output.fps>0)s.project.output.fps else 30} fps",fontSize=10.sp,color=StudioMint)
+                                Text("SNAP • ${if(s.project.output.fps>0)s.project.output.fps else 30} fps",fontSize=10.sp,color=StudioAccent)
                             }
                             }
                             val inspector: @Composable (Modifier)->Unit = { m ->
@@ -157,7 +161,7 @@ class VideoEditorActivity:ComponentActivity(){
                             }
                             if(s.note.isNotBlank()||s.busy){
                                 Row(Modifier.fillMaxWidth().height(if(s.busy)30.dp else 19.dp),verticalAlignment=Alignment.CenterVertically){
-                                    Text(s.note.ifBlank{"Processando…"},modifier=Modifier.weight(1f),fontSize=10.sp,maxLines=1,overflow=TextOverflow.Ellipsis,color=Color(0xFFC5D2DA))
+                                    Text(s.note.ifBlank{"Processando…"},modifier=Modifier.weight(1f),fontSize=10.sp,maxLines=1,overflow=TextOverflow.Ellipsis,color=Color(0xFFC5CBD2))
                                     if(s.exporting)NleButton("Cancelar","Cancelar exportação",onClick=model::cancelExport)
                                 }
                                 if(s.busy){
@@ -192,14 +196,14 @@ internal fun NleInspector(s:EditState,model:CutModel,modifier:Modifier=Modifier,
     var step by rememberSaveable{mutableLongStateOf(100L)}
     val enabled=!s.busy&&c!=null
     val fps=if(s.project.output.fps>0)s.project.output.fps else 30
-    Column(modifier.background(StudioPanel,RoundedCornerShape(5.dp)).padding(5.dp)){
+    Column(modifier.background(StudioPanel,RoundedCornerShape(9.dp)).border(1.dp,Color(0xFF343B43),RoundedCornerShape(9.dp)).padding(5.dp)){
         Row(Modifier.fillMaxWidth().height(21.dp),verticalAlignment=Alignment.CenterVertically){
             Text(if(c==null)"INSPECTOR" else "INSPECTOR · ${c.name}",fontSize=11.sp,fontWeight=FontWeight.SemiBold,
-                modifier=Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis,color=StudioMint)
-            if(c!=null)Text(NleTime.timecode(c.length,fps),fontSize=10.sp,color=Color(0xFFB4C0CC))
+                modifier=Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis,color=StudioAccent)
+            if(c!=null)Text(NleTime.timecode(c.length,fps),fontSize=10.sp,color=Color(0xFFC5CBD2))
         }
         if(c==null||seg==null){
-            Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){Text("Selecione uma mídia na timeline",color=Color(0xFF98AAB4),fontSize=12.sp)}
+            Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){Text("Selecione uma mídia na timeline",color=Color(0xFF8993A0),fontSize=12.sp)}
             return
         }
         val tabs=buildList{add("Trim / Split");if(c.lane!=NleLane.TEXT)add("Velocidade");if(c.lane!=NleLane.TEXT&&c.hasAudio)add("Volume");add("Ações");if(c.lane!=NleLane.AUDIO)add("Texto")}
@@ -245,7 +249,7 @@ internal fun NleInspector(s:EditState,model:CutModel,modifier:Modifier=Modifier,
                 "Volume"->{
                     var volume by remember(c.id,c.volume){mutableFloatStateOf(c.volume.toFloat())}
                     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                        Text("${volume.roundToInt()}%",fontSize=12.sp,color=StudioMint)
+                        Text("${volume.roundToInt()}%",fontSize=12.sp,color=StudioAccent)
                         Slider(value=volume,valueRange=0f..100f,onValueChange={volume=it},
                             onValueChangeFinished={model.volume(volume.roundToInt())},enabled=enabled,modifier=Modifier.weight(1f))
                     }

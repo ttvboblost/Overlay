@@ -10,6 +10,9 @@ import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -243,19 +246,19 @@ internal fun NleMonitor(
         onDispose{owner.lifecycle.removeObserver(obs)}
     }
 
-    Column(modifier.background(Color(0xFF0A0D12))){
-        Box(Modifier.weight(1f).fillMaxWidth().background(Color(0xFF121823)).testTag("nle-monitor").semantics{contentDescription="Monitor de prévia"}){
+    Column(modifier.clip(RoundedCornerShape(9.dp)).background(Color(0xFF12161C)).border(1.dp,Color(0xFF343B43),RoundedCornerShape(9.dp))){
+        Box(Modifier.weight(1f).fillMaxWidth().background(Color(0xFF0B0D10)).testTag("nle-monitor").semantics{contentDescription="Monitor de prévia"}){
             AndroidView(factory={ctx->
                 (LayoutInflater.from(ctx).inflate(R.layout.editor_monitor,android.widget.FrameLayout(ctx),false) as PlayerView).also{view=it}
             },update={v->if(v.player!==player)v.player=player},modifier=Modifier.fillMaxSize())
             if(!rendered||seeking||s.trimFrame!=null||error.isNotEmpty()){
                 if(lastFrame!=null)Image(lastFrame!!.asImageBitmap(), "Último quadro disponível",Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
-                else Box(Modifier.fillMaxSize().background(Color(0xFF171E28)),contentAlignment=Alignment.Center){
-                    Text(if(s.total==0L)"Adicione um vídeo" else if(s.exporting)"Exportando…" else "Carregando imagem…",color=Color(0xFFCAD3D8))
+                else Box(Modifier.fillMaxSize().background(Color(0xFF181D26)),contentAlignment=Alignment.Center){
+                    Text(if(s.total==0L)"Adicione um vídeo" else if(s.exporting)"Exportando…" else "Carregando imagem…",color=Color(0xFFC5CBD2))
                 }
             }
             if(s.total>0L&&(!rendered||seeking||s.trimFrame!=null||error.isNotEmpty())){
-                Surface(color=Color(0xDC141D28),modifier=Modifier.align(Alignment.BottomCenter).padding(5.dp)){
+                Surface(color=Color(0xDC181D26),modifier=Modifier.align(Alignment.BottomCenter).padding(5.dp)){
                     Row(Modifier.padding(horizontal=8.dp,vertical=3.dp),verticalAlignment=Alignment.CenterVertically){
                         Text(when{
                             error.isNotEmpty()->error
@@ -273,13 +276,13 @@ internal fun NleMonitor(
             Text(NleTime.timecode(s.playhead,fps),color=Color.White,style=MaterialTheme.typography.labelMedium,
                 modifier=Modifier.align(Alignment.TopStart).padding(5.dp).background(Color(0xD9000000)).padding(horizontal=7.dp,vertical=3.dp).testTag("nle-timecode"))
         }
-        Row(Modifier.fillMaxWidth().height(36.dp).padding(horizontal=4.dp),verticalAlignment=Alignment.CenterVertically){
+        Row(Modifier.fillMaxWidth().height(36.dp).padding(horizontal=4.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(2.dp)){
             NleButton(icon="|◀",label="Ir ao início",enabled=s.total>0&&!s.busy){model.seek(0)}
             NleButton(icon=if(s.playing)"Ⅱ" else "▶",label="Reproduzir ou pausar",
                 stateLabel=if(s.playing)"Reproduzindo" else "Pausado",
                 enabled=s.total>0&&!s.busy&&error.isEmpty(),selected=s.playing){model.setPlaying(!model.state.value.playing)}
             NleButton(icon="▶|",label="Ir ao fim",enabled=s.total>0&&!s.busy){model.seek(s.total)}
-            Text(NleTime.timecode(s.total,fps),style=MaterialTheme.typography.labelSmall,color=Color(0xFF9BAAB5))
+            Text(NleTime.timecode(s.total,fps),style=MaterialTheme.typography.labelSmall,color=Color(0xFF8993A0))
             Spacer(Modifier.weight(1f))
             NleButton(icon="−",label="Reduzir zoom",enabled=s.total>0,onClick=zoomOut)
             Text(zoomLabel,style=MaterialTheme.typography.labelSmall)
