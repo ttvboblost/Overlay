@@ -15,7 +15,7 @@ function mixer(){
   const devices={
     ids:["v8","phone"],
     async enumerateDevices(){
-      const labels={"v8":"Mesa V8","phone":"Microfone","speaker":"Speakerphone","ear":"Headset earpiece","unlabelled":""};
+      const labels={"v8":"Mesa V8","focusrite":"Scarlett 2i2 USB","phone":"Microfone","speaker":"Speakerphone","ear":"Headset earpiece","unlabelled":""};
       return this.ids.map(deviceId=>({deviceId,kind:deviceId==="ear"?"audiooutput":"audioinput",label:labels[deviceId]}));
     },
     async getUserMedia(options){calls.push(options);return stream;}
@@ -188,4 +188,16 @@ test("browser relay excludes output-like and unnamed entries instead of inventin
   m.devices.ids=["phone","v8","speaker","ear","unlabelled"];
   await m.refresh();
   assert.deepEqual(m.el("micDevice").options.map(o=>o.value),["","phone","v8"]);
+});
+
+
+test("external browser mixer opens another brand via its actual device ID",async()=>{
+  const m=mixer();
+  m.devices.ids=["v8","focusrite","phone"];
+  m.el("micDevice").value="focusrite";
+  m.track.getSettings=()=>({deviceId:"focusrite"});
+  await m.start();
+  assert.equal(m.calls[0].audio.deviceId.exact,"focusrite");
+  assert.equal(m.track.stopped,undefined);
+  assert.match(m.el("micStatus").textContent,/Scarlett 2i2 USB/);
 });
