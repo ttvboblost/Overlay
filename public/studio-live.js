@@ -646,9 +646,9 @@
       window.dispatchEvent(new CustomEvent("bls-live-restore-media"));
     }
 
-    async function requireLocalFacecamPermission() {
+    async function requireLocalFacecamPermission(deniedMessage="Permita a câmera deste celular ou inicie sem a facecam.") {
       const permission=await plugin("requestFacecamPermission",undefined,120_000);
-      if(permission?.granted!==true)throw new Error("Permita a câmera deste celular ou inicie sem a facecam.");
+      if(permission?.granted!==true)throw new Error(deniedMessage);
       for(let i=0; !document.hasFocus()&&i<12; i++)await new Promise(resolve=>later(resolve,150));
       if(!document.hasFocus())throw new Error("Volte para o Studio neste celular para ativar a facecam.");
     }
@@ -803,7 +803,7 @@
         let armed=false;
         try {
           if(mode==="g42"){
-            try{await requireLocalFacecamPermission();}
+            try{await requireLocalFacecamPermission("Permita a câmera neste aparelho ou selecione outra fonte.");}
             catch(error){
               if(!sceneCamera)throw error;
               mode="off";sceneCamera=null;
