@@ -123,3 +123,15 @@ test("Studio requests full HD as an ideal without rejecting a camera that delive
  assert.equal(await p,true);
  assert.match(s.el("nativeCameraStatus").textContent,/640 × 480 · 24 fps/);
 });
+
+test("Native camera handoff arms a saved known lens even when starting on a different scene",()=>{
+ const api=js.slice(js.indexOf("  const visibleSceneCamera="),js.indexOf('  // An explicit Overlays selection'));
+ const ctx={mode:"studio",window:{BobLostStudioCore:{},BobLostSceneOutput:{compatibleNativeFacecamPlacement:()=>({x:50,y:50,width:20,height:20})}},
+  state:{currentScene:"intro",layers:[{type:"camera",sceneId:"game",facingMode:"user",cameraDeviceId:"front-id",visible:true}]},
+  nativeCameraStream:null,nativeCameraDeviceList:[],globalLocalActive:false,intentionalCamera:null};
+ vm.runInNewContext(api,ctx);
+ assert.equal(ctx.window.BobStudioLocalSceneCamera.intent().facing,"front");
+ assert.equal(ctx.window.BobStudioLocalSceneCamera.intent().placement,null);
+ ctx.state.layers[0].facingMode=undefined;
+ assert.equal(ctx.window.BobStudioLocalSceneCamera.intent(),null);
+});

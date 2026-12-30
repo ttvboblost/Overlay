@@ -23,8 +23,15 @@ wss.on("connection",w=>{w.send(JSON.stringify({type:"state",state}));w.on("messa
  server.listen(0,"127.0.0.1");await once(server,"listening");const origin="http://127.0.0.1:"+server.address().port;
  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,args:["--no-sandbox"]});
  try{
- for(const scenario of ["live-before","record-before","live-after","record-after"]){
+ for(const scenario of ["live-before","record-before","live-auto","record-auto","live-after","record-after"]){
    state=fixture();
+   if(scenario.endsWith("auto")){
+     // The saved lens must start automatically, even on a camera-free scene.
+     state.currentScene="other";state.layers[0].facingMode="user";
+   }else if(scenario.endsWith("after")){
+     // An old unrecognized device must not silently pick a different lens.
+     state.layers[0].cameraDeviceId="retired-device";
+   }
    const page=await browser.newPage({viewport:{width:412,height:860},isMobile:true,hasTouch:true,serviceWorkers:"block"});
    page.setDefaultTimeout(12000);
    await page.route("**/*",r=>new URL(r.request().url()).origin===origin?r.continue():r.fulfill({contentType:"text/html",body:"<p>fixture web source</p>"}));
@@ -67,12 +74,13 @@ wss.on("connection",w=>{w.send(JSON.stringify({type:"state",state}));w.on("messa
    await dialog.getByRole("button",{name:scenario.startsWith("record")?"INICIAR GRAVAÇÃO":"INICIAR LIVE",exact:true}).click();
    await page.waitForFunction(()=>window.nativeOptions!==null);
    await dialog.getByRole("button",{name:scenario.startsWith("record")?"PARAR GRAVAÇÃO":"ENCERRAR LIVE",exact:true}).waitFor();
-   if(scenario.endsWith("before")){
+   if(scenario.endsWith("before")||scenario.endsWith("auto")){
      const setup=await page.evaluate(()=>({opts:nativeOptions,calls}));
      assert.match(setup.opts.overlayUrl,/facecam=g42&sceneCamera=1/);
      assert.equal(setup.calls[0].type,"facecam");assert.equal(setup.calls[0].opts.sceneCamera,true);
      assert.equal(setup.calls[0].opts.facing,"front");assert.equal(setup.calls[0].webAlive,false);
      assert.equal(setup.calls[1].webAlive,false);
+     if(scenario.endsWith("auto"))assert.equal(await page.evaluate(()=>cameraStreams.length),0);
    }else{
      // The live dialog can be closed without stopping its native session.
      await page.keyboard.press("Escape");
@@ -86,7 +94,7 @@ wss.on("connection",w=>{w.send(JSON.stringify({type:"state",state}));w.on("messa
      assert.equal(got.calls[Activated].webAlive,false);
    }
    await page.close();
-   console.log("PASS "+scenario+" explicit Overlays camera hand-off");
+   console.log("PASS "+scenario+" native scene camera hand-off");
  }
  // Separately verify actual output document: scene camera placement with global off,
  // no DOM camera, no interference with the VDO/Ninja-style Web Source.

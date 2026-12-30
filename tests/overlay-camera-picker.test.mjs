@@ -5,7 +5,8 @@ import {runInNewContext} from 'node:vm';
 
 const implementation=readFileSync(new URL('../public/studio-app.js',import.meta.url),'utf8');
 const facingHelper=implementation.slice(implementation.indexOf('  function localCameraFacing('),implementation.indexOf('  function sceneCameraPlacement('));
-const fn=facingHelper+implementation.slice(implementation.indexOf('  async function requestCamera(saved'),implementation.indexOf('  document.getElementById("nativeCameraDevice")?.addEventListener("change"'));
+const preferenceHelper=implementation.slice(implementation.indexOf('  function sceneCameraPreference('),implementation.indexOf('  const visibleSceneCamera='));
+const fn=preferenceHelper+facingHelper+implementation.slice(implementation.indexOf('  async function requestCamera(saved'),implementation.indexOf('  document.getElementById("nativeCameraDevice")?.addEventListener("change"'));
 const coreSource=readFileSync(new URL("../public/studio-core.js",import.meta.url),"utf8");
 function setup({liveDevice,chosen,savedDevice,pickerUsed=true,error}){
   const status={};const seen=[];

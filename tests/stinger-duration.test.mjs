@@ -21,3 +21,21 @@ test("server schedules the requested cut",async()=>{
   assert.equal(wait,50*cut);
  }
 });
+
+test("Repeated stingers restart, deduplicate HTTP/WS and clean up on their own timer",()=>{
+ const part=source.slice(source.indexOf("  let outputTransitionCleanup="),source.indexOf("  const transitionAudioBuffers="));
+ let starts=0,timeout,delay=0;
+ const shape={style:{}},overlay={className:"",style:{removeProperty(){}},querySelector:()=>shape},window={};
+ const ctx={window,outputParams:new URLSearchParams(),document:{getElementById:()=>overlay},
+   animateStingerOverlay(){starts++;overlay.className="run";},
+   setTimeout(cb,ms){timeout=cb;delay=ms;return 1;},clearTimeout(){}};
+ const receive=vm.runInNewContext(part+";receiveOutputTransition",ctx);
+ const cfg={duration:5000,volume:0};
+ receive({id:"one",config:cfg});
+ receive({id:"one",config:cfg,elapsedMs:1200});
+ assert.equal(starts,1);assert.equal(window.BobNativeStingerActive,true);
+ timeout();assert.equal(window.BobNativeStingerActive,false);
+ receive({id:"two",config:cfg,elapsedMs:1500});
+ assert.equal(starts,2);assert.equal(shape.style.animationDelay,"-1500ms");assert.equal(delay,3580);
+ timeout();assert.equal(overlay.className,"");
+});
