@@ -64,6 +64,7 @@ const server=app.listen(0,"127.0.0.1",async()=>{
   }
   // The output must still animate if the transient WebSocket event was lost.
   // Use the same HTTP envelope the production state endpoint publishes.
+  await page.waitForFunction(()=>!document.querySelector("#sceneTransitionOverlay.run")&&window.BobNativeStingerActive===false,null,{timeout:2000});
   activeSceneTransitions.set(key,{id:crypto.randomUUID(),type:"transition",startedAt:Date.now(),
    nextSceneId:initial.currentScene,config:{type:"slide",entryMs:850,holdMs:3300,exitMs:850,duration:5000,cut:50,volume:0},imageUrl:"",audioUrl:""});
   await page.waitForFunction(()=>document.querySelector("#sceneTransitionOverlay.run")&&window.BobNativeStingerActive===true,null,{timeout:4000});
