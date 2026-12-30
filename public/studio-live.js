@@ -285,7 +285,7 @@
       el("option",{value:"back"},"Deste celular · traseira"));
     const liveFacecamLabel=el("label",{class:"hidden"},"Facecam da live",liveFacecamSource);
     const liveFacecamHint=el("p",{class:"note hidden"},"Escolha Tela e uma câmera deste celular antes de iniciar. A facecam acompanha a live ao trocar de cena.");
-    let liveFacecamFacing=null,liveFacecamChosen=false,recordFacecamChosen=false;
+    let liveFacecamFacing=null,liveSceneCamera=false,liveFacecamChosen=false,recordFacecamChosen=false;
     liveFacecamSource.addEventListener("change",()=>{liveFacecamChosen=true;});
     facecamSource.addEventListener("change",()=>{recordFacecamChosen=true;});
     const facecamPilot=Boolean(document.querySelector('meta[name="bls-studio-recording-facecam"][content="1"]'));
@@ -322,7 +322,7 @@
           await requireLocalFacecamPermission();
           await releaseWebMedia("screen",false);
         }
-        render(await plugin("setFacecamConfig",on?{enabled:false}:{enabled:true,facing:liveFacecamFacing}));
+        render(await plugin("setFacecamConfig",on?{enabled:false}:{enabled:true,facing:liveFacecamFacing,...(liveSceneCamera?{sceneCamera:true}:{})}));
       })},"Desligar facecam");
     const liveFacecamControl=el("div",{class:"row hidden"},liveFacecamStatus,changeLiveFacecam);
     const stopFacecamBtn = el("button",{type:"button",class:"hidden",onclick:()=>guarded(stopFacecamBtn,async()=>{
@@ -730,20 +730,34 @@
           await requireWiredMixer();
           const preferFront=!liveFacecamChosen&&window.BobStudioGlobalCamera?.isLocalEnabled?.()===true;
           const chosenFacing=preferFront?"front":liveFacecamSource.value;
-          const sceneCamera=!competitive&&activeOverlay&&source==="screen"&&caps?.nativeSceneCamera===true&&chosenFacing==="off"
+          let sceneCamera=!competitive&&activeOverlay&&source==="screen"&&caps?.nativeSceneCamera===true&&chosenFacing==="off"
             ?window.BobStudioLocalSceneCamera?.intent?.():null;
-          const facecamFacing=sceneCamera?.facing||(!competitive && source==="screen" && caps?.nativeScreenFacecam===true &&
+          let facecamFacing=sceneCamera?.facing||(!competitive && source==="screen" && caps?.nativeScreenFacecam===true &&
             ["front","back"].includes(chosenFacing) ? chosenFacing : null);
           let facecamRequested=false, mediaReleased=false;
           liveFacecamFacing=null;
           try {
-            if(facecamFacing)await requireLocalFacecamPermission();
+            if(facecamFacing){
+              try{await requireLocalFacecamPermission();}
+              catch(error){
+                if(!sceneCamera)throw error;
+                sceneCamera=null;facecamFacing=null;
+                say("Câmera da cena indisponível; iniciando a live sem ela.","warn");
+              }
+            }
             mediaReleased=true;
             await releaseWebMedia(source,activeOverlay&&!facecamFacing);
             if(facecamFacing){
               facecamRequested=true;
-              await plugin("setFacecamConfig",{enabled:true,facing:facecamFacing,...(sceneCamera?{sceneCamera:true,...(sceneCamera.placement?{placement:sceneCamera.placement}:{})}:{})});
-              liveFacecamFacing=facecamFacing;
+              try{
+                await plugin("setFacecamConfig",{enabled:true,facing:facecamFacing,...(sceneCamera?{sceneCamera:true,...(sceneCamera.placement?{placement:sceneCamera.placement}:{})}:{})});
+                liveFacecamFacing=facecamFacing;liveSceneCamera=Boolean(sceneCamera);
+              }catch(error){
+                if(!sceneCamera)throw error;
+                try{await plugin("setFacecamConfig",{enabled:false});}catch{}
+                facecamRequested=false;sceneCamera=null;facecamFacing=null;
+                say("Não foi possível abrir a câmera da cena; a live continua.","warn");
+              }
             }
             // Sem prazo curto: o Android pode mostrar pedidos de permissão e de captura de tela.
             const res = await plugin("start", {
@@ -752,7 +766,7 @@
               title: titleIn.value.trim(), privacy: privSel.value, quality: competitive ? "480p" : qualSel.value,
               source, audio: audSel.value, cameraFacing: camSel.value, competitive, requireSourceFilters,
               // Modo Tela com facecam: 24 fps deixa o rosto fluido; sem ela, 15 fps. O Android limita pelo aparelho.
-              overlayFps: source === "screen" && hasCameraLayer ? 24 : 15,
+              overlayFps: source === "screen" && (hasCameraLayer||sceneCamera) ? 24 : 15,
               autoRestore: false, ...(plainRtmp ? { allowPlainRtmp: true } : {}),
             }, 180_000);
             if (res?.audio === "mic" && audSel.value !== "mic") say("Sem permissão de captura: seguindo só com o microfone.", "warn");
@@ -779,25 +793,36 @@
         const requireSourceFilters=requireScreenComposition(source,true);
         const preferFront=!recordFacecamChosen&&caps?.nativeScreenFacecam===true&&window.BobStudioGlobalCamera?.isLocalEnabled?.()===true;
         const selected=facecamPilot && source==="screen" ? (preferFront?"g42":facecamSource.value) : "off";
-        const sceneCamera=source==="screen"&&caps?.nativeSceneCamera===true&&selected==="off"
+        let sceneCamera=source==="screen"&&caps?.nativeSceneCamera===true&&selected==="off"
           ?window.BobStudioLocalSceneCamera?.intent?.():null;
         const chosen=sceneCamera?"g42":selected;
-        const mode=chosen==="g42"&&caps?.nativeScreenFacecam===true ? "g42" :
+        let mode=chosen==="g42"&&caps?.nativeScreenFacecam===true ? "g42" :
           chosen==="a01"&&caps?.recordingFacecamA01===true ? "a01" : "off";
         if(mode!==chosen)throw new Error("Atualize o Studio para usar essa facecam.");
         await requireWiredMixer();
         let armed=false;
         try {
           if(mode==="g42"){
-            const permission=await plugin("requestFacecamPermission",undefined,120_000);
-            if(permission?.granted!==true)throw new Error("Permita a câmera neste aparelho ou selecione outra fonte.");
-            for(let i=0; !document.hasFocus()&&i<12; i++)await new Promise(resolve=>later(resolve,150));
-            if(!document.hasFocus())throw Error("Volte para o Studio neste celular para ativar a facecam.");
+            try{await requireLocalFacecamPermission();}
+            catch(error){
+              if(!sceneCamera)throw error;
+              mode="off";sceneCamera=null;
+              say("Câmera da cena indisponível; iniciando a gravação sem ela.","warn");
+            }
+          }
+          if(mode==="g42"){
             if(!sceneCamera)window.dispatchEvent(new Event("bls-native-facecam-release-web"));
             // For the scene hand-off, release the single browser producer before arming Android.
             if(sceneCamera)await releaseWebMedia(source,false);
-            await plugin("setFacecamConfig",{enabled:true,facing:sceneCamera?.facing||"front",...(sceneCamera?{sceneCamera:true,...(sceneCamera.placement?{placement:sceneCamera.placement}:{})}:{})});
-            armed=true;
+            try{
+              await plugin("setFacecamConfig",{enabled:true,facing:sceneCamera?.facing||"front",...(sceneCamera?{sceneCamera:true,...(sceneCamera.placement?{placement:sceneCamera.placement}:{})}:{})});
+              armed=true;
+            }catch(error){
+              if(!sceneCamera)throw error;
+              try{await plugin("setFacecamConfig",{enabled:false});}catch{}
+              mode="off";sceneCamera=null;
+              say("Câmera da cena indisponível; a gravação continua.","warn");
+            }
           }else if(caps?.nativeScreenFacecam===true){
             await plugin("setFacecamConfig",{enabled:false});
           }
@@ -848,6 +873,8 @@
       renderDestinationAudio();
       if (!s) return;
       if (typeof s.overlayEnabled === "boolean") activeOverlay = s.overlayEnabled;
+      if(typeof s.facecamSceneCamera==="boolean")liveSceneCamera=s.facecamSceneCamera;
+      if(s.facecamState)window.dispatchEvent(new CustomEvent("bls-native-facecam-status",{detail:s.facecamState}));
       if(!recordingActive&&live&&s.source==="screen"&&["front","back"].includes(s.facecamFacing) &&
         ["armed","opening","active","unavailable"].includes(s.facecamState))liveFacecamFacing=s.facecamFacing;
       const facecamVisible=live&&!recordingActive&&s.source==="screen"&&s.competitive!==true&&Boolean(liveFacecamFacing);

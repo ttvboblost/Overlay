@@ -13,6 +13,9 @@ import android.hardware.camera2.CaptureRequest
 import android.os.Handler
 import android.os.Looper
 import android.view.Surface
+import android.view.OrientationEventListener
+import android.hardware.SensorManager
+import android.view.WindowManager
 import androidx.annotation.MainThread
 import org.json.JSONObject
 import kotlin.math.abs
@@ -52,6 +55,21 @@ internal class NativeScreenFacecam(
     @Volatile private var firstFrame = false
     @Volatile private var shown = true
     private var closed = false
+    private var sensorOrientation = 0
+    private var deviceOrientation = 0
+    private val orientationListener = object : OrientationEventListener(context, SensorManager.SENSOR_DELAY_NORMAL) {
+        override fun onOrientationChanged(orientation: Int) {
+            if (orientation == ORIENTATION_UNKNOWN || closed) return
+            // Hysteresis prevents flapping when the phone is near a diagonal.
+            val distance = abs(orientation - deviceOrientation).let { minOf(it, 360 - it) }
+            if (distance < 60) return
+            deviceOrientation = ((orientation + 45) / 90 * 90) % 360
+            updateOrientation()
+        }
+    }
+    private fun updateOrientation() {
+        filter.cameraRotation = relativeFacecamRotation(sensorOrientation, deviceOrientation, facing == "front")
+    }
     private val timeout = Runnable { if (!closed && !firstFrame) problem() }
     val filter: SourceFilteredCameraRender = object : SourceFilteredCameraRender({ texture -> handler.post { open(texture) } },{handler.post{problem()}}) {
         override fun drawFilter() {
@@ -71,11 +89,22 @@ internal class NativeScreenFacecam(
 
     fun mount(placement: FacecamPlacement) {
         filter.alpha = 0f
+        filter.cameraMirror = facing == "front"
+        @Suppress("DEPRECATION")
+        val displayRotation = runCatching { context.getSystemService(WindowManager::class.java).defaultDisplay.rotation }.getOrDefault(Surface.ROTATION_0)
+        deviceOrientation = when(displayRotation) {
+            Surface.ROTATION_90 -> 270
+            Surface.ROTATION_180 -> 180
+            Surface.ROTATION_270 -> 90
+            else -> 0
+        }
+        if (orientationListener.canDetectOrientation()) orientationListener.enable()
         place(placement)
         handler.postDelayed(timeout, 7000L)
     }
 
     fun setVisible(visible: Boolean) { shown = visible }
+    fun setMirror(mirror: Boolean) { filter.cameraMirror = mirror }
 
     fun place(placement: FacecamPlacement) {
         filter.setScale(placement.width, placement.height)
@@ -101,9 +130,9 @@ internal class NativeScreenFacecam(
                 .minByOrNull { abs(it.width-640) + abs(it.height-480) } ?: return problem()
             texture.setDefaultBufferSize(size.width, size.height)
             filter.sourceSize = size.width to size.height
-            // The camera buffer is in sensor orientation. RootEncoder accepts degrees via the sprite.
-            val orientation = chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
-            filter.rotation = orientation
+            // The camera buffer is in sensor orientation; only the sampler rotates.
+            sensorOrientation = chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
+            updateOrientation()
             val fps = chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES).orEmpty()
                 .filter { it.lower > 0 && it.upper <= 30 }
                 .minByOrNull { abs(it.upper-15)*2 + abs(it.lower-15) }
@@ -144,6 +173,7 @@ internal class NativeScreenFacecam(
     fun close() {
         if (closed) return
         closed = true
+        orientationListener.disable()
         canDraw = false
         handler.removeCallbacks(timeout)
         runCatching { session?.stopRepeating() }

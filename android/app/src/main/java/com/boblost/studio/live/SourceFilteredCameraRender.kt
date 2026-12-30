@@ -28,6 +28,8 @@ internal open class SourceFilteredCameraRender(
         private set
     @Volatile var filters: List<FilterPass> = emptyList()
     @Volatile var sourceSize: Pair<Int,Int> = 640 to 480
+    @Volatile var cameraRotation = 0
+    @Volatile var cameraMirror = false
     private lateinit var gpu: SourceVideoFilterGpu
     private val fbo = IntArray(1)
     private val rgba = IntArray(1)
@@ -97,6 +99,8 @@ internal open class SourceFilteredCameraRender(
         // It has just selected that program and bound both samplers.
         val active=IntArray(1);glGetIntegerv(GL_CURRENT_PROGRAM,active,0)
         glUniform1i(glGetUniformLocation(active[0],"uEffects"),if(processed>0)1 else 0)
+        glUniform1i(glGetUniformLocation(active[0],"uRotation"),cameraRotation)
+        glUniform1i(glGetUniformLocation(active[0],"uMirror"),if(cameraMirror)1 else 0)
         glActiveTexture(GL_TEXTURE2);glBindTexture(GL_TEXTURE_2D,processed)
         glUniform1i(glGetUniformLocation(active[0],"uProcessed"),2)
     }

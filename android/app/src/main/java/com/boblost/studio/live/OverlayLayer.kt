@@ -122,7 +122,7 @@ class OverlayLayer(
     }
 
     @MainThread
-    internal fun readNativeFacecamPresentation(sceneCamera: Boolean, onPlacement: (FacecamPlacement?, Boolean?) -> Unit) {
+    internal fun readNativeFacecamPresentation(sceneCamera: Boolean, onPlacement: (FacecamPlacement?, Boolean?, Boolean?, Boolean) -> Unit) {
         val view = webView ?: return
         val url = view.url ?: return
         if (released || url != lastUrl || runCatching { requireAllowed(url) }.isFailure ||
@@ -130,7 +130,7 @@ class OverlayLayer(
             (!sceneCamera && url.toUri().getQueryParameter("facecam") != "g42")) return
         // Retry the pinned document's opt-in on every tick; no WebView reload
         // or second producer, including when a camera is enabled mid-session.
-        view.evaluateJavascript("(function(){if($sceneCamera&&window.BobNativeSceneCamera?.setActive(true)!==true)return null;return JSON.stringify({placement:window.BobNativeFacecamPlacement || null, visible:window.BobNativeFacecamVisible ?? null,ready:typeof window.BobNativeFacecamVisible!=='undefined'})})()") { encoded ->
+        view.evaluateJavascript("(function(){if($sceneCamera&&window.BobNativeSceneCamera?.setActive(true)!==true)return null;return JSON.stringify({placement:window.BobNativeFacecamPlacement || null, visible:window.BobNativeFacecamVisible ?? null,mirror:window.BobNativeFacecamMirror ?? null,transition:window.BobNativeStingerActive===true,ready:typeof window.BobNativeFacecamVisible!=='undefined'})})()") { encoded ->
             if (released || view !== webView || url != view.url || encoded == null || encoded.length > 512) return@evaluateJavascript
             val presentation = runCatching {
                 val value = org.json.JSONTokener(encoded).nextValue() as? String ?: return@runCatching null
@@ -139,7 +139,7 @@ class OverlayLayer(
             if (!presentation.optBoolean("ready")) return@evaluateJavascript
             val placement = presentation.optJSONObject("placement")?.let { FacecamPlacement.from(it) }
             val visible = presentation.opt("visible") as? Boolean
-            onPlacement(placement, visible)
+            onPlacement(placement, visible, presentation.opt("mirror") as? Boolean, presentation.optBoolean("transition"))
         }
     }
 

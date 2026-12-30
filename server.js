@@ -836,6 +836,7 @@ const rooms=new Map(),clients=new Map(),roomLoads=new Map(),updateQueues=new Map
 // Transporte de voz 1:1 por sala: impede sessões/fontes duplicadas de somarem a mesma voz.
 const audioPublishers=new Map(),audioReceivers=new Map();
 const countdownStates=new Map();
+const activeSceneTransitions=new Map();
 async function callSyncFunction(payload,sessionToken){
  const queryPayload=payload.action==="list-connections"?{...payload,excludeChatHistory:true}:payload;
  const body=sessionToken?{...queryPayload,sessionToken}:queryPayload;
@@ -872,7 +873,10 @@ app.get("/api/state/:key",async(req,res)=>{
  if(!/^[a-zA-Z0-9_-]{4,80}$/.test(key))return res.status(400).json({error:"invalid_room_key"});
  try{
   const state=await ensureRoomLoaded(key);
-  return res.json({state});
+  const active=activeSceneTransitions.get(key);
+  const elapsedMs=active?Date.now()-active.startedAt:0;
+  const transition=active&&elapsedMs<active.config.duration?{...active,elapsedMs}:null;
+  return res.json({state,...(transition?{transition}:{})});
  }catch(error){
   console.error("Output state endpoint error");
   return res.status(503).json({error:"state_unavailable"});
@@ -1085,6 +1089,8 @@ wss.on("connection",ws=>{
     const transition={type:"transition",nextSceneId,config:{type:["slide","wipe","flash"].includes(cfg.type)?cfg.type:"slide",duration:total,entryMs,holdMs,exitMs,cut:Math.max(10,Math.min(90,Number(cfg.cut)||50)),volume:Math.max(0,Math.min(1,Number(cfg.volume)||0))},imageUrl:safeImage,audioUrl:safeAudio};
     // Keep database latency outside the visible animation. Publish at the configured cut.
     await savePersistentState(key,nextState,ws.sessionToken);
+    transition.id=crypto.randomUUID();transition.startedAt=Date.now();
+    activeSceneTransitions.set(key,transition);
     for(const peer of clients.get(key)||[])if((peer.clientType==="output"||peer.clientType==="audio")&&peer.readyState===WebSocket.OPEN)send(peer,transition);
     const cutMs=Math.round(total*transition.config.cut/100);
     const started=performance.now();
@@ -1094,6 +1100,7 @@ wss.on("connection",ws=>{
     send(ws,{type:"saved",updatedAt:nextState.updatedAt});
     broadcast(key);
     await new Promise(resolve=>setTimeout(resolve,Math.max(0,total-(performance.now()-started))));
+    if(activeSceneTransitions.get(key)===transition)activeSceneTransitions.delete(key);
    });
    updateQueues.set(key,next);
    next.catch(error=>{console.error("[SCENE] switch failed");send(ws,{type:"error",error:"scene_switch_failed"});if(rooms.has(key))send(ws,{type:"state",state:rooms.get(key)});}).finally(()=>{if(updateQueues.get(key)===next)updateQueues.delete(key);});
