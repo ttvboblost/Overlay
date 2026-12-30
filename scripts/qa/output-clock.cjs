@@ -11,12 +11,16 @@ function section(a,b){
 }
 const helpers=section("function send(ws,payload)","function broadcastAudioListeners");
 const configure=section("const entryMs=Math.max(250,Math.min(3000,Number(cfg.entryMs)","// Keep database latency");
-const publish=section('for(const peer of clients.get(key)||[])if((peer.clientType==="output"','   });\n   updateQueues.set(key,next);');
+const publish=section("transition.id=crypto.randomUUID();",'   });\n   updateQueues.set(key,next);');
 const initial=vm.runInNewContext(source.split("\n").find(s=>s.startsWith("const defaultState="))+";defaultState()");
-const app=express(),key="local-clock",rooms=new Map([[key,initial]]),clients=new Map();
+const app=express(),key="local-clock",rooms=new Map([[key,initial]]),clients=new Map(),activeSceneTransitions=new Map();
+const crypto=require("node:crypto");
 app.use(express.static("public"));
 app.get("/output/"+key,(_,res)=>res.sendFile("public/index.html",{root:process.cwd()}));
-app.get("/api/state/"+key,(_,res)=>res.json({state:rooms.get(key)}));
+app.get("/api/state/"+key,(_,res)=>{
+ const active=activeSceneTransitions.get(key),elapsedMs=active?Date.now()-active.startedAt:0;
+ res.json({state:rooms.get(key),...(active&&elapsedMs<active.config.duration?{transition:{...active,elapsedMs}}:{})});
+});
 const server=app.listen(0,"127.0.0.1",async()=>{
  const wss=new ws.WebSocketServer({server});
  let browser;
@@ -47,7 +51,7 @@ const server=app.listen(0,"127.0.0.1",async()=>{
   output.clientType="output";clients.set(key,new Set([output]));
   // A real loopback WebSocket and the real browser animation, without any user content.
   for(const cut of [10,50,90]){
-   const context={performance,setTimeout,console,clients,rooms,key,WebSocket:ws,ws:output,
+   const context={performance,setTimeout,console,clients,rooms,key,activeSceneTransitions,crypto,WebSocket:ws,ws:output,
     safeImage:"",safeAudio:"",nextSceneId:initial.currentScene,nextState:initial,
     cfg:{entryMs:850,holdMs:3300,exitMs:850,cut,type:"slide"}};
    await vm.runInNewContext(helpers+"\n(async()=>{"+configure+publish+"})()",context);
@@ -56,7 +60,16 @@ const server=app.listen(0,"127.0.0.1",async()=>{
    console.log("OUTPUT_CLOCK",cut,Math.round(sample.cut),sample.duration);
    assert.ok(Math.abs(sample.cut-50*cut)<150);
    assert.equal(sample.duration,5000);
+   assert.equal(activeSceneTransitions.has(key),false,"transition must be cleared after the configured duration");
   }
+  // The output must still animate if the transient WebSocket event was lost.
+  // Use the same HTTP envelope the production state endpoint publishes.
+  activeSceneTransitions.set(key,{id:crypto.randomUUID(),type:"transition",startedAt:Date.now(),
+   nextSceneId:initial.currentScene,config:{type:"slide",entryMs:850,holdMs:3300,exitMs:850,duration:5000,cut:50,volume:0},imageUrl:"",audioUrl:""});
+  await page.waitForFunction(()=>document.querySelector("#sceneTransitionOverlay.run")&&window.BobNativeStingerActive===true,null,{timeout:4000});
+  await page.waitForFunction(()=>!document.querySelector("#sceneTransitionOverlay.run")&&window.BobNativeStingerActive===false,null,{timeout:7000});
+  activeSceneTransitions.delete(key);
+  console.log("OUTPUT_CLOCK HTTP fallback displayed and cleared");
   assert.deepEqual(errors,[]);
  }catch(err){console.error(err);process.exitCode=1;}
  finally{await browser?.close();wss.close();server.close();server.closeAllConnections();}
