@@ -516,7 +516,7 @@ class LiveEngine(
                         if (generation == gen && state == State.STARTING) fail("Nenhum quadro ficou pronto para gravar.")
                     }, 8_000)
                 } catch (_: Exception) {
-                    fail(if (LiveConfig.isWiredMixer(c.audio)) "A gravação não conseguiu abrir a entrada da mesa V8. O microfone interno não foi usado."
+                    fail(if (LiveConfig.isWiredMixer(c.audio)) "A gravação não conseguiu abrir a entrada da interface externa. O microfone interno não foi usado."
                         else "Não foi possível iniciar a gravação local.")
                 }
                 }
@@ -570,7 +570,7 @@ class LiveEngine(
                 suspendScreenFacecam("Facecam indisponível; a captura continua.")
             }
         } catch (e: Exception) {
-            fail(if (LiveConfig.isWiredMixer(c.audio)) "Não foi possível iniciar com a mesa V8. O microfone interno não foi usado." else "Falha ao abrir câmera/microfone.")
+            fail(if (LiveConfig.isWiredMixer(c.audio)) "Não foi possível iniciar com a interface externa. O microfone interno não foi usado." else "Falha ao abrir câmera/microfone.")
             return@withInitialScreenPlacement
         }
         applyMute()
@@ -671,7 +671,7 @@ class LiveEngine(
                 if (streamAudioMode=="split" && !c.localRecording && !allowSeparate) {
                     destinationFallback = if (twitchTargets.isEmpty())
                         "Este destino recebe uma faixa única sem a música do Studio."
-                    else "A faixa VOD precisa de V8 USB e áudio de 48 kHz. Enviando sem a música do Studio."
+                    else "A faixa VOD precisa de entrada USB confirmada e áudio de 48 kHz. Enviando sem a música do Studio."
                 }
                 val audio = buildAudio(audioMode, cleanGameOnly) { currentDestinationAudio }
                 if (ingestUrls.size > 1 || allowSeparate) {
