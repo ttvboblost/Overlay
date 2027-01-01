@@ -34,3 +34,13 @@ node --check scripts/qa/ephemeral/accounts.mjs
 Um resultado verde não representa login Google real, OAuth Twitch/YouTube,
 pareamento com dois aparelhos, Streamlabs/V8, bots autenticados, backup do
 banco existente nem deploy de homologação persistente.
+
+## Retenção de sessão (ensaio #84)
+
+Job independente: `bash scripts/qa/ephemeral/run.sh retention`. O relógio da classificação é fixo; a Edge Function atual valida as sessões reais da fixture.
+O DELETE ensaiado fica entre BEGIN e ROLLBACK e restringe os hashes a oito
+sessões sintéticas conhecidas. Verifica ausência de dependências inesperadas,
+preserva as duas contas e seus projetos, conexões e solicitações, e confirma
+a restauração das sessões e a idempotência. Não é executor de limpeza, não
+instala um agendamento e não lê/apaga dados do projeto hospedado. Consulte
+`docs/session-retention-rehearsal.md` para o limite do teste e as etapas futuras.
