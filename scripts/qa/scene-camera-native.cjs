@@ -23,9 +23,13 @@ wss.on("connection",w=>{w.send(JSON.stringify({type:"state",state}));w.on("messa
  server.listen(0,"127.0.0.1");await once(server,"listening");const origin="http://127.0.0.1:"+server.address().port;
  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,args:["--no-sandbox"]});
  try{
- for(const scenario of ["live-before","record-before","live-auto","record-auto","live-after","record-after"]){
+ for(const scenario of ["live-before","record-before","live-auto","record-auto","live-global","record-global","live-controller","live-after","record-after"]){
    state=fixture();
-   if(scenario.endsWith("auto")){
+   if(scenario.endsWith("global")){
+     state.currentScene="other";state.settings.globalCamera.enabled=true;
+   }else if(scenario.endsWith("controller")){
+     state.currentScene="other";state.settings.globalCamera.enabled=true;state.layers[0].facingMode="user";
+   }else if(scenario.endsWith("auto")){
      // The saved lens must start automatically, even on a camera-free scene.
      state.currentScene="other";state.layers[0].facingMode="user";
    }else if(scenario.endsWith("after")){
@@ -58,7 +62,10 @@ wss.on("connection",w=>{w.send(JSON.stringify({type:"state",state}));w.on("messa
        cameraStreams.push(stream);return stream;};
      window.RTCPeerConnection=class{constructor(){this.senders=[];}getSenders(){return this.senders;}addTrack(track){this.senders.push({track,replaceTrack:async t=>{this.senders[0].track=t;}})}close(){}};
    });
+   if(scenario.endsWith("global"))await page.addInitScript(()=>localStorage.setItem("bls.frontCamera.v1:pilot_room","1"));
+   if(scenario.endsWith("auto"))await page.addInitScript(()=>localStorage.setItem("bls.sceneCamera.v1:pilot_room",JSON.stringify({device:"cam1",facing:"front"})));
    await page.goto(origin+"/studio/pilot_room");
+   if(scenario.endsWith("auto")||scenario.endsWith("global"))await page.waitForFunction(()=>window.BobStudioLocalSceneCamera?.intent?.()?.facing==="front");
    const openOverlays=async()=>{await page.locator("#zipMenuButton").click();await page.locator('#zipMenuDrawer [data-page="overlays"]').click();};
    const select=page.locator("#nativeCameraDevice"),activate=page.locator("#refreshNativeCameras");
    if(scenario.endsWith("before")){
@@ -74,13 +81,16 @@ wss.on("connection",w=>{w.send(JSON.stringify({type:"state",state}));w.on("messa
    await dialog.getByRole("button",{name:scenario.startsWith("record")?"INICIAR GRAVAÇÃO":"INICIAR LIVE",exact:true}).click();
    await page.waitForFunction(()=>window.nativeOptions!==null);
    await dialog.getByRole("button",{name:scenario.startsWith("record")?"PARAR GRAVAÇÃO":"ENCERRAR LIVE",exact:true}).waitFor();
-   if(scenario.endsWith("before")||scenario.endsWith("auto")){
+   if(scenario.endsWith("before")||scenario.endsWith("auto")||scenario.endsWith("global")){
      const setup=await page.evaluate(()=>({opts:nativeOptions,calls}));
      assert.match(setup.opts.overlayUrl,/facecam=g42&sceneCamera=1/);
      assert.equal(setup.calls[0].type,"facecam");assert.equal(setup.calls[0].opts.sceneCamera,true);
      assert.equal(setup.calls[0].opts.facing,"front");assert.equal(setup.calls[0].webAlive,false);
      assert.equal(setup.calls[1].webAlive,false);
-     if(scenario.endsWith("auto"))assert.equal(await page.evaluate(()=>cameraStreams.length),0);
+     if(scenario.endsWith("auto")||scenario.endsWith("global"))assert.equal(await page.evaluate(()=>cameraStreams.length),0);
+   }else if(scenario.endsWith("controller")){
+     const got=await page.evaluate(()=>({calls,streams:cameraStreams.length}));
+     assert.equal(got.streams,0);assert.ok(!got.calls.some(c=>c.type==="facecam"&&c.opts.enabled));
    }else{
      // The live dialog can be closed without stopping its native session.
      await page.keyboard.press("Escape");
@@ -106,6 +116,19 @@ wss.on("connection",w=>{w.send(JSON.stringify({type:"state",state}));w.on("messa
  assert.deepEqual(await output.evaluate(()=>window.BobNativeFacecamPlacement),{x:70,y:75,width:25,height:28});
  assert.equal(await output.locator("#output video").count(),0);
  assert.equal(await output.locator('#output iframe').count(),1);
+ state.settings.globalCamera.enabled=true;
+ for(const [i,scene] of ["other","s","other","s","other","s"].entries()){
+  state.currentScene=scene;state.scenes.find(v=>v.id===scene).orientation=i%2===0?"portrait":"landscape";
+  for(const socket of wss.clients)socket.send(JSON.stringify({type:"state",state}));
+  await output.waitForFunction(expected=>window.BobNativeFacecamVisible===expected,scene==="s");
+  assert.equal(await output.locator("#output video").count(),0);
+ }
+ state.settings.globalCamera.nativeCaptureEnabled=false;
+ for(const socket of wss.clients)socket.send(JSON.stringify({type:"state",state}));
+ await output.waitForFunction(()=>window.BobNativeFacecamVisible===true&&window.BobNativeFacecamCaptureEnabled===false);
+ state.settings.globalCamera.nativeCaptureEnabled=true;
+ for(const socket of wss.clients)socket.send(JSON.stringify({type:"state",state}));
+ await output.waitForFunction(()=>window.BobNativeFacecamCaptureEnabled===true);
  await output.close();
  console.log("PASS native output uses authored scene geometry, independently of global config and Web Sources");
  }finally{await browser.close();for(const w of wss.clients)w.terminate();wss.close();server.close();}

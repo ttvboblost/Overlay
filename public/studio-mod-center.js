@@ -666,9 +666,34 @@ function platformName(platform){
           label.textContent+=" • Áudio pelo player";
         }
       };
+      let playerEventsBound=false;
+      const playing=()=>{
+        if(disposed)return;
+        if(suspended){try{player.setMuted(true);player.pause();}catch{}return;}
+        playingNow=true;
+        clearResume();
+        item.playbackProblem?.remove();item.playbackProblem=null;
+        unlock?.sync();
+      };
+      const bindPlayerEvents=()=>{
+        if(playerEventsBound||typeof player?.addEventListener!=="function")return;
+        playerEventsBound=true;
+        const events=window.Twitch?.Player;
+        const on=(event,handler)=>{if(event)player.addEventListener(event,handler);};
+        on(events?.PLAY,()=>unlock?.sync());
+        on(events?.PLAYING,playing);
+        on(events?.PAUSE,()=>{playingNow=false;});
+        on(events?.ENDED,()=>{playingNow=false;});
+        on(events?.PLAYBACK_BLOCKED,blocked);
+      };
       const ready=()=>{
         if(disposed||loaded)return;
-        if(twitch&&typeof instance?.getPlayer==="function")player=instance.getPlayer()||instance;
+        if(twitch&&typeof instance?.getPlayer==="function"){
+          const actual=instance.getPlayer();
+          if(!actual)return;
+          player=actual;
+        }
+        if(twitch)bindPlayerEvents();
         loaded=true;
         clearTimeout(deadline);
         item.playbackProblem?.remove();item.playbackProblem=null;
@@ -718,24 +743,16 @@ function platformName(platform){
           stage.replaceChildren(slot);
           const fullEmbed=Player===window.Twitch?.Embed;
           instance=player=new Player(slot.id,{channel:data.login||channel.login,parent:[location.hostname],width:"100%",height:"100%",autoplay:deck,muted:true,...(fullEmbed?{layout:"video"}:{})});
-          const events=window.Twitch?.Player||Player;
-          const listen=(event,handler)=>{if(event)instance.addEventListener(event,handler);};
-          listen(fullEmbed?Player.VIDEO_READY:events.READY,ready);
-          if(fullEmbed&&events.READY!==Player.VIDEO_READY)listen(events.READY,ready);
-          listen(events.PLAY,()=>unlock?.sync());
-          const playing=()=>{
-            if(disposed)return;
-            // A late provider event must not restart audio in a hidden Deck.
-            if(suspended){try{player.setMuted(true);player.pause();}catch{}return;}
-            playingNow=true;
-            clearResume();
-            item.playbackProblem?.remove();item.playbackProblem=null;
-            unlock?.sync();
-          };
-          listen(fullEmbed?Player.VIDEO_PLAY:events.PLAYING,playing);
-          if(fullEmbed&&events.PLAYING!==Player.VIDEO_PLAY)listen(events.PLAYING,playing);
-          listen(events.PAUSE,()=>{playingNow=false;});
-          listen(events.PLAYBACK_BLOCKED,blocked);
+          // The full Embed API has its own events; the extracted Player
+          // exposes the playback events. Do not register Player events on Embed.
+          if(fullEmbed){
+            instance.addEventListener(Player.VIDEO_READY,ready);
+            instance.addEventListener(Player.VIDEO_PLAY,playing);
+          }else{
+            const events=window.Twitch?.Player||Player;
+            if(events.READY)instance.addEventListener(events.READY,ready);
+            bindPlayerEvents();
+          }
           if(deck){unfit=fitDeckTwitch(card,label,stage,slot);label.after(button);}
           else unfit=fitPlayerViewport(stage,slot,400,300);
         }else{

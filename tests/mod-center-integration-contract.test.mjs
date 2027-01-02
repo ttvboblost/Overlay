@@ -23,8 +23,8 @@ test("Twitch and YouTube OAuth are native to the deployed Studio server", async 
   assert.match(app, /connectNativeYouTube/);
   assert.match(app, /bls-platform-oauth-result/);
   assert.match(app, /window\.open\("\/auth\/platform\/"\+platform/);
-  assert.match(management, /window\.open\("\/auth\/platform\/"\+platform/);
-  assert.match(management, /window\.open\("\/auth\/platform\/"\+platform/);
+  assert.doesNotMatch(management, /window\.open\("\/auth\/platform\/"\+platform/);
+  assert.match(management, /BobLostStudioOpenConnections/);
   assert.doesNotMatch(server, /boblostchats\.lovable\.app/);
   assert.doesNotMatch(app, /boblostchats\.lovable\.app/);
   assert.doesNotMatch(management, /boblostchats\.lovable\.app/);

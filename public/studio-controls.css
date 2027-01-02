@@ -34,5 +34,12 @@
   min-height:44px;padding:0 14px;background:#18191b;border:1px solid #303133;
   color:#f2f2f2;border-radius:8px;font:inherit;align-items:center;
 }
-.studio-startup-screen .studio-loading-logo{display:block;width:clamp(164px,30vmin,224px);height:auto;max-width:100%;margin:0 auto 12px;border-radius:12px;object-fit:contain}
-@media(max-height:460px){.studio-startup-screen .studio-loading-logo{width:clamp(132px,33vh,160px);margin-bottom:8px}}
+
+/* Full-screen loading artwork, with the original emblem kept in proportion. */
+html:not(.output-mode) .studio-startup-screen#studioStartupScreen{position:fixed;inset:0;isolation:isolate;overflow:hidden;padding:0!important;text-align:center;background:#14171b!important;color:#f5f7f8!important}
+html:not(.output-mode) .studio-startup-screen#studioStartupScreen::before{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(ellipse at 35% 32%,#343a3f 0%,#191d22 47%,#0b0f13 100%)}
+.studio-startup-screen#studioStartupScreen .studio-loading-logo{display:block!important;position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);width:min(100vw,82vh);width:min(100vw,82dvh);height:auto;max-width:none;max-height:82vh;max-height:82dvh;margin:0!important;border-radius:0!important;object-fit:contain;-webkit-mask-image:linear-gradient(0deg,transparent,#000 7%,#000 93%,transparent),linear-gradient(90deg,transparent,#000 7%,#000 93%,transparent);-webkit-mask-composite:source-in;mask-image:linear-gradient(0deg,transparent,#000 7%,#000 93%,transparent),linear-gradient(90deg,transparent,#000 7%,#000 93%,transparent);mask-composite:intersect}
+.studio-startup-screen .studio-startup-progress{position:absolute;left:0;right:0;bottom:max(7vh,calc(env(safe-area-inset-bottom,0px) + 16px));display:grid;justify-items:center;gap:7px;padding:0 18px}
+.studio-startup-screen .studio-startup-progress .studio-startup-mark{margin:0 auto}
+.studio-startup-screen .studio-startup-progress #studioStartupStatus{color:#c4cbce!important;font-size:14px}
+@media(orientation:landscape) and (max-height:460px){.studio-startup-screen .studio-startup-progress{bottom:4vh;gap:4px}.studio-startup-screen .studio-startup-progress .studio-startup-mark{width:21px;height:21px}}

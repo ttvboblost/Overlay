@@ -130,7 +130,7 @@ wss.on("connection", ws=>ws.send(JSON.stringify({type:"state",state})));
       window.Capacitor={
         isNativePlatform:()=>true, getPlatform:()=>"android",
         Plugins:{App:{addListener:async()=>({remove:async()=>{}}),getLaunchUrl:async()=>null},BobLive:{
-          getCapabilities:async()=>({screenComposition:location.hash!=="#old-native",sourceVideoFilters:location.hash!=="#old-native",wiredMixerAudio:location.hash!=="#old-native",wiredMixerDetected:true,nativeScreenFacecam:true,recordingFacecamA01:true,localRecording:location.hash!=="#old-native",recordingDeck:location.hash==="#recording",multistream:location.hash==="#dual"||location.hash==="#multi",multiTargets:location.hash==="#multi"?4:undefined,savedRtmpProfiles:location.hash!=="#old-native",competitiveMode:location.hash!=="#old-native",tier:"mid",ramMb:3800,freeRamMb:600,hardware1080p30:true,recommended:"720p30",internalAudio:true,canDrawOverlays:location.hash==="#recording"}),
+          getCapabilities:async()=>({screenComposition:location.hash!=="#old-native",sourceVideoFilters:location.hash!=="#old-native",wiredMixerAudio:location.hash!=="#old-native",wiredMixerDetected:true,nativeScreenFacecam:true,nativeSceneCamera:new URLSearchParams(location.search).has("facecam")&&!new URLSearchParams(location.search).has("legacy"),recordingFacecamA01:true,localRecording:location.hash!=="#old-native",recordingDeck:location.hash==="#recording",multistream:location.hash==="#dual"||location.hash==="#multi",multiTargets:location.hash==="#multi"?4:undefined,savedRtmpProfiles:location.hash!=="#old-native",competitiveMode:location.hash!=="#old-native",tier:"mid",ramMb:3800,freeRamMb:600,hardware1080p30:true,recommended:"720p30",internalAudio:true,canDrawOverlays:location.hash==="#recording"}),
           requestFacecamPermission:async()=>({granted:!new URLSearchParams(location.search).has("deny")}),
           setFacecamConfig:async(options)=>{window.facecamCalls.push(options.enabled);return idle;},
           getStatus:async()=>nativeStatus,
@@ -351,16 +351,16 @@ wss.on("connection", ws=>ws.send(JSON.stringify({type:"state",state})));
     await recorder.getByRole("button",{name:"PARAR GRAVAÇÃO",exact:true}).tap();
     await recorder.getByText("Gravação salva em Vídeos › Bob Lost Studio.",{exact:true}).waitFor();
 
-    for(const source of ["g42","a01","g42-denied"]){
-      await native.goto(origin+"/studio/pilot_room?facecam=1&case="+source+(source.endsWith("denied")?"&deny=1":"")+"#recording");
+    for(const source of ["g42","a01","g42-denied","g42-legacy"]){
+      await native.goto(origin+"/studio/pilot_room?facecam=1&case="+source+(source.endsWith("denied")?"&deny=1":source.endsWith("legacy")?"&legacy=1":"")+"#recording");
       await native.locator("#zipMenuButton").click();
       await native.locator('#zipMenuDrawer [data-page="live"]').click();
       await native.locator("#blsRecordFab").click();
       const capture=native.getByRole("dialog",{name:"Gravar no celular"});
       await capture.getByLabel("Facecam da gravação").selectOption(source==="a01"?"a01":"g42");
       await capture.getByRole("button",{name:"INICIAR GRAVAÇÃO",exact:true}).tap();
-      if(source.endsWith("denied")){
-        await capture.getByText(/Permita a câmera neste aparelho/).waitFor();
+      if(source.endsWith("denied")||source.endsWith("legacy")){
+        await capture.getByText(source.endsWith("legacy")?/Atualize o APK para usar a câmera deste celular na cena/:/Permita a câmera neste aparelho/).waitFor();
         assert.deepEqual(await native.evaluate(()=>[window.recordStarts.length,window.facecamCalls.length]),[0,0]);
         continue;
       }
@@ -372,6 +372,7 @@ wss.on("connection", ws=>ws.send(JSON.stringify({type:"state",state})));
       assert.equal(offer.web[0],false);
       assert.equal(new URL(offer.options.overlayUrl).searchParams.get("facecam"),source);
       assert.equal(new URL(offer.options.overlayUrl).searchParams.get("hideCamera"),source==="g42"?"1":null);
+      assert.equal(new URL(offer.options.overlayUrl).searchParams.get("sceneCamera"),source==="g42"?"1":null);
     }
     await native.close();
     assert.deepEqual(errors,[]);

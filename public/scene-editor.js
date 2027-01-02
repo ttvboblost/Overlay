@@ -12,7 +12,7 @@
   const types = {image:"Imagem",camera:"Câmera",iframe:"Web Widget",text:"Texto",countdown:"Contagem",screen:"Captura de tela"};
   const LIMIT = 80;
   let state, sceneId, selected, panel, preview = false, mode = "move", allowRotate = true;
-  let statusText = "", deferredState, gesture, orderDrag, leaving = false;
+  let statusText = "", deferredState, gesture, orderDrag, leaving = false, galleryPending = false;
   const parts = new Map(), history = new Map(), sourceMessages = new Map(), pointers = new Map();
   const stage = $("stage");
   const active = () => state?.scenes?.find(s => s.id === sceneId);
@@ -370,7 +370,8 @@
     if(newLayers.some(l=>l.type==="screen")){if(next.layers.some(l=>l.type==="screen"))return;next.layers.unshift(...newLayers);}
     else next.layers.push(...newLayers);
     selected=newLayers.at(-1)?.id;panel="props";
-    if(!commit(next)){selected=prev;render();}
+    if(!commit(next)){selected=prev;render();return false;}
+    return true;
   }
   function renderAdd(host) {
     const expected=sceneId;
@@ -379,6 +380,7 @@
     bar.append(button("Imagem da galeria",()=>gallery()),button("Câmera",()=>addLayers([newLayer("camera","Câmera",{keepAspectRatio:true})],expected)),button("Texto",()=>addLayers([newLayer("text","Texto",{text:"Seu texto",color:"#ffffff",fontSize:56})],expected)));
     bar.append(button("Captura de tela (Android)",()=>addLayers([newLayer("screen","Captura de tela",{width:100,height:100,keepAspectRatio:true})],expected),{disabled:layers().some(l=>l.type==="screen")}));
     host.append(bar);
+    paragraph(host,window.BobStudioAssetUpload.RECOMMENDATION);
     const form=document.createElement("form");form.autocomplete="off";
     title(form,"Web Widget");
     const name=field(form,"Nome","Web Widget",()=>{},{maxLength:100});
@@ -389,11 +391,8 @@
   }
   async function encodeImage(file) {
     if(!/^image\/(png|jpeg|webp|gif|heic|heif|avif)$/.test(file.type))throw Error("Escolha uma imagem PNG, JPG, WebP, GIF ou HEIF.");
+    if(file.type==="image/gif")return window.BobStudioAssetUpload.upload(file,room,communicate);
     if(file.size>32*1024*1024)throw Error("A imagem é grande demais para importar neste aparelho.");
-    if(file.type==="image/gif"){
-      if(file.size>500*1024)throw Error("Use um GIF de até 500 KB para preservar a animação.");
-      return {src:await new Promise((res,rej)=>{const reader=new FileReader();reader.onload=()=>res(reader.result);reader.onerror=rej;reader.readAsDataURL(file);})};
-    }
     const bitmap=await createImageBitmap(file), ratio=bitmap.width/bitmap.height;
     try{
       const canvas=document.createElement("canvas");const ctx=canvas.getContext("2d");
@@ -409,23 +408,28 @@
     }finally{bitmap.close();}
   }
   function gallery(replaceId) {
+    if(galleryPending){communicate("Aguarde o envio atual.");return;}
     const expected=sceneId, [w,h]=logical(), input=document.createElement("input");input.type="file";input.accept="image/*";input.multiple=!replaceId;input.hidden=true;
     document.body.append(input);
-    input.addEventListener("cancel",()=>input.remove(),{once:true});
+    input.addEventListener("cancel",()=>{galleryPending=false;input.remove();},{once:true});
     input.addEventListener("change",async()=>{
+      if(galleryPending){input.remove();return;}
+      galleryPending=true;
       try {
         const capacity=replaceId ? 1 : Math.min(8,LIMIT-(state?.layers.length||0));
         if(capacity<1){communicate("Limite de 80 fontes atingido.");return;}
         const files=Array.from(input.files||[]).slice(0,capacity), list=[];
+        for(const file of files) if(file.type==="image/gif")await window.BobStudioAssetUpload.validate(file);
         for(const [i,file] of files.entries()){
+          if(leaving||!active()||sceneId!==expected){communicate("A cena mudou. Selecione o arquivo novamente.");return;}
           const {src,ratio}=await encodeImage(file);
-          if(!active()||sceneId!==expected){communicate("A cena mudou. Selecione o arquivo novamente.");return;}
-          if(replaceId){layerEdit(replaceId,d=>{d.src=src;});return;}
+          if(leaving||!active()||sceneId!==expected){communicate("A cena mudou. Arquivos GIF enviados ficam disponíveis na biblioteca.");return;}
+          if(replaceId){if(layerEdit(replaceId,d=>{d.src=src;}))communicate("Imagem atualizada.");return;}
           const height=Math.max(5,Math.min(55,35*w/(h*(ratio||w/h))));
           list.push(newLayer("image",file.name.replace(/\.[^.]+$/,"").slice(0,90)||"Imagem",{src,x:50+i,y:50+i,height,keepAspectRatio:true}));
         }
-        if(list.length)addLayers(list,expected);
-      }catch(e){communicate(e.message||"Não foi possível abrir a imagem.");}finally{input.remove();}
+        if(list.length&&addLayers(list,expected)){if(files.some(file=>file.type==="image/gif"))communicate("GIF original enviado à biblioteca, sem redução de qualidade. Confira a prévia e salve a cena.");}
+      }catch(e){communicate(e.message||"Não foi possível abrir a imagem.");}finally{galleryPending=false;input.remove();}
     },{once:true});
     input.click();
   }
@@ -532,15 +536,17 @@
     sync?.retry(sceneId,{acceptConflict:conflict});
   };$("discard").onclick=()=>sync?.discard(sceneId);
   $("preview").onclick=()=>{preview=!preview;if(preview)panel=null;render();};
-  $("back").onclick=async()=>{
+  async function leaveForStudio(area){
+    if(galleryPending){communicate("Aguarde o envio ou feche a seleção de arquivos antes de sair.");return;}
     if(sync?.hasPending()&&!await dialog("Sair do editor?","Existem alterações ainda não confirmadas na nuvem.","Sair"))return;
     leaving=true;
-    const navigation=historyAPI();
-    if(navigation)location.assign(navigation);else location.assign("/studio/"+encodeURIComponent(room));
-  };
-  function historyAPI(){
-    try{const previous=new URL(document.referrer);return previous.origin===location.origin&&previous.pathname==="/studio/"+encodeURIComponent(room)?previous.href:null;}catch{return null;}
+    const destination=new URL("/studio/"+encodeURIComponent(room),location.origin);
+    destination.searchParams.set("area",area);
+    if(area==="transitions"&&sceneId)destination.searchParams.set("scene",sceneId);
+    location.assign(destination.href);
   }
+  $("back").onclick=()=>leaveForStudio("scenes");
+  $("editorTransitions").onclick=()=>leaveForStudio("transitions");
   document.addEventListener("keydown",e=>{
     if(e.key==="Escape"&&!$("confirmDialog").open){choosePanel(null);return;}
     if(/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)||$("confirmDialog").open||preview)return;

@@ -297,14 +297,16 @@
     const card=cardElement(),heading=document.createElement("h3"),status=document.createElement("p");
     heading.textContent=platformName(platform);status.className="small";
     status.textContent=item?(item.status==="connected"?"Conectada · "+(item.account_name||"Conta autorizada"):"Não conectada"):"Não conectada";
-    card.append(heading,status);if(item&&item.status==="connected"){const disconnect=button("Desconectar",async function(){if(!confirm("Desconectar "+(platformName(platform))+" do MOD CENTER?"))return;disconnect.disabled=true;try{await api(platform==="kick"?"/api/kick/connection":"/api/platform-connections/"+platform,{method:"DELETE"});await loadWorkspaceData();await reloadChannels();if(workspace.load)await workspace.load();}catch(error){message(card,error.message);}finally{disconnect.disabled=false;}});card.appendChild(disconnect);}cards.appendChild(card);
+    card.append(heading,status);
+    cards.appendChild(card);
    });
    host.appendChild(cards);
-   const actions=cardElement(),note=document.createElement("p");note.className="small";note.textContent="A autorização é iniciada no próprio Bob Lost Studio. Ao concluir, você retorna ao Studio e os canais ficam disponíveis nesta central.";
-   function openPlatformAuthorization(platform){if(window.startStudioNativeAuth)return window.startStudioNativeAuth(platform);window.dispatchEvent(new Event("bls-platform-oauth-start"));const popup=window.open("/auth/platform/"+platform,"bobLostStudio"+platform+"OAuth","popup,width=520,height=720");if(!popup){window.dispatchEvent(new Event("bls-platform-oauth-cancel"));message(host,"O navegador bloqueou a janela de autorização. Permita pop-ups para o Bob Lost Studio e tente novamente.");return;}try{popup.focus();}catch{}}
-   const twitch=button("Autorizar / atualizar Twitch",function(){openPlatformAuthorization("twitch");});
-   const youtube=button("Autorizar / atualizar YouTube",function(){openPlatformAuthorization("youtube");});
-   actions.append(note,twitch,youtube);if(data?.kickConfigured)actions.append(button("Autorizar / atualizar Kick",()=>openPlatformAuthorization("kick")));host.appendChild(actions);
+   const actions=cardElement(),note=document.createElement("p");note.className="small";note.textContent="As contas do MOD CENTER e do Deck + Chat usam a mesma autorização do Studio. Vincule, atualize ou desconecte as plataformas na aba Conexões do app.";
+   const manage=button("Gerenciar contas em Conexões",function(){
+    if(typeof window.BobLostStudioOpenConnections==="function")window.BobLostStudioOpenConnections();
+    else message(host,"Abra Conexões pelo menu principal do Studio.");
+   });
+   actions.append(note,manage);host.appendChild(actions);
   }
   function cardElement(){const el=document.createElement("article");el.className="mod-management-card";el.style.cssText="border:1px solid var(--mod-border,rgba(255,255,255,.1));border-radius:12px;padding:14px;min-width:0";return el;}
   function renderAbout(){const host=panel("about");if(!host)return;host.replaceChildren();const item=card();const title=document.createElement("h3"),text=document.createElement("p");title.textContent="MOD CENTER · Community Control";text.className="small";text.textContent="Central privada de gerenciamento e moderação para Twitch e YouTube. Os canais, mensagens, eventos e preferências são gerenciados dentro do Bob Lost Studio, com isolamento por conta.";item.append(title,text);host.appendChild(item);}
@@ -315,12 +317,15 @@
   async function refreshAfterPlatformReturn(){
     if(oauthRefreshRunning||document.visibilityState==="hidden")return;
     oauthRefreshRunning=true;
-    try{await loadWorkspaceData();if(workspace.load)await workspace.load();}catch(error){console.warn("MOD CENTER refresh after OAuth");}
+    // Focus/visibility may come from the provider's viewer-consent popup,
+    // not a Studio OAuth account change. Keep its existing iframe only
+    // while the base loader revalidates the same account scope and source.
+    try{await loadWorkspaceData();if(workspace.load)await workspace.load({preserveModPreview:true});}catch(error){console.warn("MOD CENTER refresh after OAuth");}
     finally{oauthRefreshRunning=false;}
   }
   window.addEventListener("focus",refreshAfterPlatformReturn);
   document.addEventListener("visibilitychange",function(){if(document.visibilityState==="visible")refreshAfterPlatformReturn();});
-  window.addEventListener("message",async function(event){const result=event.data;if(event.origin!==window.location.origin||!result||result.type!=="bob-lost-platform-oauth"||!["twitch","youtube","kick"].includes(result.platform))return;const host=panel("connections");if(result.result==="connected"){try{if(workspace.load)await workspace.load();else await loadManagement();message(host,(result.platformName(platform))+" conectada com sucesso ao Bob Lost Studio.");}catch(error){message(host,"Autorização concluída, mas não foi possível atualizar a tela: "+error.message);}}else if(result.result==="error"||result.result==="cancelled"){message(host,result.reason||"A autorização não foi concluída.");}});
+
   const topRefresh=shell.querySelector("#modCenterRefreshTop");if(topRefresh)topRefresh.addEventListener("click",function(){void loadWorkspaceData();});
   const baseMount=workspace.mountChat;
   workspace.mountChat=function(chatPane,options={}){
@@ -349,7 +354,7 @@
   const baseLoad=workspace.load;
   workspace.activateView=activate;
   workspace.getActiveView=function(){return shell.dataset.activeModView||"live";};
-  workspace.load=async function(){const baseHealthy=baseLoad?await baseLoad():true;const managementHealthy=await loadManagement();return baseHealthy!==false&&managementHealthy;};
+  workspace.load=async function(options){const baseHealthy=baseLoad?await baseLoad(options):true;const managementHealthy=await loadManagement();return baseHealthy!==false&&managementHealthy;};
   activate("live",false);
   return workspace;
  };

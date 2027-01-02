@@ -35,23 +35,29 @@ test("PWA updates do not force reloads on every controller change", () => {
 import {runInNewContext} from "node:vm";
 const startup=(await readFile(new URL("../public/startup.html",import.meta.url),"utf8")).match(/<script>([\s\S]*?)<\/script>/)[1];
 const origin="https://studio.test";
-async function simulate(path,fetch,health=async()=>({ok:true,text:async()=>"ok"})){
-  let destination;
-  const nodes={};
+async function simulate(path,fetch,health=async()=>({ok:true,text:async()=>"ok"}),limit=12,script=startup){
+  let destination,id=0;
+  const nodes={},timers=new Map(),events={};
   const location={origin,href:origin+path,replace(url){destination=url;}};
-  runInNewContext(startup,{
-    location,URL,AbortController,fetch:(url,opts)=>url==="/healthz"?health(url,opts):fetch(url,opts),clearTimeout(){},
-    setTimeout(fn,ms){if(ms===1800)queueMicrotask(fn);},
-    window:{addEventListener(){}},
+  runInNewContext(script,{
+    location,URL,AbortController,navigator:{onLine:true},
+    fetch:(url,opts)=>url==="/healthz"?health(url,opts):fetch(url,opts),
+    clearTimeout(t){timers.delete(t);},
+    setTimeout(fn,ms){timers.set(++id,{fn,ms});return id;},
+    window:{addEventListener(k,fn){events[k]=fn;}},
     document:{getElementById(id){return nodes[id]??={style:{},addEventListener(){}};}}
   });
-  await new Promise(resolve=>setImmediate(resolve));
-  return {destination,nodes};
+  for(let i=0;i<=limit;i++){
+    await new Promise(resolve=>setImmediate(resolve));
+    if(destination||!timers.size||i===limit)break;
+    const [key,timer]=[...timers.entries()].sort((a,b)=>a[1].ms-b[1].ms)[0];timers.delete(key);timer.fn();
+  }
+  return {destination,nodes,timers,events};
 }
 test("Slow startup keeps the selected room and bypasses a second startup cover",async()=>{
   const path="/studio/room_123?tab=deck#chat";
   let attempts=0;
-  const {destination}=await simulate(path,async url=>({url,ok:++attempts===2,status:attempts===1?503:200}));
+  const {destination}=await simulate(path,async url=>({url,ok:++attempts===8,status:attempts<8?503:200}));
   assert.equal(destination,origin+"/studio/room_123?tab=deck&__bls_ready=1#chat");
   const handlers={};
   runInNewContext(sw,{URL,self:{location:{origin},addEventListener(k,fn){handlers[k]=fn;}}});
@@ -59,59 +65,51 @@ test("Slow startup keeps the selected room and bypasses a second startup cover",
     handlers.fetch({request:{url,method:"GET",mode:"navigate"},respondWith(){assert.fail("should use direct navigation");}});
   }
 });
-test("Failed startup stops after five attempts and offers retry without leaving the Studio",async()=>{
+test("Transient startup failure keeps loading beyond five attempts with bounded retries",async()=>{
   let count=0;
   const result=await simulate("/startup.html?returnTo=//other.test",async url=>{
-    count++;
-    assert.equal(url,origin+"/");
-    throw Error("offline");
+    count++;assert.equal(url,origin+"/");throw Error("offline");
   });
-  assert.equal(count,5);
+  assert.ok(count>5);
   assert.equal(result.destination,undefined);
-  assert.equal(result.nodes.retry.style.display,"block");
-  assert.equal(result.nodes.login.href,"/login?next=%2F");
+  assert.equal(result.nodes.retry.style.display,"none");
+  assert.equal(result.nodes.login.style.display,"none");
+  assert.equal(result.nodes.message.textContent,"Carregando…");
+  assert.ok([...result.timers.values()].every(t=>t.ms<=10000));
+});
+test("A verified access rejection, not a timeout, can offer sign-in",async()=>{
+ const result=await simulate("/studio/room_123",async url=>({url,ok:false,status:401}));
+ assert.equal(result.nodes.retry.style.display,"block");
+ assert.equal(result.nodes.login.style.display,"block");
+ assert.equal(result.nodes.login.href,"/login?next=%2Fstudio%2Froom_123");
+ assert.equal(result.timers.size,0);
 });
 test("a gateway loading page cannot impersonate a ready backend",async()=>{
  let attempts=0,visits=0;
  const result=await simulate("/",async()=>{visits++;},async()=>{
   attempts++;return {ok:true,text:async()=>"<html>Loading</html>"};
  });
- assert.equal(attempts,5);
- assert.equal(visits,0);
- assert.equal(result.destination,undefined);
- assert.equal(result.nodes.retry.style.display,"block");
+ assert.ok(attempts>5);assert.equal(visits,0);assert.equal(result.destination,undefined);
+ assert.equal(result.nodes.retry.style.display,"none");assert.equal(result.nodes.message.textContent,"Carregando…");
 });
-test("legacy boot stops, allows retry and cannot redirect to itself",async()=>{
+test("legacy boot retries through a slow backend and cannot redirect to itself",async()=>{
  const boot=(await readFile(new URL("../public/boot.html",import.meta.url),"utf8")).match(/<script>([\s\S]*?)<\/script>/)[1];
- let attempts=0,destination;
- const handlers={},nodes={};
- runInNewContext(boot,{
-  navigator:{},location:{href:origin+"/boot.html",replace:url=>destination=url},URL,AbortController,
-  window:{addEventListener(){}},document:{getElementById:id=>nodes[id]??={style:{},addEventListener:(k,f)=>handlers[k]=f}},
-  clearTimeout(){},setTimeout(fn,ms){if(ms===1800)queueMicrotask(fn);},
-  fetch:async()=>({ok:true,text:async()=>++attempts>5?"ok":"<html>"})
- });
- await new Promise(resolve=>setImmediate(resolve));
- assert.equal(attempts,5);
- assert.equal(nodes.retry.style.display,"block");
- assert.equal(destination,undefined);
- await handlers.click();
- assert.equal(new URL(destination).pathname,"/");
+ let attempts=0;
+ const result=await simulate("/boot.html",async()=>assert.fail("only health check expected"),
+  async()=>({ok:true,text:async()=>++attempts>7?"ok":"<html>"}),12,boot);
+ assert.equal(attempts,8);assert.equal(new URL(result.destination).pathname,"/");
+ assert.equal(result.nodes.retry.style.display,"none");
 });
-
-test("Waiting pages show a normal loading state; a persistent failure still allows retry",async()=>{
- const pages=await Promise.all(["index","boot","startup"].map(name=>readFile(new URL("../public/"+name+".html",import.meta.url),"utf8")));
+test("Waiting pages show normal loading during temporary failures",async()=>{
+ const pages=await Promise.all(["index","boot","startup","android-offline"].map(name=>readFile(new URL("../public/"+name+".html",import.meta.url),"utf8")));
  for(const [index,html] of pages.entries()){
   const page=index===0?html.slice(html.indexOf('<div id="studioStartupScreen"'),html.indexOf('<div id="studio"')):html;
   assert.match(page,/Carregando…/);
-  assert.doesNotMatch(page,/Aguardando o Render|Tentativa .*de 5|Verifique a conexão|Confira a conexão/);
+  assert.doesNotMatch(page,/Aguardando o Render|Tentativa .*de 5|Verifique a conexão|Confira a conexão|Ainda não carregou/);
  }
- const result=await simulate("/",async()=>{throw Error("offline");});
- assert.equal(result.nodes.message.textContent,"Não foi possível carregar agora.");
- assert.equal(result.nodes.retry.style.display,"block");
 });
 
-test("each loading screen renders the approved full logo without a network request or mask", async () => {
+test("each loading screen embeds the approved logo and keeps its proportions in a full-screen composition", async () => {
  const artwork = await readFile(new URL("../public/studio-loading-logo.webp", import.meta.url));
  const css = await readFile(new URL("../public/studio-controls.css", import.meta.url), "utf8");
  for (const name of ["index", "boot", "startup", "android-offline"]) {
@@ -121,6 +119,8 @@ test("each loading screen renders the approved full logo without a network reque
    assert.deepEqual(Buffer.from(image[1], "base64"), artwork, name);
    const rules = Array.from((name === "index" ? css : html).matchAll(/\.studio-loading-logo\s*\{([^}]+)\}/g), m => m[1]);
    assert.ok(rules.length > 0, name);
-   rules.forEach(rule => assert.doesNotMatch(rule, /mask-image|object-fit\s*:\s*cover/));
+   rules.forEach(rule => assert.doesNotMatch(rule, /object-fit\s*:\s*cover/));
+   assert.match(name === "index" ? css : html,/width:min\(100vw,82dvh\)/);
+   assert.match(name === "index" ? css : html,/border-radius:0!important;object-fit:contain/);
  }
 });

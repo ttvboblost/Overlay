@@ -11,6 +11,6 @@ function renderStudioDocument(html,{activeLive=false,consoleEnabled=false,record
   return html.replace(/<html(?=\s|>)/i,'<html data-studio-skin="carbon"')
     .replace('/studio-app.js?v=54','/studio-app.js?v=58')
     .replace('/studio-experience.js?v=8','/studio-experience.js?v=9')
-    .replace("</head>",liveMarkup+styles+'<link rel="stylesheet" href="/bl-ui/theme.css?v=20"><link rel="stylesheet" href="/bl-ui/layout.css?v=20"><link rel="stylesheet" href="/bl-ui/integration.css?v=20"><script src="/bl-ui/icons.js"></script><script src="/bl-ui/shell.js?v=20" data-screen="studio"></script>'+"</head>");
+    .replace("</head>",liveMarkup+styles+'<link rel="stylesheet" href="/bl-ui/theme.css?v=20"><link rel="stylesheet" href="/bl-ui/layout.css?v=20"><link rel="stylesheet" href="/bl-ui/integration.css?v=20"><link rel="stylesheet" href="/studio-dashboard.css?v=1"><link rel="stylesheet" href="/studio-account-profile.css?v=1"><script src="/studio-account-profile.js?v=1"></script><script src="/bl-ui/icons.js"></script><script src="/bl-ui/shell.js?v=23" data-screen="studio"></script>'+"</head>");
 }
 module.exports={renderStudioDocument};

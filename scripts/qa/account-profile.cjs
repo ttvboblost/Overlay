@@ -1,0 +1,111 @@
+"use strict";
+const {chromium}=require("playwright-core"),assert=require("node:assert/strict"),express=require("express"),{WebSocketServer}=require("ws");
+const {createServer}=require("node:http"),{once}=require("node:events"),{readFileSync}=require("node:fs");
+const {renderStudioDocument}=require("../../server/studio-console");
+const app=express(),base=readFileSync("public/index.html","utf8");
+const signedIn=q=>String(q.headers.cookie||"").includes("qa-account=1");
+const state={currentScene:"qa",scenes:[{id:"qa",name:"Cena QA",orientation:"landscape"}],layers:[],deck:[],settings:{}};
+let valid=true,profileReads=0,unsafeIdentity=false,failProfile=false;
+app.get("/studio/:room",(req,res)=>signedIn(req)?res.set("Cache-Control","no-store").type("html").send(renderStudioDocument(base,{consoleEnabled:true})):res.redirect("/login?next="+encodeURIComponent(req.originalUrl)));
+app.get("/login",(_,res)=>res.sendFile("public/login.html",{root:process.cwd()}));
+app.get("/api/auth/me",(req,res)=>{
+ profileReads++;res.set("Cache-Control","no-store");
+ if(!signedIn(req)||!valid)return res.status(401).json({authenticated:false});
+ if(failProfile)return res.status(503).json({authenticated:false});
+ const user=unsafeIdentity?{name:"<script>not executable</script>",email:"long.name+test@example.invalid",picture:"https://example.invalid/secret?token=bad",role:"other"}
+  : {id:"private-subject-fixture",name:"Pessoa de Teste",email:"pessoa@example.invalid",picture:"https://lh3.googleusercontent.com/fixture?s=1",role:"user",token:"NEVER_RENDER_PRIVATE_TOKEN",created_at:"NEVER_RENDER_FAKE_DATE"};
+ return res.json({authenticated:true,user});
+});
+app.get("/api/platform-connections",(req,res)=>res.json({connections:[{platform:"twitch",connected:true,accountName:"fixture-twitch"},{platform:"youtube",connected:false}]}));
+app.get("/api/kick/status",(req,res)=>res.json({configured:true,connected:true,channel:"fixture-kick",chatWrite:true,subscription:"confirmed"}));
+app.use("/api",(_,res)=>res.json({authenticated:true,user:{role:"user"},state,connections:[],channels:[],messages:[],assets:[],clips:[]}));
+app.use(express.static("public"));
+const server=createServer(app),wss=new WebSocketServer({server});
+wss.on("connection",ws=>ws.send(JSON.stringify({type:"state",state})));
+(async()=>{
+ server.listen(0,"127.0.0.1");await once(server,"listening");const origin="http://127.0.0.1:"+server.address().port;
+ const browser=await chromium.launch({...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{channel:"chrome"}),args:["--no-sandbox"]});
+ try{
+  for(const [width,height] of [[360,800],[800,360]]){
+   valid=true;unsafeIdentity=false;failProfile=false;
+   const context=await browser.newContext({viewport:{width,height},hasTouch:true,isMobile:true,serviceWorkers:"block"});
+   await context.addCookies([{name:"qa-account",value:"1",url:origin}]);
+   await context.addInitScript(()=>{window.Capacitor={isNativePlatform:()=>true,getPlatform:()=>"android",platform:"android",Plugins:{}}});
+   const page=await context.newPage(); page.setDefaultTimeout(8000);
+   const errors=[],photoRequests=[],externalRequests=[];
+   page.on("pageerror",error=>errors.push(error.message));
+   await page.route("**/*",route=>{
+    const url=new URL(route.request().url());
+    if(url.origin===origin)return route.continue();
+    if(url.origin==="https://lh3.googleusercontent.com"&&url.pathname==="/fixture"){
+     photoRequests.push({url:url.href,referer:route.request().headers().referer});
+     return route.fulfill({contentType:"image/gif",body:Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7","base64")});
+    }
+    externalRequests.push(url.href);return route.abort();
+   });
+   await page.goto(origin+"/studio/profile_fixture");
+   await page.locator("#studioProfileOpen").waitFor();
+   assert.equal(await page.locator("#studioProfileOpen").getAttribute("aria-label"),"Meu perfil");
+   const profile=page.locator("#page-profile");
+   assert.equal(await profile.isVisible(),false);
+   assert.ok(!(await profile.textContent()).includes("pessoa@example.invalid"));
+   const readsBefore=profileReads;
+   await page.locator("#studioProfileOpen").click();
+   await profile.locator("#profile-email").getByText("pessoa@example.invalid",{exact:true}).waitFor();
+   assert.ok(await profile.locator(".bl-profile-intro h2").isVisible());
+   assert.ok(profileReads>readsBefore);
+   assert.equal(await profile.locator("#profile-name").textContent(),"Pessoa de Teste");
+   assert.equal(await profile.locator("#profile-provider").textContent(),"Google");
+   assert.equal(await profile.locator("#profile-role").textContent(),"Usuário do Studio");
+   assert.equal(await profile.locator("input,textarea,[contenteditable=true]").count(),0);
+   await profile.locator("#profile-connection-twitch").getByText("Conectado",{exact:true}).waitFor();
+   await profile.locator("#profile-connection-youtube").getByText("Não conectado",{exact:true}).waitFor();
+   await profile.locator("#profile-connection-kick").getByText("Conectado",{exact:true}).waitFor();
+   await page.waitForFunction(()=>document.querySelector(".bl-profile-avatar img")?.naturalWidth===1);
+   assert.deepEqual(photoRequests,[{url:"https://lh3.googleusercontent.com/fixture",referer:undefined}]);
+   assert.equal(await profile.getByRole("link",{name:"Central de Privacidade"}).getAttribute("href"),"/privacy-center");
+   assert.equal(await profile.getByRole("link",{name:"Solicitar acesso ou cópia dos dados"}).getAttribute("href"),"/privacy-center");
+   assert.equal(await profile.getByRole("link",{name:"Solicitar correção ou exclusão"}).getAttribute("href"),"/privacy-center");
+   assert.equal(await profile.getByRole("link",{name:"Suporte autenticado • login e conta"}).getAttribute("href"),"/support#report");
+   assert.doesNotMatch(await profile.textContent(),/NEVER_RENDER|private-subject-fixture/);
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+   if(process.env.PROFILE_QA_SCREENSHOTS)await page.screenshot({path:process.env.PROFILE_QA_SCREENSHOTS+"/profile-"+width+"-dark.png",fullPage:true});
+   await page.locator(".bl-head .bl-theme").click();
+   assert.equal(await page.locator("html").getAttribute("data-studio-theme"),"light");
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+   if(process.env.PROFILE_QA_SCREENSHOTS)await page.screenshot({path:process.env.PROFILE_QA_SCREENSHOTS+"/profile-"+width+"-light.png",fullPage:true});
+   await profile.getByRole("button",{name:"Gerenciar conexões"}).click();
+   await page.locator("#page-links").waitFor();assert.equal(await profile.isVisible(),false);
+   assert.equal(await profile.locator("#profile-email").textContent(),"—");
+   assert.equal(await profile.locator("img").count(),0);
+   await page.locator("#studioProfileOpen").click();await profile.locator("#profile-email").getByText("pessoa@example.invalid",{exact:true}).waitFor();
+   await profile.getByRole("button",{name:"Editar nome de exibição do MOD Center"}).click();
+   await page.locator("#page-modcenter").waitFor();
+   await page.locator('#page-modcenter .bl-tabs [data-bl-mod-tab="settings"].selected').waitFor();
+   assert.equal(await profile.isVisible(),false);
+   await page.locator("#zipMenuButton").click();await page.locator('#zipMenuDrawer [data-page="settings"]').click();
+   await page.locator("#settingsProfileOpen").click();await profile.locator("#profile-email").getByText("pessoa@example.invalid",{exact:true}).waitFor();
+   unsafeIdentity=true;await profile.getByRole("button",{name:"Atualizar perfil"}).click();
+   await profile.locator("#profile-name").getByText("<script>not executable</script>",{exact:true}).waitFor();
+   assert.equal(await profile.locator("script,img").count(),0);assert.equal(await profile.locator("#profile-role").textContent(),"Não informado");
+   failProfile=true;await profile.getByRole("button",{name:"Atualizar perfil"}).click();
+   await profile.getByText("Não foi possível confirmar a sessão. Confira sua conexão e tente novamente.",{exact:true}).waitFor();
+   assert.equal(await profile.locator(".bl-profile-columns").isVisible(),false);
+   assert.equal(await profile.locator("#profile-email").textContent(),"—");
+   failProfile=false;valid=false;await profile.getByRole("button",{name:"Atualizar perfil"}).click();
+   await profile.getByRole("link",{name:"Entrar novamente"}).waitFor();
+   assert.equal(await profile.locator(".bl-profile-columns").isVisible(),false);
+   assert.equal(await profile.getByRole("link",{name:"Entrar novamente"}).getAttribute("href"),"/login?next="+encodeURIComponent("/studio/profile_fixture"));
+   assert.deepEqual(errors,[]);
+   assert.ok(!externalRequests.some(url=>url.startsWith("https://example.invalid/secret")));
+   await context.close();
+   console.log("PASS APK in-app profile "+width+"x"+height+": verified identity, safe avatar, actual connection statuses, dark/light, privacy requests, clear on navigation/401/503");
+  }
+  const guest=await browser.newPage({viewport:{width:360,height:800},serviceWorkers:"block"});await guest.route("**/*",route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+  await guest.goto(origin+"/studio/profile_fixture");await guest.getByRole("heading",{name:"Explore antes de entrar"}).waitFor();
+  assert.equal(await guest.locator("#studioProfileOpen,#page-profile,script[src*=studio-account-profile]").count(),0);
+  assert.doesNotMatch(await guest.locator("body").textContent(),/pessoa@example.invalid|NEVER_RENDER/);
+  await guest.close();
+  console.log("PASS guest redirect: no account profile markup, logic or identity");
+ }finally{await browser.close();for(const client of wss.clients)client.terminate();wss.close();server.close();}
+})().catch(err=>{console.error(err);process.exitCode=1;});

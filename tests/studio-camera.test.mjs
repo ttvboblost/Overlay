@@ -128,10 +128,25 @@ test("Native camera handoff arms a saved known lens even when starting on a diff
  const api=js.slice(js.indexOf("  const visibleSceneCamera="),js.indexOf('  // An explicit Overlays selection'));
  const ctx={mode:"studio",window:{BobLostStudioCore:{},BobLostSceneOutput:{compatibleNativeFacecamPlacement:()=>({x:50,y:50,width:20,height:20})}},
   state:{currentScene:"intro",layers:[{type:"camera",sceneId:"game",facingMode:"user",cameraDeviceId:"front-id",visible:true}]},
-  nativeCameraStream:null,nativeCameraDeviceList:[],globalLocalActive:false,intentionalCamera:null};
+  nativeCameraStream:null,nativeCameraDeviceList:[],globalLocalActive:false,intentionalCamera:null,isAndroidCameraDevice:()=>true,cameraRoomAuthorized:true,optedIn:()=>false,sceneCameraPreference:()=>({device:"front-id"})};
  vm.runInNewContext(api,ctx);
  assert.equal(ctx.window.BobStudioLocalSceneCamera.intent().facing,"front");
  assert.equal(ctx.window.BobStudioLocalSceneCamera.intent().placement,null);
  ctx.state.layers[0].facingMode=undefined;
+ assert.equal(ctx.window.BobStudioLocalSceneCamera.intent(),null);
+});
+
+test("Native session requires a local camera role even if the remote scene has a camera",()=>{
+ const api=js.slice(js.indexOf("  const visibleSceneCamera="),js.indexOf('  // An explicit Overlays selection'));
+ const ctx={mode:"studio",window:{BobLostStudioCore:{},BobLostSceneOutput:{}},state:{currentScene:"other",layers:[{type:"camera",sceneId:"game",facingMode:"user"}],settings:{globalCamera:{enabled:true,nativeCaptureEnabled:false}}},
+  nativeCameraStream:null,nativeCameraDeviceList:[],intentionalCamera:null,isAndroidCameraDevice:()=>true,cameraRoomAuthorized:true,optedIn:()=>false,sceneCameraPreference:()=>null};
+ vm.runInNewContext(api,ctx);
+ assert.equal(ctx.window.BobStudioLocalSceneCamera.intent(),null);
+ ctx.optedIn=()=>true;ctx.state.layers=[];
+ const intent=ctx.window.BobStudioLocalSceneCamera.intent();
+ assert.equal(intent.facing,"front");assert.equal(intent.placement,null);assert.equal(intent.captureEnabled,false);
+ ctx.sceneCameraPreference=()=>({device:"back-id",facing:"back"});
+ assert.equal(ctx.window.BobStudioLocalSceneCamera.intent().facing,"back");
+ ctx.sceneCameraPreference=()=>({device:"unknown-usb"});
  assert.equal(ctx.window.BobStudioLocalSceneCamera.intent(),null);
 });

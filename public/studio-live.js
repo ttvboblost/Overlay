@@ -193,8 +193,8 @@
     const srcSel = el("select", {}, el("option", { value: "camera" }, "Câmera"), el("option", { value: "screen" }, "Tela (jogos, apps)"));
     const v8Mode = value => value === "v8" || value === "v8+internal";
     const audSel = el("select", {}, el("option", { value: "mic" }, "Só microfone"), el("option", { value: "mic+internal" }, "Microfone + som do celular"), el("option", { value: "internal" }, "Só som do celular"),
-      el("option", { value: "v8", hidden: true, disabled: true }, "Mesa V8 (P2)"),
-      el("option", { value: "v8+internal", hidden: true, disabled: true }, "Mesa V8 (P2) + som do jogo"));
+      el("option", { value: "v8", hidden: true, disabled: true }, "Mesa / interface externa com fio"),
+      el("option", { value: "v8+internal", hidden: true, disabled: true }, "Mesa / interface externa com fio + som do jogo"));
     const nativeInputHost = el("div", {});
     window.mountStudioAudioInputs?.(nativeInputHost);
     const wiredMixerHint = el("p", { class:"note hidden", role:"status" });
@@ -204,10 +204,10 @@
     const destinationAudioSetupStatus = el("p", {class:"note", role:"status"});
     const destinationAudioConfig = el("fieldset", {class:"hidden"},
       el("legend",{},"Áudio por destino"),
-      el("label",{},isolatedAnalog," Confirme: não entra música pelo USB da V8"),
+      el("label",{},isolatedAnalog," Confirme: não entra música pela interface USB"),
       el("label",{},destinationAudioEnabled," Faixa VOD separada na Twitch (desligado = faixa única sem música do Studio)"),
       destinationAudioChoose,destinationAudioSetupStatus,
-      el("p",{class:"note"},"Se a call do outro celular entra na V8, ela segue junto ao microfone. Cortar a música não altera essa rota. Configure antes de transmitir, com ou sem destino selecionado. A segunda faixa vale para Twitch direta compatível; YouTube e RTMP de retransmissão recebem uma faixa sem o WAV do Studio."));
+      el("p",{class:"note"},"Se a call do outro celular entra na mesma interface de áudio, ela segue junto ao microfone. Cortar a música não altera essa rota. Configure antes de transmitir, com ou sem destino selecionado. A segunda faixa vale para Twitch direta compatível; YouTube e RTMP de retransmissão recebem uma faixa sem o WAV do Studio."));
     let destinationAudio = null, destinationAudioBusy = false;
     const canConfigureDestinationAudio = () => state === "idle" && mode === "live" && destinationAudio?.canConfigure === true;
     function renderDestinationAudio() {
@@ -227,7 +227,7 @@
       const outputSummary = !outputActive ? "" : destinationAudio.fallbackReason ?
          destinationAudio.fallbackReason :
         "Música: "+(destinationAudio.musicState==="active"?"ativa":destinationAudio.musicState==="cut"?"cortada":"não confirmada")+
-        (destinationAudio.callViaV8===true?" · Call/P2: via V8 (não medida separadamente)":"");
+        (destinationAudio.callViaV8===true?" · Entrada USB confirmada • Call não medida separadamente":"");
       for(const note of [destinationAudioLiveStatus,entryAudioStatus]){
         note.classList.toggle("hidden",!outputActive);
         if(note.textContent!==outputSummary)note.textContent=outputSummary;
@@ -256,8 +256,8 @@
     async function requireWiredMixer() {
       if (externalAudioMigration) await externalAudioMigration;
       if (!v8Mode(audSel.value)) return;
-      if (caps?.wiredMixerAudio !== true) throw new Error("Atualize o Studio para captar a mesa V8.");
-      if (audSel.value === "v8+internal" && !caps.internalAudio) throw new Error("Mesa V8 + som do jogo exige Android 10 ou mais novo.");
+      if (caps?.wiredMixerAudio !== true) throw new Error("Atualize o Studio para captar a interface externa com fio.");
+      if (audSel.value === "v8+internal" && !caps.internalAudio) throw new Error("Interface externa + som do jogo exige Android 10 ou mais novo.");
     }
     const qualSel = el("select", {}, el("option", { value: "auto" }, "Automática"), el("option", { value: "1080p" }, "1080p30"), el("option", { value: "720p" }, "720p30"), el("option", { value: "480p" }, "480p30 (leve)"));
     const qualLabel = el("label", {}, "Qualidade", qualSel);
@@ -351,7 +351,8 @@
         el("button", { type: "button", "aria-label": "Fechar", onclick: () => dialog.close() }, "✕")),
       netNote, msg, setup, liveBox));
     (document.getElementById("nativeLiveSetup") || document.body).append(entry);
-    document.body.append(dialog);
+    const inlineSetup=document.documentElement.dataset.bl==="studio"&&document.getElementById("nativeLiveSetup");
+    (inlineSetup||document.body).append(dialog);
     disposers.push(() => { if (dialog.open) dialog.close(); dialog.remove(); entry.remove(); });
 
     srcSel.value = prefs.source; audSel.value = prefs.audio; qualSel.value = prefs.quality; camSel.value = prefs.cameraFacing; privSel.value = prefs.privacy;
@@ -367,7 +368,8 @@
       // Bring a start failure/requirement into view instead of leaving it above
       // the visible INICIAR LIVE button with no apparent response to the tap.
       if(text && (kind === "err" || kind === "warn") && dialog.open) {
-        msg.scrollIntoView({block:"nearest",inline:"nearest"});
+        if(inlineSetup){if(!setup.classList.contains("hidden"))goBtn.before(msg);else liveBox.before(msg);}
+        msg.scrollIntoView({block:"center",inline:"nearest",behavior:"instant"});
       }
     };
 
@@ -424,8 +426,9 @@
       liveFacecamLabel.classList.toggle("hidden",!showLiveFacecam);
       liveFacecamHint.classList.toggle("hidden",!showLiveFacecam);
       liveFacecamSource.disabled=competitiveInput.checked;
-      const localFront=window.BobStudioGlobalCamera?.isLocalEnabled?.()===true;
-      if(!liveFacecamChosen&&showLiveFacecam)liveFacecamSource.value=localFront&&!competitiveInput.checked?"front":"off";
+      const localIntent=window.BobStudioLocalSceneCamera?.intent?.();
+      const localFront=Boolean(localIntent);
+      if(!liveFacecamChosen&&showLiveFacecam)liveFacecamSource.value=localFront&&!competitiveInput.checked?localIntent.facing:"off";
       if(!recordFacecamChosen&&showFacecam)facecamSource.value=localFront&&caps.nativeScreenFacecam===true?"g42":"off";
       if(showLiveFacecam)liveFacecamHint.textContent=competitiveInput.checked
         ?"Desative o modo competitivo para usar a câmera deste celular."
@@ -591,10 +594,12 @@
       if (d.id === "twitch") {
         if (d.automaticReady) {
           keyBox.append(el("p", { class: "note" }, "Transmissão autorizada pela conta Twitch. Você não precisa colar a chave."));
-        } else if (window.startStudioNativeAuth) {
-          const authorize = el("button", { type: "button" }, "AUTORIZAR TRANSMISSÃO TWITCH");
-          authorize.addEventListener("click", () => guarded(authorize,
-            () => window.startStudioNativeAuth("twitch", { twitchBroadcast: true })));
+        } else if (window.BobLostStudioOpenConnections && window.startStudioNativeAuth) {
+          const authorize = el("button", { type: "button" }, "AUTORIZAR TRANSMISSÃO EM CONEXÕES");
+          authorize.addEventListener("click", () => {
+            dialog.close();
+            window.BobLostStudioOpenConnections({twitchBroadcast:true});
+          });
           keyBox.prepend(authorize);
         }
       }
@@ -639,7 +644,11 @@
       window.dispatchEvent(new CustomEvent("bls-live-release-media", { detail }));
       hasCameraLayer = detail.hasCameraLayer;
       document.documentElement.classList.add("bls-native-live"); // o Studio pausa prévias pesadas
-      return new Promise((r) => later(r, 400)); // dá tempo do Android liberar câmera/mic
+      return (async()=>{ // wait for any pending Web camera request to unwind before native owns hardware
+        for(let i=0;i<12&&!detail.keepCamera&&detail.cameraOpening?.();i++)await new Promise(r=>later(r,150));
+        if(!detail.keepCamera&&detail.cameraOpening?.())throw new Error("A câmera anterior ainda está sendo liberada. Tente novamente quando concluir.");
+        await new Promise(r=>later(r,400));
+      })();
     }
     function restoreWebMedia() {
       document.documentElement.classList.remove("bls-native-live");
@@ -728,32 +737,36 @@
           activeOverlay = !competitive && overlayToggle.checked;
           const requireSourceFilters=requireScreenComposition(source,activeOverlay);
           await requireWiredMixer();
-          const preferFront=!liveFacecamChosen&&window.BobStudioGlobalCamera?.isLocalEnabled?.()===true;
-          const chosenFacing=preferFront?"front":liveFacecamSource.value;
-          let sceneCamera=!competitive&&activeOverlay&&source==="screen"&&caps?.nativeSceneCamera===true&&chosenFacing==="off"
-            ?window.BobStudioLocalSceneCamera?.intent?.():null;
-          let facecamFacing=sceneCamera?.facing||(!competitive && source==="screen" && caps?.nativeScreenFacecam===true &&
-            ["front","back"].includes(chosenFacing) ? chosenFacing : null);
+          const localIntent=window.BobStudioLocalSceneCamera?.intent?.();
+          const manualFacing=liveFacecamChosen?liveFacecamSource.value:null;
+          let sceneCamera=!competitive&&activeOverlay&&source==="screen"&&caps?.nativeSceneCamera===true
+            ?(manualFacing===null?localIntent:["front","back"].includes(manualFacing)?{...localIntent,facing:manualFacing}:null):null;
+          if(!competitive&&activeOverlay&&source==="screen"&&["front","back"].includes(manualFacing)&&!sceneCamera)
+            throw new Error("Atualize o APK para usar a câmera deste celular na cena.");
+          let facecamFacing=sceneCamera?.facing||null;
           let facecamRequested=false, mediaReleased=false;
           liveFacecamFacing=null;
           try {
             if(facecamFacing){
               try{await requireLocalFacecamPermission();}
               catch(error){
-                if(!sceneCamera)throw error;
+                if(!sceneCamera||liveFacecamChosen)throw error;
                 sceneCamera=null;facecamFacing=null;
                 say("Câmera da cena indisponível; iniciando a live sem ela.","warn");
               }
             }
             mediaReleased=true;
-            await releaseWebMedia(source,activeOverlay&&!facecamFacing);
+            // Older bridges cannot acquire a native scene camera. Keep their existing
+            // authorized browser publisher for overlays; never retain it if Android
+            // owns the camera or the new native scene pipeline is available.
+            await releaseWebMedia(source,activeOverlay&&caps?.nativeSceneCamera!==true&&!facecamFacing);
             if(facecamFacing){
               facecamRequested=true;
               try{
-                await plugin("setFacecamConfig",{enabled:true,facing:facecamFacing,...(sceneCamera?{sceneCamera:true,...(sceneCamera.placement?{placement:sceneCamera.placement}:{})}:{})});
+                await plugin("setFacecamConfig",{enabled:true,facing:facecamFacing,...(sceneCamera?{sceneCamera:true,captureEnabled:sceneCamera.captureEnabled!==false,...(sceneCamera.placement?{placement:sceneCamera.placement}:{})}:{})});
                 liveFacecamFacing=facecamFacing;liveSceneCamera=Boolean(sceneCamera);
               }catch(error){
-                if(!sceneCamera)throw error;
+                if(!sceneCamera||liveFacecamChosen)throw error;
                 try{await plugin("setFacecamConfig",{enabled:false});}catch{}
                 facecamRequested=false;sceneCamera=null;facecamFacing=null;
                 say("Não foi possível abrir a câmera da cena; a live continua.","warn");
@@ -791,10 +804,11 @@
         lastNativeError="";
         say("Preparando a gravação…");
         const requireSourceFilters=requireScreenComposition(source,true);
-        const preferFront=!recordFacecamChosen&&caps?.nativeScreenFacecam===true&&window.BobStudioGlobalCamera?.isLocalEnabled?.()===true;
-        const selected=facecamPilot && source==="screen" ? (preferFront?"g42":facecamSource.value) : "off";
-        let sceneCamera=source==="screen"&&caps?.nativeSceneCamera===true&&selected==="off"
-          ?window.BobStudioLocalSceneCamera?.intent?.():null;
+        const localIntent=window.BobStudioLocalSceneCamera?.intent?.();
+        const selected=facecamPilot&&source==="screen"&&recordFacecamChosen?facecamSource.value:"off";
+        let sceneCamera=source==="screen"&&caps?.nativeSceneCamera===true
+          ?(!recordFacecamChosen?localIntent:selected==="g42"?{...localIntent,facing:localIntent?.facing||"front"}:null):null;
+        if(selected==="g42"&&!sceneCamera)throw new Error("Atualize o APK para usar a câmera deste celular na cena.");
         const chosen=sceneCamera?"g42":selected;
         let mode=chosen==="g42"&&caps?.nativeScreenFacecam===true ? "g42" :
           chosen==="a01"&&caps?.recordingFacecamA01===true ? "a01" : "off";
@@ -805,7 +819,7 @@
           if(mode==="g42"){
             try{await requireLocalFacecamPermission("Permita a câmera neste aparelho ou selecione outra fonte.");}
             catch(error){
-              if(!sceneCamera)throw error;
+              if(!sceneCamera||recordFacecamChosen)throw error;
               mode="off";sceneCamera=null;
               say("Câmera da cena indisponível; iniciando a gravação sem ela.","warn");
             }
@@ -815,10 +829,10 @@
             // For the scene hand-off, release the single browser producer before arming Android.
             if(sceneCamera)await releaseWebMedia(source,false);
             try{
-              await plugin("setFacecamConfig",{enabled:true,facing:sceneCamera?.facing||"front",...(sceneCamera?{sceneCamera:true,...(sceneCamera.placement?{placement:sceneCamera.placement}:{})}:{})});
+              await plugin("setFacecamConfig",{enabled:true,facing:sceneCamera?.facing||"front",...(sceneCamera?{sceneCamera:true,captureEnabled:sceneCamera.captureEnabled!==false,...(sceneCamera.placement?{placement:sceneCamera.placement}:{})}:{})});
               armed=true;
             }catch(error){
-              if(!sceneCamera)throw error;
+              if(!sceneCamera||recordFacecamChosen)throw error;
               try{await plugin("setFacecamConfig",{enabled:false});}catch{}
               mode="off";sceneCamera=null;
               say("Câmera da cena indisponível; a gravação continua.","warn");
@@ -826,7 +840,7 @@
           }else if(caps?.nativeScreenFacecam===true){
             await plugin("setFacecamConfig",{enabled:false});
           }
-          if(!sceneCamera)await releaseWebMedia(source, mode==="off");
+          if(!sceneCamera)await releaseWebMedia(source,mode==="off"&&caps?.nativeSceneCamera!==true);
           await plugin("startRecording", {
             requireSourceFilters, recordingDeck: caps?.recordingDeck === true && recordingDeckInput.checked,
             ...(mode==="a01"?{recordingFacecamA01:true}:{}),
@@ -876,15 +890,16 @@
       if(typeof s.facecamSceneCamera==="boolean")liveSceneCamera=s.facecamSceneCamera;
       if(s.facecamState)window.dispatchEvent(new CustomEvent("bls-native-facecam-status",{detail:s.facecamState}));
       if(!recordingActive&&live&&s.source==="screen"&&["front","back"].includes(s.facecamFacing) &&
-        ["armed","opening","active","unavailable"].includes(s.facecamState))liveFacecamFacing=s.facecamFacing;
+        ["armed","opening","active","disabled","unavailable"].includes(s.facecamState))liveFacecamFacing=s.facecamFacing;
       const facecamVisible=live&&!recordingActive&&s.source==="screen"&&s.competitive!==true&&Boolean(liveFacecamFacing);
       liveFacecamControl.classList.toggle("hidden",!facecamVisible);
       if(facecamVisible){
         const enabled=["armed","opening","active"].includes(s.facecamState);
+        changeLiveFacecam.disabled=s.facecamState==="disabled";
         changeLiveFacecam.dataset.active=enabled?"1":"0";
-        changeLiveFacecam.textContent=enabled?"Desligar facecam":"Ligar facecam";
+        changeLiveFacecam.textContent=s.facecamState==="disabled"?"Ligue pelo Deck":enabled?"Desligar facecam":"Ligar facecam";
         liveFacecamStatus.textContent=s.facecamState==="active"?"Facecam ativa":
-          enabled?"Abrindo a facecam…":s.facecamState==="unavailable"?"Facecam indisponível":"Facecam desligada";
+          enabled?"Abrindo a facecam…":s.facecamState==="unavailable"?"Facecam indisponível":s.facecamState==="disabled"?"Captura desligada pelo Deck":"Facecam desligada";
       }
       const outputLabels = { connecting: "conectando", live: "envio ativo", reconnecting: "reconectando", failed: "sem conexão" };
       const defaults = { youtube:"YouTube", twitch:"Twitch", kick:"Kick", custom:"RTMP personalizado" };
@@ -990,7 +1005,7 @@
     every(() => { if (LIVE_STATES.includes(state) && Date.now() - lastEventAt > STALE_EVENTS_MS) resync(); }, 5_000);
 
     async function openPanel(next) {
-      if (!dialog.open) dialog.showModal();
+      if (!dialog.open) {if(inlineSetup&&typeof dialog.show==="function")dialog.show();else dialog.showModal();}
       await loadCaps();
       if (!alive || !dialog.open) return;
       if (state === "idle") selectMode(next);
@@ -1000,6 +1015,10 @@
     loadCaps();
 
     return {
+      dashboardConfiguration() {
+        return {quality:qualSel.selectedOptions[0]?.textContent||"",
+          destinations:selectedRows().map(row=>String(row.name||"").slice(0,60)).filter(Boolean)};
+      },
       destroy() {
         if (!alive) return;
         alive = false;
@@ -1025,7 +1044,7 @@
     document.getElementById(STYLE_ID)?.remove();
   }
 
-  window.BobLiveUI = Object.freeze({ mount, unmount, get mounted() { return Boolean(instance); } });
+  window.BobLiveUI = Object.freeze({ mount, unmount, dashboardConfiguration:()=>instance?.dashboardConfiguration(), get mounted() { return Boolean(instance); } });
   // A live nativa continua no serviço Android; desmontar o painel não encerra a transmissão.
   window.addEventListener("pagehide", unmount);
   window.addEventListener("pageshow", () => mount());

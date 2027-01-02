@@ -11,7 +11,7 @@ app.get("/studio/:room",(_,r)=>r.type("html").send(renderStudioDocument(html,{co
 app.get("/output/:room",(_,r)=>r.type("html").send(html.replace("</head>",'<script>window.__BOB_LOST_OUTPUT_BOOT__='+JSON.stringify(state)+'</script></head>')));
 app.get("/login",(_,r)=>r.sendFile(resolve("public/login.html")));
 app.get("/support",(_,r)=>r.sendFile(resolve("public/support.html")));
-require("../../server/privacy-page")(app,"test@example.invalid");
+require("../../server/privacy-page")(app,"test@example.invalid",{controllerName:"Controlador Sintético"});
 app.use("/api",(req,r)=>r.json({authenticated:true,user:{role:"user"},state,connections:[],channels:[],clips:[],messages:[],assets:[],tickets:[]}));
 app.use(express.static("public"));
 const server=createServer(app),ws=new WebSocketServer({server});
@@ -26,7 +26,8 @@ ws.on("connection",socket=>socket.send(JSON.stringify({type:"state",state,sceneV
       const errors=[];page.on("pageerror",e=>errors.push(e.message));
       await page.route("**/*",route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
       await page.goto(origin+"/studio/fixture");
-      await page.locator("#carbonHomePreview").getByText("Composição de teste").waitFor();
+      await page.locator("#homeActiveScene").getByText("Cena A",{exact:true}).waitFor();
+      assert.equal(await page.locator("#page-overview video,#page-overview iframe,#carbonHomePreview").count(),0);
       const nav=async id=>{
         if(["overview","deck","modcenter"].includes(id)){
           await page.locator('#studioBottomNav [data-bl-nav="'+id+'"]').click();
@@ -100,7 +101,7 @@ ws.on("connection",socket=>socket.send(JSON.stringify({type:"state",state,sceneV
       // The new shortcuts call current Studio controls and routes.
       await nav("overview");
       page.once("dialog",dialog=>dialog.dismiss());
-      await page.locator(".bl-intro button.bl-primary").click();
+      await page.locator("#homeNewScene").click();
       await page.locator("#page-scenes").waitFor();
       assert.equal(await page.locator("#scenes button").count(),2);
       await page.locator("#zipMenuButton").click();
@@ -108,19 +109,25 @@ ws.on("connection",socket=>socket.send(JSON.stringify({type:"state",state,sceneV
       await page.locator("#page-library #assetFile").waitFor();
       assert.equal(await page.locator("#assetFile").count(),1);
       await nav("overlays");await page.locator("#page-overlays #assetFile").waitFor();
+      // Transições agora ficam em Cenas → Editor de cenas → Transições.
       await page.locator("#zipMenuButton").click();
-      await page.locator('#zipMenuDrawer [data-page="transitions"]').click();
-      await page.locator("#page-transitions #transitionSettings").waitFor();
-      assert.equal(await page.locator("#transitionSettings").count(),1);
-      await nav("settings");await page.locator("#page-settings #transitionSettings").waitFor();
-      await nav("scenes");
+      assert.equal(await page.locator('#zipMenuDrawer [data-page="transitions"],#zipMenuDrawer [data-page="editor"]').count(),0);
+      await page.locator('#zipMenuDrawer [data-page="scenes"]').click();
       await page.locator('#page-scenes [data-scene-card="scene_b"]').click();
       await page.waitForURL("**/scene-editor.html?room=fixture&scene=scene_b");
       await page.locator("#sceneName").getByText("Cena B").waitFor();
+      await page.locator("#editorTransitions").click();
+      await page.waitForURL("**/studio/fixture?area=transitions&scene=scene_b");
+      await page.locator("#page-transitions #transitionSettings").waitFor();
+      assert.equal(await page.locator("#transitionSettings").count(),1);
+      await page.getByRole("button",{name:"Voltar ao editor de cenas",exact:true}).click();
+      await page.waitForURL("**/scene-editor.html?room=fixture&scene=scene_b");
+      await page.locator("#sceneName").getByText("Cena B").waitFor();
       await page.goto(origin+"/studio/fixture");
-      await page.locator("#carbonHomePreview").getByText("Composição de teste").waitFor();
-      await page.locator("#zipMenuButton").click();
-      await page.locator('#zipMenuDrawer [data-page="editor"]').click();
+      await page.locator("#homeActiveScene").getByText("Cena A",{exact:true}).waitFor();
+      assert.equal(await page.locator("#page-overview video,#page-overview iframe,#carbonHomePreview").count(),0);
+      await nav("settings");assert.equal(await page.locator("#page-settings #transitionSettings").count(),0);
+      await nav("scenes");await page.getByRole("button",{name:"Abrir editor de cenas",exact:true}).click();
       await page.waitForURL("**/scene-editor.html?room=fixture");
       // The theme survives navigation into the standalone real editor.
       await page.locator("#stage [data-layer]").first().waitFor();await verifyTheme("light","#f4f6f7","#00875a");
@@ -128,10 +135,21 @@ ws.on("connection",socket=>socket.send(JSON.stringify({type:"state",state,sceneV
       if(process.env.BL_VISUAL_SCREENSHOTS==="1")await page.screenshot({path:"/tmp/bl-visual-"+width+"-light-editor.png"});
       await page.goto(origin+"/privacy");await verifyTheme("light","#f4f6f7","#00875a");
       await page.getByRole("heading",{name:"Política de Privacidade do Bob Lost Studio"}).waitFor();
+      assert.equal(await page.getByText("Controlador Sintético",{exact:true}).first().isVisible(),true);
+      await page.getByRole("link",{name:"Central de Privacidade",exact:true}).first().click();
+      await page.waitForURL(origin+"/privacy-center");
+      await page.getByRole("heading",{name:"Central de Privacidade",exact:true}).waitFor();
+      await verifyTheme("light","#f4f6f7","#00875a");
+      assert.ok(await page.evaluate(w=>document.documentElement.scrollWidth<=w+1,width));
+      assert.equal(await page.locator('a[href="mailto:test@example.invalid"]').count(),1);
+      assert.equal(await page.locator('a[href="/support?area=privacidade"]').count(),0);
+      await page.getByRole("link",{name:"Política de Privacidade",exact:true}).click();
+      await page.waitForURL(origin+"/privacy");
       await page.goto(origin+"/support");await verifyTheme("light","#f4f6f7","#00875a");
       await page.route("**/api/auth/me",route=>route.fulfill({status:401,body:"{}"}));
       await page.goto(origin+"/login");await verifyTheme("light","#f4f6f7","#00875a");
       assert.match(await page.locator("#googleLogin").getAttribute("href"),/^\/auth\/google/);
+      await page.locator("#guestDashboard [data-guest-login]").first().click();
       if(width>height){const login=await page.locator("#googleLogin").boundingBox();assert.ok(login.y>=0&&login.y+login.height<=height+1);}
       if(process.env.BL_VISUAL_SCREENSHOTS==="1")await page.screenshot({path:"/tmp/bl-visual-"+width+"-light-login.png"});
       // The cold-start cover is self-contained; do not wait for a font or

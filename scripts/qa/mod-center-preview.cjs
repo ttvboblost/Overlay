@@ -15,13 +15,13 @@ const owned=[{id:"tw",platform:"twitch",provider_id:"tw",custom_name:"Principal"
  {id:"yt",platform:"youtube",provider_id:"yt",custom_name:"Principal",display_name:"YouTube de teste"}];
 const message={provider_message_id:"fixture_msg",content:"Chat de teste",received_at:"2026-01-01T14:00:00Z",author_name:"Participante"};
 const mime={".js":"text/javascript",".css":"text/css",".webmanifest":"application/manifest+json",".svg":"image/svg+xml"};
-let goLive=false,scope="fixture",streamId="current-live",startedAt="2026-01-01T13:00:00Z";
+let authenticated=true,goLive=false,scope="fixture",streamId="current-live",startedAt="2026-01-01T13:00:00Z";
 const newMessage={...message,provider_message_id:"fixture_msg2",content:"Mensagem da nova live",received_at:"2026-01-01T16:00:00Z"};
 const server=createServer((req,res)=>{
  const url=new URL(req.url,"http://localhost");
  const json=(data)=>{res.setHeader("Content-Type","application/json");res.end(JSON.stringify(data));};
  if(url.pathname==="/studio/fixture"){res.setHeader("Content-Type","text/html");res.end(html);return;}
- if(url.pathname==="/api/mod-center/channels"||url.pathname==="/api/mod-center/channels/owned"){json({channels:owned,scope});return;}
+ if(url.pathname==="/api/mod-center/channels"||url.pathname==="/api/mod-center/channels/owned"){if(!authenticated){res.statusCode=401;json({error:"authentication_required"});return;}json({channels:owned,scope});return;}
  if(url.pathname==="/api/mod-center/live"){json(goLive?{status:"live",streamId,startedAt,videoId:"fixture_video",login:"fixture"}:{status:"offline"});return;}
  if(url.pathname==="/api/mod-center/chat/messages"){json({live:goLive,streamId:goLive?streamId:"",startedAt,messages:streamId==="current-live"?[message]:[message,newMessage]});return;}
  if(url.pathname.startsWith("/api/")){json({authenticated:true,user:{role:"user"},state:studioState,connections:[],channels:[],messages:[]});return;}
@@ -162,6 +162,25 @@ async function main(){
   await page.waitForFunction(()=>document.querySelector("#modCenterLiveStatus")?.textContent.includes("1 AO VIVO"));
   assert.ok(await initial.evaluate(el=>el===document.querySelector("#modCenterPlayer iframe")));
   assert.equal(await page.evaluate(()=>window.twitchPlayerCalls.length),previousCalls);
+  // Returning from the provider's own popup or returning the app to the
+  // foreground both cause management refreshes. Wait for both workspace
+  // fetches; the second is after the actual player update.
+  async function refreshViaReturn(event){
+   let workspaceResponses=0;
+   const done=page.waitForResponse(r=>new URL(r.url()).pathname==="/api/mod-center/workspace"&&++workspaceResponses===2);
+   await page.evaluate(event=>(
+    event==="focus"?window:document
+   ).dispatchEvent(new Event(event)),event);
+   await done;
+  }
+  const providerContext=await initial.contentFrame();
+  await providerContext.evaluate(()=>{window.fixtureViewerConsent="kept";});
+  for(const event of ["focus","visibilitychange"]){
+   await refreshViaReturn(event);
+   assert.ok(await initial.evaluate(el=>el===document.querySelector("#modCenterPlayer iframe")),event+" replaced viewer iframe");
+   assert.equal(await providerContext.evaluate(()=>window.fixtureViewerConsent),"kept",event+" reloaded provider document");
+  }
+  assert.equal(await page.evaluate(()=>window.twitchPlayerCalls.length),previousCalls);
   await page.locator("#zipMenuButton").click();
   await page.locator('#zipMenuDrawer [data-page="deck"]').click();
   const deckFrame=page.locator('#studioModCenterPreviewHost iframe[data-sdk-fixture]');
@@ -215,11 +234,19 @@ async function main(){
   assert.ok(await initial.evaluate(el=>el===document.querySelector("#modCenterPlayer iframe")));
   // Account scope changes must discard a previously mounted iframe.
   scope="different-fixture-account";
-  await view.locator("#modCenterRefresh").click();
+  await refreshViaReturn("focus");
   await page.waitForFunction(el=>!el.isConnected,initial);
   await page.waitForFunction(el=>!el.isConnected,deckInitial);
   await player.locator('iframe[data-sdk-fixture]').waitFor();
   assert.equal(await player.locator("iframe").count(),1);
+  // Explicit Studio OAuth can change the account and must still discard
+  // the old MOD iframe, even when the mocked account remains identical.
+  const beforeOAuth=await player.locator("iframe").elementHandle();
+  const oauthDone=page.waitForResponse(r=>new URL(r.url()).pathname==="/api/mod-center/workspace");
+  await page.evaluate(()=>window.dispatchEvent(new CustomEvent("bls-platform-oauth-result",{detail:{platform:"twitch",result:"connected"}})));
+  await oauthDone;
+  await page.waitForFunction(el=>!el.isConnected,beforeOAuth);
+  await player.locator('iframe[data-sdk-fixture]').waitFor();
   await view.locator('#modLiveSwitch button[data-platform="youtube"]').click();
   await page.waitForFunction(()=>document.querySelector("#modCenterPlayer iframe")?.src.includes("youtube.com"));
   await check(915,412,true);
@@ -235,6 +262,11 @@ async function main(){
   await view.locator(".modcenter-chat-host").getByText(newMessage.content,{exact:true}).first().waitFor({state:"detached"});
   assert.equal(await page.evaluate(()=>window.previewCaptureCount),0);
   assert.deepEqual(errors,[]);
+  const beforeExpired=await player.locator("iframe").elementHandle();
+  authenticated=false;
+  await refreshViaReturn("visibilitychange");
+  await page.waitForFunction(el=>!el.isConnected,beforeExpired);
+  assert.equal(await player.locator("iframe").count(),0);
   console.log("PASS Mod Center → Prévia / Chat: official viewer-auth Embed in both views, same-account refresh and Deck navigation retain iframe, scope change resets; Android official-channel fallback no credential transfer; 16:9 and chat, offline/live switching without capture.");
  }finally{await browser.close();}
 }

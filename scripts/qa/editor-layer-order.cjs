@@ -90,6 +90,13 @@ async function runAt(browser, viewport, verifyOutput) {
     await openLayers();
     await row("target").waitFor();
     assert.deepEqual(await sceneRows(), ["top","locked","target","hidden","bottom"]);
+    const transitions=page.getByRole("button",{name:"Transições de cena"});
+    assert.ok(await transitions.isVisible(),"scene transition tool remains available");
+    if(viewport.width<viewport.height){
+      const tools=await page.locator(".drawer-bar button:not([hidden])").evaluateAll(items=>items.map(e=>{const b=e.getBoundingClientRect();return{top:b.top,left:b.left,right:b.right,height:b.height}}));
+      assert.equal(tools.length,5);assert.ok(tools.every(b=>Math.abs(b.top-tools[0].top)<2&&b.left>=0&&b.right<=viewport.width+1&&b.height>=44),"compact editor toolbar must not wrap or obscure layer drop targets");
+    }
+
     assert.equal(await orderButton("target", -1).count(), 1, "fullscreen must have send backward control");
     assert.ok(await orderButton("top", 1).isDisabled());
     assert.ok(await orderButton("bottom", -1).isDisabled());

@@ -119,8 +119,11 @@ class LiveService : Service() {
         }
         foreground = true
         com.boblost.studio.StudioUpdateGate.setCapture(true)
-        cameraForeground = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-            (type and ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA) != 0
+        // API 29 supports Camera2 from a foreground service without the camera
+        // service-type bit (introduced in API 30). Promotion and runtime
+        // CAMERA permission must still have succeeded.
+        cameraForeground = camera && granted(Manifest.permission.CAMERA) &&
+            (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || (type and ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA) != 0)
         acquireLocks()
         return true
     }

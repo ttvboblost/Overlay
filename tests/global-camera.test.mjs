@@ -123,14 +123,27 @@ globalThis.fetch=async(url,options)=>{
  output.send({type:"rtc",signal:{description:{type:"answer",sdp:"receiver"}}});
  assert.equal((await a.get(m=>m.type==="rtc")).signal.description.sdp,"receiver");
  assert.equal(controller.received.some(m=>m.type==="rtc"),false);
- controller.send({type:"deck-facecam",scope:"global",visible:true,requestId:"on"});
+ controller.send({type:"deck-facecam",scope:"global",visible:true,nativeCaptureEnabled:true,requestId:"on"});
  assert.equal((await controller.get(m=>m.type==="deck-facecam-result"&&m.requestId==="on")).ok,true);
  assert.equal((await output.get(m=>m.type==="state"&&m.state.settings.globalCamera?.enabled===true)).state.settings.globalCamera.enabled,true);
  a.send({type:"update",state:{...original,currentScene:"two"}});
  const moved=await output.get(m=>m.type==="state"&&m.state.currentScene==="two");
  assert.equal(moved.state.settings.globalCamera.enabled,true);
+ assert.equal(moved.state.settings.globalCamera.nativeCaptureEnabled,true);
+ assert.equal(other.received.some(m=>m.type==="state"&&m.state.settings?.globalCamera?.nativeCaptureEnabled===true),false);
  a.send({type:"camera-publisher-release"});await wait(40);
  assert.equal(await claim(controller,"released"),true);
  const unauthorized=open("roomA","studio","B");await new Promise(resolve=>unauthorized.socket.once("close",resolve));
  assert.equal(unauthorized.received.length,0);
+});
+
+test("Deck capture flag is independently persisted in bounded public projection",()=>{
+ const disabled=deckCamera.updateDeckFacecam(state,{scope:"global",visible:false,nativeCaptureEnabled:false});
+ assert.equal(disabled.settings.globalCamera.nativeCaptureEnabled,false);
+ assert.equal(toPublicState(disabled).settings.globalCamera.nativeCaptureEnabled,false);
+ assert.equal(serverCamera.preserveGlobalCamera({settings:{}},disabled).settings.globalCamera.nativeCaptureEnabled,false);
+ const on=deckCamera.updateDeckFacecam(disabled,{scope:"global",visible:true,nativeCaptureEnabled:true});
+ assert.equal(edgeCamera(on.settings.globalCamera).nativeCaptureEnabled,true);
+ assert.equal(serverCamera.updateGlobalCamera(on,false).settings.globalCamera.nativeCaptureEnabled,true);
+ assert.equal(deckCamera.updateDeckFacecam(on,{scope:"global",visible:false,nativeCaptureEnabled:"false"}),null);
 });
