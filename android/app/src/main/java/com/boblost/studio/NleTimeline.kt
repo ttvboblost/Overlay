@@ -63,7 +63,8 @@ data class NleClip(
     val showText: Boolean = true,
     val text: String = "",
     val imageMime: String = "",
-    val visual: NleVisual = NleVisual()
+    val visual: NleVisual = NleVisual(),
+    val audioTrack:Int=0, val fadeIn:Long=0, val fadeOut:Long=0
 ) {
     init {
         require(id.isNotBlank() && duration in 1..NleTime.MAX)
@@ -71,6 +72,8 @@ data class NleClip(
         require(at in 0..NleTime.MAX && speed in 25..400 && volume in 0..100)
         require(lane != NleLane.TEXT || (speed == 100 && text.isNotBlank()))
         require(lane == NleLane.TEXT || uri.isNotBlank())
+        require(audioTrack in 0..2 && (lane==NleLane.AUDIO||audioTrack==0))
+        require(fadeIn in 0..30_000 && fadeOut in 0..30_000)
         require(imageMime.isEmpty() || (lane==NleLane.VIDEO && !hasAudio && speed==100 && imageMime in listOf("image/jpeg","image/png","image/webp")))
     }
     val isImage get()=imageMime.isNotEmpty()
@@ -92,6 +95,7 @@ data class NleProject(
     val videoSegments: List<NleSegment> get() = TransitionTimeline.segments(clips, transitions)
     val total: Long get() = videoSegments.lastOrNull()?.until ?: 0L
     val all: List<NleClip> get() = clips + audio + titles
+    val audioTrackCount:Int get()=(audio.maxOfOrNull{it.audioTrack}?:0)+1
     fun segments(): List<NleSegment> {
         return videoSegments +
             audio.map { NleSegment(it,it.at) } + titles.map { NleSegment(it,it.at) }
@@ -106,7 +110,7 @@ data class NleProject(
         (listOf(0L,total) + segments().filter { it.clip.id != excluding }.flatMap { listOf(it.from,it.until) }).distinct()
     fun hasTitles() = titles.isNotEmpty() || clips.any { it.showText && it.srt.isNotBlank() }
     fun fastPreview(): Boolean = transitions.isEmpty() && audio.isEmpty() && !hasTitles() &&
-        clips.all { !it.isImage && it.visual==NleVisual() && it.speed==100 && it.volume==100 } &&
+        clips.all { !it.isImage && it.visual==NleVisual() && it.speed==100 && it.volume==100 && it.fadeIn==0L && it.fadeOut==0L } &&
         output.brightness==0 && output.contrast==0 && output.saturation==0 &&
         output.dimensions()==null && output.fps==0
 }
@@ -116,7 +120,9 @@ data class NleProject(
  * the original snapshot. No media file is modified or deleted. */
 object NleEdit {
     fun normalize(project: NleProject): NleProject {
-        val p = project.copy(transitions = TransitionTimeline.normalize(project.clips, project.transitions))
+        fun fadeBound(c:NleClip)=c.copy(fadeIn=minOf(c.fadeIn,c.length/2),fadeOut=minOf(c.fadeOut,c.length/2))
+        val p = project.copy(clips=project.clips.map(::fadeBound),
+            transitions = TransitionTimeline.normalize(project.clips, project.transitions))
         require(p.clips.all { it.lane==NleLane.VIDEO })
         require(p.audio.all { it.lane==NleLane.AUDIO })
         require(p.titles.all { it.lane==NleLane.TEXT })
@@ -131,16 +137,16 @@ object NleEdit {
                 val available = p.total-at
                 val span = ((available*c.speed)/100L).coerceAtMost(c.end-c.start)
                 if (span < 1) return@mapNotNull null
-                val next = c.copy(at=at,end=c.start+span)
+                val next = fadeBound(c.copy(at=at,end=c.start+span))
                 occupied = at+next.length
                 next
             }
         }
-        return p.copy(audio=bound(p.audio),titles=bound(p.titles))
+        return p.copy(audio=p.audio.groupBy{it.audioTrack}.toSortedMap().values.flatMap(::bound),titles=bound(p.titles))
     }
     private fun overlaps(p:NleProject,c:NleClip):Boolean {
         if(c.lane==NleLane.VIDEO)return false
-        val list=if(c.lane==NleLane.AUDIO)p.audio else p.titles
+        val list=if(c.lane==NleLane.AUDIO)p.audio.filter{it.audioTrack==c.audioTrack} else p.titles
         return list.any{it.id!=c.id && c.at<it.at+it.length && c.at+c.length>it.at}
     }
     fun canDuplicate(p:NleProject,id:String):Boolean {
@@ -167,8 +173,8 @@ object NleEdit {
         val c=seg.clip
         val at=c.sourceAt(ms-seg.from)
         if(at<=c.start||at>=c.end)return p to id
-        val first=c.copy(end=at)
-        val second=c.copy(id=newId,start=at,at=if(c.lane==NleLane.VIDEO)0L else seg.from+first.length)
+        val first=c.copy(end=at,fadeOut=0L)
+        val second=c.copy(id=newId,start=at,fadeIn=0L,at=if(c.lane==NleLane.VIDEO)0L else seg.from+first.length)
         val next=safe(p) {
             when(c.lane) {
                 NleLane.VIDEO -> p.copy(clips=p.clips.flatMap { if(it.id==id)listOf(first,second) else listOf(it) })
@@ -224,12 +230,39 @@ object NleEdit {
             } else {
                 val max=(p.total-c.length).coerceAtLeast(0)
                 val at=snap.coerceIn(0,max)
-                val others=if(c.lane==NleLane.AUDIO)p.audio else p.titles
+                val others=if(c.lane==NleLane.AUDIO)p.audio.filter{it.audioTrack==c.audioTrack} else p.titles
                 // Reject an overlapping move instead of silently shifting other clips.
                 if(others.any{it.id!=id && at<it.at+it.length && at+c.length>it.at})p
                 else replace(p,c.copy(at=at))
             }
         }
+    }
+    fun fades(p:NleProject,id:String,fadeIn:Long,fadeOut:Long):NleProject {
+        val c=p.segment(id)?.clip?:return p
+        if(!c.hasAudio||c.lane==NleLane.TEXT)return p
+        return safe(p){replace(p,c.copy(fadeIn=fadeIn.coerceIn(0,minOf(30_000L,c.length/2)),
+            fadeOut=fadeOut.coerceIn(0,minOf(30_000L,c.length/2))))}
+    }
+    fun audioTrack(p:NleProject,id:String,track:Int):NleProject{
+        val c=p.segment(id)?.clip?:return p
+        if(c.lane!=NleLane.AUDIO||track !in 0..2)return p
+        val next=c.copy(audioTrack=track)
+        return if(overlaps(p,next))p else safe(p){replace(p,next)}
+    }
+    fun availableAudioTrack(p:NleProject,c:NleClip):Int?=(0..2).firstOrNull{!overlaps(p,c.copy(audioTrack=it))}
+    fun extractAudio(p:NleProject,id:String,newId:String):Pair<NleProject,String>{
+        val seg=p.segment(id)?:return p to id
+        val c=seg.clip
+        if(c.lane!=NleLane.VIDEO||!c.hasAudio||c.volume==0)return p to id
+        val incoming=p.transitions.firstOrNull{it.rightId==id}?.duration?:0L
+        val outgoing=p.transitions.firstOrNull{it.leftId==id}?.duration?:0L
+        val a=NleClip(id=newId,lane=NleLane.AUDIO,uri=c.uri,name="Áudio • ${c.name}",duration=c.duration,
+            start=c.start,end=c.end,at=seg.from,speed=c.speed,volume=c.volume,hasAudio=true,
+            fadeIn=maxOf(c.fadeIn,incoming),fadeOut=maxOf(c.fadeOut,outgoing))
+        val track=availableAudioTrack(p,a)?:return p to id
+        val next=safe(p){p.copy(clips=p.clips.map{if(it.id==id)it.copy(volume=0)else it},
+            audio=p.audio+a.copy(audioTrack=track))}
+        return next to if(next.segment(newId)!=null)newId else id
     }
     fun transition(p:NleProject,leftId:String, kind:NleTransitionKind, duration:Long, all:Boolean=false):NleProject=safe(p){
         val pairs=p.clips.zipWithNext().filter { all || it.first.id==leftId }

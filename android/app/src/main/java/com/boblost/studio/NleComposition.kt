@@ -41,12 +41,13 @@ internal object NleComposition {
 
     private fun edited(c:NleClip, p:NleProject, fadeIn:Long=0, fadeOut:Long=0):EditedMediaItem {
         val audio=c.lane==NleLane.AUDIO
-        val gain=if((c.volume==100&&fadeIn==0L&&fadeOut==0L)||p.output.silent||!c.hasAudio) emptyList()
+        val head=maxOf(c.fadeIn,fadeIn);val tail=maxOf(c.fadeOut,fadeOut)
+        val gain=if((c.volume==100&&head==0L&&tail==0L)||p.output.silent||!c.hasAudio) emptyList()
             else {
                 val volume=c.volume/100f
                 val automation=DefaultGainProvider.Builder(volume)
-                if(fadeIn>0)automation.addFadeAt(0,fadeIn*1000){i,n -> volume*i.toFloat()/n}
-                if(fadeOut>0)automation.addFadeAt((c.length-fadeOut)*1000,fadeOut*1000){i,n -> volume*(n-i).toFloat()/n}
+                if(head>0)automation.addFadeAt(0,head*1000){i,n -> volume*i.toFloat()/n}
+                if(tail>0)automation.addFadeAt((c.length-tail)*1000,tail*1000){i,n -> volume*(n-i).toFloat()/n}
                 listOf(GainProcessor(automation.build()))
             }
         val b=EditedMediaItem.Builder(media(c))
@@ -91,14 +92,15 @@ internal object NleComposition {
             }
         }
         if(!p.output.silent && p.audio.isNotEmpty()){
-            val b=EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO))
-            var at=0L
-            for(c in p.audio.sortedBy{it.at}){
-                if(c.at>at)b.addGap((c.at-at)*1000L)
-                b.addItem(edited(c,p))
-                at=c.at+c.length
+            for(items in p.audio.groupBy{it.audioTrack}.toSortedMap().values){
+                val b=EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO))
+                var at=0L
+                for(c in items.sortedBy{it.at}){
+                    if(c.at>at)b.addGap((c.at-at)*1000L)
+                    b.addItem(edited(c,p));at=c.at+c.length
+                }
+                seq+=b.build()
             }
-            seq+=b.build()
         }
         val composition=Composition.Builder(seq)
         if(windows.isNotEmpty())composition.setVideoCompositorSettings(TransitionCompositor(p,windows))

@@ -48,3 +48,12 @@ o usuário pode aplicar os ajustes a todos. O projeto mantém os arquivos origin
 O SRT de projeto e a legenda queimada usam a mesma função que considera trim,
 velocidade e sobreposição, sem reintroduzir IA. O SRT do clipe continua disponível.
 Validação física: Moto G42, Galaxy A01 e Moto G7 Plus (não assumir desempenho/codec).
+
+## Áudio manual multifaixa
+Além da trilha original A1, três faixas extras (A2–A4) acomodam áudio simultâneo.
+Importação seleciona a primeira faixa sem colisão; o usuário pode mover um item
+para outra faixa. Extração reaproveita a fonte, trim, velocidade e nível; silencia
+o original sem modificar arquivos e é um passo de undo. Fade in/out em tempo
+final é limitado à metade do clipe, combinado com fades de transição.
+Preview e export compartilham a mistura. Teste espectral de dois tons confirma
+ganho, ausência de duplicação da voz e fades nos dois extremos.

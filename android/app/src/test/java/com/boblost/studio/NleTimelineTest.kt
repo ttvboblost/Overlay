@@ -156,4 +156,29 @@ class NleTimelineTest {
         assertEquals(cues,SubtitleTrack.read(SubtitleTrack.write(cues),0))
         assertEquals(listOf(Subtitle(3500,4500,"Segunda")),SubtitleTrack.project(p.copy(clips=listOf(a.copy(showText=false),b))))
     }
+
+    @Test fun extractAudioPreservesSourceAndUsesFreeTrack(){
+        val v=video("v",6000).copy(start=1000,end=5000,speed=200,volume=80)
+        val p=NleProject(listOf(v))
+        val (extracted,id)=NleEdit.extractAudio(p,"v","voice")
+        val a=extracted.audio.single()
+        assertEquals("voice",id)
+        assertEquals(0,extracted.clips.single().volume)
+        assertEquals(v.uri,a.uri);assertEquals(v.start,a.start);assertEquals(v.end,a.end)
+        assertEquals(200,a.speed);assertEquals(80,a.volume);assertEquals(0,a.audioTrack)
+        assertEquals(p.total,extracted.total)
+        assertEquals(extracted,NleEdit.extractAudio(extracted,"v","duplicate-extract").first)
+        val music=a.copy(id="music",audioTrack=1)
+        val mixed=NleEdit.add(extracted,music)
+        assertEquals(2,mixed.audioTrackCount)
+        assertEquals(mixed,NleEdit.audioTrack(mixed,"music",0))
+        val moved=NleEdit.audioTrack(mixed,"music",2)
+        assertEquals(3,moved.audioTrackCount)
+        assertEquals(2,moved.audio.first{it.id=="music"}.audioTrack)
+        val faded=NleEdit.fades(moved,"voice",2000,500)
+        val f=faded.audio.first{it.id=="voice"}
+        assertEquals(1000L,f.fadeIn);assertEquals(500L,f.fadeOut)
+        val h=NleHistory(EditState(p,"v"));h.commit(extracted);h.undo()
+        assertEquals(p,h.state.project)
+    }
 }

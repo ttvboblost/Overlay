@@ -330,10 +330,28 @@ internal fun NleInspector(s:EditState,model:CutModel,modifier:Modifier=Modifier,
                         Slider(value=volume,valueRange=0f..100f,onValueChange={volume=it},
                             onValueChangeFinished={model.volume(volume.roundToInt())},enabled=enabled,modifier=Modifier.weight(1f))
                     }
-                    Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
                         NleButton("Mudo","Silenciar clipe",enabled){model.volume(0)}
                         NleButton("50%","Meio volume",enabled){model.volume(50)}
                         NleButton("100%","Volume original",enabled){model.volume(100)}
+                        if(c.lane==NleLane.VIDEO)NleButton("Extrair áudio","Extrair áudio para faixa independente",enabled&&c.volume>0){model.extractAudio()}
+                    }
+                    if(c.lane==NleLane.AUDIO){
+                        Text("Faixa de áudio",fontSize=11.sp)
+                        Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                            (0..2).forEach{track->NleButton("A${track+2}","Mover para faixa A${track+2}",enabled,c.audioTrack==track){model.audioTrack(track)}}
+                        }
+                    }
+                    Text("Fade in: ${c.fadeIn/1000f}s  ·  Fade out: ${c.fadeOut/1000f}s",fontSize=11.sp)
+                    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                        listOf(0L,250L,500L,1000L,2000L).forEach{ms->
+                            NleButton("IN ${ms/1000f}s","Fade in ${ms/1000f} segundos",enabled,c.fadeIn==ms){model.fades(ms,c.fadeOut)}
+                        }
+                    }
+                    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                        listOf(0L,250L,500L,1000L,2000L).forEach{ms->
+                            NleButton("OUT ${ms/1000f}s","Fade out ${ms/1000f} segundos",enabled,c.fadeOut==ms){model.fades(c.fadeIn,ms)}
+                        }
                     }
                 }
                 "Ações"->Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){

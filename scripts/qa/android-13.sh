@@ -107,13 +107,15 @@ fi
 adb shell am force-stop "$app"
 adb logcat -c
 if ! adb shell am instrument -w -r -e class com.boblost.studio.EditorExportTest "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/editor-test.log" ||
-   ! grep -q 'OK (4 tests)' "$RUNNER_TEMP/editor-test.log"; then
+   ! grep -q 'OK (5 tests)' "$RUNNER_TEMP/editor-test.log"; then
   adb logcat -d -b crash -t 100 || true
   adb logcat -d -s AndroidRuntime TransformerImpl Transformer MediaCodec | tail -80 || true
   exit 1
 fi
 adb exec-out run-as "$app" cat cache/editor-transition.mp4 > "$RUNNER_TEMP/editor-transition.mp4"
 python3 scripts/qa/editor-transition-audio.py "$RUNNER_TEMP/editor-transition.mp4"
+adb exec-out run-as "$app" cat cache/editor-mix.mp4 > "$RUNNER_TEMP/editor-mix.mp4"
+python3 scripts/qa/editor-manual-audio.py "$RUNNER_TEMP/editor-mix.mp4" android/app/src/androidTest/assets/editor-red.mp4 android/app/src/androidTest/assets/editor-blue.mp4
 adb exec-out run-as "$app" cat cache/editor-output.mp4 > "$RUNNER_TEMP/editor-output.mp4"
 ffmpeg -nostdin -v error -xerror -i "$RUNNER_TEMP/editor-output.mp4" -map 0:v:0 -map 0:a:0 -f null -
 adb exec-out run-as "$app" cat cache/editor-speed.mp4 > "$RUNNER_TEMP/editor-speed.mp4"

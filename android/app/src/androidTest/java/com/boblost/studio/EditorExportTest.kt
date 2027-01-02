@@ -21,6 +21,49 @@ import org.junit.Test
 
 @UnstableApi
 class EditorExportTest {
+    @Test fun extractAndMixIndependentAudioWithFades(){
+        val instrumentation=InstrumentationRegistry.getInstrumentation()
+        val context=instrumentation.targetContext
+        context.getSharedPreferences("video_draft",0).edit().clear().commit()
+        fun fixture(name:String)=File(context.cacheDir,"mix-$name").also{file->
+            instrumentation.context.assets.open(name).use{src->file.outputStream().use{src.copyTo(it)}}
+        }
+        val red=fixture("editor-red.mp4")
+        val blue=fixture("editor-blue.mp4")
+        val output=File(context.cacheDir,"editor-mix.mp4").apply{delete()}
+        ActivityScenario.launch(VideoEditorActivity::class.java).use{scenario->
+            lateinit var model:CutModel
+            fun waitUntil(label:String,test:()->Boolean){
+                val until=SystemClock.elapsedRealtime()+90000L
+                while(!test()&&SystemClock.elapsedRealtime()<until)SystemClock.sleep(100)
+                assertTrue(label,test())
+            }
+            scenario.onActivity{activity->model=ViewModelProvider(activity)[CutModel::class.java];model.load(Uri.fromFile(red))}
+            waitUntil("video import"){!model.state.value.busy&&model.state.value.clips.size==1}
+            scenario.onActivity{
+                model.trim(model.state.value.clips.first().id,0,2000)
+                model.extractAudio()
+                val p=model.state.value.project
+                assertEquals(0,p.clips.first().volume)
+                assertEquals(1,p.audio.size)
+                assertEquals(0,p.audio.first().audioTrack)
+                model.fades(500,500);model.seek(0);model.loadAudio(Uri.fromFile(blue))
+            }
+            waitUntil("second audio import"){!model.state.value.busy&&model.state.value.project.audio.size==2}
+            scenario.onActivity{
+                assertEquals(1,model.state.value.cut!!.audioTrack)
+                model.volume(50);model.fades(500,500)
+                model.export(Uri.fromFile(output))
+            }
+            waitUntil("audio mix export"){!model.state.value.busy}
+            assertEquals("Vídeo salvo.",model.state.value.note)
+        }
+        val probe=MediaMetadataRetriever()
+        try{probe.setDataSource(output.absolutePath)
+            assertEquals("yes",probe.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO))
+            assertTrue(probe.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong() in 1900..2150)
+        }finally{probe.release()}
+    }
     @Test fun importPhotoTransformAndExportProjectCaptions(){
         val instrumentation=InstrumentationRegistry.getInstrumentation()
         val context=instrumentation.targetContext

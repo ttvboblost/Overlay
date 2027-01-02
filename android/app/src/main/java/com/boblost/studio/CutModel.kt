@@ -55,7 +55,9 @@ class CutModel(private val app:Application):AndroidViewModel(app) {
                         flipX=o.optBoolean("flipX"),flipY=o.optBoolean("flipY"),
                         brightness=o.optInt("clipBrightness").coerceIn(-100,100),
                         contrast=o.optInt("clipContrast").coerceIn(-100,100),
-                        saturation=o.optInt("clipSaturation").coerceIn(-100,100)))
+                        saturation=o.optInt("clipSaturation").coerceIn(-100,100)),
+                    audioTrack=o.optInt("audioTrack").coerceIn(0,2),
+                    fadeIn=o.optLong("fadeIn").coerceIn(0,30_000),fadeOut=o.optLong("fadeOut").coerceIn(0,30_000))
             }
         }
         val transitions=runCatching {
@@ -79,7 +81,8 @@ class CutModel(private val app:Application):AndroidViewModel(app) {
                 .put("imageMime",c.imageMime).put("rotation",c.visual.rotation)
                 .put("flipX",c.visual.flipX).put("flipY",c.visual.flipY)
                 .put("clipBrightness",c.visual.brightness).put("clipContrast",c.visual.contrast)
-                .put("clipSaturation",c.visual.saturation))}
+                .put("clipSaturation",c.visual.saturation)
+                .put("audioTrack",c.audioTrack).put("fadeIn",c.fadeIn).put("fadeOut",c.fadeOut))}
         }.toString()
         val transitions=JSONArray().apply { p.transitions.forEach { t->
             put(JSONObject().put("left",t.leftId).put("right",t.rightId)
@@ -158,6 +161,24 @@ class CutModel(private val app:Application):AndroidViewModel(app) {
     }
     fun speed(percent:Int){val s=state.value;val id=s.selectedId?:return;commit(NleEdit.speed(s.project,id,percent))}
     fun volume(percent:Int){val s=state.value;val id=s.selectedId?:return;commit(NleEdit.volume(s.project,id,percent))}
+    fun fades(fadeIn:Long,fadeOut:Long){
+        val s=state.value;val id=s.selectedId?:return
+        commit(NleEdit.fades(s.project,id,fadeIn,fadeOut))
+    }
+    fun audioTrack(track:Int){
+        val s=state.value;val c=s.cut?:return
+        val p=NleEdit.audioTrack(s.project,c.id,track)
+        if(p==s.project&&c.audioTrack!=track){note("Esta faixa já tem áudio nesse intervalo.");return}
+        commit(p,c.id)
+    }
+    fun extractAudio(){
+        val s=state.value;val c=s.cut?:return
+        if(s.busy)return
+        val (p,id)=NleEdit.extractAudio(s.project,c.id,UUID.randomUUID().toString())
+        if(p==s.project){note("Não há áudio disponível ou as três faixas estão ocupadas.");return}
+        commit(p,id,p.segment(id)?.from?:s.playhead)
+        note("Áudio extraído; original silenciado. Desfazer restaura.")
+    }
     fun edit(action:String,position:Long=0,end:Long=0){
         val s=state.value;val c=s.cut?:return
         when(action){
@@ -258,7 +279,9 @@ class CutModel(private val app:Application):AndroidViewModel(app) {
                 val at=if(lane==NleLane.VIDEO)0L else s.playhead.coerceAtMost((s.total-1).coerceAtLeast(0))
                 val c=NleClip(lane=lane,uri=uri.toString(),name=meta.third,duration=meta.first,hasAudio=meta.second,at=at)
                 transient{it.copy(busy=false,note="")}
-                val p=NleEdit.add(s.project,c)
+                val track=if(lane==NleLane.AUDIO)NleEdit.availableAudioTrack(s.project,c)else 0
+                if(track==null){note("As três faixas de áudio estão ocupadas nesse ponto.");return@launch}
+                val p=NleEdit.add(s.project,c.copy(audioTrack=track))
                 if(p.segment(c.id)==null){note("Sem espaço na timeline ou limite de duração atingido.");return@launch}
                 commit(p,c.id,p.segment(c.id)?.from?:0L)
                 if(!persistent)note("Este arquivo pode exigir nova autorização ao reabrir.")
