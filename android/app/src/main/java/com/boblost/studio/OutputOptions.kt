@@ -71,6 +71,21 @@ private fun <T> Choices(label: String, options: List<T>, selected: T, enabled: B
 
 @Composable
 internal fun OutputPanel(value: OutputOptions, enabled: Boolean, change: (OutputOptions) -> Unit) {
+    Text("Saída MP4 • até 1080p", style = MaterialTheme.typography.titleMedium)
+    Choices("Proporção", listOf("Original", "16:9", "9:16", "1:1", "4:5"), value.shape, enabled,
+        { it }) { change(value.copy(shape = it)) }
+    value.dimensions()?.let { (width, height) ->
+        Choices("Resolução  •  $width × $height", listOf(480, 720, 1080), value.size, enabled,
+            { "${it}p" }) { change(value.copy(size = it)) }
+        Choices("Enquadramento", listOf(false, true), value.crop, enabled,
+            { if (it) "Cortar no centro" else "Manter tudo" }) { change(value.copy(crop = it)) }
+    }
+    Choices("Limite de quadros", listOf(0, 24, 30, 60), value.fps, enabled,
+        { if (it == 0) "Original" else "$it fps" }) { change(value.copy(fps = it)) }
+    Choices("Taxa de vídeo solicitada", listOf(0, 4, 8, 12, 20), value.mbps, enabled,
+        { if (it == 0) "Automática" else "$it Mbps" }) { change(value.copy(mbps = it)) }
+    Choices("Som", listOf(false, true), value.silent, enabled,
+        { if (it) "Sem áudio" else "Manter áudio" }) { change(value.copy(silent = it)) }
     Text("Cor e luz • todos os clipes", style = MaterialTheme.typography.titleMedium)
     Row(Modifier.horizontalScroll(rememberScrollState())) {
         TextButton(enabled = enabled, onClick = { change(value.copy(brightness = 0, contrast = 0, saturation = 0)) }) { Text("Natural") }
@@ -83,19 +98,5 @@ internal fun OutputPanel(value: OutputOptions, enabled: Boolean, change: (Output
         { "$it%" }) { change(value.copy(contrast = it)) }
     Choices("Saturação", listOf(-100, -50, -25, 0, 25, 50), value.saturation, enabled,
         { "$it%" }) { change(value.copy(saturation = it)) }
-    Text("Saída MP4 • até 1080p", style = MaterialTheme.typography.titleMedium)
-    Choices("Proporção", listOf("Original", "16:9", "9:16", "1:1"), value.shape, enabled,
-        { it }) { change(value.copy(shape = it)) }
-    value.dimensions()?.let { (width, height) ->
-        Choices("Resolução  •  $width × $height", listOf(720, 1080), value.size, enabled,
-            { "${it}p" }) { change(value.copy(size = it)) }
-        Choices("Enquadramento", listOf(false, true), value.crop, enabled,
-            { if (it) "Cortar no centro" else "Manter tudo" }) { change(value.copy(crop = it)) }
-    }
-    Choices("Limite de quadros", listOf(0, 24, 30, 60), value.fps, enabled,
-        { if (it == 0) "Original" else "$it fps" }) { change(value.copy(fps = it)) }
-    Choices("Taxa de vídeo solicitada", listOf(0, 4, 8, 12, 20), value.mbps, enabled,
-        { if (it == 0) "Automática" else "$it Mbps" }) { change(value.copy(mbps = it)) }
-    Choices("Som", listOf(false, true), value.silent, enabled,
-        { if (it) "Sem áudio" else "Manter áudio" }) { change(value.copy(silent = it)) }
+
 }

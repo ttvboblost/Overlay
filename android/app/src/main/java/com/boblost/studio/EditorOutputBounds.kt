@@ -22,12 +22,13 @@ data class OutputOptions(
     val saturation: Int = 0
 ) {
     fun dimensions(): Pair<Int, Int>? {
-        val capped=size.coerceIn(2,1080)
-        val long = capped * 16 / 9
+        val capped=(size.coerceIn(2,1080)/2)*2
+        val long = ((capped * 16 / 9)/2)*2
         return when (shape) {
             "16:9" -> long to capped
             "9:16" -> capped to long
             "1:1" -> capped to capped
+            "4:5" -> capped to ((capped*5/4)/2*2)
             else -> null
         }
     }

@@ -57,3 +57,10 @@ o original sem modificar arquivos e é um passo de undo. Fade in/out em tempo
 final é limitado à metade do clipe, combinado com fades de transição.
 Preview e export compartilham a mistura. Teste espectral de dois tons confirma
 ganho, ausência de duplicação da voz e fades nos dois extremos.
+
+### Interface aprovada (protótipo de 02/01)
+
+- Somente o editor local: cabeçalho com voltar/desfazer/refazer/exportar, prévia real com formato e ampliação, timeline real com zoom/importação e faixa inferior contextual (Cortar, Áudio, Texto, Imagem, Efeitos, Mais). Toque novamente na ferramenta ativa para recolher o painel e ganhar espaço na timeline.
+- Retrato: prévia acima da timeline. Paisagem: mesma interface e funções, monitor à esquerda, edição à direita. Os controles acessíveis de transporte, corte e zoom continuam operando o `CutModel`, sem lógica de demonstração. Exportar abre as opções reais e então o seletor de arquivo MP4.
+- Resolução 480/720/1080, proporções 16:9, 9:16, 1:1, 4:5 ou original dentro do teto. Dimensões pares para os encoders. A gravação/live não é alterada.
+- Ensaios Android: limites reais de monitor/timeline/toolbar em ambas orientações, recolhimento e troca dos painéis, scrub/pinça/corte/undo e reprodução/exportação MP4. Confirmação em aparelhos físicos é uma etapa separada.

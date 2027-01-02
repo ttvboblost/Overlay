@@ -129,6 +129,8 @@ class NleTimelineTest {
         assertEquals(640 to 360, limitEditorDimensions(640,360))
         assertEquals(1080 to 1080, limitEditorDimensions(2160,2160))
         assertEquals(1920 to 1080,OutputOptions(shape="16:9",size=2160).dimensions())
+        assertEquals(852 to 480,OutputOptions(shape="16:9",size=480).dimensions())
+        assertEquals(1080 to 1350,OutputOptions(shape="4:5",size=1080).dimensions())
     }
 
     @Test fun stillImageHasEditableDurationAndVisualSettings(){

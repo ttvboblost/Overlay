@@ -112,12 +112,12 @@ internal fun NleTimeline(s:EditState,model:CutModel,viewport:NleViewport,cache:N
             if(map[seg.clip.uri]==null)cache.waveform(seg.clip)?.let{map[seg.clip.uri]=it;value=map.toMap()}
         }
     }
-    Row(modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(Color(0xFF12161C)).border(1.dp,Color(0xFF343B43),RoundedCornerShape(9.dp))){
-        Column(Modifier.width(58.dp).fillMaxHeight().background(Color(0xFF181D26))){
-            Box(Modifier.height(25.dp).fillMaxWidth(),contentAlignment=Alignment.Center){Text("TEMPO",style=MaterialTheme.typography.labelSmall,color=Color(0xFF8993A0))}
+    Row(modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(Color(0xFF12161C)).border(1.dp,EditorBorder,RoundedCornerShape(9.dp))){
+        Column(Modifier.width(58.dp).fillMaxHeight().background(EditorPanel)){
+            Box(Modifier.height(25.dp).fillMaxWidth(),contentAlignment=Alignment.Center){Text("TEMPO",style=MaterialTheme.typography.labelSmall,color=EditorMuted)}
             (listOf("V1\nVídeo","A1\nOrig.")+
                 List(project.audioTrackCount){i->"A${i+2}\nÁudio"}+"T1\nTexto").forEach{
-                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().background(Color(0xFF181D26)),contentAlignment=Alignment.Center){
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().background(EditorPanel),contentAlignment=Alignment.Center){
                     val compact=maxHeight<39.dp
                     Text(if(compact)it.replace('\n',' ')else it,style=MaterialTheme.typography.labelSmall,
                         fontSize=if(compact)9.sp else MaterialTheme.typography.labelSmall.fontSize,
@@ -223,7 +223,7 @@ internal fun NleTimeline(s:EditState,model:CutModel,viewport:NleViewport,cache:N
                     drag=null;model.cancelTrim()
                 }
             }){
-            val bg=Color(0xFF12161C);val accent=Color(0xFFA8B8A6);val line=Color(0xFF343B43)
+            val bg=Color(0xFF12161C);val accent=EditorAccent;val line=EditorBorder
             val ruler=minOf(25.dp.toPx(),size.height*.22f);val row=(size.height-ruler)/rowCount
             val ms=viewport.visible(project.total)
             val offset=viewport.offset
@@ -313,14 +313,14 @@ internal fun NleTimeline(s:EditState,model:CutModel,viewport:NleViewport,cache:N
                         if(r<=size.width)drawRect(accent,Offset(right-hw,y),Size(hw,h))
                     }
                 }
-                segments.filter{it.clip.lane==NleLane.VIDEO}.forEach{drawClip(it,0,Color(0xFF394D58),true,false);if(it.clip.hasAudio)drawClip(it,1,Color(0xFF355744),false,true)}
+                segments.filter{it.clip.lane==NleLane.VIDEO}.forEach{drawClip(it,0,Color(0xFF354A4A),true,false);if(it.clip.hasAudio)drawClip(it,1,Color(0xFF355744),false,true)}
                 if(row>=14.dp.toPx())project.videoSegments.zipWithNext().forEach{(a,b)->
                     val x=px((a.until+b.from)/2)
                     if(x>=0f&&x<=size.width){
                         val cy=ruler+row*.8f
                         val radius=minOf(8.dp.toPx(),row*.2f)
                         val active=project.transitions.any{it.leftId==a.clip.id&&it.rightId==b.clip.id}
-                        drawCircle(if(active)accent else Color(0xFF343B43),radius,Offset(x,cy))
+                        drawCircle(if(active)accent else EditorBorder,radius,Offset(x,cy))
                         drawLine(if(active)bg else accent,Offset(x-radius*.35f,cy),Offset(x+radius*.35f,cy),2f)
                         drawLine(if(active)bg else accent,Offset(x,cy-radius*.35f),Offset(x,cy+radius*.35f),2f)
                     }
@@ -340,10 +340,10 @@ internal fun NleTimeline(s:EditState,model:CutModel,viewport:NleViewport,cache:N
             }
             val cursor=px(s.playhead)
             if(cursor>=0&&cursor<=size.width){
-                drawLine(Color(0xFFD7BC8F),Offset(cursor,0f),Offset(cursor,size.height),2.dp.toPx())
-                drawCircle(Color(0xFFD7BC8F),4.dp.toPx(),Offset(cursor,4.dp.toPx()))
+                drawLine(EditorAccent,Offset(cursor,0f),Offset(cursor,size.height),2.dp.toPx())
+                drawCircle(EditorAccent,4.dp.toPx(),Offset(cursor,4.dp.toPx()))
             }
         }
     }
 }
-@Composable private fun HorizontalRule(){Box(Modifier.height(1.dp).fillMaxWidth().background(Color(0xFF343B43)))}
+@Composable private fun HorizontalRule(){Box(Modifier.height(1.dp).fillMaxWidth().background(EditorBorder))}

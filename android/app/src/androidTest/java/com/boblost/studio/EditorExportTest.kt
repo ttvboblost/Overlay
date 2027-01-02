@@ -308,6 +308,15 @@ class EditorExportTest {
                 val timeline=bounds(ui,"Linha do tempo")
                 val export=bounds(ui,"Exportar MP4")
                 val density=context.resources.displayMetrics.density
+                // Approved layout: every contextual tool is inside one lower
+                // bar, not a floating button or an overlapped preview.
+                val tools=listOf("Cortar","Áudio","Texto","Imagem","Efeitos","Mais").map{bounds(ui,"Ferramenta $it")}
+                for(tool in tools){
+                    assertTrue("Tools must be below timeline",tool.top>=timeline.bottom)
+                    assertTrue("Tools must not overlap the monitor",!Rect.intersects(tool,monitor))
+                    assertTrue("Tool touch target too narrow",tool.width()/density>=36)
+                }
+                tools.zipWithNext().forEach{(a,b)->assertTrue("Tool cards overlap",a.right<=b.left)}
                 assertTrue("Timeline four tracks must have usable height",timeline.height()/density>=95)
                 assertTrue("Export must remain visible",export.width()/density>=30&&export.height()/density>=28)
                 val until=SystemClock.elapsedRealtime()+15000
@@ -335,6 +344,17 @@ class EditorExportTest {
             scenario.onActivity{model.select(0);model.seek(500)}
             SystemClock.sleep(1000)
             capture("editor-nle-portrait.png")
+            val originalTimeline=bounds(transport,"Linha do tempo").height()
+            tap(transport,"Ferramenta Cortar")
+            waitUntil("Collapsing contextual panel must expand the real timeline"){bounds(transport,"Linha do tempo").height()>originalTimeline}
+            tap(transport,"Ferramenta Áudio")
+            bounds(transport,"Importar áudio")
+            tap(transport,"Ferramenta Texto")
+            bounds(transport,"Adicionar texto")
+            tap(transport,"Ferramenta Imagem")
+            bounds(transport,"Importar foto")
+            tap(transport,"Ferramenta Cortar")
+            bounds(transport,"Dividir no cursor")
             // Request Play with a new seek still pending on the composition graph.
             scenario.onActivity { model.seek(400); model.setPlaying(true) }
             waitUntil("Composition playback did not advance after pending seek") {

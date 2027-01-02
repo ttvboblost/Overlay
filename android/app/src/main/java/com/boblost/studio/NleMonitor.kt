@@ -44,8 +44,7 @@ import kotlinx.coroutines.*
 @OptIn(markerClass=[ExperimentalApi::class])
 @Composable
 internal fun NleMonitor(
-    s:EditState, model:CutModel, cache:NleMediaCache, modifier:Modifier=Modifier,
-    zoomLabel:String, zoomOut:()->Unit, zoomIn:()->Unit, fit:()->Unit
+    s:EditState, model:CutModel, cache:NleMediaCache, modifier:Modifier=Modifier
 ) {
     val context=LocalContext.current
     val owner=LocalLifecycleOwner.current
@@ -249,7 +248,7 @@ internal fun NleMonitor(
         onDispose{owner.lifecycle.removeObserver(obs)}
     }
 
-    Column(modifier.clip(RoundedCornerShape(9.dp)).background(Color(0xFF12161C)).border(1.dp,Color(0xFF343B43),RoundedCornerShape(9.dp))){
+    Column(modifier.clip(RoundedCornerShape(12.dp)).background(EditorPanel).border(1.dp,EditorBorder,RoundedCornerShape(12.dp))){
         Box(Modifier.weight(1f).fillMaxWidth().background(Color(0xFF0B0D10)).testTag("nle-monitor").semantics{contentDescription="Monitor de prévia"}){
             AndroidView(factory={ctx->
                 (LayoutInflater.from(ctx).inflate(R.layout.editor_monitor,android.widget.FrameLayout(ctx),false) as PlayerView).also{view=it}
@@ -257,7 +256,7 @@ internal fun NleMonitor(
             if(!rendered||seeking||s.trimFrame!=null||error.isNotEmpty()){
                 if(lastFrame!=null)Image(lastFrame!!.asImageBitmap(), "Último quadro disponível",Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
                 else Box(Modifier.fillMaxSize().background(Color(0xFF181D26)),contentAlignment=Alignment.Center){
-                    Text(if(s.total==0L)"Adicione um vídeo" else if(s.exporting)"Exportando…" else "Carregando imagem…",color=Color(0xFFC5CBD2))
+                    Text(if(s.total==0L)"Importe vídeo ou foto em + Mídia" else if(s.exporting)"Exportando…" else "Carregando imagem…",color=Color(0xFFC5CBD2))
                 }
             }
             if(s.total>0L&&(!rendered||seeking||s.trimFrame!=null||error.isNotEmpty())){
@@ -279,18 +278,14 @@ internal fun NleMonitor(
             Text(NleTime.timecode(s.playhead,fps),color=Color.White,style=MaterialTheme.typography.labelMedium,
                 modifier=Modifier.align(Alignment.TopStart).padding(5.dp).background(Color(0xD9000000)).padding(horizontal=7.dp,vertical=3.dp).testTag("nle-timecode"))
         }
-        Row(Modifier.fillMaxWidth().height(36.dp).padding(horizontal=4.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(2.dp)){
+        Row(Modifier.fillMaxWidth().height(42.dp).padding(horizontal=5.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)){
+            Text(NleTime.timecode(s.playhead,fps).let{if(s.playhead<3600000)it.drop(3) else it},style=MaterialTheme.typography.labelMedium,color=Color(0xFFEDF0F1),modifier=Modifier.weight(1f))
             NleButton(icon="|◀",label="Ir ao início",enabled=s.total>0&&!s.busy){model.seek(0)}
             NleButton(icon=if(s.playing)"Ⅱ" else "▶",label="Reproduzir ou pausar",
                 stateLabel=if(s.playing)"Reproduzindo" else "Pausado",
-                enabled=s.total>0&&!s.busy&&error.isEmpty(),selected=s.playing){model.setPlaying(!model.state.value.playing)}
+                enabled=s.total>0&&!s.busy&&error.isEmpty(),primary=true){model.setPlaying(!model.state.value.playing)}
             NleButton(icon="▶|",label="Ir ao fim",enabled=s.total>0&&!s.busy){model.seek(s.total)}
-            Text(NleTime.timecode(s.total,fps),style=MaterialTheme.typography.labelSmall,color=Color(0xFF8993A0))
-            Spacer(Modifier.weight(1f))
-            NleButton(icon="−",label="Reduzir zoom",enabled=s.total>0,onClick=zoomOut)
-            Text(zoomLabel,style=MaterialTheme.typography.labelSmall)
-            NleButton(icon="+",label="Ampliar zoom",enabled=s.total>0,onClick=zoomIn)
-            NleButton(icon="Fit",label="Enquadrar timeline",enabled=s.total>0,onClick=fit)
+            Text(NleTime.timecode(s.total,fps).let{if(s.total<3600000)it.drop(3) else it},style=MaterialTheme.typography.labelSmall,color=EditorMuted,modifier=Modifier.weight(1f))
         }
     }
 }
