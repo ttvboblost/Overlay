@@ -26,7 +26,8 @@ ws.on("connection",socket=>socket.send(JSON.stringify({type:"state",state,sceneV
       const errors=[];page.on("pageerror",e=>errors.push(e.message));
       await page.route("**/*",route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
       await page.goto(origin+"/studio/fixture");
-      await page.locator("#carbonHomePreview").getByText("Composição de teste").waitFor();
+      await page.locator("#homeActiveScene").getByText("Cena A",{exact:true}).waitFor();
+      assert.equal(await page.locator("#page-overview video,#page-overview iframe,#carbonHomePreview").count(),0);
       const nav=async id=>{
         if(["overview","deck","modcenter"].includes(id)){
           await page.locator('#studioBottomNav [data-bl-nav="'+id+'"]').click();
@@ -100,7 +101,7 @@ ws.on("connection",socket=>socket.send(JSON.stringify({type:"state",state,sceneV
       // The new shortcuts call current Studio controls and routes.
       await nav("overview");
       page.once("dialog",dialog=>dialog.dismiss());
-      await page.locator(".bl-intro button.bl-primary").click();
+      await page.locator("#homeNewScene").click();
       await page.locator("#page-scenes").waitFor();
       assert.equal(await page.locator("#scenes button").count(),2);
       await page.locator("#zipMenuButton").click();
@@ -118,7 +119,8 @@ ws.on("connection",socket=>socket.send(JSON.stringify({type:"state",state,sceneV
       await page.waitForURL("**/scene-editor.html?room=fixture&scene=scene_b");
       await page.locator("#sceneName").getByText("Cena B").waitFor();
       await page.goto(origin+"/studio/fixture");
-      await page.locator("#carbonHomePreview").getByText("Composição de teste").waitFor();
+      await page.locator("#homeActiveScene").getByText("Cena A",{exact:true}).waitFor();
+      assert.equal(await page.locator("#page-overview video,#page-overview iframe,#carbonHomePreview").count(),0);
       await page.locator("#zipMenuButton").click();
       await page.locator('#zipMenuDrawer [data-page="editor"]').click();
       await page.waitForURL("**/scene-editor.html?room=fixture");
@@ -142,6 +144,7 @@ ws.on("connection",socket=>socket.send(JSON.stringify({type:"state",state,sceneV
       await page.route("**/api/auth/me",route=>route.fulfill({status:401,body:"{}"}));
       await page.goto(origin+"/login");await verifyTheme("light","#f4f6f7","#00875a");
       assert.match(await page.locator("#googleLogin").getAttribute("href"),/^\/auth\/google/);
+      await page.locator("#guestDashboard [data-guest-login]").first().click();
       if(width>height){const login=await page.locator("#googleLogin").boundingBox();assert.ok(login.y>=0&&login.y+login.height<=height+1);}
       if(process.env.BL_VISUAL_SCREENSHOTS==="1")await page.screenshot({path:"/tmp/bl-visual-"+width+"-light-login.png"});
       // The cold-start cover is self-contained; do not wait for a font or

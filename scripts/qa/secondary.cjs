@@ -30,6 +30,7 @@ module.exports=async function secondary(browser,origin){
   });
   for(const [name,ready] of [["support",".ticket button"],["admin-support",".ticket button"],["admin",".user"],["login","#googleLogin"],["scene-editor","#preview"]]){
     await page.goto(origin+"/"+name+".html"+(name==="scene-editor"?"?room=room_123":""));
+    if(name==="login")await page.locator("#guestDashboard [data-guest-login]").first().click();
     await page.locator(ready).first().waitFor();
     if(name.includes("support")){
       const selected=await page.evaluate(async tickets=>{

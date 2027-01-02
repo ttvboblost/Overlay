@@ -186,8 +186,80 @@
   }
   const action = (k, cls = "", short) =>
     btn(short || titles[k][0], titles[k][1], () => go(k), cls);
+  let homeSignature="",homePoll=null,homeAbort=null,homeBusy=false,homeGeneration=0;
+  const connectionState={twitch:"verificando",youtube:"verificando",kick:"verificando"};
+  function connection(platform,status){
+    if(!Object.prototype.hasOwnProperty.call(connectionState,platform))return;
+    connectionState[platform]=status;
+    const node=id("homeConnection-"+platform);
+    if(!node)return;
+    node.dataset.connection=status;
+    node.querySelector("small").textContent=status;
+  }
+  function dashboardScenes(state){
+    if(!state?.scenes)return;
+    const scene=state.scenes.find(x=>x.id===state.currentScene);
+    const box=id("homeSceneChips"),current=id("homeActiveScene"),aspect=id("homeSceneAspect");
+    if(!box||!current||!aspect)return;
+    current.textContent=scene?.name||"Nenhuma cena";
+    aspect.textContent=scene?(scene.orientation==="portrait"?"Composição 9:16":"Composição 16:9"):"Crie uma cena para começar.";
+    const signature=JSON.stringify([state.currentScene,state.scenes.map(x=>[x.id,x.name])]);
+    if(signature===homeSignature)return;
+    homeSignature=signature;box.replaceChildren();
+    for(const scene of state.scenes){
+      const chip=btn(scene.name,null,()=>api.switchScene(scene.id),"bl-home-chip");
+      chip.dataset.homeScene=scene.id;chip.setAttribute("aria-pressed",String(scene.id===state.currentScene));
+      chip.classList.toggle("selected",scene.id===state.currentScene);box.append(chip);
+    }
+  }
+  function showHomeProduction(snapshot){
+    const set=(name,value)=>{const n=id(name);if(n&&n.textContent!==value)n.textContent=value;};
+    const record=snapshot?.state==="recording"||snapshot?.homeRecording===true,live=snapshot?.live===true||["live","starting","adjusting","reconnecting","stopping"].includes(snapshot?.state);
+    const both=live&&["starting","recording"].includes(snapshot?.liveRecordingState);
+    const label=both?"AO VIVO + GRAVANDO":record?(snapshot?.state==="stopping"?"SALVANDO GRAVAÇÃO":"GRAVANDO"):live?({live:"AO VIVO",starting:"PREPARANDO",adjusting:"AJUSTANDO",reconnecting:"RECONECTANDO",stopping:"ENCERRANDO"}[snapshot.state]||"AO VIVO"):snapshot?.state==="idle"||snapshot?.state==="stopped"?"SEM TRANSMISSÃO":"STATUS NÃO CONFIRMADO";
+    const status=id("homeProductionStatus");if(status)status.dataset.active=String(record||live);
+    set("homeProductionStatus",label);
+    const config=window.BobLiveUI?.dashboardConfiguration?.();
+    const quality=typeof snapshot?.quality==="string"&&snapshot.quality?snapshot.quality:config?.quality||"";
+    const res=quality.match(/(?:\d{3,4}p|\d{3,4}[×x]\d{3,4})/i)?.[0];
+    const fps=quality.match(/(?:p|\s)(\d{2})\s*(?:fps)?/i)?.[1];
+    set("homeResolution",res||"—");set("homeFps",fps||"—");
+    const bit=Number(snapshot?.bitrate);
+    set("homeBitrate",Number.isFinite(bit)&&bit>0?Math.round(bit/1000)+" kbps":"—");
+    const outputNames={twitch:"Twitch",youtube:"YouTube",kick:"Kick",custom:"RTMP personalizado"};
+    const outputKeys=snapshot?.outputs&&typeof snapshot.outputs==="object"?Object.keys(snapshot.outputs).map(key=>outputNames[key]).filter(Boolean):[];
+    const destinationNames=outputKeys.length?outputKeys:config?.destinations||[];set("homeDestinations",destinationNames.length?destinationNames.join(" · "):"Não confirmado");
+    set("homeProductionNote",snapshot?.source==="local"||snapshot?.homeLocal?"Estado do encoder deste dispositivo.":"Estado da sessão da conta; confirme o transmissor quando indisponível.");
+  }
+  const homeVisible=()=>current==="overview"&&!document.hidden;
+  async function pollHome(){
+    if(!api?.pages.live||!homeVisible()||homeBusy)return;
+    homeBusy=true;const revision=homeGeneration;const ctrl=new AbortController();homeAbort=ctrl;
+    const timeout=setTimeout(()=>ctrl.abort(),7000);
+    try{
+      let result=null;
+      const plugin=window.Capacitor?.Plugins?.BobLive;
+      if(plugin?.getStatus){
+        try{const local=await Promise.race([plugin.getStatus(),new Promise(resolve=>ctrl.signal.addEventListener("abort",()=>resolve(null),{once:true}))]);if(local&&local.state!=="idle")result={...local,homeLocal:true};}catch{}
+      }
+      const status=async path=>{const r=await fetch(path,{credentials:"same-origin",cache:"no-store",signal:ctrl.signal});if(!r.ok)return null;return r.json();};
+      if(!result&&!ctrl.signal.aborted){
+        const remote=await status("/api/live/status");
+        if(remote?.live===true)result=remote;
+        else {const recording=await status("/api/live/recording/status");result=["recording","stopping"].includes(recording?.state)?{...recording,homeRecording:true}:remote;}
+      }
+      if(revision===homeGeneration&&homeVisible()&&!ctrl.signal.aborted)showHomeProduction(result);
+    }catch{if(revision===homeGeneration&&homeVisible())showHomeProduction(null);}
+    finally{clearTimeout(timeout);homeBusy=false;if(homeAbort===ctrl)homeAbort=null;if(revision!==homeGeneration&&homeVisible())void pollHome();}
+  }
+  function syncHomePolling(){
+    clearInterval(homePoll);homePoll=null;homeGeneration++;homeAbort?.abort();
+    if(homeVisible()&&api?.pages.live){void pollHome();homePoll=setInterval(pollHome,15000);}
+  }
   function gallery(state) {
-    if (!grid || !state?.scenes || !window.BobLostStudioCore || !["overview","scenes"].includes(current)) return;
+    if(!state)return;
+    dashboardScenes(state);
+    if (!allScenes || !state.scenes || !window.BobLostStudioCore || current!=="scenes") return;
     const items = state.scenes.map((s) => [
       s,
       window.BobLostStudioCore.visibleCompositionLayers(state, s.id)
@@ -197,7 +269,7 @@
     if (sig === signature) return;
     signature = sig;
     for (const [target, list] of [
-      current === "overview" ? [grid, items.slice(0,4)] : [allScenes,items],
+      [allScenes,items],
     ]) {
       target.replaceChildren();
       if (!list.length)
@@ -240,7 +312,8 @@
     if (!name || !api) return;
     const parts = String(name).trim().split(/\s+/);
     const h = document.querySelector(".bl-intro h1");
-    if (h) h.textContent = "Olá, " + parts.slice(0, 2).join(" ").slice(0, 32);
+    if (h) h.textContent = "Início";
+    const greeting=document.querySelector(".bl-intro small");if(greeting)greeting.textContent="Olá, "+parts.slice(0,2).join(" ").slice(0,32);
     const avatar = document.querySelector(".bl-head .bl-cog");
     if (avatar) {
       avatar.classList.replace("bl-cog", "bl-avatar");
@@ -262,6 +335,7 @@
     if (!api) return;
     current = k;
     root.dataset.blPage = k;
+    syncHomePolling();
     for (const [route, node, anchor] of originals) {
       if (route === k) api.pages[k].append(node);
       else if (node.parentNode === api.pages[route]) anchor.after(node);
@@ -373,47 +447,45 @@
     }
     const menu=btn("Menu","Menu",()=>dialog.showModal());menu.id="zipMenuButton";menu.dataset.blNav="menu";menu.setAttribute("aria-controls","zipMenuDrawer");nav.append(menu);
     studio.append(nav);
-    const intro = el("div", "bl-row bl-intro"),
-      title = el("div");
-    title.append(el("small", "", "Seu estúdio"), el("h1", "", "Início"));
-    intro.append(
-      title,
-      btn("Nova cena", "Plus", () => {go("scenes");id("newScene").click();}, "bl-primary"),
-    );
-    let monitor = home.querySelector(".carbon-home-monitor");
-    if (!monitor) {
-      monitor = el("section", "carbon-home-monitor");
-      const stage = el("div", "studio-live-preview");
-      stage.id = "carbonHomePreview";
-      const name = el("span");
-      name.id = "carbonHomeSceneLabel";
-      monitor.append(stage, name);
+    const intro=el("div","bl-row bl-intro"),title=el("div");
+    title.append(el("small","","Seu estúdio"),el("h1","","Início"),el("p","bl-dash-muted","Organize e acompanhe sua produção."));
+    const liveStatus=el("span","bl-dash-badge","STATUS NÃO CONFIRMADO");liveStatus.id="homeProductionStatus";
+    intro.append(title,liveStatus);
+    const card=(heading,control)=>{const c=el("section","bl-dash-card"),header=el("div","bl-row bl-dash-heading");header.append(el("h2","",heading));if(control)header.append(control);c.append(header);return c;};
+    const activeCard=card("Cena ativa",action("scenes","bl-home-chip","Gerenciar cenas"));
+    const sceneSummary=el("div","bl-dash-scene"),sceneCopy=el("div");
+    const activeName=el("strong","","Aguardando cenas…");activeName.id="homeActiveScene";
+    const aspect=el("small","");aspect.id="homeSceneAspect";sceneCopy.append(activeName,aspect);sceneSummary.append(icon("Layers"),sceneCopy);
+    const chips=el("div","bl-dash-chips");chips.id="homeSceneChips";chips.setAttribute("aria-label","Trocar cena ativa");
+    const newScene=btn("Nova cena","Plus",()=>{go("scenes");id("newScene").click();},"bl-home-chip");newScene.id="homeNewScene";
+    activeCard.append(sceneSummary,chips,newScene);
+    const production=card("Transmissão e gravação",action("live","bl-home-chip","Abrir central"));
+    const stats=el("div","bl-dash-stats");
+    for(const [label,key] of [["Resolução","homeResolution"],["FPS","homeFps"],["Bitrate","homeBitrate"]]){
+      const bit=el("div");const value=el("strong","","—");value.id=key;bit.append(el("small","",label),value);stats.append(bit);
     }
-    const sceneRow = monitor.querySelector(".carbon-scene-row") || monitor;
-    const old = monitor.querySelector("[data-console-scenes]");
-    if (old) old.hidden = true;
-    sceneRow.append(btn("Editar cena", "Pencil", () => edit(), "bl-primary"));
-    const quick = el("div", "bl-grid");
-    for (const k of ["live", "deck", "modcenter", "audio", "clips"]){
-      const control=action(k,"bl-go-"+k);control.dataset.quick=k;quick.append(control);
+    const note=el("p","bl-dash-muted","Informações disponíveis quando o encoder confirmar o estado.");note.id="homeProductionNote";const destinationsRow=el("div","bl-dash-destinations");const destinationsValue=el("strong","","Não confirmado");destinationsValue.id="homeDestinations";destinationsRow.append(el("small","","Destinos"),destinationsValue);production.append(stats,destinationsRow,note);
+    const quick=card("Comece por aqui"),quickGrid=el("div","bl-dash-quick");
+    const shortcut=(label,description,ico,click)=>{const b=el("button","bl-dash-quick-btn");b.type="button";const copy=el("span");copy.append(el("strong","",label),el("small","",description));b.append(icon(ico),copy);b.onclick=click;return b;};
+    const openMode=mode=>{go("live");if(!api.pages.live)return;const control=id(mode==="record"?"blsRecordFab":"blsLiveFab");if(control&&!control.classList.contains("hidden"))control.click();};
+    quickGrid.append(shortcut("Transmitir ao vivo","Destinos e configurações","Radio",()=>openMode("live")),shortcut("Gravar vídeo","Sem precisar abrir live","Clapperboard",()=>openMode("record")),shortcut("Cenas e overlays","Composição e fontes","Layers",()=>go("scenes")),shortcut("Mixer de áudio","Entradas e volumes","SlidersHorizontal",()=>go("audio")));
+    [...quickGrid.children].forEach((button,i)=>button.dataset.quick=["live","record","scenes","audio"][i]);
+    quick.append(quickGrid);
+    const linksCard=card("Conexões",action("links","bl-home-chip","Gerenciar")),platforms=el("div","bl-dash-platforms");
+    for(const [platform,label] of [["twitch","Twitch"],["youtube","YouTube"],["kick","Kick"]]){
+      const node=el("div","bl-dash-platform");node.id="homeConnection-"+platform;
+      node.append(el("i","",label[0]),el("strong","",label),el("small","","verificando"));platforms.append(node);
     }
-    const row = el("div", "bl-row");
-    row.append(
-      el("h2", "", "Minhas cenas"),
-      btn("Ver todas", "ArrowRight", () => go("scenes"), "bl-link"),
-    );
-    grid = el("div", "bl-grid");
-    allScenes = el("div", "bl-grid");
-    const dash = el("div", "bl-home");
-    dash.append(
-      intro,
-      monitor,
-      el("h2", "", "Acesso rápido"),
-      quick,
-      row,
-      grid,
-    );
+    linksCard.append(platforms,el("p","bl-dash-muted","Estado das autorizações da sua conta."));
+    const dash=el("div","bl-home bl-status-home"),columns=el("div","bl-dash-columns"),left=el("div"),right=el("div");
+    left.append(activeCard,production);right.append(quick,linksCard);columns.append(left,right);dash.append(intro,columns);
     home.prepend(dash);
+    for(const [platform,platformId] of [["twitch","nativeTwitchStatus"],["youtube","nativeYouTubeStatus"],["kick","nativeKickStatus"]])connection(platform,id(platformId)?.dataset.connectionSummary||connectionState[platform]);
+    document.addEventListener("visibilitychange",syncHomePolling);
+    window.addEventListener("bls-native-live-active",()=>{if(homeVisible())void pollHome();});
+    window.addEventListener("pagehide",()=>{clearInterval(homePoll);homeAbort?.abort();});
+    window.addEventListener("pageshow",syncHomePolling);
+    allScenes = el("div", "bl-grid");
     const scenesBox = el("div", "bl-stack");
     scenesBox.append(
       el("h3", "", "Editar sem trocar a cena ao vivo"),
@@ -492,9 +564,14 @@
       mod.before(tabs);
     }
     if (pages.live) {
+      const live=pages.live,setup=id("nativeLiveSetup"),preview=id("liveCompositionPreview")?.closest(".panel"),remote=id("liveRemoteControls");
       const strip = el("div", "bl-tabs");
       strip.append(action("audio"), action("links"), action("scenes"));
-      pages.live.append(strip);
+      const columns=el("div","bl-live-columns"),left=el("div","bl-live-monitor-column"),right=el("div","bl-live-configuration-column");
+      if(preview)left.append(preview);
+      if(setup)right.append(setup);
+      if(remote)right.append(remote);
+      left.append(strip);columns.append(left,right);live.append(columns);
     }
     for (const [k, v] of Object.entries(pages)) {
       const h = v.querySelector(".dashboard-heading h2");
@@ -517,5 +594,5 @@
     const b=btn("Suporte administrativo","CircleHelp",()=>{dialog.close();original.click();});
     b.dataset.zipOwnerSupport="1";dialog.append(b);
   }
-  window.BLSInterface = { mount, scenes: gallery, enter, identify,ownerSupport };
+  window.BLSInterface = { mount, scenes: gallery, enter, identify,ownerSupport,connection };
 })();

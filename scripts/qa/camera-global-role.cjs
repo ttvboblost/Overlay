@@ -54,7 +54,12 @@ wss.on("connection",w=>{
   assert.equal(await page.evaluate(()=>cameraCalls.length),1);assert.equal(state.settings.globalCamera.enabled,true);
   assert.equal(await page.evaluate(()=>cameraCalls[0].video.facingMode.exact),"user");
   assert.equal(await page.evaluate(()=>localStorage.getItem("bls.frontCamera.v1:roomA")),"1");
-  await page.waitForFunction(()=>document.querySelector("#carbonHomePreview video")?.srcObject===window.fixtureCamera);
+  assert.equal(await page.locator("#page-overview video,#carbonHomePreview").count(),0);
+  // Rendering is absent from Home; the global camera still publishes live.
+  assert.equal(await page.evaluate(()=>fixtureCamera.getVideoTracks()[0].readyState),"live");
+  await page.getByRole("button",{name:"Filtros da câmera",exact:true}).click();
+  await page.waitForFunction(()=>document.querySelector(".source-filter-dialog video")?.srcObject===window.fixtureCamera);
+  await page.locator(".source-filter-dialog").getByRole("button",{name:"Fechar",exact:true}).click();
   const ctrl=await newContext(),control=await ctrl.newPage();await control.goto(origin+"/studio/roomA");
   await control.locator("#globalCameraLocalToggle").waitFor();
   // HTTP fallback can render cached room controls before the controller receives

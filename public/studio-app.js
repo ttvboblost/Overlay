@@ -541,22 +541,9 @@
     renderStudioPreview(stage,document.getElementById("liveCompositionLabel"),true);
   }
 
-  let homePreviewSignature="",homeLiveMonitor=null;
   function updateHomeCompositionPreview(){
-    const stage=document.getElementById("carbonHomePreview"),page=document.getElementById("page-overview");
-    if(!stage||!page||!state)return;
-    homeLiveMonitor?.sync();
-    if(page.classList.contains("hidden")){
-      if(stage.hasChildNodes())stage.replaceChildren();
-      homePreviewSignature="";
-      return;
-    }
-    const scene=state.scenes?.find(item=>String(item.id)===String(state.currentScene));
-    const layers=studioCore.visibleCompositionLayers(state,state.currentScene);
-    const signature=JSON.stringify([scene?.id,scene?.name,scene?.orientation,layers,state.settings?.globalCamera,nativeCameraStream?.getVideoTracks().map(track=>[track.id,track.readyState])||"off"]);
-    if(signature===homePreviewSignature)return;
-    homePreviewSignature=signature;
-    renderStudioPreview(stage,document.getElementById("carbonHomeSceneLabel"),"home");
+    // Home is a status dashboard. No preview/encoder/widget/camera is mounted here.
+    if(!studioStateIsPlaceholder)window.BLSInterface?.scenes(state);
   }
 
   function renderStudio() {
@@ -2159,106 +2146,10 @@
       if(scene)url.searchParams.set("scene",scene);
       location.assign(url.href);
     };
-    let homeGallery,sceneGallery,homeGallerySignature="",sceneGallerySignature="";
     let consoleActions=null;
     if(carbonLayout){
-      const monitor=document.createElement("section");
-      monitor.className="carbon-home-monitor";
-      monitor.innerHTML='<div class="carbon-section-title"><h2>Prévia da cena</h2><span>MONITOR</span></div><div id="carbonHomePreview" class="studio-live-preview" aria-label="Prévia silenciosa da composição da cena"></div><div class="carbon-scene-row"><span id="carbonHomeSceneLabel">Aguardando suas cenas…</span><button class="secondary" type="button" data-console-scenes>Editar cena</button></div><div class="carbon-home-actions"></div>';
-      const homeStage=monitor.querySelector("#carbonHomePreview");
-      if(nativeLiveEnabled&&window.BobLiveMonitor?.attachHome){
-        const homeFrame=document.createElement("img");
-        homeFrame.hidden=true;homeFrame.alt="Imagem atual da composição do encoder";
-        homeFrame.className="home-encoder-frame";
-        homeFrame.style.cssText="width:100%;height:auto;max-height:60vh;object-fit:contain;background:#050b0d";
-        const returnStatus=document.createElement("p");returnStatus.className="small";returnStatus.setAttribute("role","status");
-        const returnButton=document.createElement("button");returnButton.type="button";returnButton.className="secondary";
-        homeStage.after(homeFrame,returnStatus,returnButton);
-        const prefKey="bls.home.remote-return:"+key;
-        let remotePreference=false;try{remotePreference=localStorage.getItem(prefKey)==="1";}catch{}
-        homeLiveMonitor=window.BobLiveMonitor.attachHome({stage:homeStage,image:homeFrame,status:returnStatus,remoteButton:returnButton,
-          plugin:window.Capacitor?.Plugins?.BobLive,remotePreference,saveRemotePreference:enabled=>{try{localStorage.setItem(prefKey,enabled?"1":"0");}catch{}},
-          isVisible:()=>!document.hidden&&!pages.overview.classList.contains("hidden")&&!studioStateIsPlaceholder&&!studioStateFromCache,
-          fetchRemote:async(kind,signal)=>{const result=await fetch("/api/live/"+(kind==="recording"?"recording/status":"status")+"?preview=1",{credentials:"same-origin",cache:"no-store",signal});if(!result.ok)throw Error("return_unavailable");return result.json();}
-        });
-        document.addEventListener("visibilitychange",()=>homeLiveMonitor?.sync());
-        window.addEventListener("pagehide",()=>homeLiveMonitor?.stop());
-        window.addEventListener("pageshow",()=>homeLiveMonitor?.sync());
-      }
-      consoleActions=monitor.querySelector(".carbon-home-actions");
-      const openDeck=document.createElement("button");
-      openDeck.type="button";openDeck.className="secondary";openDeck.textContent="Abrir Deck";
-      openDeck.addEventListener("click",()=>document.getElementById("openChatDeck")?.click());
-      const openMod=document.createElement("button");
-      openMod.type="button";openMod.className="secondary";openMod.textContent="Mod Center";
-      openMod.addEventListener("click",()=>navigateDashboard("modcenter"));
-      consoleActions.append(openDeck,openMod);
-      if(newVisualUI&&!nativeLiveEnabled){
-        const unavailable=document.createElement("button");unavailable.type="button";unavailable.className="secondary";
-        unavailable.textContent="Transmissão e gravação";unavailable.title="Disponibilidade depende da conta e do Android";
-        unavailable.onclick=()=>alert("O módulo nativo não está habilitado nesta sessão. Abra o Studio no Android e verifique sua conta.");
-        consoleActions.prepend(unavailable);
-      }
-      if(document.documentElement.dataset.blVisual==="studio"){
-        const createScene=document.createElement("button");createScene.type="button";createScene.id="blHomeNewScene";createScene.className="carbon-primary";
-        createScene.textContent="+ Nova cena";
-        createScene.addEventListener("click",()=>{navigateDashboard("scenes");document.getElementById("newScene")?.click();});
-        const intro=document.createElement("section");intro.className="bl-home-intro";
-        const copy=document.createElement("div");copy.innerHTML="<small>Seu estúdio</small><h2>Controle sua produção</h2>";
-        intro.append(copy,createScene);pages.overview.prepend(intro);
-        const quickHeading=document.createElement("h2");quickHeading.className="bl-section-heading";quickHeading.textContent="Acesso rápido";
-        const gallerySection=document.createElement("section");gallerySection.className="bl-scene-gallery";
-        const row=document.createElement("div");row.className="bl-gallery-heading";
-        const title=document.createElement("h2");title.textContent="Minhas cenas";
-        const viewAll=document.createElement("button");viewAll.type="button";viewAll.className="secondary";viewAll.textContent="Ver todas";
-        viewAll.onclick=()=>navigateDashboard("scenes");row.append(title,viewAll);
-        homeGallery=document.createElement("div");homeGallery.className="bl-scene-grid";gallerySection.append(row,homeGallery);
-        pages.overview.prepend(intro,monitor,quickHeading,consoleActions,gallerySection);
-        const fullGallery=document.createElement("section");fullGallery.className="bl-scene-gallery";
-        const fullTitle=document.createElement("h2");fullTitle.textContent="Editar sem trocar a cena ao vivo";
-        sceneGallery=document.createElement("div");sceneGallery.className="bl-scene-grid";fullGallery.append(fullTitle,sceneGallery);
-        pages.scenes.querySelector(".dashboard-heading")?.after(fullGallery);
-        renderVisualSceneGallery=()=>{
-          if(!state?.scenes||studioStateIsPlaceholder)return;
-          const onHome=!pages.overview.classList.contains("hidden"),onScenes=!pages.scenes.classList.contains("hidden");
-          if(!onHome&&!onScenes)return;
-          const target=onHome?homeGallery:sceneGallery;
-          const items=state.scenes.slice(0,onHome?4:20).map(s=>[s,studioCore.visibleCompositionLayers(state,s.id).slice(0,12)]);
-          const signature=JSON.stringify([state.currentScene,items]);
-          if((onHome?homeGallerySignature:sceneGallerySignature)===signature)return;
-          if(onHome)homeGallerySignature=signature;else sceneGallerySignature=signature;
-          target.replaceChildren();
-          if(!items.length){const p=document.createElement("p");p.textContent="Crie sua primeira cena.";target.append(p);return;}
-          for(const [scene,layers] of items){
-            const button=document.createElement("button");button.type="button";button.className="bl-scene-thumb";
-            button.dataset.sceneCard=scene.id;button.setAttribute("aria-label","Editar "+scene.name+" sem trocar a cena ao vivo");
-            const active=scene.id===state.currentScene;button.classList.toggle("selected",active);
-            const thumb=document.createElement("div");thumb.className="bl-thumb-canvas"+(scene.orientation==="portrait"?" portrait":"");
-            const label=document.createElement("strong");label.textContent=scene.name;
-            const meta=document.createElement("small");meta.textContent=(active?"Em exibição · ":"")+(scene.orientation==="portrait"?"9:16":"16:9")+" · "+layers.length+" fontes";
-            // Thumbnails never start camera, capture, iframe or audio. The main
-            // Home monitor remains the real encoder return. Only explicit Cenas
-            // navigation loads still-image thumbnails; Home never preloads GIFs.
-            for(const [index,layer] of layers.entries()){
-              const frame=document.createElement("div");frame.className="bl-thumb-layer";
-              const t=window.BobLostSceneOutput.applyFrame(frame,layer,index);
-              if(layer.type==="text"){
-                const text=document.createElement("span");text.textContent=layer.text||"";text.style.color=layer.color||"#fff";frame.append(text);
-              }else if(!onHome&&layer.type==="image"&&validImageSource(layer.src)&&!isAnimatedGifSource(layer.src)){
-                const img=document.createElement("img");img.alt="";img.loading="lazy";img.decoding="async";img.referrerPolicy="no-referrer";img.src=layer.src;
-                window.BobLostSceneOutput.applyMediaFit(img,layer,t);frame.append(img);
-              }else{
-                const typeNames={image:"Imagem / GIF",camera:"Câmera",iframe:"Web Source",screen:"Captura de tela",countdown:"Contador"};
-                const hint=document.createElement("span");hint.textContent=typeNames[layer.type]||"Fonte";frame.classList.add("placeholder-source");frame.append(hint);
-              }
-              thumb.append(frame);
-            }
-            button.append(thumb,label,meta);button.onclick=()=>openVisualSceneEditor(scene.id);target.append(button);
-          }
-        };
-      } else pages.overview.prepend(consoleActions,monitor);
-
-      monitor.querySelector("[data-console-scenes]").addEventListener("click",()=>newVisualUI?openVisualSceneEditor():navigateDashboard("scenes"));
+      consoleActions=document.createElement("div");consoleActions.className="carbon-home-actions";
+      pages.overview.prepend(consoleActions);
     }
     if(nativeLiveEnabled){
     const homeLive=document.createElement("section");homeLive.className="panel studio-audio-summary";
@@ -2272,26 +2163,28 @@
       homeLive.append(open,hint);pages.overview.insertBefore(homeLive,audioSummary);
     }
     const preview=document.createElement("section");preview.className="panel";
-    const previewLabel=document.createElement("h3");previewLabel.id="liveCompositionLabel";previewLabel.tabIndex=-1;previewLabel.textContent="Prévia da cena";
-    const previewHint=document.createElement("p");previewHint.textContent="Prévia silenciosa da composição. Não é o vídeo da transmissão: não captura a tela, câmera ou microfone e não abre widgets.";
+    const previewLabel=document.createElement("h3");previewLabel.id="liveCompositionLabel";previewLabel.tabIndex=-1;previewLabel.textContent="Monitor de saída";
+    const previewHint=document.createElement("p");previewHint.textContent="Composição silenciosa da cena; quando disponível, o retorno real do encoder substitui a composição.";
     const previewStage=document.createElement("div");previewStage.className="studio-live-preview";previewStage.id="liveCompositionPreview";
     previewStage.style.maxHeight="none";
     preview.append(previewLabel,previewHint,previewStage);pages.live.appendChild(preview);
     const nativePlugin=window.Capacitor?.Plugins?.BobLive;
-    if(nativePlugin&&window.BobLiveMonitor){
-      const monitor=document.createElement("section");monitor.className="panel";
-      const heading=document.createElement("h3");heading.textContent="Retorno da transmissão";
-      const note=document.createElement("p");note.className="small";note.textContent="Amostras locais e silenciosas, tiradas do vídeo transmitido por este celular.";
-      const monitorStatus=document.createElement("p");monitorStatus.className="small";monitorStatus.setAttribute("role","status");
+    if(window.BobLiveMonitor?.attachHome){
+      const note=document.createElement("p");note.className="small";note.setAttribute("role","status");
       const button=document.createElement("button");button.type="button";button.className="secondary";
-      const image=document.createElement("img");image.hidden=true;image.alt="Imagem atual da transmissão";
-      image.style.cssText="width:100%;max-height:60vh;object-fit:contain;margin:8px 0";
-      monitor.append(heading,note,button,monitorStatus,image);
-      pages.live.insertBefore(monitor,preview);
-      localLiveMonitor=window.BobLiveMonitor.attach({button,image,status:monitorStatus,plugin:nativePlugin,
-        isVisible:()=>!document.hidden&&!pages.live.classList.contains("hidden")});
+      const image=document.createElement("img");image.hidden=true;image.alt="Imagem atual da transmissão ou gravação";
+      image.className="home-encoder-frame";image.style.cssText="width:100%;max-height:60vh;object-fit:contain;margin:8px 0";
+      previewStage.after(image,note,button);
+      const prefKey="bls.home.remote-return:"+key;
+      let remotePreference=false;try{remotePreference=localStorage.getItem(prefKey)==="1";}catch{}
+      localLiveMonitor=window.BobLiveMonitor.attachHome({stage:previewStage,image,status:note,remoteButton:button,
+        plugin:nativePlugin,remotePreference,saveRemotePreference:enabled=>{try{localStorage.setItem(prefKey,enabled?"1":"0");}catch{}},
+        isVisible:()=>!document.hidden&&!pages.live.classList.contains("hidden")&&!studioStateIsPlaceholder&&!studioStateFromCache,
+        fetchRemote:async(kind,signal)=>{const result=await fetch("/api/live/"+(kind==="recording"?"recording/status":"status")+"?preview=1",{credentials:"same-origin",cache:"no-store",signal});if(!result.ok)throw Error("return_unavailable");return result.json();}
+      });
       document.addEventListener("visibilitychange",()=>void localLiveMonitor?.sync());
       window.addEventListener("pagehide",()=>localLiveMonitor?.stop());
+      window.addEventListener("pageshow",()=>localLiveMonitor?.sync());
     }
     const liveRemoteControls=document.createElement("section");liveRemoteControls.id="liveRemoteControls";pages.live.appendChild(liveRemoteControls);
     const nativeLiveSetup=document.createElement("section");nativeLiveSetup.id="nativeLiveSetup";pages.live.insertBefore(nativeLiveSetup,preview);
@@ -2584,6 +2477,8 @@
       });
       async function refreshKickStatus(){
         const status=await connectionRequest("/api/kick/status").catch(()=>null);
+        window.BLSInterface?.connection("kick",status==null?"indisponível":status.configured!==true?"não configurado":status.connected===true?"conectado":"não conectado");
+        kickStatus.dataset.connectionSummary=status==null?"indisponível":status.configured!==true?"não configurado":status.connected===true?"conectado":"não conectado";
         kickConnection.hidden=status?.configured!==true;
         kickDisconnect.hidden=status?.connected!==true;
         kickRepair.hidden=status?.connected!==true||status?.chatWrite!==true;
@@ -2617,7 +2512,7 @@
       });
       async function refreshNativePlatformStatus(){
         const [data]=await Promise.all([connectionRequest("/api/platform-connections"),refreshKickStatus()]);
-        for(const [platform,status] of [["twitch",twitchStatus],["youtube",youtubeStatus]]){const item=(data.connections||[]).find(row=>row.platform===platform);status.textContent=item?.connected?("Conectado • "+(item.accountName||item.accountId)):"Não conectado.";}
+        for(const [platform,status] of [["twitch",twitchStatus],["youtube",youtubeStatus]]){const item=(data.connections||[]).find(row=>row.platform===platform);status.textContent=item?.connected?("Conectado • "+(item.accountName||item.accountId)):"Não conectado.";status.dataset.connectionSummary=item?.connected?"conectado":"não conectado";window.BLSInterface?.connection(platform,status.dataset.connectionSummary);}
       }
       for(const [platform,connectId,disconnectId,status] of [["twitch","connectNativeTwitch","disconnectNativeTwitch",twitchStatus],["youtube","connectNativeYouTube","disconnectNativeYouTube",youtubeStatus]]){
         connectionPanel.querySelector("#"+connectId).addEventListener("click",()=>{status.textContent="Abrindo autorização segura…";if(window.startStudioNativeAuth)return window.startStudioNativeAuth(platform);window.dispatchEvent(new Event("bls-platform-oauth-start"));const popup=window.open("/auth/platform/"+platform,"bobLostStudio"+platform+"OAuth","popup,width=520,height=720");if(!popup){window.dispatchEvent(new Event("bls-platform-oauth-cancel"));status.textContent="O navegador bloqueou a janela de autorização. Permita pop-ups para o Bob Lost Studio e tente novamente.";return;}try{popup.focus();}catch{}});
@@ -2661,7 +2556,7 @@
        const label=location.hostname.includes("staging")?"Canais exibidos no Deck + Chat [STAGING]":"Canais exibidos no Deck + Chat";
        const legacy=(data.connections||[]).find(item=>item.kind==="chat"&&item.label===label);
        modCenterWorkspace.setLegacyDeckSelection(legacy?.public_value);
-       await refreshNativePlatformStatus();const healthy=await modCenterWorkspace.load();renderDeckChatChannelOptions();if(!healthy)console.warn("Não foi possível atualizar o MOD CENTER. O estado de autorização é independente.");if(savedClipConnection)connectionPanel.querySelector("#clipApiEndpoint").value=savedClipConnection.endpoint||"";await refreshClipConnectionStatus();}catch(error){twitchStatus.textContent="Não foi possível carregar as conexões: "+error.message;youtubeStatus.textContent=error.message;clipStatus.textContent=error.message;}};
+       await refreshNativePlatformStatus();const healthy=await modCenterWorkspace.load();renderDeckChatChannelOptions();if(!healthy)console.warn("Não foi possível atualizar o MOD CENTER. O estado de autorização é independente.");if(savedClipConnection)connectionPanel.querySelector("#clipApiEndpoint").value=savedClipConnection.endpoint||"";await refreshClipConnectionStatus();}catch(error){for(const id of ["twitch","youtube"]){window.BLSInterface?.connection(id,"indisponível");}twitchStatus.textContent="Não foi possível carregar as conexões: "+error.message;youtubeStatus.textContent=error.message;clipStatus.textContent=error.message;}};
       connectionPanel.querySelector("#clipConnectionForm").addEventListener("submit",async event=>{event.preventDefault();const button=connectionPanel.querySelector("#saveClipConnection");let endpoint=connectionPanel.querySelector("#clipApiEndpoint").value.trim();let secret=connectionPanel.querySelector("#clipApiSecret").value.trim();try{if(endpoint){const parsed=new URL(endpoint);const legacyKey=parsed.searchParams.get("key")||"";if(legacyKey){if(!secret)secret=legacyKey;parsed.searchParams.delete("key");endpoint=parsed.toString();}}}catch{}connectionPanel.querySelector("#clipApiEndpoint").value=endpoint;button.disabled=true;clipStatus.textContent="Salvando conexão segura…";try{if(endpoint&&!/^https:\/\//i.test(endpoint))throw new Error("Use uma URL HTTPS válida.");const payload={id:savedClipConnection?.id||"",kind:"clips",label:"API de clips",endpoint,publicValue:"",notes:"Endpoint personalizado de clips."};if(secret)payload.secret=secret;const result=await saveConnection(payload);savedClipConnection={...(savedClipConnection||{}),id:result.id||savedClipConnection?.id,kind:"clips",endpoint,secretConfigured:Boolean(secret)||Boolean(savedClipConnection?.secretConfigured),secretMasked:secret?"••••"+secret.slice(-4):savedClipConnection?.secretMasked||""};connectionPanel.querySelector("#clipApiSecret").value="";clipStatus.textContent=endpoint?"URL salva nesta conta. "+(savedClipConnection.secretConfigured?"Chave protegida no servidor.":"Sem chave individual; confirme se o endpoint não exige chave."):"Bob Lost Clips padrão ativado."; }catch(error){clipStatus.textContent="Falha ao salvar: "+error.message;}finally{button.disabled=false;}});
      connectionPanel.querySelector("#clearClipConnection").addEventListener("click",async()=>{const button=connectionPanel.querySelector("#clearClipConnection");button.disabled=true;try{if(savedClipConnection?.public_value==="studio-oauth"){try{await connectionRequest("/api/clip/management/revoke",{method:"POST",body:"{}"});}catch(error){if(error.status!==401&&error.status!==403)throw error;}}if(savedClipConnection?.id)await connectionRequest("/api/connections/"+encodeURIComponent(savedClipConnection.id),{method:"DELETE"});savedClipConnection=null;connectionPanel.querySelector("#clipApiEndpoint").value="";connectionPanel.querySelector("#clipApiSecret").value="";clipStatus.textContent="Conexão dedicada do Bob Lost Clips revogada e removida do Studio."; }catch(error){clipStatus.textContent=error.message;}finally{button.disabled=false;}});
      connectionPanel.querySelector("#refreshConnections").addEventListener("click",async()=>{const button=connectionPanel.querySelector("#refreshConnections");button.disabled=true;button.textContent="Atualizando…";try{await loadConnections();}finally{button.disabled=false;button.textContent="↻ Atualizar status";}});
@@ -2949,7 +2844,7 @@
       if((!pages.overlays.classList.contains("hidden")||(pages.library&&!pages.library.classList.contains("hidden")))&&!assetLibraryLoaded&&!assetLibraryLoading)void refreshAssets();
     }
     loadVisibleAssetLibrary();
-    window.BLSInterface?.mount({pages,makePage,modCenterWorkspace,navigateDashboard,closeStudioMenu,libraryPanel,transitionSettings,refreshLibrary:()=>{if(!assetLibraryLoaded&&!assetLibraryLoading)void refreshAssets()},key,getState:()=>studioStateIsPlaceholder?null:state,updateHomeCompositionPreview,validImageSource,isAnimatedGifSource});
+    window.BLSInterface?.mount({pages,makePage,modCenterWorkspace,navigateDashboard,closeStudioMenu,libraryPanel,transitionSettings,refreshLibrary:()=>{if(!assetLibraryLoaded&&!assetLibraryLoading)void refreshAssets()},key,getState:()=>studioStateIsPlaceholder?null:state,switchScene:switchSceneWithTransition,updateHomeCompositionPreview,validImageSource,isAnimatedGifSource});
     document.getElementById("addCurrentToDeck").onclick=()=>{
       if(!state.currentScene)return alert("Crie uma cena antes de adicioná-la ao Deck.");
       if(!state.deck)state.deck=[];

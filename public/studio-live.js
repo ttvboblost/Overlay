@@ -351,7 +351,8 @@
         el("button", { type: "button", "aria-label": "Fechar", onclick: () => dialog.close() }, "✕")),
       netNote, msg, setup, liveBox));
     (document.getElementById("nativeLiveSetup") || document.body).append(entry);
-    document.body.append(dialog);
+    const inlineSetup=document.documentElement.dataset.bl==="studio"&&document.getElementById("nativeLiveSetup");
+    (inlineSetup||document.body).append(dialog);
     disposers.push(() => { if (dialog.open) dialog.close(); dialog.remove(); entry.remove(); });
 
     srcSel.value = prefs.source; audSel.value = prefs.audio; qualSel.value = prefs.quality; camSel.value = prefs.cameraFacing; privSel.value = prefs.privacy;
@@ -367,7 +368,8 @@
       // Bring a start failure/requirement into view instead of leaving it above
       // the visible INICIAR LIVE button with no apparent response to the tap.
       if(text && (kind === "err" || kind === "warn") && dialog.open) {
-        msg.scrollIntoView({block:"nearest",inline:"nearest"});
+        if(inlineSetup){if(!setup.classList.contains("hidden"))goBtn.before(msg);else liveBox.before(msg);}
+        msg.scrollIntoView({block:"center",inline:"nearest",behavior:"instant"});
       }
     };
 
@@ -992,7 +994,7 @@
     every(() => { if (LIVE_STATES.includes(state) && Date.now() - lastEventAt > STALE_EVENTS_MS) resync(); }, 5_000);
 
     async function openPanel(next) {
-      if (!dialog.open) dialog.showModal();
+      if (!dialog.open) {if(inlineSetup&&typeof dialog.show==="function")dialog.show();else dialog.showModal();}
       await loadCaps();
       if (!alive || !dialog.open) return;
       if (state === "idle") selectMode(next);
@@ -1002,6 +1004,10 @@
     loadCaps();
 
     return {
+      dashboardConfiguration() {
+        return {quality:qualSel.selectedOptions[0]?.textContent||"",
+          destinations:selectedRows().map(row=>String(row.name||"").slice(0,60)).filter(Boolean)};
+      },
       destroy() {
         if (!alive) return;
         alive = false;
@@ -1027,7 +1033,7 @@
     document.getElementById(STYLE_ID)?.remove();
   }
 
-  window.BobLiveUI = Object.freeze({ mount, unmount, get mounted() { return Boolean(instance); } });
+  window.BobLiveUI = Object.freeze({ mount, unmount, dashboardConfiguration:()=>instance?.dashboardConfiguration(), get mounted() { return Boolean(instance); } });
   // A live nativa continua no serviço Android; desmontar o painel não encerra a transmissão.
   window.addEventListener("pagehide", unmount);
   window.addEventListener("pageshow", () => mount());
