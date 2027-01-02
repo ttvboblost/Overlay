@@ -43,7 +43,18 @@ class EditorExportTest {
             scenario.onActivity{model.load(Uri.fromFile(blue))}
             waitUntil("blue import"){!model.state.value.busy&&model.state.value.clips.size==2}
             scenario.onActivity{
-                val id=model.state.value.clips.first().id
+                // MP4/AAC containers can report trailing encoder padding
+                // beyond the two seconds of video. Trim both actual imported
+                // sources to the exact test interval instead of assuming the
+                // container's reported duration is exactly 2000 ms.
+                val clips=model.state.value.clips
+                assertEquals(2,clips.size)
+                clips.forEach { clip ->
+                    assertTrue("fixture too short: ${clip.duration}",clip.duration>=2000L)
+                    model.trim(clip.id,0L,2000L)
+                }
+                assertEquals(4000L,model.state.value.total)
+                val id=clips.first().id
                 model.transition(id,NleTransitionKind.DISSOLVE,800)
                 assertEquals(3200L,model.state.value.total)
                 model.seek(1600)
