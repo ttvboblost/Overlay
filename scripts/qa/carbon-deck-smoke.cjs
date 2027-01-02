@@ -104,10 +104,14 @@ wss.on("connection", ws=>{
     assert.equal(await page.locator(".carbon-console-nav,[data-console-page]").count(),0);
     if(!legacy){
       const home=page.locator("#page-overview");
-      assert.equal(await home.locator(".bl-home [data-quick]").count(),5);
+      // Approved 2.0 Home: four operational shortcuts, no rendered program return.
+      assert.deepEqual(await home.locator(".bl-home [data-quick]").evaluateAll(buttons=>buttons.map(button=>button.dataset.quick)),["live","record","scenes","audio"]);
+      assert.equal(await home.locator("video,iframe,#carbonHomePreview,.home-encoder-frame").count(),0);
+      assert.ok(await home.locator("#homeActiveScene").isVisible());
+      assert.ok(await home.locator("#homeConnection-twitch").isVisible());
       assert.deepEqual(await page.locator("#studioBottomNav > button").allTextContents(),["Início","Deck","Live Stream","MOD","Menu"]);
       if(pilot){
-        await home.getByRole("button",{name:"Transmissão e gravação",exact:true}).click();
+        await home.getByRole("button",{name:"Abrir central",exact:true}).click();
         await page.locator("#page-live").waitFor();
       }
     }

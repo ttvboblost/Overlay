@@ -317,7 +317,10 @@
   async function refreshAfterPlatformReturn(){
     if(oauthRefreshRunning||document.visibilityState==="hidden")return;
     oauthRefreshRunning=true;
-    try{await loadWorkspaceData();if(workspace.load)await workspace.load();}catch(error){console.warn("MOD CENTER refresh after OAuth");}
+    // Focus/visibility may come from the provider's viewer-consent popup,
+    // not a Studio OAuth account change. Keep its existing iframe only
+    // while the base loader revalidates the same account scope and source.
+    try{await loadWorkspaceData();if(workspace.load)await workspace.load({preserveModPreview:true});}catch(error){console.warn("MOD CENTER refresh after OAuth");}
     finally{oauthRefreshRunning=false;}
   }
   window.addEventListener("focus",refreshAfterPlatformReturn);
@@ -351,7 +354,7 @@
   const baseLoad=workspace.load;
   workspace.activateView=activate;
   workspace.getActiveView=function(){return shell.dataset.activeModView||"live";};
-  workspace.load=async function(){const baseHealthy=baseLoad?await baseLoad():true;const managementHealthy=await loadManagement();return baseHealthy!==false&&managementHealthy;};
+  workspace.load=async function(options){const baseHealthy=baseLoad?await baseLoad(options):true;const managementHealthy=await loadManagement();return baseHealthy!==false&&managementHealthy;};
   activate("live",false);
   return workspace;
  };
