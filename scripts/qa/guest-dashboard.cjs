@@ -23,6 +23,12 @@ const server=createServer(app);
    assert.ok(await page.locator("#guestDashboard").isVisible());
    assert.ok(await page.getByRole("heading",{name:"Início",exact:true}).isVisible());
    assert.equal(await page.locator("#guestLoginPanel").isVisible(),false);
+   const purpose=page.locator('section[aria-labelledby="guest-purpose-title"]');
+   assert.ok(await purpose.isVisible());
+   assert.match(await purpose.textContent(),/API YouTube Data v3/);
+   assert.match(await purpose.textContent(),/inteligência artificial/);
+   assert.equal(await purpose.getByRole("link",{name:"Política de Privacidade"}).getAttribute("href"),"/privacy");
+
    assert.equal(await page.locator("video,iframe,#studio,#androidUpdateLoginHost iframe").count(),0);
    assert.equal(await page.locator("#installApp").isVisible(),mode==="browser");
    assert.equal(await page.locator("#installAppHint").isVisible(),mode==="browser");
