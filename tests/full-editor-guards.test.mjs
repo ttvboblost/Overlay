@@ -30,5 +30,6 @@ for(const reason of ["locked","cancel","different scene","moved during confirmat
 test("Late gallery imports cannot be committed to a different scene",()=>{
  const gallery=block("function gallery(replaceId)","async function dialog");
  assert.ok(gallery.indexOf("sceneId!==expected")<gallery.indexOf("addLayers(list,expected)"));
- assert.match(gallery,/finally\{input\.remove\(\);\}/);
+ assert.match(gallery,/finally\{galleryPending=false;input\.remove\(\);\}/);
+ assert.match(gallery,/input\.addEventListener\("cancel",\(\)=>\{galleryPending=false;input\.remove\(\);\}/);
 });

@@ -287,7 +287,7 @@ class BobLivePlugin : Plugin() {
         val enabled=call.getBoolean("enabled")
         if (enabled!=null) {
             if (!DestinationAudioSettings.isolatedAnalog) return@withService call.reject(
-                "Confirme que o sinal USB da V8 não recebe música do Spotify ou do Discord.", "MIXED_ANALOG")
+                "Confirme que o sinal da interface USB não recebe música do Spotify ou do Discord.", "MIXED_ANALOG")
             DestinationAudioSettings.mode=if(enabled) "split" else "clean"
         }
         call.resolve(JSObject.fromJSONObject(it.engine.status()))
@@ -375,7 +375,7 @@ class BobLivePlugin : Plugin() {
             return
         }
         if (cfg.audio == LiveConfig.AUDIO_V8_MIX && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            call.reject("Mesa V8 + som do jogo exige Android 10 ou mais novo.", "UNSUPPORTED")
+            call.reject("Interface externa + som do jogo exige Android 10 ou mais novo.", "UNSUPPORTED")
             return
         }
 

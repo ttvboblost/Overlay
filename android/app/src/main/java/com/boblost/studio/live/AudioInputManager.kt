@@ -99,7 +99,8 @@ internal class AudioInputManager private constructor(context: Context) {
         val item = inventory.find { it.id == id && AudioInputPolicy.isExternal(it.priority) } ?: return null
         confirmedInternal = null
         requested = item
-        if (item.priority > 1) preferExternal = false
+        // Explicit selection must win even with two USB interfaces attached.
+        preferExternal = false
         prefs.edit {
             putBoolean("preferExternal", preferExternal)
         }
@@ -251,19 +252,10 @@ internal class AudioInputManager private constructor(context: Context) {
         val type = device.type
         val name = device.productName.toString().trim().replace(Regex("[\\p{Cc}\\p{Cf}]"), "").take(120)
         val usable = name.isNotEmpty() && !genericName.matches(name) && !name.equals(Build.MODEL, ignoreCase = true)
-        val v8 = usable && Regex("(?i)(?:^|[^a-z0-9])v8(?:[^a-z0-9]|$)").containsMatchIn(name)
-        val (connection, priority, label) = when (type) {
-            AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET ->
-                Triple("USB", 0, if (v8) "Mesa V8 (USB)" else if (usable) "$name (USB)" else "Interface USB (Mesa V8)")
-            AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_LINE_ANALOG ->
-                Triple("P2", 1, if (v8) "Mesa V8 (P2)" else if (usable) "$name (P2)" else "Mesa V8 / Headset (P2)")
-            AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLUETOOTH_SCO ->
-                Triple("Bluetooth", 2, if (usable) "$name (Bluetooth)" else "Headset (Bluetooth)")
-            AudioDeviceInfo.TYPE_BUILTIN_MIC -> Triple("Interno", AudioInputPolicy.INTERNAL, "Microfone interno")
-            else -> return null // Excludes outputs, playback loopback, tuner/telephony and virtual endpoints.
-        }
+        val kind = AudioInputPolicy.kind(type, device.isSource) ?: return null
+        val label = kind.label(name.takeIf { usable && kind.priority != AudioInputPolicy.INTERNAL })
         val address = if (Build.VERSION.SDK_INT >= 28) device.address else ""
-        return Input(device, device.id, type, name, address, label, connection, priority)
+        return Input(device, device.id, type, name, address, label, kind.connection, kind.priority)
     }
 
     companion object {

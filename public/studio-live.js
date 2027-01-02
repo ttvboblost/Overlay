@@ -193,8 +193,8 @@
     const srcSel = el("select", {}, el("option", { value: "camera" }, "Câmera"), el("option", { value: "screen" }, "Tela (jogos, apps)"));
     const v8Mode = value => value === "v8" || value === "v8+internal";
     const audSel = el("select", {}, el("option", { value: "mic" }, "Só microfone"), el("option", { value: "mic+internal" }, "Microfone + som do celular"), el("option", { value: "internal" }, "Só som do celular"),
-      el("option", { value: "v8", hidden: true, disabled: true }, "Mesa V8 (P2)"),
-      el("option", { value: "v8+internal", hidden: true, disabled: true }, "Mesa V8 (P2) + som do jogo"));
+      el("option", { value: "v8", hidden: true, disabled: true }, "Mesa / interface externa com fio"),
+      el("option", { value: "v8+internal", hidden: true, disabled: true }, "Mesa / interface externa com fio + som do jogo"));
     const nativeInputHost = el("div", {});
     window.mountStudioAudioInputs?.(nativeInputHost);
     const wiredMixerHint = el("p", { class:"note hidden", role:"status" });
@@ -204,10 +204,10 @@
     const destinationAudioSetupStatus = el("p", {class:"note", role:"status"});
     const destinationAudioConfig = el("fieldset", {class:"hidden"},
       el("legend",{},"Áudio por destino"),
-      el("label",{},isolatedAnalog," Confirme: não entra música pelo USB da V8"),
+      el("label",{},isolatedAnalog," Confirme: não entra música pela interface USB"),
       el("label",{},destinationAudioEnabled," Faixa VOD separada na Twitch (desligado = faixa única sem música do Studio)"),
       destinationAudioChoose,destinationAudioSetupStatus,
-      el("p",{class:"note"},"Se a call do outro celular entra na V8, ela segue junto ao microfone. Cortar a música não altera essa rota. Configure antes de transmitir, com ou sem destino selecionado. A segunda faixa vale para Twitch direta compatível; YouTube e RTMP de retransmissão recebem uma faixa sem o WAV do Studio."));
+      el("p",{class:"note"},"Se a call do outro celular entra na mesma interface de áudio, ela segue junto ao microfone. Cortar a música não altera essa rota. Configure antes de transmitir, com ou sem destino selecionado. A segunda faixa vale para Twitch direta compatível; YouTube e RTMP de retransmissão recebem uma faixa sem o WAV do Studio."));
     let destinationAudio = null, destinationAudioBusy = false;
     const canConfigureDestinationAudio = () => state === "idle" && mode === "live" && destinationAudio?.canConfigure === true;
     function renderDestinationAudio() {
@@ -227,7 +227,7 @@
       const outputSummary = !outputActive ? "" : destinationAudio.fallbackReason ?
          destinationAudio.fallbackReason :
         "Música: "+(destinationAudio.musicState==="active"?"ativa":destinationAudio.musicState==="cut"?"cortada":"não confirmada")+
-        (destinationAudio.callViaV8===true?" · Call/P2: via V8 (não medida separadamente)":"");
+        (destinationAudio.callViaV8===true?" · Entrada USB confirmada • Call não medida separadamente":"");
       for(const note of [destinationAudioLiveStatus,entryAudioStatus]){
         note.classList.toggle("hidden",!outputActive);
         if(note.textContent!==outputSummary)note.textContent=outputSummary;
@@ -256,8 +256,8 @@
     async function requireWiredMixer() {
       if (externalAudioMigration) await externalAudioMigration;
       if (!v8Mode(audSel.value)) return;
-      if (caps?.wiredMixerAudio !== true) throw new Error("Atualize o Studio para captar a mesa V8.");
-      if (audSel.value === "v8+internal" && !caps.internalAudio) throw new Error("Mesa V8 + som do jogo exige Android 10 ou mais novo.");
+      if (caps?.wiredMixerAudio !== true) throw new Error("Atualize o Studio para captar a interface externa com fio.");
+      if (audSel.value === "v8+internal" && !caps.internalAudio) throw new Error("Interface externa + som do jogo exige Android 10 ou mais novo.");
     }
     const qualSel = el("select", {}, el("option", { value: "auto" }, "Automática"), el("option", { value: "1080p" }, "1080p30"), el("option", { value: "720p" }, "720p30"), el("option", { value: "480p" }, "480p30 (leve)"));
     const qualLabel = el("label", {}, "Qualidade", qualSel);

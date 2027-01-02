@@ -25,7 +25,7 @@ const server=app.listen(0,"127.0.0.1",async()=>{
  const wss=new ws.WebSocketServer({server});
  let browser;
  try{
-  browser=await chromium.launch({channel:"chrome",args:["--no-sandbox"]});
+  browser=await chromium.launch({...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{channel:"chrome"}),args:["--no-sandbox"]});
   const page=await browser.newPage({viewport:{width:1280,height:720}});
   const errors=[];
   page.on("pageerror",err=>errors.push(err.message));
