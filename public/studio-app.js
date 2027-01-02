@@ -1876,33 +1876,54 @@
     output.setAttribute("aria-label",scene?.name||"Overlay");
   }
 
-  let studioHttpFallbackBusy=false;
-  async function recoverStudioStateViaHttp(force=false){
-    if(mode!=="studio"||(!force&&state)||studioHttpFallbackBusy)return false;
+  let studioHttpFallbackBusy=false,startupTerminal=false,startupRetryDelay=1800;
+  function needsStudioState(){
+    return mode==="studio"&&(studioStateIsPlaceholder||studioStateFromCache||!state);
+  }
+  function scheduleStudioStartupRetry(){
+    if(!needsStudioState()||startupTerminal||initialStateTimer||studioHttpFallbackBusy)return;
+    initialStateTimer=setTimeout(()=>{
+      initialStateTimer=null;
+      if(needsStudioState())void recoverStudioStateViaHttp();
+    },startupRetryDelay);
+    startupRetryDelay=Math.min(startupRetryDelay*1.5,10000);
+  }
+  async function recoverStudioStateViaHttp(){
+    if(!needsStudioState()||studioHttpFallbackBusy||startupTerminal)return false;
     studioHttpFallbackBusy=true;
+    const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),15000);
+    const status=document.getElementById("studioStartupStatus"),retry=document.getElementById("studioStartupRetry");
     try{
-      const response=await fetch("/api/state/"+encodeURIComponent(key),{cache:"no-store",headers:{Accept:"application/json"}});
-      if(!response.ok)throw new Error("HTTP "+response.status);
+      if(navigator.onLine===false)return false;
+      const response=await fetch("/api/state/"+encodeURIComponent(key),{cache:"no-store",headers:{Accept:"application/json"},signal:controller.signal});
+      if(!needsStudioState())return false; // The WebSocket already delivered the authoritative scene.
+      if(response.status===401||response.status===403||response.status===404){
+        if(studioStateIsPlaceholder){
+          startupTerminal=true;
+          if(status)status.textContent=response.status===404?"Sala não encontrada.":"Sua sessão precisa ser renovada.";
+          if(retry)retry.style.display="inline-flex";
+        }
+        return false;
+      }
+      if(!response.ok||pendingSave&&!studioStateIsPlaceholder)return false;
       const payload=await response.json();
       const recovered=payload?.state;
-      if(!recovered||!Array.isArray(recovered.scenes)||!Array.isArray(recovered.layers))throw new Error("Resposta de estado inválida");
+      if(!recovered||!Array.isArray(recovered.scenes)||!Array.isArray(recovered.layers)||!needsStudioState()||pendingSave&&!studioStateIsPlaceholder)return false;
       state=recovered;
       studioStateFromCache=false;
       studioStateIsPlaceholder=false;
       awaitingInitialState=false;
       if(initialStateTimer){clearTimeout(initialStateTimer);initialStateTimer=null;}
       renderStudio();
-      const status=document.getElementById("studioStartupStatus");
-      if(status)status.textContent="Sala recuperada • painel carregado.";
       return true;
     }catch(error){
-      console.error("[STUDIO] recuperação HTTP do estado falhou");
-      const status=document.getElementById("studioStartupStatus");
-      if(status)status.textContent="Carregando…";
-  const startupRetry=document.getElementById("studioStartupRetry");if(startupRetry)startupRetry.style.display="inline-flex";
-
+      // Timeouts, gateway HTML and transient errors are not a failed login or
+      // a permanent opening failure. Keep the branded loading screen.
+      if(studioStateIsPlaceholder&&!startupTerminal&&status)status.textContent="Carregando…";
       return false;
-    }finally{studioHttpFallbackBusy=false;}
+    }finally{
+      clearTimeout(timeout);studioHttpFallbackBusy=false;scheduleStudioStartupRetry();
+    }
   }
 
   async function connect() {
@@ -1917,18 +1938,18 @@
         const startup=document.getElementById("studioStartupScreen");
         const status=document.getElementById("studioStartupStatus");
         if(startup)startup.classList.remove("hidden");
-        if(status)status.textContent="Carregando…";
+        if(status&&!startupTerminal)status.textContent="Carregando…";
       }
     }
     if(initialStateTimer){clearTimeout(initialStateTimer);initialStateTimer=null;}
     ws = new WebSocket(wsProtocol + "//" + location.host + "/ws/" + encodeURIComponent(key) + "?type=" + mode);
     ws.binaryType="arraybuffer";
     // Busca o estado HTTP em paralelo com o WebSocket: não espera o timeout de sincronização para liberar a interface.
-    if(mode==="studio"&&(studioStateIsPlaceholder||studioStateFromCache))void recoverStudioStateViaHttp(true);
-    if(mode==="studio"&&!state){initialStateTimer=setTimeout(()=>{initialStateTimer=null;if(!state){const status=document.getElementById("studioStartupStatus");if(status)status.textContent="Carregando…";const retry=document.getElementById("studioStartupRetry");if(retry)retry.style.display="inline-flex"; }},15000);}
-    ws.addEventListener("open", () => { reconnectDelay = 1000; awaitingInitialState = true; if(initialStateTimer)clearTimeout(initialStateTimer); if(mode==="studio"&&!state){initialStateTimer=setTimeout(()=>{initialStateTimer=null;if(!state&&!studioHttpFallbackBusy){void recoverStudioStateViaHttp();const status=document.getElementById("studioStartupStatus");if(status)status.textContent="Carregando…";const retry=document.getElementById("studioStartupRetry");if(retry)retry.style.display="inline-flex";}},12000);} if(mode==="output")ws.send(JSON.stringify({type:"rtc-ready"})); if(mode==="audio")resetAudioRxBuffer(true); if(mode==="studio"&&micAudioContext?.state==="suspended")micAudioContext.resume().catch(()=>{}); const c = document.getElementById("connection"); if (c) c.textContent = pendingSave ? "Reconectado • sincronizando…" : "Conectado"; const audioStatus=document.getElementById("audioOutputStatus"); if(mode==="audio"&&audioStatus)audioStatus.textContent="Conectado ao servidor seguro. Aguardando o áudio do Studio…"; if(mode==="studio"){const startupStatus=document.getElementById("studioStartupStatus");if(startupStatus)startupStatus.textContent="Carregando…";updateMicAudioStatus();} });
-    ws.addEventListener("close", () => { if(mode==="studio"){cameraRoomAuthorized=false;if(globalLocalActive||globalCameraClaimSocket||globalCameraClaim)stopGlobalLocalCamera();globalRestoreAttempted=false;refreshGlobalCameraControl();} if(initialStateTimer){clearTimeout(initialStateTimer);initialStateTimer=null;} if(mode==="studio"&&studioStateIsPlaceholder){const status=document.getElementById("studioStartupStatus");if(status)status.textContent="Carregando…";setTimeout(()=>recoverStudioStateViaHttp(true),900);} const c = document.getElementById("connection"); if (c) c.textContent = "Conexão perdida • reconectando em segundo plano…"; clearTimeout(reconnectTimer); reconnectTimer = setTimeout(connect, reconnectDelay); reconnectDelay = Math.min(reconnectDelay * 2, 30000); });
-    ws.addEventListener("error", () => { const c = document.getElementById("connection"); if (c) c.textContent = "Instabilidade na conexão…"; const status=document.getElementById("studioStartupStatus");if(mode==="studio"&&status&&studioStateIsPlaceholder)status.textContent="Carregando…"; });
+    if(needsStudioState())void recoverStudioStateViaHttp();
+    scheduleStudioStartupRetry();
+    ws.addEventListener("open", () => { reconnectDelay = 1000; awaitingInitialState = true; if(initialStateTimer){clearTimeout(initialStateTimer);initialStateTimer=null;} scheduleStudioStartupRetry(); if(mode==="output")ws.send(JSON.stringify({type:"rtc-ready"})); if(mode==="audio")resetAudioRxBuffer(true); if(mode==="studio"&&micAudioContext?.state==="suspended")micAudioContext.resume().catch(()=>{}); const c = document.getElementById("connection"); if (c) c.textContent = pendingSave ? "Reconectado • sincronizando…" : "Conectado"; const audioStatus=document.getElementById("audioOutputStatus"); if(mode==="audio"&&audioStatus)audioStatus.textContent="Conectado ao servidor seguro. Aguardando o áudio do Studio…"; if(mode==="studio"){const startupStatus=document.getElementById("studioStartupStatus");if(startupStatus&&!startupTerminal)startupStatus.textContent="Carregando…";updateMicAudioStatus();} });
+    ws.addEventListener("close", () => { if(mode==="studio"){cameraRoomAuthorized=false;if(globalLocalActive||globalCameraClaimSocket||globalCameraClaim)stopGlobalLocalCamera();globalRestoreAttempted=false;refreshGlobalCameraControl();} if(initialStateTimer){clearTimeout(initialStateTimer);initialStateTimer=null;} if(mode==="studio"&&studioStateIsPlaceholder){const status=document.getElementById("studioStartupStatus");if(status&&!startupTerminal)status.textContent="Carregando…";scheduleStudioStartupRetry();} const c = document.getElementById("connection"); if (c) c.textContent = "Conexão perdida • reconectando em segundo plano…"; clearTimeout(reconnectTimer); reconnectTimer = setTimeout(connect, reconnectDelay); reconnectDelay = Math.min(reconnectDelay * 2, 30000); });
+    ws.addEventListener("error", () => { const c = document.getElementById("connection"); if (c) c.textContent = "Instabilidade na conexão…"; const status=document.getElementById("studioStartupStatus");if(mode==="studio"&&status&&studioStateIsPlaceholder&&!startupTerminal)status.textContent="Carregando…"; });
     ws.addEventListener("message", event => {
       if(event.data instanceof ArrayBuffer || (typeof Blob!=="undefined"&&event.data instanceof Blob)){if(mode==="audio")receivePcmAudioFrame(event.data).catch(error=>{const status=document.getElementById("audioOutputStatus");if(status)status.textContent="Falha ao reproduzir o áudio enviado pelo Studio: "+error.message;});return;}
       try { const message = JSON.parse(event.data);
@@ -2015,6 +2036,7 @@
   }
   document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")recoverStudioConnection();});
   window.addEventListener("pageshow",recoverStudioConnection);
+  window.addEventListener("online",()=>{if(needsStudioState()&&!startupTerminal){startupRetryDelay=1800;void recoverStudioStateViaHttp();recoverStudioConnection();}});
 
   if(mode==="output"&&state){try{renderOutput();}catch(error){console.error("[OUTPUT] initial render failed");}}
 

@@ -23,6 +23,29 @@ ws.on("connection",c=>{c.send(JSON.stringify({type:"state",state}));c.on("messag
  const origin="http://127.0.0.1:"+server.address().port;
  const browser=await chromium.launch({...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{channel:"chrome"}),args:["--no-sandbox"]});
  try{
+  // Real startup cover: a slow state endpoint while the socket is open but
+  // has not delivered any state must never prompt an unnecessary reload.
+  const delayed=await browser.newPage({viewport:{width:360,height:780},hasTouch:true,isMobile:true,serviceWorkers:"block"});
+  let probes=0,ready=false;
+  await delayed.route("**/*",q=>new URL(q.request().url()).origin===origin?q.continue():q.abort());
+  await delayed.route("**/api/state/**",q=>{probes++;return ready?q.fulfill({json:{state}}):q.fulfill({status:503,body:"<html>Waking</html>"});});
+  await delayed.routeWebSocket("**/ws/**",()=>{});
+  await delayed.clock.install();
+  await delayed.goto(origin+"/studio/delayed_fixture");
+  await delayed.locator("#studioStartupScreen").waitFor();
+  const logo=delayed.locator("#studioStartupScreen .studio-loading-logo");
+  const box=await logo.boundingBox();assert.ok(box.width>=358);
+  for(let i=0;i<7;i++){
+    await delayed.clock.fastForward(12000);
+    assert.ok(await delayed.locator("#studioStartupScreen").isVisible(),"loading remains");
+    assert.equal(await delayed.locator("#studioStartupRetry").isVisible(),false,"no false retry");
+    assert.equal(await delayed.locator("#studioStartupStatus").textContent(),"Carregando…");
+  }
+  assert.ok(probes>5,"real repeated recovery requests");
+  ready=true;await delayed.clock.fastForward(12000);
+  await delayed.locator("#studioStartupScreen").waitFor({state:"hidden"});
+  await delayed.locator("#homeActiveScene").getByText("Cena A",{exact:true}).waitFor();
+  await delayed.close();
   const page=await browser.newPage({viewport:{width:360,height:780},hasTouch:true,isMobile:true,serviceWorkers:"block"});
   page.setDefaultTimeout(8000);
   const errors=[];
