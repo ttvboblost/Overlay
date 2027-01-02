@@ -16,7 +16,8 @@ const base=require('node:path').resolve(__dirname,'../../public')+'/';
  const page=await browser.newPage({viewport:{width,height},hasTouch:true,isMobile:true});page.setDefaultTimeout(6000);
  const errors=[];page.on('pageerror',err=>errors.push(err.message));
  await page.addInitScript(()=>{
-   window.Capacitor={isNativePlatform:()=>true,getPlatform:()=>'android',Plugins:{BobLive:{
+   window.__startupReady=false;window.__startupProbes=0;
+   window.Capacitor={isNativePlatform:()=>true,getPlatform:()=>'android',Plugins:{CapacitorHttp:{get:async()=>{window.__startupProbes++;return window.__startupReady?{status:200,data:"ok"}:{status:503,data:"<html>starting</html>"};}},BobLive:{
     getCapabilities:async()=>({localRecording:true,ramMb:4096,canDrawOverlays:true,internalAudio:true}),
     getStatus:async()=>({state:'idle'}),addListener:async()=>({remove(){}}),
    }}};
@@ -44,16 +45,31 @@ const base=require('node:path').resolve(__dirname,'../../public')+'/';
  assert.equal(await settings.count(),0);assert.equal(await quality.inputValue(),'1080p');
  assert.deepEqual(errors,[]);
  await page.route('**/studio-loading-logo.webp', route => route.abort());
+ await page.route('https://bob-lost-studio.onrender.com/**',route=>route.fulfill({contentType:'text/html',body:'<h1>Studio fixture ready</h1>'}));
+ await page.clock.install();
  await page.goto(home+'/android-offline.html');
  await page.getByText('Carregando…',{exact:true}).waitFor();
  await page.getByRole('img',{name:'Bob Lost Studio'}).waitFor();
- assert.deepEqual(await page.getByRole('img',{name:'Bob Lost Studio'}).evaluate(async img=>{await img.decode();const css=getComputedStyle(img);return [img.naturalWidth,img.naturalHeight,css.maskImage];}),[416,416,'none']);
+ const art=await page.getByRole('img',{name:'Bob Lost Studio'}).evaluate(async img=>{
+   await img.decode();const css=getComputedStyle(img),r=img.getBoundingClientRect();
+   return {width:img.naturalWidth,height:img.naturalHeight,fit:css.objectFit,rounded:css.borderTopLeftRadius,shownWidth:r.width};
+ });
+ assert.equal(art.width,416);assert.equal(art.height,416);assert.equal(art.fit,'contain');assert.equal(art.rounded,'0px');
+ assert.ok(art.shownWidth>=Math.min(width,height*.82)-2,"full-bleed artwork");
  assert.equal(await page.getByRole('link',{name:'Tentar novamente'}).count(),0);
- if(width<height && process.env.STUDIO_PREVIEW_DIR) await page.screenshot({path:process.env.STUDIO_PREVIEW_DIR+'/Carregamento-Studio.png'});
- await page.getByRole('link',{name:'Tentar novamente'}).waitFor({timeout:8000});
- assert.equal(await page.getByText('Ainda não carregou.').count(),1);
+ if(process.env.STUDIO_PREVIEW_DIR)await page.screenshot({path:process.env.STUDIO_PREVIEW_DIR+'/Carregamento-'+width+'x'+height+'.png'});
+ await page.clock.fastForward(8000);
+ assert.equal(await page.evaluate(()=>window.__startupProbes),1);
+ assert.equal(await page.getByRole('link',{name:'Tentar novamente'}).count(),0);
+ assert.equal(await page.getByText('Carregando…',{exact:true}).count(),1);
+ await page.clock.fastForward(12000);
+ assert.equal(await page.evaluate(()=>window.__startupProbes),2);
+ assert.equal(await page.getByRole('link',{name:'Tentar novamente'}).count(),0);
+ await page.evaluate(()=>{window.__startupReady=true;});
+ await page.clock.fastForward(15000);
+ await page.getByRole('heading',{name:'Studio fixture ready'}).waitFor();
  await page.close();
  }
- console.log('PASS: real Live JS picker in portrait and landscape; touch/keyboard selection, Escape, Android offline loading then retry');
+ console.log('PASS: real Live JS picker in portrait and landscape; touch/keyboard selection, Escape, Android offline full-screen loading, delayed native health check and automatic recovery');
  }finally { await browser.close();server.close(); }
 })().catch(e=>{console.error(e);process.exit(1)});

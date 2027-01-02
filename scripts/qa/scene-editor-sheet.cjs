@@ -73,7 +73,7 @@ async function run(){
         });
         assert.ok(viewport.width>viewport.height? geometry.stageRight<=geometry.sheetLeft : geometry.stageBottom<=geometry.sheetTop,JSON.stringify({viewport,geometry}));
         near(geometry.ratio,16/9,"aspecto da cena",.035);
-        assert.deepEqual(geometry.buttons,[true,true,true,true]);assert.equal(geometry.scroll,true);
+        assert.deepEqual(geometry.buttons,[true,true,true,true,true]);assert.equal(geometry.scroll,true);
         assert.equal(await page.getByLabel("Largura (%)",{exact:true}).inputValue(),"100");
         assert.ok(await page.getByLabel("Largura (%)",{exact:true}).isDisabled());
         assert.ok(await page.getByRole("button",{name:"Preencher a cena"}).isDisabled());

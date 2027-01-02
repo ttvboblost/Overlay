@@ -110,7 +110,7 @@
         if (screen === "support") {
           const report = location.hash === "#report";
           const panels = host.querySelectorAll(".panel");
-          const sw = el("div", "bl-tools");
+          const sw = el("div", "bl-tools bl-support-tabs");
           const show = (i) => {
             panels.forEach((p, k) => {
               p.hidden = k !== i;
@@ -343,7 +343,7 @@
     syncHomePolling();
     for (const [route, node, anchor] of originals) {
       if (route === k) api.pages[k].append(node);
-      else if (node.parentNode === api.pages[route]) anchor.after(node);
+      else if (route!=="transitions"&&node.parentNode === api.pages[route]) anchor.after(node);
     }
     if (k === "library") api.refreshLibrary();
     for (const b of document.querySelectorAll("[data-bl-target]"))
@@ -371,6 +371,7 @@
       pages[route] = makePage(route, titles[route][0], desc);
       const anchor = document.createComment(route);
       node.before(anchor);
+      if(route==="transitions")pages[route].append(node);
       originals.push([route, node, anchor]);
     }
     if(window.BLSAccountProfile){
@@ -391,42 +392,43 @@
     dialog = el("dialog", "bl-sheet");dialog.id="zipMenuDrawer";dialog.setAttribute("aria-label","Todas as áreas do Studio");
     dialog.addEventListener("keydown", e=>{if(e.key==="Escape")e.stopPropagation();});
     dialog.addEventListener("close",()=>id("zipMenuButton")?.focus({preventScroll:true}));
-    const bar = el("div", "bl-row");
-    bar.append(
-      el("h2", "", "Bob Lost Studio"),
-      btn("Fechar menu do Studio", "X", () => dialog.close(), "bl-cog"),
-    );
+    const bar = el("div", "bl-row bl-menu-header");
+    const brand=el("div","bl-menu-brand");
+    brand.append(icon("AudioLines"));
+    const heading=el("div","bl-menu-title");
+    heading.append(el("h2","","Bob Lost Studio"),el("p","","Seu espaço de produção"));
+    brand.append(heading);
+    bar.append(brand,btn("Fechar menu do Studio", "X", () => dialog.close(), "bl-cog"));
+    bar.querySelector("button").autofocus=true;
     dialog.append(bar);
-    for (const k of [
-      "overview",
-      "live",
-      "scenes",
-      "editor",
-      "overlays",
-      "library",
-      "audio",
-      "clips",
-      "modcenter",
-      "links",
-      "deck",
-      "transitions",
-      "settings",
-      "privacy",
-      "bugs",
-      "support",
-      "tutorials",
-      "about",
-    ]) {
-      const b = action(k);
-      b.dataset.blTarget = k;b.dataset.page=k;
-      dialog.append(b);
+    const groups=el("div","bl-menu-groups");
+    for(const [group,keys] of [
+      ["Produção",["overview","live","deck","scenes","audio"]],
+      ["Conteúdo",["overlays","library","clips"]],
+      ["Comunidade",["modcenter","links"]],
+      ["Configurações e ajuda",["settings","tutorials","bugs","support","privacy","about"]],
+    ]){
+      const section=el("section","bl-menu-group");
+      const label=el("h3","bl-menu-category",group);
+      label.id="zip-menu-"+keys[0];section.setAttribute("aria-labelledby",label.id);
+      section.append(label);
+      const items=el("div","bl-menu-items");
+      for(const k of keys){
+        const b=action(k,"bl-menu-item",k==="support"?"Meus chamados":undefined);
+        b.dataset.blTarget=k;b.dataset.page=k;
+        const arrow=el("span","bl-menu-chevron","›");arrow.setAttribute("aria-hidden","true");b.append(arrow);
+        if(current===k){b.classList.add("selected");b.setAttribute("aria-current","page");}
+        items.append(b);
+      }
+      section.append(items);groups.append(section);
     }
+    dialog.append(groups);
     const compactMod=el("section","bl-compact-mod");
     compactMod.append(el("h3","","MOD Center"));
     for(const [key,label] of [["live","Prévia / Chat"],["chat","Chat"],["channels","Canais"],["events","Eventos"],["moderation","Moderação"],["settings","Configurações"],["connections","Conexões"],["about","Sobre"]]){
       compactMod.append(btn(label,null,()=>{go("modcenter");document.querySelector('.bl-tabs [data-bl-mod-tab="'+key+'"]')?.click();}));
     }
-    dialog.append(compactMod);
+    groups.before(compactMod);
     dialog.append(
       btn("Sair da conta", "LogOut", () => {
         const logout = [
@@ -442,7 +444,7 @@
           dialog.append(warning);
           setTimeout(() => warning.remove(), 3000);
         }
-      }),
+      },"bl-menu-logout"),
     );
     document.body.append(dialog);
     const nav = el("nav", "bl-foot");nav.id="studioBottomNav";
@@ -505,16 +507,32 @@
     pages.scenes.querySelector(".dashboard-heading")?.after(scenesBox);
     for (const [parent, child] of [
       ["overlays", "library"],
-      ["settings", "transitions"],
-      ["settings", "privacy"],
-      ["settings", "support"],
-      ["scenes", "editor"],
       ["about", "tutorials"],
     ]) {
       pages[parent]
         ?.querySelector(".dashboard-heading")
         ?.after(action(child, "bl-inline"));
     }
+    const sceneTools=el("section","panel bl-settings-links");
+    sceneTools.append(el("h3","","Editor de cenas"));
+    const sceneToolCopy=el("p","bl-dash-muted","Edite fontes, camadas e transições da produção.");
+    sceneTools.append(sceneToolCopy,action("editor","bl-inline","Abrir editor de cenas"));
+    pages.scenes.querySelector(".dashboard-heading")?.after(sceneTools);
+    if(pages.transitions){
+      const back=btn("Voltar ao editor de cenas","ArrowLeft",()=>{
+        const choice=new URLSearchParams(location.search).get("scene");
+        const available=api.getState()?.scenes;
+        edit(choice&&(!available||available.some(scene=>scene.id===choice))?choice:undefined);
+      },"bl-inline");
+      pages.transitions.querySelector(".dashboard-heading")?.after(back);
+    }
+    const settingsLinks=el("section","panel bl-settings-links");
+    settingsLinks.append(el("h3","","Preferências e suporte"));
+    const settingsLinksGrid=el("div","bl-settings-links-grid");
+    for(const route of ["tutorials","privacy","support"]){
+      settingsLinksGrid.append(action(route,"bl-inline",route==="support"?"Meus chamados":undefined));
+    }
+    settingsLinks.append(settingsLinksGrid);pages.settings.querySelector(".dashboard-heading")?.after(settingsLinks);
     const settings = el("section", "panel bl-row");
     settings.append(
       el("h3", "", "Aparência"),
@@ -598,6 +616,8 @@
       Object.keys(pages).find((k) => !pages[k].classList.contains("hidden")) ||
         "overview",
     );
+    const initialArea=new URLSearchParams(location.search).get("area");
+    if(initialArea==="transitions"||initialArea==="scenes")a.navigateDashboard(initialArea);
     gallery(a.getState());
     a.updateHomeCompositionPreview();
   }

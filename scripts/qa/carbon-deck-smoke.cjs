@@ -147,7 +147,11 @@ wss.on("connection", ws=>{
       assert.equal(await page.locator("#studioHamburgerButton").isVisible(),false);
       await menu.click();await drawer.waitFor();
       const close=drawer.getByRole("button",{name:"Fechar menu do Studio",exact:true});await close.waitFor();
-      assert.deepEqual(await drawer.locator(":scope>button[data-page]").evaluateAll(bs=>bs.map(b=>b.dataset.page)),["overview","live","scenes","editor","overlays","library","audio","clips","modcenter","links","deck","transitions","settings","privacy","bugs","support","tutorials","about"]);
+      assert.deepEqual(await drawer.locator(".bl-menu-category").allTextContents(),["Produção","Conteúdo","Comunidade","Configurações e ajuda"]);
+      assert.deepEqual(await drawer.locator(".bl-menu-item[data-page]").evaluateAll(bs=>bs.map(b=>b.dataset.page)),["overview","live","deck","scenes","audio","overlays","library","clips","modcenter","links","settings","tutorials","bugs","support","privacy","about"]);
+      assert.equal(await drawer.locator(".bl-menu-item").evaluateAll(items=>items.every(b=>{
+        const r=b.getBoundingClientRect(),p=b.parentElement.getBoundingClientRect();return r.height>=44-1&&r.left>=p.left&&r.right<=p.right&&r.width>=p.width-12;
+      })),true,"Every route fills its card without overlap");
       const geometry=await drawer.evaluate(el=>{
         const title=el.querySelector("h2").getBoundingClientRect(),close=el.querySelector(".bl-row button").getBoundingClientRect(),start=el.querySelector('[data-page="overview"]').getBoundingClientRect(),box=el.getBoundingClientRect();
         return [title.right<=close.left,Math.max(title.bottom,close.bottom)<start.top,close.right<=box.right+1];

@@ -1002,3 +1002,30 @@ body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control .audio-m
 #studioModCenterPreviewHost .deck-preview-options{position:absolute;top:calc(100% + 3px);left:0;min-width:136px;max-width:100%;padding:4px;display:grid;gap:4px;border:1px solid var(--deck-line,var(--border,#344));border-radius:8px;background:#202227;box-shadow:0 6px 18px #0008}
 #studioModCenterPreviewHost .deck-preview-picker:not([open]) .deck-preview-options{display:none}
 #studioModCenterPreviewHost .deck-preview-options button{min-height:32px;height:auto;width:100%;white-space:normal;text-align:left}
+
+/* Help center: build on the existing information-only guides and private support routes. */
+#page-tutorials .studio-help-hero {display:grid;gap:8px;padding:18px;border:1px solid var(--border);border-radius:16px;background:var(--surface-2,var(--panel));min-width:0;}
+#page-tutorials .studio-help-kicker {font-size:11px;font-weight:800;letter-spacing:.12em;color:var(--blue,var(--prod-muted));}
+#page-tutorials .studio-help-hero h2 {font-size:clamp(20px,4.7vw,28px);line-height:1.2;margin:0;color:var(--text);}
+#page-tutorials .studio-help-hero p,#page-tutorials .studio-help-support p {font-size:13px;line-height:1.5;color:var(--muted);margin:0;}
+#page-tutorials .studio-help-hero .studio-help-controls {margin-top:7px;gap:7px;}
+#page-tutorials .studio-help-faq {display:grid;gap:8px;padding:13px 14px;border:1px solid var(--border);border-radius:14px;background:var(--surface-1,var(--panel));}
+#page-tutorials .studio-help-faq h3,#page-tutorials .studio-help-section-title,#page-tutorials .studio-help-support h3 {margin:0;font-size:15px;line-height:1.35;font-weight:800;color:var(--text);}
+#page-tutorials .studio-help-faq-links {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:6px;}
+#page-tutorials .studio-help-faq-links button {width:100%;min-height:44px;padding:8px 10px;text-align:left;color:var(--text);border:1px solid var(--border);border-radius:9px;background:var(--surface-2,var(--panel));font-size:12px;text-transform:none;font-weight:650;}
+#page-tutorials .studio-help-categories {display:flex;flex-wrap:wrap;gap:7px;min-width:0;}
+#page-tutorials .studio-help-categories button {min-height:40px;padding:8px 11px;background:var(--surface-2,var(--panel));border:1px solid var(--border);border-radius:999px;color:var(--text);font-weight:700;text-transform:none;font-size:12px;}
+#page-tutorials .studio-help-categories button[aria-pressed="true"] {background:var(--blue-soft);color:var(--blue);border-color:var(--blue);}
+#page-tutorials .studio-help-grid details {background:var(--surface-2,var(--panel));}
+#page-tutorials .studio-help-grid details[open] {border-color:var(--blue);}
+#page-tutorials .studio-help-support {display:grid;grid-template-columns:minmax(0,1fr);align-items:center;gap:12px;padding:16px;border:1px solid var(--border);border-radius:15px;background:var(--surface-2,var(--panel));}
+#page-tutorials .studio-help-support h3 {margin-bottom:4px;}
+#page-tutorials .studio-help-support-actions {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,135px),1fr));gap:7px;}
+#page-tutorials .studio-help-action {display:flex;align-items:center;justify-content:center;min-height:44px;text-align:center;text-decoration:none;padding:9px 12px;border:1px solid var(--blue);border-radius:10px;color:var(--blue);font-weight:750;font-size:13px;}
+#page-tutorials .studio-help-action:first-child {background:var(--blue);color:var(--carbon-on-lime,#101918);}
+#page-tutorials .studio-help-action:focus-visible {outline:2px solid currentColor;outline-offset:3px;}
+@media(min-width:720px){#page-tutorials .studio-help-support{grid-template-columns:minmax(0,1fr) minmax(0,280px);}}
+#page-tutorials .studio-help-hero .studio-help-controls {grid-template-columns:minmax(0,1fr) auto;}
+#page-tutorials .studio-help-hero .studio-help-controls button {padding-inline:9px;font-size:12px;}
+#page-tutorials .studio-help-hero .studio-help-controls button:disabled {display:none!important;}
+@media(max-width:550px){#page-tutorials .studio-help-faq-links{grid-template-columns:repeat(2,minmax(0,1fr));}#page-tutorials .studio-help-faq-links button{overflow-wrap:anywhere;line-height:1.3;}}

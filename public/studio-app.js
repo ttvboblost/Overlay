@@ -1876,33 +1876,54 @@
     output.setAttribute("aria-label",scene?.name||"Overlay");
   }
 
-  let studioHttpFallbackBusy=false;
-  async function recoverStudioStateViaHttp(force=false){
-    if(mode!=="studio"||(!force&&state)||studioHttpFallbackBusy)return false;
+  let studioHttpFallbackBusy=false,startupTerminal=false,startupRetryDelay=1800;
+  function needsStudioState(){
+    return mode==="studio"&&(studioStateIsPlaceholder||studioStateFromCache||!state);
+  }
+  function scheduleStudioStartupRetry(){
+    if(!needsStudioState()||startupTerminal||initialStateTimer||studioHttpFallbackBusy)return;
+    initialStateTimer=setTimeout(()=>{
+      initialStateTimer=null;
+      if(needsStudioState())void recoverStudioStateViaHttp();
+    },startupRetryDelay);
+    startupRetryDelay=Math.min(startupRetryDelay*1.5,10000);
+  }
+  async function recoverStudioStateViaHttp(){
+    if(!needsStudioState()||studioHttpFallbackBusy||startupTerminal)return false;
     studioHttpFallbackBusy=true;
+    const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),15000);
+    const status=document.getElementById("studioStartupStatus"),retry=document.getElementById("studioStartupRetry");
     try{
-      const response=await fetch("/api/state/"+encodeURIComponent(key),{cache:"no-store",headers:{Accept:"application/json"}});
-      if(!response.ok)throw new Error("HTTP "+response.status);
+      if(navigator.onLine===false)return false;
+      const response=await fetch("/api/state/"+encodeURIComponent(key),{cache:"no-store",headers:{Accept:"application/json"},signal:controller.signal});
+      if(!needsStudioState())return false; // The WebSocket already delivered the authoritative scene.
+      if(response.status===401||response.status===403||response.status===404){
+        if(studioStateIsPlaceholder){
+          startupTerminal=true;
+          if(status)status.textContent=response.status===404?"Sala não encontrada.":"Sua sessão precisa ser renovada.";
+          if(retry)retry.style.display="inline-flex";
+        }
+        return false;
+      }
+      if(!response.ok||pendingSave&&!studioStateIsPlaceholder)return false;
       const payload=await response.json();
       const recovered=payload?.state;
-      if(!recovered||!Array.isArray(recovered.scenes)||!Array.isArray(recovered.layers))throw new Error("Resposta de estado inválida");
+      if(!recovered||!Array.isArray(recovered.scenes)||!Array.isArray(recovered.layers)||!needsStudioState()||pendingSave&&!studioStateIsPlaceholder)return false;
       state=recovered;
       studioStateFromCache=false;
       studioStateIsPlaceholder=false;
       awaitingInitialState=false;
       if(initialStateTimer){clearTimeout(initialStateTimer);initialStateTimer=null;}
       renderStudio();
-      const status=document.getElementById("studioStartupStatus");
-      if(status)status.textContent="Sala recuperada • painel carregado.";
       return true;
     }catch(error){
-      console.error("[STUDIO] recuperação HTTP do estado falhou");
-      const status=document.getElementById("studioStartupStatus");
-      if(status)status.textContent="Carregando…";
-  const startupRetry=document.getElementById("studioStartupRetry");if(startupRetry)startupRetry.style.display="inline-flex";
-
+      // Timeouts, gateway HTML and transient errors are not a failed login or
+      // a permanent opening failure. Keep the branded loading screen.
+      if(studioStateIsPlaceholder&&!startupTerminal&&status)status.textContent="Carregando…";
       return false;
-    }finally{studioHttpFallbackBusy=false;}
+    }finally{
+      clearTimeout(timeout);studioHttpFallbackBusy=false;scheduleStudioStartupRetry();
+    }
   }
 
   async function connect() {
@@ -1917,18 +1938,18 @@
         const startup=document.getElementById("studioStartupScreen");
         const status=document.getElementById("studioStartupStatus");
         if(startup)startup.classList.remove("hidden");
-        if(status)status.textContent="Carregando…";
+        if(status&&!startupTerminal)status.textContent="Carregando…";
       }
     }
     if(initialStateTimer){clearTimeout(initialStateTimer);initialStateTimer=null;}
     ws = new WebSocket(wsProtocol + "//" + location.host + "/ws/" + encodeURIComponent(key) + "?type=" + mode);
     ws.binaryType="arraybuffer";
     // Busca o estado HTTP em paralelo com o WebSocket: não espera o timeout de sincronização para liberar a interface.
-    if(mode==="studio"&&(studioStateIsPlaceholder||studioStateFromCache))void recoverStudioStateViaHttp(true);
-    if(mode==="studio"&&!state){initialStateTimer=setTimeout(()=>{initialStateTimer=null;if(!state){const status=document.getElementById("studioStartupStatus");if(status)status.textContent="Carregando…";const retry=document.getElementById("studioStartupRetry");if(retry)retry.style.display="inline-flex"; }},15000);}
-    ws.addEventListener("open", () => { reconnectDelay = 1000; awaitingInitialState = true; if(initialStateTimer)clearTimeout(initialStateTimer); if(mode==="studio"&&!state){initialStateTimer=setTimeout(()=>{initialStateTimer=null;if(!state&&!studioHttpFallbackBusy){void recoverStudioStateViaHttp();const status=document.getElementById("studioStartupStatus");if(status)status.textContent="Carregando…";const retry=document.getElementById("studioStartupRetry");if(retry)retry.style.display="inline-flex";}},12000);} if(mode==="output")ws.send(JSON.stringify({type:"rtc-ready"})); if(mode==="audio")resetAudioRxBuffer(true); if(mode==="studio"&&micAudioContext?.state==="suspended")micAudioContext.resume().catch(()=>{}); const c = document.getElementById("connection"); if (c) c.textContent = pendingSave ? "Reconectado • sincronizando…" : "Conectado"; const audioStatus=document.getElementById("audioOutputStatus"); if(mode==="audio"&&audioStatus)audioStatus.textContent="Conectado ao servidor seguro. Aguardando o áudio do Studio…"; if(mode==="studio"){const startupStatus=document.getElementById("studioStartupStatus");if(startupStatus)startupStatus.textContent="Carregando…";updateMicAudioStatus();} });
-    ws.addEventListener("close", () => { if(mode==="studio"){cameraRoomAuthorized=false;if(globalLocalActive||globalCameraClaimSocket||globalCameraClaim)stopGlobalLocalCamera();globalRestoreAttempted=false;refreshGlobalCameraControl();} if(initialStateTimer){clearTimeout(initialStateTimer);initialStateTimer=null;} if(mode==="studio"&&studioStateIsPlaceholder){const status=document.getElementById("studioStartupStatus");if(status)status.textContent="Carregando…";setTimeout(()=>recoverStudioStateViaHttp(true),900);} const c = document.getElementById("connection"); if (c) c.textContent = "Conexão perdida • reconectando em segundo plano…"; clearTimeout(reconnectTimer); reconnectTimer = setTimeout(connect, reconnectDelay); reconnectDelay = Math.min(reconnectDelay * 2, 30000); });
-    ws.addEventListener("error", () => { const c = document.getElementById("connection"); if (c) c.textContent = "Instabilidade na conexão…"; const status=document.getElementById("studioStartupStatus");if(mode==="studio"&&status&&studioStateIsPlaceholder)status.textContent="Carregando…"; });
+    if(needsStudioState())void recoverStudioStateViaHttp();
+    scheduleStudioStartupRetry();
+    ws.addEventListener("open", () => { reconnectDelay = 1000; awaitingInitialState = true; if(initialStateTimer){clearTimeout(initialStateTimer);initialStateTimer=null;} scheduleStudioStartupRetry(); if(mode==="output")ws.send(JSON.stringify({type:"rtc-ready"})); if(mode==="audio")resetAudioRxBuffer(true); if(mode==="studio"&&micAudioContext?.state==="suspended")micAudioContext.resume().catch(()=>{}); const c = document.getElementById("connection"); if (c) c.textContent = pendingSave ? "Reconectado • sincronizando…" : "Conectado"; const audioStatus=document.getElementById("audioOutputStatus"); if(mode==="audio"&&audioStatus)audioStatus.textContent="Conectado ao servidor seguro. Aguardando o áudio do Studio…"; if(mode==="studio"){const startupStatus=document.getElementById("studioStartupStatus");if(startupStatus&&!startupTerminal)startupStatus.textContent="Carregando…";updateMicAudioStatus();} });
+    ws.addEventListener("close", () => { if(mode==="studio"){cameraRoomAuthorized=false;if(globalLocalActive||globalCameraClaimSocket||globalCameraClaim)stopGlobalLocalCamera();globalRestoreAttempted=false;refreshGlobalCameraControl();} if(initialStateTimer){clearTimeout(initialStateTimer);initialStateTimer=null;} if(mode==="studio"&&studioStateIsPlaceholder){const status=document.getElementById("studioStartupStatus");if(status&&!startupTerminal)status.textContent="Carregando…";scheduleStudioStartupRetry();} const c = document.getElementById("connection"); if (c) c.textContent = "Conexão perdida • reconectando em segundo plano…"; clearTimeout(reconnectTimer); reconnectTimer = setTimeout(connect, reconnectDelay); reconnectDelay = Math.min(reconnectDelay * 2, 30000); });
+    ws.addEventListener("error", () => { const c = document.getElementById("connection"); if (c) c.textContent = "Instabilidade na conexão…"; const status=document.getElementById("studioStartupStatus");if(mode==="studio"&&status&&studioStateIsPlaceholder&&!startupTerminal)status.textContent="Carregando…"; });
     ws.addEventListener("message", event => {
       if(event.data instanceof ArrayBuffer || (typeof Blob!=="undefined"&&event.data instanceof Blob)){if(mode==="audio")receivePcmAudioFrame(event.data).catch(error=>{const status=document.getElementById("audioOutputStatus");if(status)status.textContent="Falha ao reproduzir o áudio enviado pelo Studio: "+error.message;});return;}
       try { const message = JSON.parse(event.data);
@@ -2015,6 +2036,7 @@
   }
   document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")recoverStudioConnection();});
   window.addEventListener("pageshow",recoverStudioConnection);
+  window.addEventListener("online",()=>{if(needsStudioState()&&!startupTerminal){startupRetryDelay=1800;void recoverStudioStateViaHttp();recoverStudioConnection();}});
 
   if(mode==="output"&&state){try{renderOutput();}catch(error){console.error("[OUTPUT] initial render failed");}}
 
@@ -2283,6 +2305,11 @@
       ["Atualizações e suporte","Resolver","erro bug versão APK atualização espaço","Em Configurações, toque em Verificar atualizações, se disponível. Siga o fluxo indicado para instalar o APK oficial sobre a versão existente.","Se houver uma falha, abra Reportar bugs ou Central de suporte; informe a versão, o aparelho, a aba, o resultado esperado e o comportamento observado.","Não envie senhas, tokens, chaves, URLs privadas ou conteúdo de terceiros nas capturas. Evite desinstalar ou limpar dados sem confirmar a recuperação do projeto."]
     ];
     const help=document.createElement("section");help.className="studio-help";
+    const helpHero=document.createElement("section");helpHero.className="studio-help-hero";
+    const helpKicker=document.createElement("span");helpKicker.className="studio-help-kicker";helpKicker.textContent="APRENDA NO SEU RITMO";
+    const helpTitle=document.createElement("h2");helpTitle.textContent="Como podemos ajudar?";
+    const helpCopy=document.createElement("p");helpCopy.textContent="Encontre um guia para configurar o Studio, melhorar a produção ou resolver um problema.";
+    helpHero.append(helpKicker,helpTitle,helpCopy);
     const controls=document.createElement("div");controls.className="studio-help-controls";
     const label=document.createElement("label");label.htmlFor="studioHelpSearch";label.textContent="Buscar na Central de Ajuda";
     const search=document.createElement("input");search.id="studioHelpSearch";search.type="search";search.placeholder="Ex.: GIF, áudio, login…";search.autocomplete="off";
@@ -2291,6 +2318,20 @@
     const grid=document.createElement("div");grid.className="studio-help-grid";
     const normalize=value=>String(value).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
     const entries=[];
+    let activeCategory="Todos";
+    const categories=document.createElement("div");categories.className="studio-help-categories";categories.setAttribute("role","group");categories.setAttribute("aria-label","Categorias de tutoriais");
+    const faq=document.createElement("section");faq.className="studio-help-faq";
+    const faqTitle=document.createElement("h3");faqTitle.textContent="Perguntas frequentes";
+    const faqLinks=document.createElement("div");faqLinks.className="studio-help-faq-links";
+    const support=document.createElement("section");support.className="studio-help-support";
+    const supportCopy=document.createElement("div"),supportTitle=document.createElement("h3"),supportNote=document.createElement("p");
+    supportTitle.textContent="Precisa de suporte?";supportNote.textContent="Abra um chamado privado ou acompanhe sua conversa com o suporte.";
+    supportCopy.append(supportTitle,supportNote);
+    const supportActions=document.createElement("div");supportActions.className="studio-help-support-actions";
+    for(const [href,title] of [["/support#report","Reportar problema"],["/support","Meus chamados"]]){
+      const link=document.createElement("a");link.href=href;link.className="studio-help-action";link.textContent=title;supportActions.append(link);
+    }
+    support.append(supportCopy,supportActions);
     for(const [title,category,keywords,...steps] of guides){
       const guide=document.createElement("details");
       const summary=document.createElement("summary");const tag=document.createElement("span");tag.className="studio-help-category";tag.textContent=category;
@@ -2299,18 +2340,35 @@
       const list=document.createElement("ol");
       for(const step of steps){const item=document.createElement("li");item.textContent=step;list.appendChild(item);}
       guide.append(summary,list);grid.appendChild(guide);
-      entries.push({guide,haystack:normalize([title,category,keywords,...steps].join(" "))});
+      entries.push({guide,category,haystack:normalize([title,category,keywords,...steps].join(" "))});
     }
     const filterHelp=()=>{
       const terms=normalize(search.value).trim().split(/\s+/).filter(Boolean);
       let count=0;
-      for(const {guide,haystack} of entries){const show=terms.every(term=>haystack.includes(term));guide.hidden=!show;if(show)count++;}
+      for(const {guide,category,haystack} of entries){
+        const show=(activeCategory==="Todos"||activeCategory===category)&&terms.every(term=>haystack.includes(term));guide.hidden=!show;if(show)count++;
+      }
+      for(const button of categories.children)button.setAttribute("aria-pressed",String(button.dataset.category===activeCategory));
       status.textContent=count===0?"Nenhum guia encontrado. Tente outro termo.":count+" "+(count===1?"guia encontrado":"guias encontrados");
-      reset.disabled=!search.value;
+      reset.disabled=!search.value&&activeCategory==="Todos";
     };
     search.addEventListener("input",filterHelp);
-    reset.addEventListener("click",()=>{search.value="";filterHelp();search.focus();});
-    controls.append(label,search,reset);help.append(controls,status,grid);pages.tutorials.appendChild(help);filterHelp();
+    reset.addEventListener("click",()=>{search.value="";activeCategory="Todos";filterHelp();search.focus();});
+    for(const category of ["Todos","Começar","Produção","Acompanhar","Resolver"]){
+      const button=document.createElement("button");button.type="button";button.dataset.category=category;
+      const count=category==="Todos"?entries.length:entries.filter(entry=>entry.category===category).length;
+      button.textContent=category+" · "+count;
+      button.addEventListener("click",()=>{activeCategory=category;filterHelp();});
+      categories.append(button);
+    }
+    for(const [title,query] of [["Não consigo entrar","login"],["Meu microfone não aparece","interface externa"],["GIF passou do limite","gif 50 mib"],["Como atualizar o aplicativo?","atualizações suporte"]]){
+      const button=document.createElement("button");button.type="button";button.textContent=title;
+      button.addEventListener("click",()=>{activeCategory="Todos";search.value=query;filterHelp();status.scrollIntoView({block:"nearest"});});faqLinks.appendChild(button);
+    }
+    faq.append(faqTitle,faqLinks);
+    controls.append(label,search,reset);helpHero.append(controls);
+    const head=document.createElement("h3");head.className="studio-help-section-title";head.textContent="Tutoriais por assunto";
+    help.append(helpHero,support,faq,head,categories,status,grid);pages.tutorials.appendChild(help);filterHelp();
     const reportBugTab=document.createElement("button");reportBugTab.type="button";reportBugTab.textContent="🐞 Reportar Bugs";reportBugTab.addEventListener("click",()=>location.href=newVisualUI?"/support#report":"/support");dashboardNav.appendChild(reportBugTab);
     if(carbonLayout&&document.documentElement.dataset.blVisual==="studio"){
       for(const [id,label,action] of [
@@ -2845,6 +2903,16 @@
     }
     loadVisibleAssetLibrary();
     window.BLSInterface?.mount({pages,makePage,modCenterWorkspace,navigateDashboard,closeStudioMenu,libraryPanel,transitionSettings,refreshLibrary:()=>{if(!assetLibraryLoaded&&!assetLibraryLoading)void refreshAssets()},key,getState:()=>studioStateIsPlaceholder?null:state,switchScene:switchSceneWithTransition,updateHomeCompositionPreview,validImageSource,isAnimatedGifSource});
+    // The scene editor uses an allow-listed internal area when returning.
+    // Older shells keep their original settings panel instead of losing access.
+    if(!window.BLSInterface){
+      const area=new URLSearchParams(location.search).get("area");
+      if(area==="scenes")navigateDashboard("scenes");
+      else if(area==="transitions"){
+        navigateDashboard(pages.transitions?"transitions":"settings");
+        requestAnimationFrame(()=>transitionSettings?.scrollIntoView({block:"start"}));
+      }
+    }
     document.getElementById("addCurrentToDeck").onclick=()=>{
       if(!state.currentScene)return alert("Crie uma cena antes de adicioná-la ao Deck.");
       if(!state.deck)state.deck=[];
