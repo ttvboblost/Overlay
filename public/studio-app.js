@@ -2283,6 +2283,11 @@
       ["Atualizações e suporte","Resolver","erro bug versão APK atualização espaço","Em Configurações, toque em Verificar atualizações, se disponível. Siga o fluxo indicado para instalar o APK oficial sobre a versão existente.","Se houver uma falha, abra Reportar bugs ou Central de suporte; informe a versão, o aparelho, a aba, o resultado esperado e o comportamento observado.","Não envie senhas, tokens, chaves, URLs privadas ou conteúdo de terceiros nas capturas. Evite desinstalar ou limpar dados sem confirmar a recuperação do projeto."]
     ];
     const help=document.createElement("section");help.className="studio-help";
+    const helpHero=document.createElement("section");helpHero.className="studio-help-hero";
+    const helpKicker=document.createElement("span");helpKicker.className="studio-help-kicker";helpKicker.textContent="APRENDA NO SEU RITMO";
+    const helpTitle=document.createElement("h2");helpTitle.textContent="Como podemos ajudar?";
+    const helpCopy=document.createElement("p");helpCopy.textContent="Encontre um guia para configurar o Studio, melhorar a produção ou resolver um problema.";
+    helpHero.append(helpKicker,helpTitle,helpCopy);
     const controls=document.createElement("div");controls.className="studio-help-controls";
     const label=document.createElement("label");label.htmlFor="studioHelpSearch";label.textContent="Buscar na Central de Ajuda";
     const search=document.createElement("input");search.id="studioHelpSearch";search.type="search";search.placeholder="Ex.: GIF, áudio, login…";search.autocomplete="off";
@@ -2291,6 +2296,20 @@
     const grid=document.createElement("div");grid.className="studio-help-grid";
     const normalize=value=>String(value).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
     const entries=[];
+    let activeCategory="Todos";
+    const categories=document.createElement("div");categories.className="studio-help-categories";categories.setAttribute("role","group");categories.setAttribute("aria-label","Categorias de tutoriais");
+    const faq=document.createElement("section");faq.className="studio-help-faq";
+    const faqTitle=document.createElement("h3");faqTitle.textContent="Perguntas frequentes";
+    const faqLinks=document.createElement("div");faqLinks.className="studio-help-faq-links";
+    const support=document.createElement("section");support.className="studio-help-support";
+    const supportCopy=document.createElement("div"),supportTitle=document.createElement("h3"),supportNote=document.createElement("p");
+    supportTitle.textContent="Precisa de suporte?";supportNote.textContent="Abra um chamado privado ou acompanhe sua conversa com o suporte.";
+    supportCopy.append(supportTitle,supportNote);
+    const supportActions=document.createElement("div");supportActions.className="studio-help-support-actions";
+    for(const [href,title] of [["/support#report","Reportar problema"],["/support","Meus chamados"]]){
+      const link=document.createElement("a");link.href=href;link.className="studio-help-action";link.textContent=title;supportActions.append(link);
+    }
+    support.append(supportCopy,supportActions);
     for(const [title,category,keywords,...steps] of guides){
       const guide=document.createElement("details");
       const summary=document.createElement("summary");const tag=document.createElement("span");tag.className="studio-help-category";tag.textContent=category;
@@ -2299,18 +2318,35 @@
       const list=document.createElement("ol");
       for(const step of steps){const item=document.createElement("li");item.textContent=step;list.appendChild(item);}
       guide.append(summary,list);grid.appendChild(guide);
-      entries.push({guide,haystack:normalize([title,category,keywords,...steps].join(" "))});
+      entries.push({guide,category,haystack:normalize([title,category,keywords,...steps].join(" "))});
     }
     const filterHelp=()=>{
       const terms=normalize(search.value).trim().split(/\s+/).filter(Boolean);
       let count=0;
-      for(const {guide,haystack} of entries){const show=terms.every(term=>haystack.includes(term));guide.hidden=!show;if(show)count++;}
+      for(const {guide,category,haystack} of entries){
+        const show=(activeCategory==="Todos"||activeCategory===category)&&terms.every(term=>haystack.includes(term));guide.hidden=!show;if(show)count++;
+      }
+      for(const button of categories.children)button.setAttribute("aria-pressed",String(button.dataset.category===activeCategory));
       status.textContent=count===0?"Nenhum guia encontrado. Tente outro termo.":count+" "+(count===1?"guia encontrado":"guias encontrados");
-      reset.disabled=!search.value;
+      reset.disabled=!search.value&&activeCategory==="Todos";
     };
     search.addEventListener("input",filterHelp);
-    reset.addEventListener("click",()=>{search.value="";filterHelp();search.focus();});
-    controls.append(label,search,reset);help.append(controls,status,grid);pages.tutorials.appendChild(help);filterHelp();
+    reset.addEventListener("click",()=>{search.value="";activeCategory="Todos";filterHelp();search.focus();});
+    for(const category of ["Todos","Começar","Produção","Acompanhar","Resolver"]){
+      const button=document.createElement("button");button.type="button";button.dataset.category=category;
+      const count=category==="Todos"?entries.length:entries.filter(entry=>entry.category===category).length;
+      button.textContent=category+" · "+count;
+      button.addEventListener("click",()=>{activeCategory=category;filterHelp();});
+      categories.append(button);
+    }
+    for(const [title,query] of [["Não consigo entrar","login"],["Meu microfone não aparece","interface externa"],["GIF passou do limite","gif 50 mib"],["Como atualizar o aplicativo?","atualizações suporte"]]){
+      const button=document.createElement("button");button.type="button";button.textContent=title;
+      button.addEventListener("click",()=>{activeCategory="Todos";search.value=query;filterHelp();status.scrollIntoView({block:"nearest"});});faqLinks.appendChild(button);
+    }
+    faq.append(faqTitle,faqLinks);
+    controls.append(label,search,reset);helpHero.append(controls);
+    const head=document.createElement("h3");head.className="studio-help-section-title";head.textContent="Tutoriais por assunto";
+    help.append(helpHero,support,faq,head,categories,status,grid);pages.tutorials.appendChild(help);filterHelp();
     const reportBugTab=document.createElement("button");reportBugTab.type="button";reportBugTab.textContent="🐞 Reportar Bugs";reportBugTab.addEventListener("click",()=>location.href=newVisualUI?"/support#report":"/support");dashboardNav.appendChild(reportBugTab);
     if(carbonLayout&&document.documentElement.dataset.blVisual==="studio"){
       for(const [id,label,action] of [

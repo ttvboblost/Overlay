@@ -380,36 +380,37 @@
     dialog = el("dialog", "bl-sheet");dialog.id="zipMenuDrawer";dialog.setAttribute("aria-label","Todas as áreas do Studio");
     dialog.addEventListener("keydown", e=>{if(e.key==="Escape")e.stopPropagation();});
     dialog.addEventListener("close",()=>id("zipMenuButton")?.focus({preventScroll:true}));
-    const bar = el("div", "bl-row");
-    bar.append(
-      el("h2", "", "Bob Lost Studio"),
-      btn("Fechar menu do Studio", "X", () => dialog.close(), "bl-cog"),
-    );
+    const bar = el("div", "bl-row bl-menu-header");
+    const brand=el("div","bl-menu-brand");
+    brand.append(icon("AudioLines"));
+    const heading=el("div","bl-menu-title");
+    heading.append(el("h2","","Bob Lost Studio"),el("p","","Seu espaço de produção"));
+    brand.append(heading);
+    bar.append(brand,btn("Fechar menu do Studio", "X", () => dialog.close(), "bl-cog"));
+    bar.querySelector("button").autofocus=true;
     dialog.append(bar);
-    for (const k of [
-      "overview",
-      "live",
-      "scenes",
-      "editor",
-      "overlays",
-      "library",
-      "audio",
-      "clips",
-      "modcenter",
-      "links",
-      "deck",
-      "transitions",
-      "settings",
-      "privacy",
-      "bugs",
-      "support",
-      "tutorials",
-      "about",
-    ]) {
-      const b = action(k);
-      b.dataset.blTarget = k;b.dataset.page=k;
-      dialog.append(b);
+    const groups=el("div","bl-menu-groups");
+    for(const [group,keys] of [
+      ["Produção",["overview","live","deck","scenes","editor","audio","transitions"]],
+      ["Conteúdo",["overlays","library","clips"]],
+      ["Comunidade",["modcenter","links"]],
+      ["Configurações e ajuda",["settings","tutorials","bugs","support","privacy","about"]],
+    ]){
+      const section=el("section","bl-menu-group");
+      const label=el("h3","bl-menu-category",group);
+      label.id="zip-menu-"+keys[0];section.setAttribute("aria-labelledby",label.id);
+      section.append(label);
+      const items=el("div","bl-menu-items");
+      for(const k of keys){
+        const b=action(k,"bl-menu-item",k==="support"?"Meus chamados":undefined);
+        b.dataset.blTarget=k;b.dataset.page=k;
+        const arrow=el("span","bl-menu-chevron","›");arrow.setAttribute("aria-hidden","true");b.append(arrow);
+        if(current===k){b.classList.add("selected");b.setAttribute("aria-current","page");}
+        items.append(b);
+      }
+      section.append(items);groups.append(section);
     }
+    dialog.append(groups);
     const compactMod=el("section","bl-compact-mod");
     compactMod.append(el("h3","","MOD Center"));
     for(const [key,label] of [["live","Prévia / Chat"],["chat","Chat"],["channels","Canais"],["events","Eventos"],["moderation","Moderação"],["settings","Configurações"],["connections","Conexões"],["about","Sobre"]]){
@@ -431,7 +432,7 @@
           dialog.append(warning);
           setTimeout(() => warning.remove(), 3000);
         }
-      }),
+      },"bl-menu-logout"),
     );
     document.body.append(dialog);
     const nav = el("nav", "bl-foot");nav.id="studioBottomNav";

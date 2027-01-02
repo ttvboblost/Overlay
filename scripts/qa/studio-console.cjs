@@ -46,6 +46,24 @@ ws.on("connection",c=>{c.send(JSON.stringify({type:"state",state}));c.on("messag
     await page.locator('#zipMenuDrawer [data-page="'+id+'"]').click();
   };
   await checkQuickNavigation();
+  for(const viewport of [{width:320,height:592},{width:360,height:780},{width:592,height:320},{width:780,height:360}]){
+    await page.setViewportSize(viewport);
+    const menu=page.locator("#zipMenuButton"),drawer=page.locator("#zipMenuDrawer");
+    await menu.click();await drawer.waitFor();
+    assert.deepEqual(await drawer.locator(".bl-menu-category").allTextContents(),["Produção","Conteúdo","Comunidade","Configurações e ajuda"]);
+    assert.deepEqual(await drawer.locator(".bl-menu-item[data-page]").evaluateAll(bs=>bs.map(b=>b.dataset.page)),["overview","live","deck","scenes","editor","audio","transitions","overlays","library","clips","modcenter","links","settings","tutorials","bugs","support","privacy","about"]);
+    const geometry=await drawer.evaluate(el=>{
+      const box=el.getBoundingClientRect(),title=el.querySelector("h2").getBoundingClientRect(),close=el.querySelector(".bl-menu-header button").getBoundingClientRect();
+      return {header:title.right<=close.left&&close.right<=box.right+1,within:box.left>=0&&box.right<=innerWidth+1&&box.top>=0&&box.bottom<=innerHeight+1,
+        cards:[...el.querySelectorAll(".bl-menu-item")].every(b=>{const r=b.getBoundingClientRect(),p=b.parentElement.getBoundingClientRect();return r.height>=43&&r.left>=p.left&&r.right<=p.right&&r.width>=p.width-12;})};
+    });
+    assert.deepEqual(geometry,{header:true,within:true,cards:true},JSON.stringify(viewport));
+    assert.equal(await drawer.locator('[data-page="overview"]').getAttribute("aria-current"),"page");
+    if(process.env.MENU_SCREENSHOTS==="1")await page.screenshot({path:"/tmp/bls-menu-"+viewport.width+"x"+viewport.height+".png"});
+    await drawer.getByRole("button",{name:"Fechar menu do Studio",exact:true}).click();await drawer.waitFor({state:"hidden"});
+    assert.equal(await menu.evaluate(el=>document.activeElement===el),true);
+  }
+  await page.setViewportSize({width:360,height:780});
   await navigate("scenes");
   await page.locator("#page-scenes").waitFor();
   // HTTP can finish startup before the socket opens. This check is for the connected command path.
@@ -84,7 +102,18 @@ ws.on("connection",c=>{c.send(JSON.stringify({type:"state",state}));c.on("messag
    await help.locator("details:visible summary").click();
    await help.getByRole("button",{name:"Limpar busca"}).click();
    assert.equal(await help.locator("details:visible").count(),15);
+   await help.getByRole("button",{name:"Produção · 9",exact:true}).click();
+   assert.equal(await help.locator("details:visible").count(),9);
+   assert.equal(await help.getByRole("button",{name:"Produção · 9",exact:true}).getAttribute("aria-pressed"),"true");
+   await help.getByRole("button",{name:"Limpar busca"}).click();
+   await help.getByRole("button",{name:"GIF passou do limite",exact:true}).click();
+   assert.equal(await help.locator("details:visible").count(),1);
+   await help.getByRole("button",{name:"Limpar busca"}).click();
+   assert.equal(await help.locator("details:visible").count(),15);
+   assert.equal(await help.getByRole("link",{name:"Reportar problema",exact:true}).getAttribute("href"),"/support#report");
+   assert.equal(await help.getByRole("link",{name:"Meus chamados",exact:true}).getAttribute("href"),"/support");
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+   if(process.env.MENU_SCREENSHOTS==="1")await page.screenshot({path:"/tmp/bls-help-"+viewport.width+"x"+viewport.height+".png"});
   }
   await page.goto(origin+"/output/fixture");
   await page.waitForFunction(()=>document.documentElement.classList.contains("output-mode"));
