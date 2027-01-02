@@ -2881,6 +2881,16 @@
     }
     loadVisibleAssetLibrary();
     window.BLSInterface?.mount({pages,makePage,modCenterWorkspace,navigateDashboard,closeStudioMenu,libraryPanel,transitionSettings,refreshLibrary:()=>{if(!assetLibraryLoaded&&!assetLibraryLoading)void refreshAssets()},key,getState:()=>studioStateIsPlaceholder?null:state,switchScene:switchSceneWithTransition,updateHomeCompositionPreview,validImageSource,isAnimatedGifSource});
+    // The scene editor uses an allow-listed internal area when returning.
+    // Older shells keep their original settings panel instead of losing access.
+    if(!window.BLSInterface){
+      const area=new URLSearchParams(location.search).get("area");
+      if(area==="scenes")navigateDashboard("scenes");
+      else if(area==="transitions"){
+        navigateDashboard(pages.transitions?"transitions":"settings");
+        requestAnimationFrame(()=>transitionSettings?.scrollIntoView({block:"start"}));
+      }
+    }
     document.getElementById("addCurrentToDeck").onclick=()=>{
       if(!state.currentScene)return alert("Crie uma cena antes de adicioná-la ao Deck.");
       if(!state.deck)state.deck=[];

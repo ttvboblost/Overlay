@@ -83,6 +83,7 @@
     deck: ["Deck + Chat", "LayoutGrid"],
     transitions: ["Transições", "Blend"],
     settings: ["Ajustes", "Settings"],
+    profile: ["Meu perfil", "Lock"],
     privacy: ["Privacidade", "Lock"],
     bugs: ["Reportar bug", "Bug"],
     support: ["Central de suporte", "CircleHelp"],
@@ -109,7 +110,7 @@
         if (screen === "support") {
           const report = location.hash === "#report";
           const panels = host.querySelectorAll(".panel");
-          const sw = el("div", "bl-tools");
+          const sw = el("div", "bl-tools bl-support-tabs");
           const show = (i) => {
             panels.forEach((p, k) => {
               p.hidden = k !== i;
@@ -186,11 +187,13 @@
   }
   const action = (k, cls = "", short) =>
     btn(short || titles[k][0], titles[k][1], () => go(k), cls);
+  let accountProfile=null;
   let homeSignature="",homePoll=null,homeAbort=null,homeBusy=false,homeGeneration=0;
   const connectionState={twitch:"verificando",youtube:"verificando",kick:"verificando"};
   function connection(platform,status){
     if(!Object.prototype.hasOwnProperty.call(connectionState,platform))return;
     connectionState[platform]=status;
+    accountProfile?.updateConnections();
     const node=id("homeConnection-"+platform);
     if(!node)return;
     node.dataset.connection=status;
@@ -333,12 +336,14 @@
     resetChat();
 
     if (!api) return;
+    if(current==="profile"&&k!=="profile")accountProfile?.leave();
     current = k;
+    if(k==="profile")accountProfile?.enter();
     root.dataset.blPage = k;
     syncHomePolling();
     for (const [route, node, anchor] of originals) {
       if (route === k) api.pages[k].append(node);
-      else if (node.parentNode === api.pages[route]) anchor.after(node);
+      else if (route!=="transitions"&&node.parentNode === api.pages[route]) anchor.after(node);
     }
     if (k === "library") api.refreshLibrary();
     for (const b of document.querySelectorAll("[data-bl-target]"))
@@ -366,13 +371,20 @@
       pages[route] = makePage(route, titles[route][0], desc);
       const anchor = document.createComment(route);
       node.before(anchor);
+      if(route==="transitions")pages[route].append(node);
       originals.push([route, node, anchor]);
     }
+    if(window.BLSAccountProfile){
+      pages.profile=makePage("profile","Meu perfil","Informações da sua conta e direitos de privacidade.");
+      accountProfile=window.BLSAccountProfile.mount(pages.profile,go,()=>({...connectionState}),()=>{go("modcenter");document.querySelector('[data-bl-mod-tab="settings"]')?.click();});
+    }
     const top = el("header", "bl-head");
+    const profileButton=accountProfile?btn("Meu perfil","Lock",()=>go("profile"),"bl-cog"):btn("Ajustes","Settings",()=>go("settings"),"bl-cog");
+    if(accountProfile)profileButton.id="studioProfileOpen";
     top.append(
       btn("Bob Lost Studio", "AudioLines", () => go("overview"), "bl-brand"),
       btn("Tema", null, toggle, "bl-theme"),
-      btn("Ajustes", "Settings", () => go("settings"), "bl-cog"),
+      profileButton,
     );
     studio.prepend(top);
     // The ZIP owns navigation: never surface a second legacy hamburger.
@@ -391,7 +403,7 @@
     dialog.append(bar);
     const groups=el("div","bl-menu-groups");
     for(const [group,keys] of [
-      ["Produção",["overview","live","deck","scenes","editor","audio","transitions"]],
+      ["Produção",["overview","live","deck","scenes","audio"]],
       ["Conteúdo",["overlays","library","clips"]],
       ["Comunidade",["modcenter","links"]],
       ["Configurações e ajuda",["settings","tutorials","bugs","support","privacy","about"]],
@@ -416,7 +428,7 @@
     for(const [key,label] of [["live","Prévia / Chat"],["chat","Chat"],["channels","Canais"],["events","Eventos"],["moderation","Moderação"],["settings","Configurações"],["connections","Conexões"],["about","Sobre"]]){
       compactMod.append(btn(label,null,()=>{go("modcenter");document.querySelector('.bl-tabs [data-bl-mod-tab="'+key+'"]')?.click();}));
     }
-    dialog.append(compactMod);
+    groups.before(compactMod);
     dialog.append(
       btn("Sair da conta", "LogOut", () => {
         const logout = [
@@ -495,22 +507,39 @@
     pages.scenes.querySelector(".dashboard-heading")?.after(scenesBox);
     for (const [parent, child] of [
       ["overlays", "library"],
-      ["settings", "transitions"],
-      ["settings", "privacy"],
-      ["settings", "support"],
-      ["scenes", "editor"],
       ["about", "tutorials"],
     ]) {
       pages[parent]
         ?.querySelector(".dashboard-heading")
         ?.after(action(child, "bl-inline"));
     }
+    const sceneTools=el("section","panel bl-settings-links");
+    sceneTools.append(el("h3","","Editor de cenas"));
+    const sceneToolCopy=el("p","bl-dash-muted","Edite fontes, camadas e transições da produção.");
+    sceneTools.append(sceneToolCopy,action("editor","bl-inline","Abrir editor de cenas"));
+    pages.scenes.querySelector(".dashboard-heading")?.after(sceneTools);
+    if(pages.transitions){
+      const back=btn("Voltar ao editor de cenas","ArrowLeft",()=>{
+        const choice=new URLSearchParams(location.search).get("scene");
+        const available=api.getState()?.scenes;
+        edit(choice&&(!available||available.some(scene=>scene.id===choice))?choice:undefined);
+      },"bl-inline");
+      pages.transitions.querySelector(".dashboard-heading")?.after(back);
+    }
+    const settingsLinks=el("section","panel bl-settings-links");
+    settingsLinks.append(el("h3","","Preferências e suporte"));
+    const settingsLinksGrid=el("div","bl-settings-links-grid");
+    for(const route of ["tutorials","privacy","support"]){
+      settingsLinksGrid.append(action(route,"bl-inline",route==="support"?"Meus chamados":undefined));
+    }
+    settingsLinks.append(settingsLinksGrid);pages.settings.querySelector(".dashboard-heading")?.after(settingsLinks);
     const settings = el("section", "panel bl-row");
     settings.append(
       el("h3", "", "Aparência"),
       btn("Alternar tema", "SunMoon", toggle),
     );
     pages.settings.prepend(settings);
+    if(accountProfile){const shortcut=action("profile","bl-inline");shortcut.id="settingsProfileOpen";pages.settings.prepend(shortcut);}
     const syncStatus = () => {
       const connection = id("connection");
       if (connection) settings.after(connection);
@@ -587,6 +616,8 @@
       Object.keys(pages).find((k) => !pages[k].classList.contains("hidden")) ||
         "overview",
     );
+    const initialArea=new URLSearchParams(location.search).get("area");
+    if(initialArea==="transitions"||initialArea==="scenes")a.navigateDashboard(initialArea);
     gallery(a.getState());
     a.updateHomeCompositionPreview();
   }

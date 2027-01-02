@@ -51,7 +51,7 @@ ws.on("connection",c=>{c.send(JSON.stringify({type:"state",state}));c.on("messag
     const menu=page.locator("#zipMenuButton"),drawer=page.locator("#zipMenuDrawer");
     await menu.click();await drawer.waitFor();
     assert.deepEqual(await drawer.locator(".bl-menu-category").allTextContents(),["Produção","Conteúdo","Comunidade","Configurações e ajuda"]);
-    assert.deepEqual(await drawer.locator(".bl-menu-item[data-page]").evaluateAll(bs=>bs.map(b=>b.dataset.page)),["overview","live","deck","scenes","editor","audio","transitions","overlays","library","clips","modcenter","links","settings","tutorials","bugs","support","privacy","about"]);
+    assert.deepEqual(await drawer.locator(".bl-menu-item[data-page]").evaluateAll(bs=>bs.map(b=>b.dataset.page)),["overview","live","deck","scenes","audio","overlays","library","clips","modcenter","links","settings","tutorials","bugs","support","privacy","about"]);
     const geometry=await drawer.evaluate(el=>{
       const box=el.getBoundingClientRect(),title=el.querySelector("h2").getBoundingClientRect(),close=el.querySelector(".bl-menu-header button").getBoundingClientRect();
       return {header:title.right<=close.left&&close.right<=box.right+1,within:box.left>=0&&box.right<=innerWidth+1&&box.top>=0&&box.bottom<=innerHeight+1,
@@ -63,6 +63,36 @@ ws.on("connection",c=>{c.send(JSON.stringify({type:"state",state}));c.on("messag
     await drawer.getByRole("button",{name:"Fechar menu do Studio",exact:true}).click();await drawer.waitFor({state:"hidden"});
     assert.equal(await menu.evaluate(el=>document.activeElement===el),true);
   }
+  await page.setViewportSize({width:320,height:592});
+  for(const area of ["overview","scenes","overlays","library","audio","clips","links","settings","tutorials","about"]){
+    await navigate(area);const section=page.locator("#page-"+area);await section.waitFor();
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),area+" page must not scroll sideways");
+    if(["scenes","overlays","library","audio","links","transitions","settings","about"].includes(area)){
+      assert.ok(await section.locator(":scope > .dashboard-heading").isVisible(),area+" heading visible");
+    }
+    if(area==="clips"){
+      assert.ok(await section.locator("[data-clips-view]").evaluateAll(bs=>bs.length===5&&bs.every(b=>b.getBoundingClientRect().right<=innerWidth+1)));
+    }
+    if(area==="settings")assert.equal(await section.locator(".bl-settings-links-grid button").count(),3);
+
+  }
+  await navigate("scenes");
+  await page.getByRole("button",{name:"Abrir editor de cenas",exact:true}).click();
+  await page.waitForURL("**/scene-editor.html?**");
+  await page.locator("#editorTransitions").click();
+  await page.waitForURL("**/studio/fixture?area=transitions**");
+  const transitionPage=page.locator("#page-transitions");await transitionPage.waitFor();
+  const files=transitionPage.locator("#stingerImage,#stingerAudio");assert.equal(await files.count(),2);
+  assert.ok(await files.evaluateAll(xs=>xs.every(x=>x.getBoundingClientRect().width>=200)));
+  await transitionPage.getByRole("button",{name:"Voltar ao editor de cenas",exact:true}).click();
+  await page.waitForURL("**/scene-editor.html?**");
+  await page.locator("#back").click();await page.waitForURL("**/studio/fixture?area=scenes**");
+  await page.locator("#page-scenes").waitFor();
+  await navigate("modcenter");
+  await page.locator("#zipMenuButton").click();
+  const modSub=page.locator("#zipMenuDrawer .bl-compact-mod");
+  assert.ok(await modSub.isVisible());assert.equal(await modSub.locator("button").count(),8);
+  await page.locator("#zipMenuDrawer").getByRole("button",{name:"Fechar menu do Studio",exact:true}).click();
   await page.setViewportSize({width:360,height:780});
   await navigate("scenes");
   await page.locator("#page-scenes").waitFor();

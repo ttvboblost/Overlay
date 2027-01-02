@@ -536,16 +536,17 @@
     sync?.retry(sceneId,{acceptConflict:conflict});
   };$("discard").onclick=()=>sync?.discard(sceneId);
   $("preview").onclick=()=>{preview=!preview;if(preview)panel=null;render();};
-  $("back").onclick=async()=>{
+  async function leaveForStudio(area){
     if(galleryPending){communicate("Aguarde o envio ou feche a seleção de arquivos antes de sair.");return;}
     if(sync?.hasPending()&&!await dialog("Sair do editor?","Existem alterações ainda não confirmadas na nuvem.","Sair"))return;
     leaving=true;
-    const navigation=historyAPI();
-    if(navigation)location.assign(navigation);else location.assign("/studio/"+encodeURIComponent(room));
-  };
-  function historyAPI(){
-    try{const previous=new URL(document.referrer);return previous.origin===location.origin&&previous.pathname==="/studio/"+encodeURIComponent(room)?previous.href:null;}catch{return null;}
+    const destination=new URL("/studio/"+encodeURIComponent(room),location.origin);
+    destination.searchParams.set("area",area);
+    if(area==="transitions"&&sceneId)destination.searchParams.set("scene",sceneId);
+    location.assign(destination.href);
   }
+  $("back").onclick=()=>leaveForStudio("scenes");
+  $("editorTransitions").onclick=()=>leaveForStudio("transitions");
   document.addEventListener("keydown",e=>{
     if(e.key==="Escape"&&!$("confirmDialog").open){choosePanel(null);return;}
     if(/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)||$("confirmDialog").open||preview)return;

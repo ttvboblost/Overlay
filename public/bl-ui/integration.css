@@ -183,3 +183,41 @@ html[data-bl="studio"] body #zipMenuDrawer .bl-menu-logout {width:100%!important
   #zipMenuDrawer .bl-menu-groups {grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:12px;}
   #zipMenuDrawer .bl-menu-header {padding-top:9px;padding-bottom:7px;}
 }
+
+/* Page navigation: compact, consistent section hierarchy; operational
+   Deck/Chat and MOD Center monitors retain their established footprints. */
+html[data-bl="studio"] #studio #dashboardPages :is(#page-scenes,#page-overlays,#page-library,#page-audio,#page-links,#page-transitions,#page-settings,#page-about,#page-live:not(:has(.studio-live-page-intro))) > .dashboard-heading {
+  display:grid!important;gap:3px;margin:0!important;padding:2px 0 9px!important;border-bottom:1px solid var(--bl-border);min-width:0;
+}
+html[data-bl="studio"] #studio #dashboardPages .dashboard-heading h2 {margin:0!important;font-size:clamp(19px,5.2vw,25px)!important;line-height:1.22!important;letter-spacing:0;text-transform:none!important;color:var(--bl-text);}
+html[data-bl="studio"] #studio #dashboardPages .dashboard-heading p {margin:0;font-size:12px;line-height:1.45;color:var(--bl-muted);}
+#page-settings .bl-settings-links {display:grid;gap:8px;min-width:0;padding:13px!important;}
+#page-settings .bl-settings-links h3 {font-size:14px;font-weight:800;margin:0;}
+#page-settings .bl-settings-links-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr));gap:7px;}
+html[data-bl="studio"] body #page-settings .bl-settings-links-grid button.bl-btn {justify-content:flex-start;width:100%;min-height:44px;}
+html[data-bl="studio"] #studio #page-overview .bl-dash-chips {flex-wrap:wrap;overflow:visible;}
+html[data-bl="studio"] #studio #page-overview .bl-dash-chips .bl-home-chip {max-width:100%;white-space:normal;overflow-wrap:anywhere;}
+html[data-bl="studio"] #studio #page-clips .clips-metric strong {font-size:clamp(13px,3.6vw,18px);overflow-wrap:normal;word-break:normal;}
+#zipMenuDrawer .bl-compact-mod {margin-top:14px;padding:12px;border:1px solid var(--bl-border);border-radius:14px;min-width:0;background:var(--bl-card);}
+#zipMenuDrawer .bl-compact-mod h3 {font-size:12px;font-weight:800;margin:0 0 4px;color:var(--bl-muted);}
+html[data-bl-page="modcenter"] #zipMenuDrawer .bl-compact-mod {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;}
+html[data-bl-page="modcenter"] #zipMenuDrawer .bl-compact-mod button {font-size:12px;min-height:44px;width:100%;}
+html[data-bl-page="modcenter"] #studio #page-modcenter .bl-tabs > button:first-child {position:sticky;left:0;z-index:2;box-shadow:4px 0 6px var(--bl-bg)!important;}
+html[data-bl="support"] .bl-support-tabs {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0;}
+html[data-bl="support"] body main .bl-support-tabs button.bl-btn {width:100%;min-width:0;min-height:44px;justify-content:center;padding:9px;font-size:13px;}
+@media(max-width:550px) and (orientation:portrait) {
+  html[data-bl="studio"] #studio #page-clips .module-sidebar-nav {display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;overflow:visible!important;}
+  html[data-bl="studio"] #studio #page-clips .module-side-link {width:100%!important;min-width:0!important;min-height:44px;padding:6px 7px;white-space:normal;text-align:left;font-size:12px;gap:6px;}
+  html[data-bl="studio"] #studio #page-clips .module-side-link:last-child {grid-column:1/-1;}
+  html[data-bl="studio"] #studio #transitionSettings label:has(input[type="file"]) {grid-column:1/-1;min-width:0;}
+  html[data-bl="studio"] #studio #transitionSettings input[type="file"] {width:100%;max-width:100%;}
+}
+@media(orientation:landscape) and (max-height:480px){
+  html[data-bl="studio"] #studio #dashboardPages .dashboard-heading h2 {font-size:17px!important;}
+  html[data-bl="studio"] #studio #dashboardPages .dashboard-heading p {display:none;}
+}
+html[data-bl="studio"] #studio #dashboardPages :is(#page-scenes,#page-overlays,#page-library,#page-audio,#page-links,#page-transitions,#page-settings,#page-about,#page-live)>.dashboard-heading {order:-20;}
+@media(max-width:550px) and (orientation:portrait){
+  html[data-bl="studio"] #studio #transitionSettings .row:has(input[type="file"]) {display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:9px!important;}
+  html[data-bl="studio"] #studio #transitionSettings .row:has(input[type="file"])>* {width:100%!important;min-width:0!important;max-width:100%!important;}
+}

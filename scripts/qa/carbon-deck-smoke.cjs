@@ -104,10 +104,14 @@ wss.on("connection", ws=>{
     assert.equal(await page.locator(".carbon-console-nav,[data-console-page]").count(),0);
     if(!legacy){
       const home=page.locator("#page-overview");
-      assert.equal(await home.locator(".bl-home [data-quick]").count(),5);
+      // Approved 2.0 Home: four operational shortcuts, no rendered program return.
+      assert.deepEqual(await home.locator(".bl-home [data-quick]").evaluateAll(buttons=>buttons.map(button=>button.dataset.quick)),["live","record","scenes","audio"]);
+      assert.equal(await home.locator("video,iframe,#carbonHomePreview,.home-encoder-frame").count(),0);
+      assert.ok(await home.locator("#homeActiveScene").isVisible());
+      assert.ok(await home.locator("#homeConnection-twitch").isVisible());
       assert.deepEqual(await page.locator("#studioBottomNav > button").allTextContents(),["Início","Deck","Live Stream","MOD","Menu"]);
       if(pilot){
-        await home.getByRole("button",{name:"Transmissão e gravação",exact:true}).click();
+        await home.getByRole("button",{name:"Abrir central",exact:true}).click();
         await page.locator("#page-live").waitFor();
       }
     }
@@ -144,7 +148,7 @@ wss.on("connection", ws=>{
       await menu.click();await drawer.waitFor();
       const close=drawer.getByRole("button",{name:"Fechar menu do Studio",exact:true});await close.waitFor();
       assert.deepEqual(await drawer.locator(".bl-menu-category").allTextContents(),["Produção","Conteúdo","Comunidade","Configurações e ajuda"]);
-      assert.deepEqual(await drawer.locator(".bl-menu-item[data-page]").evaluateAll(bs=>bs.map(b=>b.dataset.page)),["overview","live","deck","scenes","editor","audio","transitions","overlays","library","clips","modcenter","links","settings","tutorials","bugs","support","privacy","about"]);
+      assert.deepEqual(await drawer.locator(".bl-menu-item[data-page]").evaluateAll(bs=>bs.map(b=>b.dataset.page)),["overview","live","deck","scenes","audio","overlays","library","clips","modcenter","links","settings","tutorials","bugs","support","privacy","about"]);
       assert.equal(await drawer.locator(".bl-menu-item").evaluateAll(items=>items.every(b=>{
         const r=b.getBoundingClientRect(),p=b.parentElement.getBoundingClientRect();return r.height>=44-1&&r.left>=p.left&&r.right<=p.right&&r.width>=p.width-12;
       })),true,"Every route fills its card without overlap");

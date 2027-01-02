@@ -77,9 +77,10 @@ printf '\n[functions.studio-sync-v2]\nverify_jwt = false\n' >> supabase/config.t
 if [[ "$mode" == privacy-intake ]]; then
   # Promotes the staged SQL ONLY into the newly-created local disposable stack.
   cp "$root/supabase/staged/privacy-intake.sql" supabase/migrations/20270102000000_privacy_intake_qa.sql
+  cp "$root/supabase/staged/privacy-rights-manifest.sql" supabase/migrations/20270102000001_privacy_rights_qa.sql
   cp -R "$root/supabase/functions/studio-privacy-intake" supabase/functions/
   export STUDIO_PRIVACY_QA_KEY="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(48).toString("base64url"))')"
-  printf 'BLS_PRIVACY_QUEUE_ENABLED=1\nBLS_PRIVACY_QUEUE_KEY=%s\n' "$STUDIO_PRIVACY_QA_KEY" >> supabase/functions/.env
+  printf 'BLS_PRIVACY_QUEUE_ENABLED=1\nBLS_PRIVACY_QUEUE_REDACTION_ENABLED=1\nBLS_PRIVACY_RIGHTS_ENABLED=1\nBLS_PRIVACY_QUEUE_KEY=%s\n' "$STUDIO_PRIVACY_QA_KEY" >> supabase/functions/.env
   printf '\n[functions.studio-privacy-intake]\nverify_jwt = false\n' >> supabase/config.toml
 fi
 cleanup() {
@@ -104,6 +105,7 @@ elif [[ "$mode" == retention ]]; then
   node "$qa/session-retention.mjs" "$container"
 elif [[ "$mode" == privacy-intake ]]; then
   node "$qa/privacy-intake.mjs" "$container"
+  node "$qa/privacy-rights.mjs" "$container"
 else
   node "$qa/accounts.mjs" "$container"
   echo "PASS: disposable schema, two account-bound scenes and connections, persistence, and session revocation."
