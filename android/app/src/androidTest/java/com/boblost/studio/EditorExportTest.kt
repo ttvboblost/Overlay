@@ -21,6 +21,55 @@ import org.junit.Test
 
 @UnstableApi
 class EditorExportTest {
+    @Test fun exportRealTransitions(){
+        val instrumentation=InstrumentationRegistry.getInstrumentation()
+        val context=instrumentation.targetContext
+        context.getSharedPreferences("video_draft",0).edit().clear().commit()
+        fun fixture(name:String):File=File(context.cacheDir,name).also{file->
+            instrumentation.context.assets.open(name).use{input->file.outputStream().use{input.copyTo(it)}}
+        }
+        val red=fixture("editor-red.mp4")
+        val blue=fixture("editor-blue.mp4")
+        val output=File(context.cacheDir,"editor-transition.mp4").apply{delete()}
+        ActivityScenario.launch(VideoEditorActivity::class.java).use{scenario->
+            lateinit var model:CutModel
+            fun waitUntil(label:String,test:()->Boolean){
+                val until=SystemClock.elapsedRealtime()+90000L
+                while(!test()&&SystemClock.elapsedRealtime()<until)SystemClock.sleep(100)
+                assertTrue(label,test())
+            }
+            scenario.onActivity{activity->model=ViewModelProvider(activity)[CutModel::class.java];model.load(Uri.fromFile(red))}
+            waitUntil("red import"){!model.state.value.busy&&model.state.value.clips.size==1}
+            scenario.onActivity{model.load(Uri.fromFile(blue))}
+            waitUntil("blue import"){!model.state.value.busy&&model.state.value.clips.size==2}
+            scenario.onActivity{
+                val id=model.state.value.clips.first().id
+                model.transition(id,NleTransitionKind.DISSOLVE,800)
+                assertEquals(3200L,model.state.value.total)
+                model.seek(1600)
+            }
+            waitUntil("Transition monitor first frame"){model.state.value.previewReady}
+            scenario.onActivity{model.export(Uri.fromFile(output))}
+            waitUntil("Transition export completes"){!model.state.value.busy}
+            assertEquals("Vídeo salvo.",model.state.value.note)
+            assertTrue(output.length()>0)
+        }
+        val probe=MediaMetadataRetriever()
+        try{
+            probe.setDataSource(output.absolutePath)
+            val duration=probe.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong()
+            assertTrue("duration $duration",duration in 3050..3350)
+            fun sample(us:Long):Int{
+                val frame=probe.getFrameAtTime(us,MediaMetadataRetriever.OPTION_CLOSEST)!!
+                return try{frame.getPixel(frame.width/2,frame.height/2)}finally{frame.recycle()}
+            }
+            val first=sample(500000);val blend=sample(1600000);val last=sample(2700000)
+            assertTrue("red first",android.graphics.Color.red(first)>150&&android.graphics.Color.blue(first)<50)
+            assertTrue("dissolve contains BOTH real source colors",android.graphics.Color.red(blend)>55&&android.graphics.Color.blue(blend)>55)
+            assertTrue("blue after transition",android.graphics.Color.blue(last)>150&&android.graphics.Color.red(last)<50)
+            assertEquals("yes",probe.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO))
+        }finally{probe.release()}
+    }
     @Test fun exportTrimmedSequence() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext

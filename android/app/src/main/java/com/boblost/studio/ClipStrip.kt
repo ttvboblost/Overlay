@@ -69,7 +69,7 @@ private const val TRIM_OUT=3
 
 @androidx.annotation.OptIn(markerClass=[androidx.media3.common.util.UnstableApi::class])
 @Composable
-internal fun NleTimeline(s:EditState,model:CutModel,viewport:NleViewport,cache:NleMediaCache,modifier:Modifier=Modifier){
+internal fun NleTimeline(s:EditState,model:CutModel,viewport:NleViewport,cache:NleMediaCache,modifier:Modifier=Modifier,onTransition:(String)->Unit={}){
     val current by rememberUpdatedState(s)
     val project=s.project
     val segments=remember(project){project.segments()}
@@ -140,6 +140,9 @@ internal fun NleTimeline(s:EditState,model:CutModel,viewport:NleViewport,cache:N
                     fun x(t:Long)=((t-startOffset)/startVisible*size.width).toFloat()
                     val lane=((down.position.y-ruler)/row).toInt()
                     val downTime=time(down.position.x)
+                    val transitionHit=if(lane==0&&down.position.y>ruler+row*.62f) p.videoSegments.zipWithNext()
+                        .minByOrNull{(a,b)->abs(x((a.until+b.from)/2)-down.position.x)}
+                        ?.takeIf{(a,b)->abs(x((a.until+b.from)/2)-down.position.x)<=9.dp.toPx()}?.first?.clip?.id else null
                     val hit=if(down.position.y<ruler)null else p.segments().lastOrNull{seg->
                         val laneMatch=when(lane){0,1->seg.clip.lane==NleLane.VIDEO;2->seg.clip.lane==NleLane.AUDIO;else->seg.clip.lane==NleLane.TEXT}
                         laneMatch&&downTime in seg.from..seg.until
@@ -210,7 +213,8 @@ internal fun NleTimeline(s:EditState,model:CutModel,viewport:NleViewport,cache:N
                         if(d!=null&&moved){
                             if(d.mode==MOVE)model.move(d.id,d.target,(startVisible*8.dp.toPx()/size.width.coerceAtLeast(1)).roundToLong())
                             else model.trim(d.id,d.sourceIn,d.sourceOut)
-                        }else if(!moved&&hit!=null)model.seek(downTime)
+                        }else if(!moved&&transitionHit!=null)onTransition(transitionHit)
+                        else if(!moved&&hit!=null)model.seek(downTime)
                     }
                     drag=null;model.cancelTrim()
                 }
@@ -306,6 +310,17 @@ internal fun NleTimeline(s:EditState,model:CutModel,viewport:NleViewport,cache:N
                     }
                 }
                 segments.filter{it.clip.lane==NleLane.VIDEO}.forEach{drawClip(it,0,Color(0xFF394D58),true,false);if(it.clip.hasAudio)drawClip(it,1,Color(0xFF355744),false,true)}
+                if(row>=14.dp.toPx())project.videoSegments.zipWithNext().forEach{(a,b)->
+                    val x=px((a.until+b.from)/2)
+                    if(x>=0f&&x<=size.width){
+                        val cy=ruler+row*.8f
+                        val radius=minOf(8.dp.toPx(),row*.2f)
+                        val active=project.transitions.any{it.leftId==a.clip.id&&it.rightId==b.clip.id}
+                        drawCircle(if(active)accent else Color(0xFF343B43),radius,Offset(x,cy))
+                        drawLine(if(active)bg else accent,Offset(x-radius*.35f,cy),Offset(x+radius*.35f,cy),2f)
+                        drawLine(if(active)bg else accent,Offset(x,cy-radius*.35f),Offset(x,cy+radius*.35f),2f)
+                    }
+                }
                 segments.filter{it.clip.lane==NleLane.AUDIO}.forEach{drawClip(it,2,Color(0xFF34483E),false,true)}
                 // Imported SRT is anchored to its video; independent titles
                 // are movable clips on the text/overlay lane.

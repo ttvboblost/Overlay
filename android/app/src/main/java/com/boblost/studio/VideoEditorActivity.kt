@@ -80,6 +80,7 @@ class VideoEditorActivity:ComponentActivity(){
             var mediaMenu by remember{mutableStateOf(false)}
             var outputDialog by remember{mutableStateOf(false)}
             var titleDialog by remember{mutableStateOf(false)}
+            var transitionLeft by remember{mutableStateOf<String?>(null)}
             var editTitle by remember{mutableStateOf(false)}
             var title by remember{mutableStateOf("")}
             BackHandler(enabled=s.busy){}
@@ -139,24 +140,25 @@ class VideoEditorActivity:ComponentActivity(){
                                 Text("SNAP • ${if(s.project.output.fps>0)s.project.output.fps else 30} fps",fontSize=10.sp,color=StudioAccent)
                             }
                             }
+                            val openTransition:(String)->Unit = { id -> pause();transitionLeft=id }
                             val inspector: @Composable (Modifier)->Unit = { m ->
                                 NleInspector(s,model,m,compact=wide,onEditTitle={titleEntry(true)},
                                 onImportSrt={pause();subtitle.launch(arrayOf("application/x-subrip","text/*","application/octet-stream"))},
-                                onSaveSrt={pause();saveSrt.launch("BLS-legenda.srt")})
+                                onSaveSrt={pause();saveSrt.launch("BLS-legenda.srt")},onTransition=openTransition)
                             }
                             if(wide){
                                 Row(Modifier.weight(1f).fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){
                                     monitor(Modifier.weight(.42f).fillMaxHeight())
                                     Column(Modifier.weight(.58f).fillMaxHeight(),verticalArrangement=Arrangement.spacedBy(3.dp)){
                                         trackHeader()
-                                        NleTimeline(s,model,viewport,cache,Modifier.weight(1f).fillMaxWidth())
+                                        NleTimeline(s,model,viewport,cache,Modifier.weight(1f).fillMaxWidth(),onTransition=openTransition)
                                         inspector(Modifier.height(wideInspectorHeight).fillMaxWidth())
                                     }
                                 }
                             } else {
                                 monitor(Modifier.height(monitorHeight).fillMaxWidth())
                                 trackHeader()
-                                NleTimeline(s,model,viewport,cache,Modifier.weight(1f).fillMaxWidth())
+                                NleTimeline(s,model,viewport,cache,Modifier.weight(1f).fillMaxWidth(),onTransition=openTransition)
                                 inspector(Modifier.height(inspectorHeight).fillMaxWidth())
                             }
                             if(s.note.isNotBlank()||s.busy){
@@ -171,6 +173,39 @@ class VideoEditorActivity:ComponentActivity(){
                                 }
                             }
                         }
+                    }
+                }
+                transitionLeft?.let { id ->
+                    val index=s.project.clips.indexOfFirst{it.id==id}
+                    val next=s.project.clips.getOrNull(index+1)
+                    if(index>=0&&next!=null) {
+                        val existing=s.project.transitions.firstOrNull{it.leftId==id&&it.rightId==next.id}
+                        var kind by remember(id,next.id){mutableStateOf(existing?.kind?:NleTransitionKind.DISSOLVE)}
+                        var duration by remember(id,next.id){mutableLongStateOf(existing?.duration?:500L)}
+                        var all by remember(id,next.id){mutableStateOf(false)}
+                        val maxDuration=minOf(TransitionTimeline.MAX_MS,s.project.clips[index].length/2,next.length/2)
+                        AlertDialog(onDismissRequest={transitionLeft=null},title={Text("Transição entre clipes")},
+                            text={Column(Modifier.fillMaxWidth().heightIn(max=350.dp).verticalScroll(rememberScrollState())){
+                                Text("${s.project.clips[index].name} → ${next.name}",maxLines=2,overflow=TextOverflow.Ellipsis)
+                                NleTransitionKind.entries.forEach{item->
+                                    Row(Modifier.fillMaxWidth().clickable{kind=item},verticalAlignment=Alignment.CenterVertically){
+                                        RadioButton(selected=kind==item,onClick={kind=item})
+                                        Text(item.label)
+                                    }
+                                }
+                                if(kind!=NleTransitionKind.NONE&&maxDuration>=TransitionTimeline.MIN_MS){
+                                    Text("Duração: ${duration.coerceAtMost(maxDuration)} ms")
+                                    val min=TransitionTimeline.MIN_MS.toFloat();val max=maxDuration.toFloat()
+                                    if(max>min)Slider(value=duration.toFloat().coerceIn(min,max),valueRange=min..max,
+                                        onValueChange={duration=it.roundToInt().toLong()})
+                                    Text("Clipes se sobrepõem; duração total será ajustada.",fontSize=11.sp)
+                                }else if(kind!=NleTransitionKind.NONE)Text("Clipes curtos demais para sobreposição.")
+                                Row(verticalAlignment=Alignment.CenterVertically){
+                                    Checkbox(checked=all,onCheckedChange={all=it});Text("Aplicar a todos os cortes")
+                                }
+                            }},confirmButton={TextButton(enabled=kind==NleTransitionKind.NONE||maxDuration>=TransitionTimeline.MIN_MS,
+                                onClick={model.transition(id,kind,duration,all);transitionLeft=null}){Text("Aplicar")}},
+                            dismissButton={TextButton(onClick={transitionLeft=null}){Text("Cancelar")}})
                     }
                 }
                 if(outputDialog)AlertDialog(onDismissRequest={outputDialog=false},title={Text("Saída e cor")},
@@ -189,7 +224,7 @@ class VideoEditorActivity:ComponentActivity(){
 @androidx.annotation.OptIn(markerClass=[androidx.media3.common.util.UnstableApi::class])
 @Composable
 internal fun NleInspector(s:EditState,model:CutModel,modifier:Modifier=Modifier,compact:Boolean=false,
-                         onEditTitle:()->Unit,onImportSrt:()->Unit,onSaveSrt:()->Unit){
+                         onEditTitle:()->Unit,onImportSrt:()->Unit,onSaveSrt:()->Unit,onTransition:(String)->Unit){
     val c=s.cut
     val seg=s.project.segment(s.selectedId)
     var tab by rememberSaveable{mutableStateOf("Trim / Split")}
@@ -206,7 +241,7 @@ internal fun NleInspector(s:EditState,model:CutModel,modifier:Modifier=Modifier,
             Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){Text("Selecione uma mídia na timeline",color=Color(0xFF8993A0),fontSize=12.sp)}
             return
         }
-        val tabs=buildList{add("Trim / Split");if(c.lane!=NleLane.TEXT)add("Velocidade");if(c.lane!=NleLane.TEXT&&c.hasAudio)add("Volume");add("Ações");if(c.lane!=NleLane.AUDIO)add("Texto")}
+        val tabs=buildList{add("Trim / Split");if(c.lane!=NleLane.TEXT)add("Velocidade");if(c.lane!=NleLane.TEXT&&c.hasAudio)add("Volume");add("Ações");if(c.lane==NleLane.VIDEO&&s.index<s.clips.lastIndex)add("Transição");if(c.lane!=NleLane.AUDIO)add("Texto")}
         if(tab !in tabs)tab=tabs.first()
         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
             for(t in tabs)NleButton(t,t,selected=tab==t,enabled=true){tab=t}
@@ -214,6 +249,11 @@ internal fun NleInspector(s:EditState,model:CutModel,modifier:Modifier=Modifier,
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(top=4.dp),
             verticalArrangement=Arrangement.spacedBy(4.dp)){
             when(tab){
+                "Transição"->{
+                    val effect=s.project.transitions.firstOrNull{it.leftId==c.id}
+                    Text(effect?.let{"${it.kind.label} · ${it.duration} ms"}?:"Corte direto",fontSize=12.sp)
+                    NleButton("Editar transição","Editar transição após o clipe",enabled){onTransition(c.id)}
+                }
                 "Trim / Split"->{
                     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                         Text("IN ${NleTime.timecode(c.start,fps)}",fontSize=11.sp,modifier=Modifier.weight(1f))

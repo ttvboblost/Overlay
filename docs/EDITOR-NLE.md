@@ -24,3 +24,17 @@ NleTimelineTest: 918 s, limites In/Out, split, speed/volume, trilhas e gaps, his
 V1 é sequencial; A1 acompanha o vídeo, A2 é independente e pode conter vários clipes sem sobreposição; T1 admite títulos e SRT. Não há múltiplas faixas simultâneas de vídeo/PIP, crossfade ou IA nesta etapa: composição multivídeo em tempo real ainda tem limitações do Media3 e pode exceder os recursos de celulares antigos. Não prometer ausência absoluta de bugs. A interface e o modelo permitem extensão controlada.
 
 A QA Android também injeta gestos reais na régua, pinça, alça IN, Split e Undo, além de verificar os pulsos audiovisuais sintéticos em exportações normal e 2× (tolerância de 100 ms).
+
+
+## Transições (em desenvolvimento, validar em CI antes de integrar)
+Cortes adjacentes recebem uma transição por par de IDs estáveis. Dissolução,
+fade preto, deslize e zoom usam a sobreposição dos dois clipes, não uma tela
+opaca falsa. Duração de 100 a 2000 ms, limitada à metade de cada clipe para
+não gerar três decodificadores simultâneos. A duração do projeto considera a
+sobreposição. Preview e export usam a mesma composição com duas sequências
+intercaladas, ganhos lineares de áudio e máscaras transparentes nos gaps.
+Sem transição, preserva-se a composição simples. A resolução de exportação
+é limitada a 1080p mesmo em Original, preservando a proporção sem upscale.
+Testar vídeo vermelho/azul e audio sintético, duração, cor do quadro
+intermediário, seleção do corte, undo/redo e restauração do rascunho.
+A aprovação de CI não substitui testes de desempenho real no G42/A01.

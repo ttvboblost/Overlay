@@ -2,6 +2,10 @@ package com.boblost.studio
 
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.OverlaySettings
+import androidx.media3.common.VideoCompositorSettings
+import androidx.media3.common.util.Size
+import android.util.Pair
 import androidx.media3.common.audio.DefaultGainProvider
 import androidx.media3.common.audio.GainProcessor
 import androidx.media3.common.audio.SpeedProvider
@@ -18,15 +22,22 @@ internal object NleComposition {
         .setClippingConfiguration(MediaItem.ClippingConfiguration.Builder()
             .setStartPositionMs(c.start).setEndPositionMs(c.end).build()).build()
 
-    private fun edited(c:NleClip, p:NleProject):EditedMediaItem {
+    private fun edited(c:NleClip, p:NleProject, fadeIn:Long=0, fadeOut:Long=0):EditedMediaItem {
         val audio=c.lane==NleLane.AUDIO
-        val gain=if(c.volume==100||p.output.silent||!c.hasAudio) emptyList()
-            else listOf(GainProcessor(DefaultGainProvider.Builder(c.volume/100f).build()))
+        val gain=if((c.volume==100&&fadeIn==0L&&fadeOut==0L)||p.output.silent||!c.hasAudio) emptyList()
+            else {
+                val volume=c.volume/100f
+                val automation=DefaultGainProvider.Builder(volume)
+                if(fadeIn>0)automation.addFadeAt(0,fadeIn*1000){i,n -> volume*i.toFloat()/n}
+                if(fadeOut>0)automation.addFadeAt((c.length-fadeOut)*1000,fadeOut*1000){i,n -> volume*(n-i).toFloat()/n}
+                listOf(GainProcessor(automation.build()))
+            }
         val b=EditedMediaItem.Builder(media(c))
             .setDurationUs(c.duration*1000L)
             .setRemoveVideo(audio)
             .setRemoveAudio(!audio&&(p.output.silent||!c.hasAudio))
             .setEffects(Effects(gain,if(audio)emptyList() else p.output.effects()))
+        if(!audio)b.setFrameRate(if(p.output.fps>0)p.output.fps.coerceAtMost(60)else 60)
         if(c.speed!=100)b.setSpeed(object:SpeedProvider{
             override fun getSpeed(timeUs:Long)=c.speed/100f
             override fun getNextSpeedChangeTimeUs(timeUs:Long)=C.TIME_UNSET
@@ -40,8 +51,28 @@ internal object NleComposition {
         require(p.clips.isNotEmpty())
         val tracks=if(p.output.silent||p.clips.none{it.hasAudio})setOf(C.TRACK_TYPE_VIDEO)
             else setOf(C.TRACK_TYPE_VIDEO,C.TRACK_TYPE_AUDIO)
-        val main=EditedMediaItemSequence.Builder(tracks).addItems(p.clips.map{edited(it,p)}).build()
-        val seq=mutableListOf(main)
+        val windows=TransitionTimeline.windows(p)
+        val seq=mutableListOf<EditedMediaItemSequence>()
+        if(windows.isEmpty()){
+            seq+=EditedMediaItemSequence.Builder(tracks).addItems(p.clips.map{edited(it,p)}).build()
+        }else{
+            // Alternate clips between two full-duration sequences. Each gap is
+            // transparent in the compositor but supplies timing when idle.
+            for(lane in 0..1){
+                val b=EditedMediaItemSequence.Builder(tracks)
+                var at=0L
+                for((i,s) in p.videoSegments.withIndex()){
+                    if(i%2!=lane)continue
+                    if(s.from>at)b.addGap((s.from-at)*1000)
+                    val fadeIn=windows.firstOrNull{it.transition.rightId==s.clip.id}?.transition?.duration?:0
+                    val fadeOut=windows.firstOrNull{it.transition.leftId==s.clip.id}?.transition?.duration?:0
+                    b.addItem(edited(s.clip,p,fadeIn,fadeOut))
+                    at=s.until
+                }
+                if(at<p.total)b.addGap((p.total-at)*1000)
+                seq+=b.build()
+            }
+        }
         if(!p.output.silent && p.audio.isNotEmpty()){
             val b=EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO))
             var at=0L
@@ -53,6 +84,7 @@ internal object NleComposition {
             seq+=b.build()
         }
         val composition=Composition.Builder(seq)
+        if(windows.isNotEmpty())composition.setVideoCompositorSettings(TransitionCompositor(p,windows))
         val captions=p.segments().filter{it.clip.lane==NleLane.VIDEO}.flatMap { s ->
             val c=s.clip
             if(!c.showText||c.srt.isBlank())emptyList() else
@@ -68,5 +100,40 @@ internal object NleComposition {
         }
         if(overlays.isNotEmpty())composition.setEffects(Effects(emptyList(),listOf(OverlayEffect(overlays))))
         return composition.build()
+    }
+}
+
+/** Same compositor settings for preview and export. Media3 draws input 0 on
+ * top of input 1. Gaps are hidden instead of painting over real footage. */
+@UnstableApi
+private class TransitionCompositor(p:NleProject,
+    private val windows:List<NleTransitionWindow>):VideoCompositorSettings{
+    private val segments=p.videoSegments
+    private val fixed=p.output.dimensions()?.let{Size(it.first,it.second)}
+    private var output:Size?=fixed
+    private var currentSizes:List<Size> = emptyList()
+    override fun getOutputSize(inputSizes:List<Size>):Size {
+        currentSizes=inputSizes
+        // Keep one output size for the entire composition. Change of size
+        // between decoder sources must not reconfigure the encoder.
+        return output?:inputSizes.firstOrNull{it.width>2&&it.height>2}?.let {
+            val (w,h)=limitEditorDimensions(it.width,it.height)
+            Size(w,h).also{size->output=size}
+        } ?: Size(1920,1080)
+    }
+    override fun getOverlaySettings(inputId:Int,presentationTimeUs:Long):OverlaySettings {
+        val layer=TransitionTimeline.layer(segments,windows,inputId,presentationTimeUs/1000)
+        return object:OverlaySettings{
+            override fun getAlphaScale()=layer.alpha
+            override fun getBackgroundFrameAnchor()=Pair.create(layer.x,0f)
+            override fun getScale():Pair<Float,Float>{
+                val source=currentSizes.getOrNull(inputId)
+                val target=output
+                val fit=if(source!=null&&target!=null)minOf(
+                    target.width.toFloat()/source.width.coerceAtLeast(1),
+                    target.height.toFloat()/source.height.coerceAtLeast(1))else 1f
+                return Pair.create(layer.scale*fit,layer.scale*fit)
+            }
+        }
     }
 }

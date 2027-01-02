@@ -35,6 +35,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.ExperimentalApi
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.effect.MultipleInputVideoGraph
 import androidx.media3.transformer.CompositionPlayer
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.*
@@ -114,7 +115,9 @@ internal fun NleMonitor(
         var p:Player?=null
         try{
             val created:Player=if(project.fastPreview())ExoPlayer.Builder(context.applicationContext).build()
-            else CompositionPlayer.Builder(context.applicationContext).build()
+            else CompositionPlayer.Builder(context.applicationContext).apply {
+                if(project.transitions.isNotEmpty())setVideoGraphFactory(MultipleInputVideoGraph.Factory())
+            }.build()
             p=created
             created.addListener(object:Player.Listener{
                 override fun onRenderedFirstFrame(){

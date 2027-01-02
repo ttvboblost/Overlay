@@ -76,25 +76,26 @@ data class NleProject(
     val clips: List<NleClip> = emptyList(),
     val audio: List<NleClip> = emptyList(),
     val titles: List<NleClip> = emptyList(),
-    val output: OutputOptions = OutputOptions()
+    val output: OutputOptions = OutputOptions(),
+    val transitions: List<NleTransition> = emptyList()
 ) {
-    val total: Long get() = clips.sumOf { it.length }
+    val videoSegments: List<NleSegment> get() = TransitionTimeline.segments(clips, transitions)
+    val total: Long get() = videoSegments.lastOrNull()?.until ?: 0L
     val all: List<NleClip> get() = clips + audio + titles
     fun segments(): List<NleSegment> {
-        var pos = 0L
-        return clips.map { c -> NleSegment(c,pos).also { pos += c.length } } +
+        return videoSegments +
             audio.map { NleSegment(it,it.at) } + titles.map { NleSegment(it,it.at) }
     }
     fun segment(id: String?) = segments().find { it.clip.id == id }
     fun videoAt(ms: Long): NleSegment? {
         if (clips.isEmpty()) return null
         val t = ms.coerceIn(0,(total-1).coerceAtLeast(0))
-        return segments().firstOrNull { it.clip.lane==NleLane.VIDEO && t in it.from until it.until }
+        return videoSegments.lastOrNull { t in it.from until it.until }
     }
     fun boundaries(excluding: String? = null): List<Long> =
         (listOf(0L,total) + segments().filter { it.clip.id != excluding }.flatMap { listOf(it.from,it.until) }).distinct()
     fun hasTitles() = titles.isNotEmpty() || clips.any { it.showText && it.srt.isNotBlank() }
-    fun fastPreview(): Boolean = audio.isEmpty() && !hasTitles() &&
+    fun fastPreview(): Boolean = transitions.isEmpty() && audio.isEmpty() && !hasTitles() &&
         clips.all { it.speed==100 && it.volume==100 } &&
         output.brightness==0 && output.contrast==0 && output.saturation==0 &&
         output.dimensions()==null && output.fps==0
@@ -104,7 +105,8 @@ data class NleProject(
  * the end of the project. Shortening video clamps secondary items, undo restores
  * the original snapshot. No media file is modified or deleted. */
 object NleEdit {
-    fun normalize(p: NleProject): NleProject {
+    fun normalize(project: NleProject): NleProject {
+        val p = project.copy(transitions = TransitionTimeline.normalize(project.clips, project.transitions))
         require(p.clips.all { it.lane==NleLane.VIDEO })
         require(p.audio.all { it.lane==NleLane.AUDIO })
         require(p.titles.all { it.lane==NleLane.TEXT })
@@ -218,6 +220,12 @@ object NleEdit {
                 else replace(p,c.copy(at=at))
             }
         }
+    }
+    fun transition(p:NleProject,leftId:String, kind:NleTransitionKind, duration:Long, all:Boolean=false):NleProject=safe(p){
+        val pairs=p.clips.zipWithNext().filter { all || it.first.id==leftId }
+        val updated=p.transitions.filterNot { t -> pairs.any{ it.first.id==t.leftId && it.second.id==t.rightId } } +
+            pairs.map { (a,b) -> NleTransition(a.id,b.id,kind,duration) }
+        p.copy(transitions=updated)
     }
     fun update(p:NleProject,c:NleClip)=safe(p){replace(p,c)}
     fun add(p:NleProject,c:NleClip):NleProject=safe(p){

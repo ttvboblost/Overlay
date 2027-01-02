@@ -88,6 +88,9 @@ ffmpeg -nostdin -v error -f lavfi -i testsrc2=size=320x180:rate=24 \
   -vf "drawbox=x=0:y=0:w=iw:h=ih:color=white:t=fill:enable='between(t,1.5,1.65)+between(t,3,3.15)'" \
   -t 5 -c:v libx264 -g 24 -pix_fmt yuv420p -c:a aac -movflags +faststart android/app/src/androidTest/assets/editor-input.mp4
 ffmpeg -nostdin -v error -f lavfi -i testsrc2=size=160x90:rate=2 -t 918.36 -c:v libx264 -preset ultrafast -g 2 -pix_fmt yuv420p -an -movflags +faststart android/app/src/androidTest/assets/editor-long.mp4
+# Two synthetic sources with distinct colors and non-musical tones.
+ffmpeg -nostdin -v error -f lavfi -i color=red:size=320x180:rate=25 -f lavfi -i sine=frequency=440:sample_rate=48000 -t 2 -c:v libx264 -pix_fmt yuv420p -c:a aac android/app/src/androidTest/assets/editor-red.mp4
+ffmpeg -nostdin -v error -f lavfi -i color=blue:size=320x180:rate=25 -f lavfi -i sine=frequency=880:sample_rate=48000 -t 2 -c:v libx264 -pix_fmt yuv420p -c:a aac android/app/src/androidTest/assets/editor-blue.mp4
 (cd android && ./gradlew assembleDebug assembleDebugAndroidTest --console=plain)
 adb shell am force-stop "$app"
 adb install -r "$apk"
@@ -104,11 +107,13 @@ fi
 adb shell am force-stop "$app"
 adb logcat -c
 if ! adb shell am instrument -w -r -e class com.boblost.studio.EditorExportTest "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/editor-test.log" ||
-   ! grep -q 'OK (2 tests)' "$RUNNER_TEMP/editor-test.log"; then
+   ! grep -q 'OK (3 tests)' "$RUNNER_TEMP/editor-test.log"; then
   adb logcat -d -b crash -t 100 || true
   adb logcat -d -s AndroidRuntime TransformerImpl Transformer MediaCodec | tail -80 || true
   exit 1
 fi
+adb exec-out run-as "$app" cat cache/editor-transition.mp4 > "$RUNNER_TEMP/editor-transition.mp4"
+python3 scripts/qa/editor-transition-audio.py "$RUNNER_TEMP/editor-transition.mp4"
 adb exec-out run-as "$app" cat cache/editor-output.mp4 > "$RUNNER_TEMP/editor-output.mp4"
 ffmpeg -nostdin -v error -xerror -i "$RUNNER_TEMP/editor-output.mp4" -map 0:v:0 -map 0:a:0 -f null -
 adb exec-out run-as "$app" cat cache/editor-speed.mp4 > "$RUNNER_TEMP/editor-speed.mp4"

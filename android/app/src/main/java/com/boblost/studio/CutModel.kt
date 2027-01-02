@@ -36,8 +36,8 @@ class CutModel(private val app:Application):AndroidViewModel(app) {
 
     private fun restore():EditState=runCatching {
         val out=OutputOptions(shape=prefs.getString("shape",null)?:"Original",
-            size=prefs.getInt("size",1080),crop=prefs.getBoolean("crop",false),
-            fps=prefs.getInt("fps",0),mbps=prefs.getInt("mbps",0),silent=prefs.getBoolean("silent",false),
+            size=prefs.getInt("size",1080).coerceIn(2,1080),crop=prefs.getBoolean("crop",false),
+            fps=prefs.getInt("fps",0).coerceIn(0,60),mbps=prefs.getInt("mbps",0),silent=prefs.getBoolean("silent",false),
             brightness=prefs.getInt("brightness",0),contrast=prefs.getInt("contrast",0),saturation=prefs.getInt("saturation",0))
         fun read(key:String,lane:NleLane):List<NleClip>{
             val a=JSONArray(prefs.getString(key,"[]")?:"[]")
@@ -51,7 +51,13 @@ class CutModel(private val app:Application):AndroidViewModel(app) {
                     showText=o.optBoolean("showText",true),text=o.optString("text"))
             }
         }
-        val p=NleEdit.normalize(NleProject(read("clips",NleLane.VIDEO),read("audio",NleLane.AUDIO),read("titles",NleLane.TEXT),out))
+        val transitions=runCatching {
+            val a=JSONArray(prefs.getString("transitions","[]")?:"[]")
+            List(a.length()){i->val o=a.getJSONObject(i)
+                NleTransition(o.getString("left"),o.getString("right"),
+                    NleTransitionKind.valueOf(o.getString("kind")),o.getLong("duration"))}
+        }.getOrDefault(emptyList())
+        val p=NleEdit.normalize(NleProject(read("clips",NleLane.VIDEO),read("audio",NleLane.AUDIO),read("titles",NleLane.TEXT),out,transitions))
         val selected=prefs.getString("selectedId",null)?:p.clips.getOrNull(prefs.getInt("index",0))?.id
         EditState(project=p,selectedId=selected,playhead=prefs.getLong("playhead",0))
     }.getOrElse{EditState(note="O rascunho antigo não pôde ser lido. Os arquivos originais continuam intactos.")}
@@ -64,7 +70,11 @@ class CutModel(private val app:Application):AndroidViewModel(app) {
                 .put("speed",c.speed).put("volume",c.volume).put("hasAudio",c.hasAudio)
                 .put("srt",c.srt).put("origin",c.origin).put("showText",c.showText).put("text",c.text))}
         }.toString()
-        prefs.edit().putString("clips",encode(p.clips)).putString("audio",encode(p.audio)).putString("titles",encode(p.titles))
+        val transitions=JSONArray().apply { p.transitions.forEach { t->
+            put(JSONObject().put("left",t.leftId).put("right",t.rightId)
+                .put("kind",t.kind.name).put("duration",t.duration))
+        }}.toString()
+        prefs.edit().putString("transitions",transitions).putString("clips",encode(p.clips)).putString("audio",encode(p.audio)).putString("titles",encode(p.titles))
             .putString("selectedId",s.selectedId).putLong("playhead",s.playhead).putInt("index",s.index)
             .putString("shape",o.shape).putInt("size",o.size).putBoolean("crop",o.crop).putInt("fps",o.fps)
             .putInt("mbps",o.mbps).putBoolean("silent",o.silent).putInt("brightness",o.brightness)
@@ -76,7 +86,15 @@ class CutModel(private val app:Application):AndroidViewModel(app) {
         mutable.value=history.commit(p,id,at)
         if(history.state.project!=old.project)persist()
     }
-    fun configure(options:OutputOptions)=commit(state.value.project.copy(output=options))
+    fun configure(options:OutputOptions)=commit(state.value.project.copy(output=options.copy(size=options.size.coerceIn(2,1080),fps=options.fps.coerceIn(0,60))))
+    fun transition(leftId:String,kind:NleTransitionKind,duration:Long,all:Boolean=false){
+        val s=state.value
+        if(s.busy)return
+        val p=NleEdit.transition(s.project,leftId,kind,duration,all)
+        if(p==s.project&&kind!=NleTransitionKind.NONE){note("Selecione dois clipes com duração suficiente.");return}
+        val window=TransitionTimeline.windows(p).firstOrNull{it.transition.leftId==leftId}
+        commit(p,leftId,window?.from?:s.playhead)
+    }
     fun undo(){mutable.value=history.undo();persist()}
     fun redo(){mutable.value=history.redo();persist()}
     fun select(index:Int){state.value.clips.getOrNull(index)?.let{selectId(it.id)}}
