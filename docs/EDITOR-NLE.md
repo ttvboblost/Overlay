@@ -38,3 +38,13 @@ Sem transição, preserva-se a composição simples. A resolução de exportaç�
 Testar vídeo vermelho/azul e audio sintético, duração, cor do quadro
 intermediário, seleção do corte, undo/redo e restauração do rascunho.
 A aprovação de CI não substitui testes de desempenho real no G42/A01.
+
+## Ferramentas manuais por clipe
+A faixa principal aceita fotos JPEG/PNG/WebP (duração inicial de 3 s, ajustável)
+e vídeos. Fotos usam o mesmo modelo sem trilha de áudio e a pipeline de
+composição, com thumbnails decodificadas em tamanho reduzido. Rotação de 90°,
+espelhamento e brilho/contraste/saturação são estados não destrutivos por clipe;
+o usuário pode aplicar os ajustes a todos. O projeto mantém os arquivos originais.
+O SRT de projeto e a legenda queimada usam a mesma função que considera trim,
+velocidade e sobreposição, sem reintroduzir IA. O SRT do clipe continua disponível.
+Validação física: Moto G42, Galaxy A01 e Moto G7 Plus (não assumir desempenho/codec).

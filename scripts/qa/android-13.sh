@@ -107,7 +107,7 @@ fi
 adb shell am force-stop "$app"
 adb logcat -c
 if ! adb shell am instrument -w -r -e class com.boblost.studio.EditorExportTest "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/editor-test.log" ||
-   ! grep -q 'OK (3 tests)' "$RUNNER_TEMP/editor-test.log"; then
+   ! grep -q 'OK (4 tests)' "$RUNNER_TEMP/editor-test.log"; then
   adb logcat -d -b crash -t 100 || true
   adb logcat -d -s AndroidRuntime TransformerImpl Transformer MediaCodec | tail -80 || true
   exit 1

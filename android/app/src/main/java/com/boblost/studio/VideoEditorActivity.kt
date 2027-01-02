@@ -67,6 +67,7 @@ class VideoEditorActivity:ComponentActivity(){
         setContent{
             val s by model.state.collectAsStateWithLifecycle()
             val video=rememberLauncherForActivityResult(OpenDocument()){it?.let(model::load)}
+            val photo=rememberLauncherForActivityResult(OpenDocument()){it?.let(model::loadImage)}
             val audio=rememberLauncherForActivityResult(OpenDocument()){it?.let(model::loadAudio)}
             val subtitle=rememberLauncherForActivityResult(OpenDocument()){it?.let(model::importSubtitles)}
             val save=rememberLauncherForActivityResult(CreateDocument("video/mp4")){it?.let(model::export)}
@@ -74,6 +75,12 @@ class VideoEditorActivity:ComponentActivity(){
                 val c=model.state.value.cut
                 if(uri!=null&&c!=null&&c.srt.isNotBlank())model.saveSrt(uri,SubtitleTrack.write(
                     SubtitleTrack.window(SubtitleTrack.read(c.srt,c.origin),c.start,c.end,0)))
+            }
+            val saveProjectSrt=rememberLauncherForActivityResult(CreateDocument("application/x-subrip")){uri->
+                if(uri!=null){
+                    val cues=SubtitleTrack.project(model.state.value.project)
+                    if(cues.isNotEmpty())model.saveSrt(uri,SubtitleTrack.write(cues))
+                }
             }
             val viewport=remember{NleViewport()}
             val cache=remember{NleMediaCache(applicationContext)}
@@ -115,9 +122,12 @@ class VideoEditorActivity:ComponentActivity(){
                                     NleButton("+ Mídia","Adicionar mídia",!s.busy,onClick={pause();mediaMenu=true})
                                     DropdownMenu(expanded=mediaMenu,onDismissRequest={mediaMenu=false}){
                                         DropdownMenuItem(text={Text("Importar vídeo")},onClick={mediaMenu=false;video.launch(arrayOf("video/*"))})
+                                        DropdownMenuItem(text={Text("Importar foto")},onClick={mediaMenu=false;photo.launch(arrayOf("image/jpeg","image/png","image/webp"))})
                                         DropdownMenuItem(text={Text("Importar áudio • A2")},enabled=s.total>0,onClick={mediaMenu=false;audio.launch(arrayOf("audio/*"))})
                                         DropdownMenuItem(text={Text("Adicionar texto • T1")},enabled=s.total>0,onClick={mediaMenu=false;titleEntry(false)})
                                         DropdownMenuItem(text={Text("Importar SRT neste vídeo")},enabled=s.cut?.lane==NleLane.VIDEO,onClick={mediaMenu=false;subtitle.launch(arrayOf("application/x-subrip","text/*","application/octet-stream"))})
+                                        DropdownMenuItem(text={Text("Salvar SRT do projeto inteiro")},enabled=s.project.hasTitles()&&SubtitleTrack.project(s.project).isNotEmpty(),onClick={
+                                            mediaMenu=false;pause();saveProjectSrt.launch("BLS-projeto.srt")})
                                     }
                                 }
                                 Spacer(Modifier.weight(1f))
@@ -241,7 +251,7 @@ internal fun NleInspector(s:EditState,model:CutModel,modifier:Modifier=Modifier,
             Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){Text("Selecione uma mídia na timeline",color=Color(0xFF8993A0),fontSize=12.sp)}
             return
         }
-        val tabs=buildList{add("Trim / Split");if(c.lane!=NleLane.TEXT)add("Velocidade");if(c.lane!=NleLane.TEXT&&c.hasAudio)add("Volume");add("Ações");if(c.lane==NleLane.VIDEO&&s.index<s.clips.lastIndex)add("Transição");if(c.lane!=NleLane.AUDIO)add("Texto")}
+        val tabs=buildList{add("Trim / Split");if(c.lane!=NleLane.TEXT&&!c.isImage)add("Velocidade");if(c.isImage)add("Duração");if(c.lane==NleLane.VIDEO)add("Imagem");if(c.lane!=NleLane.TEXT&&c.hasAudio)add("Volume");add("Ações");if(c.lane==NleLane.VIDEO&&s.index<s.clips.lastIndex)add("Transição");if(c.lane!=NleLane.AUDIO)add("Texto")}
         if(tab !in tabs)tab=tabs.first()
         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
             for(t in tabs)NleButton(t,t,selected=tab==t,enabled=true){tab=t}
@@ -249,6 +259,33 @@ internal fun NleInspector(s:EditState,model:CutModel,modifier:Modifier=Modifier,
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(top=4.dp),
             verticalArrangement=Arrangement.spacedBy(4.dp)){
             when(tab){
+                "Duração"->{
+                    Text("Duração da foto: ${c.length/1000f} s",fontSize=12.sp)
+                    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                        for(seconds in listOf(1,2,3,5,10,15,30))
+                            NleButton("${seconds}s","Duração da foto de $seconds segundos",enabled,c.length==seconds*1000L){model.imageDuration(seconds*1000L)}
+                    }
+                }
+                "Imagem"->{
+                    val v=c.visual
+                    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                        NleButton("↶ 90°","Girar imagem 90 graus",enabled){model.visual(v.copy(rotation=(v.rotation+90)%360))}
+                        NleButton("Espelhar H","Espelhar horizontal",enabled,v.flipX){model.visual(v.copy(flipX=!v.flipX))}
+                        NleButton("Espelhar V","Espelhar vertical",enabled,v.flipY){model.visual(v.copy(flipY=!v.flipY))}
+                    }
+                    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                        NleButton("Natural","Redefinir cor do clipe",enabled){model.visual(v.copy(brightness=0,contrast=0,saturation=0))}
+                        NleButton("Vibrante","Filtro vibrante",enabled){model.visual(v.copy(brightness=0,contrast=10,saturation=25))}
+                        NleButton("P&B","Filtro preto e branco",enabled){model.visual(v.copy(brightness=0,contrast=15,saturation=-100))}
+                    }
+                    ClipColorSlider("Brilho",v.brightness,enabled){model.visual(v.copy(brightness=it))}
+                    ClipColorSlider("Contraste",v.contrast,enabled){model.visual(v.copy(contrast=it))}
+                    ClipColorSlider("Saturação",v.saturation,enabled){model.visual(v.copy(saturation=it))}
+                    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                        NleButton("Aplicar a todos","Aplicar ajuste de imagem a todos os clipes",enabled){model.visual(v,true)}
+                        NleButton("Redefinir","Redefinir ajustes de imagem",enabled){model.visual(NleVisual())}
+                    }
+                }
                 "Transição"->{
                     val effect=s.project.transitions.firstOrNull{it.leftId==c.id}
                     Text(effect?.let{"${it.kind.label} · ${it.duration} ms"}?:"Corte direto",fontSize=12.sp)
@@ -320,4 +357,13 @@ internal fun NleInspector(s:EditState,model:CutModel,modifier:Modifier=Modifier,
             }
         }
     }
+}
+
+
+@Composable
+private fun ClipColorSlider(label:String,value:Int,enabled:Boolean,change:(Int)->Unit){
+    var local by remember(value){mutableFloatStateOf(value.toFloat())}
+    Text("$label: ${local.roundToInt()}%",fontSize=11.sp)
+    Slider(value=local,valueRange=-100f..100f,enabled=enabled,onValueChange={local=it},
+        onValueChangeFinished={change(local.roundToInt())})
 }

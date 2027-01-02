@@ -11,6 +11,10 @@ import androidx.media3.common.audio.GainProcessor
 import androidx.media3.common.audio.SpeedProvider
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.OverlayEffect
+import androidx.media3.effect.ScaleAndRotateTransformation
+import androidx.media3.effect.Brightness
+import androidx.media3.effect.Contrast
+import androidx.media3.effect.HslAdjustment
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
@@ -18,9 +22,22 @@ import androidx.media3.transformer.Effects
 
 @UnstableApi
 internal object NleComposition {
-    fun media(c:NleClip):MediaItem = MediaItem.Builder().setUri(c.uri)
-        .setClippingConfiguration(MediaItem.ClippingConfiguration.Builder()
-            .setStartPositionMs(c.start).setEndPositionMs(c.end).build()).build()
+    fun media(c:NleClip):MediaItem = MediaItem.Builder().setUri(c.uri).apply{
+        if(c.isImage)setMimeType(c.imageMime).setImageDurationMs(c.length)
+        else setClippingConfiguration(MediaItem.ClippingConfiguration.Builder()
+            .setStartPositionMs(c.start).setEndPositionMs(c.end).build())
+    }.build()
+
+    private fun visual(c:NleClip,p:NleProject):List<androidx.media3.common.Effect> = buildList{
+        val v=c.visual
+        if(v.rotation!=0||v.flipX||v.flipY)add(ScaleAndRotateTransformation.Builder()
+            .setScale(if(v.flipX)-1f else 1f,if(v.flipY)-1f else 1f)
+            .setRotationDegrees(v.rotation.toFloat()).build())
+        if(v.brightness!=0)add(Brightness(v.brightness/100f))
+        if(v.contrast!=0)add(Contrast(v.contrast/100f))
+        if(v.saturation!=0)add(HslAdjustment.Builder().adjustSaturation(v.saturation.toFloat()).build())
+        addAll(p.output.effects())
+    }
 
     private fun edited(c:NleClip, p:NleProject, fadeIn:Long=0, fadeOut:Long=0):EditedMediaItem {
         val audio=c.lane==NleLane.AUDIO
@@ -33,11 +50,11 @@ internal object NleComposition {
                 listOf(GainProcessor(automation.build()))
             }
         val b=EditedMediaItem.Builder(media(c))
-            .setDurationUs(c.duration*1000L)
+            .setDurationUs((if(c.isImage)c.length else c.duration)*1000L)
             .setRemoveVideo(audio)
             .setRemoveAudio(!audio&&(p.output.silent||!c.hasAudio))
-            .setEffects(Effects(gain,if(audio)emptyList() else p.output.effects()))
-        if(!audio)b.setFrameRate(if(p.output.fps>0)p.output.fps.coerceAtMost(60)else 60)
+            .setEffects(Effects(gain,if(audio)emptyList() else visual(c,p)))
+        if(!audio)b.setFrameRate(if(p.output.fps>0)p.output.fps.coerceAtMost(60)else if(c.isImage)30 else 60)
         if(c.speed!=100)b.setSpeed(object:SpeedProvider{
             override fun getSpeed(timeUs:Long)=c.speed/100f
             override fun getNextSpeedChangeTimeUs(timeUs:Long)=C.TIME_UNSET
@@ -85,14 +102,7 @@ internal object NleComposition {
         }
         val composition=Composition.Builder(seq)
         if(windows.isNotEmpty())composition.setVideoCompositorSettings(TransitionCompositor(p,windows))
-        val captions=p.segments().filter{it.clip.lane==NleLane.VIDEO}.flatMap { s ->
-            val c=s.clip
-            if(!c.showText||c.srt.isBlank())emptyList() else
-                SubtitleTrack.window(SubtitleTrack.read(c.srt,c.origin),c.start,c.end,0)
-                    .map{Subtitle(s.from+NleTime.timelineAt(it.from,c.speed),
-                        s.from+NleTime.timelineAt(it.until,c.speed),it.text)}
-                    .filter{it.until>it.from}
-        }
+        val captions=SubtitleTrack.project(p)
         val titles=p.titles.map{Subtitle(it.at,it.at+it.length,it.text)}
         val overlays=buildList {
             if(captions.isNotEmpty())add(SubtitleOverlay(captions, -0.62f))

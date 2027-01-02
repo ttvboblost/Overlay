@@ -2,6 +2,8 @@ package com.boblost.studio
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaExtractor
@@ -32,9 +34,34 @@ internal class NleMediaCache(private val context:Context) {
         frameGate.withLock{
             coroutineContext.ensureActive()
             val quant=if(monitor)40L else 250L
-            val ms=((time/quant)*quant).coerceIn(0,clip.duration-1)
+            val ms=if(clip.isImage)0L else ((time/quant)*quant).coerceIn(0,clip.duration-1)
             val key="${clip.uri}|$ms|$monitor"
             frames.get(key)?.let{return@withLock it}
+            if(clip.isImage){
+                val bitmap=try{
+                    val uri=clip.uri.toUri()
+                    val w=if(monitor)640 else 180
+                    val h=if(monitor)480 else 102
+                    if(Build.VERSION.SDK_INT>=28){
+                        ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver,uri)){decoder,info,_->
+                            val k=minOf(w.toFloat()/info.size.width,h.toFloat()/info.size.height,1f)
+                            decoder.setTargetSize((info.size.width*k).toInt().coerceAtLeast(1),(info.size.height*k).toInt().coerceAtLeast(1))
+                            decoder.allocator=ImageDecoder.ALLOCATOR_SOFTWARE
+                        }
+                    }else{
+                        val options=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+                        context.contentResolver.openInputStream(uri)?.use{BitmapFactory.decodeStream(it,null,options)}
+                        if(options.outWidth<=0||options.outHeight<=0)null else{
+                            var sample=1
+                            while(options.outWidth/sample>w*2||options.outHeight/sample>h*2)sample*=2
+                            options.inJustDecodeBounds=false;options.inSampleSize=sample
+                            context.contentResolver.openInputStream(uri)?.use{BitmapFactory.decodeStream(it,null,options)}
+                        }
+                    }
+                }catch(e:Exception){if(e is CancellationException)throw e;null}
+                coroutineContext.ensureActive()
+                return@withLock bitmap?.also{frames.put(key,it)}
+            }
             val r=MediaMetadataRetriever()
             val result=try{
                 val u=clip.uri.toUri()

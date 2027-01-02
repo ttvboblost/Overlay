@@ -40,6 +40,12 @@ object NleTime {
     }
 }
 
+data class NleVisual(
+    val rotation:Int=0, val flipX:Boolean=false, val flipY:Boolean=false,
+    val brightness:Int=0, val contrast:Int=0, val saturation:Int=0
+) {
+    init { require(rotation in listOf(0,90,180,270)); require(brightness in -100..100 && contrast in -100..100 && saturation in -100..100) }
+}
 data class NleClip(
     val id: String = UUID.randomUUID().toString(),
     val lane: NleLane = NleLane.VIDEO,
@@ -55,7 +61,9 @@ data class NleClip(
     val srt: String = "",
     val origin: Long = 0,
     val showText: Boolean = true,
-    val text: String = ""
+    val text: String = "",
+    val imageMime: String = "",
+    val visual: NleVisual = NleVisual()
 ) {
     init {
         require(id.isNotBlank() && duration in 1..NleTime.MAX)
@@ -63,7 +71,9 @@ data class NleClip(
         require(at in 0..NleTime.MAX && speed in 25..400 && volume in 0..100)
         require(lane != NleLane.TEXT || (speed == 100 && text.isNotBlank()))
         require(lane == NleLane.TEXT || uri.isNotBlank())
+        require(imageMime.isEmpty() || (lane==NleLane.VIDEO && !hasAudio && speed==100 && imageMime in listOf("image/jpeg","image/png","image/webp")))
     }
+    val isImage get()=imageMime.isNotEmpty()
     val length: Long get() = NleTime.duration(end-start, speed)
     fun sourceAt(local: Long) = NleTime.sourceAt(start,end,local,speed)
 }
@@ -96,7 +106,7 @@ data class NleProject(
         (listOf(0L,total) + segments().filter { it.clip.id != excluding }.flatMap { listOf(it.from,it.until) }).distinct()
     fun hasTitles() = titles.isNotEmpty() || clips.any { it.showText && it.srt.isNotBlank() }
     fun fastPreview(): Boolean = transitions.isEmpty() && audio.isEmpty() && !hasTitles() &&
-        clips.all { it.speed==100 && it.volume==100 } &&
+        clips.all { !it.isImage && it.visual==NleVisual() && it.speed==100 && it.volume==100 } &&
         output.brightness==0 && output.contrast==0 && output.saturation==0 &&
         output.dimensions()==null && output.fps==0
 }
@@ -187,7 +197,7 @@ object NleEdit {
     }
     fun speed(p:NleProject,id:String,percent:Int):NleProject {
         val c=p.segment(id)?.clip ?: return p
-        if(percent !in 25..400 || c.lane==NleLane.TEXT)return p
+        if(percent !in 25..400 || c.lane==NleLane.TEXT || c.isImage)return p
         val next=c.copy(speed=percent)
         if(overlaps(p,next)||c.lane!=NleLane.VIDEO&&next.at+next.length>p.total)return p
         return safe(p) { replace(p,next) }
@@ -226,6 +236,11 @@ object NleEdit {
         val updated=p.transitions.filterNot { t -> pairs.any{ it.first.id==t.leftId && it.second.id==t.rightId } } +
             pairs.map { (a,b) -> NleTransition(a.id,b.id,kind,duration) }
         p.copy(transitions=updated)
+    }
+    fun imageDuration(p:NleProject,id:String,duration:Long):NleProject{
+        val c=p.segment(id)?.clip?:return p
+        if(!c.isImage || duration !in 100L..60_000L)return p
+        return safe(p){replace(p,c.copy(duration=duration,start=0,end=duration))}
     }
     fun update(p:NleProject,c:NleClip)=safe(p){replace(p,c)}
     fun add(p:NleProject,c:NleClip):NleProject=safe(p){

@@ -130,4 +130,30 @@ class NleTimelineTest {
         assertEquals(1080 to 1080, limitEditorDimensions(2160,2160))
         assertEquals(1920 to 1080,OutputOptions(shape="16:9",size=2160).dimensions())
     }
+
+    @Test fun stillImageHasEditableDurationAndVisualSettings(){
+        val photo=NleClip(id="photo",uri="file:///photo.png",duration=3000,hasAudio=false,imageMime="image/png")
+        val p=NleProject(listOf(photo,video("video",2000)))
+        assertFalse(p.fastPreview())
+        val longer=NleEdit.imageDuration(p,"photo",5000)
+        assertEquals(7000L,longer.total)
+        assertEquals(5000L,longer.segment("video")?.from)
+        assertEquals(longer,NleEdit.speed(longer,"photo",200))
+        val edited=NleEdit.update(longer,longer.clips.first().copy(visual=NleVisual(rotation=90,flipX=true,brightness=10)))
+        assertEquals(90,edited.clips.first().visual.rotation)
+        assertEquals(NleVisual(),edited.clips.last().visual)
+        val h=NleHistory(EditState(longer,"photo"))
+        h.commit(edited);h.undo()
+        assertEquals(NleVisual(),h.state.project.clips.first().visual)
+    }
+    @Test fun projectSrtUsesFinalTrimSpeedTransitionAndVisibility(){
+        val a=video("a",10000).copy(start=2000,end=10000,speed=200,
+            srt=SubtitleTrack.write(listOf(Subtitle(1000,4000,"Primeira"),Subtitle(6000,8000,"Oculta depois"))),origin=2000)
+        val b=video("b",5000).copy(srt=SubtitleTrack.write(listOf(Subtitle(0,1000,"Segunda"))))
+        val p=NleEdit.transition(NleProject(listOf(a,b)),"a",NleTransitionKind.DISSOLVE,500)
+        val cues=SubtitleTrack.project(p)
+        assertEquals(listOf(Subtitle(500,2000,"Primeira"),Subtitle(3000,3500,"Oculta depois"),Subtitle(3500,4500,"Segunda")),cues)
+        assertEquals(cues,SubtitleTrack.read(SubtitleTrack.write(cues),0))
+        assertEquals(listOf(Subtitle(3500,4500,"Segunda")),SubtitleTrack.project(p.copy(clips=listOf(a.copy(showText=false),b))))
+    }
 }

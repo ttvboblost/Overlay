@@ -21,6 +21,78 @@ import org.junit.Test
 
 @UnstableApi
 class EditorExportTest {
+    @Test fun importPhotoTransformAndExportProjectCaptions(){
+        val instrumentation=InstrumentationRegistry.getInstrumentation()
+        val context=instrumentation.targetContext
+        context.getSharedPreferences("video_draft",0).edit().clear().commit()
+        val photo=File(context.cacheDir,"editor-still.png")
+        val bitmap=Bitmap.createBitmap(320,180,Bitmap.Config.ARGB_8888)
+        val canvas=android.graphics.Canvas(bitmap)
+        val paint=android.graphics.Paint().apply{color=android.graphics.Color.RED}
+        canvas.drawRect(0f,0f,160f,180f,paint)
+        paint.color=android.graphics.Color.BLUE
+        canvas.drawRect(160f,0f,320f,180f,paint)
+        photo.outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)}
+        bitmap.recycle()
+        val video=File(context.cacheDir,"editor-photo-video.mp4")
+        instrumentation.context.assets.open("editor-input.mp4").use{input->video.outputStream().use{input.copyTo(it)}}
+        val srt=File(context.cacheDir,"editor-photo.srt").apply{
+            writeText(SubtitleTrack.write(listOf(Subtitle(500,1000,"Legenda manual"))))
+        }
+        val output=File(context.cacheDir,"editor-photo-output.mp4").apply{delete()}
+        val projectSrt=File(context.cacheDir,"editor-project.srt").apply{delete()}
+        ActivityScenario.launch(VideoEditorActivity::class.java).use{scenario->
+            lateinit var model:CutModel
+            fun waitUntil(label:String,test:()->Boolean){
+                val until=SystemClock.elapsedRealtime()+90000L
+                while(!test()&&SystemClock.elapsedRealtime()<until)SystemClock.sleep(100)
+                assertTrue(label,test())
+            }
+            scenario.onActivity{activity->
+                model=ViewModelProvider(activity)[CutModel::class.java];model.loadImage(Uri.fromFile(photo))
+            }
+            waitUntil("photo import"){!model.state.value.busy&&model.state.value.clips.size==1}
+            scenario.onActivity{
+                assertTrue(model.state.value.clips.first().isImage)
+                model.imageDuration(2000L)
+                model.visual(NleVisual(flipX=true))
+            }
+            waitUntil("photo preview"){model.state.value.previewReady}
+            scenario.onActivity{model.load(Uri.fromFile(video))}
+            waitUntil("video import"){!model.state.value.busy&&model.state.value.clips.size==2}
+            scenario.onActivity{
+                model.trim(model.state.value.clips.last().id,0L,2000L)
+                model.importSubtitles(Uri.fromFile(srt))
+            }
+            waitUntil("SRT read"){!model.state.value.busy}
+            scenario.onActivity{
+                val p=model.state.value.project
+                assertEquals(4000L,p.total)
+                val cues=SubtitleTrack.project(p)
+                assertEquals(listOf(Subtitle(2500,3000,"Legenda manual")),cues)
+                model.saveSrt(Uri.fromFile(projectSrt),SubtitleTrack.write(cues))
+            }
+            waitUntil("SRT saved"){!model.state.value.busy}
+            assertEquals(listOf(Subtitle(2500,3000,"Legenda manual")),SubtitleTrack.read(projectSrt.readText(),0))
+            scenario.onActivity{model.seek(500);model.export(Uri.fromFile(output))}
+            waitUntil("photo and video export"){!model.state.value.busy}
+            assertEquals("Vídeo salvo.",model.state.value.note)
+        }
+        val probe=MediaMetadataRetriever()
+        try{
+            probe.setDataSource(output.absolutePath)
+            assertTrue(probe.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong() in 3850..4200)
+            assertEquals("yes",probe.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO))
+            val frame=probe.getFrameAtTime(500000L,MediaMetadataRetriever.OPTION_CLOSEST)!!
+            try{
+                val left=frame.getPixel(frame.width/4,frame.height/2)
+                val right=frame.getPixel(frame.width*3/4,frame.height/2)
+                assertTrue("mirrored photo blue on left",android.graphics.Color.blue(left)>150&&android.graphics.Color.red(left)<50)
+                assertTrue("mirrored photo red on right",android.graphics.Color.red(right)>150&&android.graphics.Color.blue(right)<50)
+            }finally{frame.recycle()}
+            assertNotNull(probe.getFrameAtTime(3000000L,MediaMetadataRetriever.OPTION_CLOSEST))
+        }finally{probe.release()}
+    }
     @Test fun exportRealTransitions(){
         val instrumentation=InstrumentationRegistry.getInstrumentation()
         val context=instrumentation.targetContext
