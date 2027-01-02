@@ -17,6 +17,8 @@ test("Studio layout opt-in does not attach itself to shared Web Source bytes",()
  assert.doesNotMatch(studio,/name="bls-studio-native-live"/);
  assert.match(studio,/id="openChatDeck"/);
  assert.match(studio,/id="micSettings"/);
+ assert.match(studio,/studio-account-profile\.js\?v=1/);assert.match(studio,/studio-account-profile\.css\?v=1/);
+ assert.doesNotMatch(template,/studio-account-profile/);
 });
 test("Theme and Live activation remain separate",()=>{
  const classicPilot=renderStudioDocument(template,{activeLive:true});
@@ -37,7 +39,7 @@ test("Studio keeps real menu routes with one new opt-in bottom navigation",()=>{
  assert.match(renderStudioDocument(template,{consoleEnabled:true}),/studio-console\.css\?v=5/);
  assert.match(template,/studio-experience\.js\?v=14/);
  const app=fs.readFileSync(new URL("../public/studio-app.js",import.meta.url),"utf8");
- assert.match(studioOrNoop(),/bl-ui\/shell\.js\?v=22" data-screen="studio"/);
+ assert.match(studioOrNoop(),/bl-ui\/shell\.js\?v=23" data-screen="studio"/);
  assert.match(app,/BLSInterface\?\.mount/);
  const shell=fs.readFileSync(new URL("../public/bl-ui/shell.js",import.meta.url),"utf8");
  assert.match(shell,/nav.id="studioBottomNav"/);
@@ -61,4 +63,18 @@ test("original integrated ZIP visual assets are byte-for-byte unchanged",async()
  assert.match(studio,/bl-ui\/layout\.css\?v=20/);
  assert.doesNotMatch(studio,/bl-visual\/visual\.css/);
  assert.doesNotMatch(template,/bl-ui\/shell\.js|bl-ui\/layout\.css/);
+});
+
+test("Account profile identity remains protected by the existing session validator and is not PWA cached",()=>{
+ const authServer=fs.readFileSync(new URL("../server.js",import.meta.url),"utf8");
+ const authRoute=authServer.slice(authServer.indexOf('app.get("/api/auth/me"'),authServer.indexOf('app.post("/auth/logout"'));
+ assert.match(authRoute,/Cache-Control","no-store"/);
+ assert.match(authRoute,/readStudioSession/);
+ assert.match(authRoute,/validate-session/);
+ assert.match(authRoute,/result.valid!==true/);
+ const sw=fs.readFileSync(new URL("../public/sw.js",import.meta.url),"utf8");
+ assert.match(sw,/NEVER_CACHE[^\n]+api/);
+ const profile=fs.readFileSync(new URL("../public/studio-account-profile.js",import.meta.url),"utf8");
+ assert.match(profile,/fetch\("\/api\/auth\/me",\{credentials:"same-origin",cache:"no-store"/);
+ assert.doesNotMatch(profile,/localStorage|sessionStorage|indexedDB|innerHTML|document\.cookie/);
 });

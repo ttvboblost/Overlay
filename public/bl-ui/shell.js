@@ -83,6 +83,7 @@
     deck: ["Deck + Chat", "LayoutGrid"],
     transitions: ["Transições", "Blend"],
     settings: ["Ajustes", "Settings"],
+    profile: ["Meu perfil", "Lock"],
     privacy: ["Privacidade", "Lock"],
     bugs: ["Reportar bug", "Bug"],
     support: ["Central de suporte", "CircleHelp"],
@@ -186,11 +187,13 @@
   }
   const action = (k, cls = "", short) =>
     btn(short || titles[k][0], titles[k][1], () => go(k), cls);
+  let accountProfile=null;
   let homeSignature="",homePoll=null,homeAbort=null,homeBusy=false,homeGeneration=0;
   const connectionState={twitch:"verificando",youtube:"verificando",kick:"verificando"};
   function connection(platform,status){
     if(!Object.prototype.hasOwnProperty.call(connectionState,platform))return;
     connectionState[platform]=status;
+    accountProfile?.updateConnections();
     const node=id("homeConnection-"+platform);
     if(!node)return;
     node.dataset.connection=status;
@@ -333,7 +336,9 @@
     resetChat();
 
     if (!api) return;
+    if(current==="profile"&&k!=="profile")accountProfile?.leave();
     current = k;
+    if(k==="profile")accountProfile?.enter();
     root.dataset.blPage = k;
     syncHomePolling();
     for (const [route, node, anchor] of originals) {
@@ -368,11 +373,17 @@
       node.before(anchor);
       originals.push([route, node, anchor]);
     }
+    if(window.BLSAccountProfile){
+      pages.profile=makePage("profile","Meu perfil","Informações da sua conta e direitos de privacidade.");
+      accountProfile=window.BLSAccountProfile.mount(pages.profile,go,()=>({...connectionState}),()=>{go("modcenter");document.querySelector('[data-bl-mod-tab="settings"]')?.click();});
+    }
     const top = el("header", "bl-head");
+    const profileButton=accountProfile?btn("Meu perfil","Lock",()=>go("profile"),"bl-cog"):btn("Ajustes","Settings",()=>go("settings"),"bl-cog");
+    if(accountProfile)profileButton.id="studioProfileOpen";
     top.append(
       btn("Bob Lost Studio", "AudioLines", () => go("overview"), "bl-brand"),
       btn("Tema", null, toggle, "bl-theme"),
-      btn("Ajustes", "Settings", () => go("settings"), "bl-cog"),
+      profileButton,
     );
     studio.prepend(top);
     // The ZIP owns navigation: never surface a second legacy hamburger.
@@ -510,6 +521,7 @@
       btn("Alternar tema", "SunMoon", toggle),
     );
     pages.settings.prepend(settings);
+    if(accountProfile){const shortcut=action("profile","bl-inline");shortcut.id="settingsProfileOpen";pages.settings.prepend(shortcut);}
     const syncStatus = () => {
       const connection = id("connection");
       if (connection) settings.after(connection);
