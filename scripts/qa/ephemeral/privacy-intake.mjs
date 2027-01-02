@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {createHash,randomBytes,randomUUID} from 'node:crypto';
+const container=process.argv[2];
+assert.match(container||'',/^supabase_db_studio-qa-[a-z0-9]{8}$/);
+assert.equal(process.env.DOCKER_HOST,'unix:///var/run/docker.sock');
+assert.equal(process.env.DOCKER_CONTEXT,undefined);
+const key=process.env.STUDIO_PRIVACY_QA_KEY;assert.match(key||'',/^[A-Za-z0-9_-]{32,256}$/);
+const hash=()=>createHash('sha256').update(randomBytes(32)).digest('hex');
+const owner=hash(),member=hash(),revoked=hash();
+function sql(code){const r=spawnSync('docker',['exec','-i',container,'psql','-XqAt','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1'],{input:code,encoding:'utf8',timeout:30000});assert.equal(r.status,0,'Disposable privacy database action failed');return r.stdout.trim();}
+assert.equal(sql("select count(*) from studio_privacy_internal.requests"),'0');
+sql(`begin;insert into public.studio_users(email,role) values ('privacy-owner@example.invalid','owner'),('privacy-user@example.invalid','user');
+insert into public.studio_sessions(token_hash,email,expires_at,revoked_at) values ('${owner}','privacy-owner@example.invalid',now()+interval '30 minutes',null),('${member}','privacy-user@example.invalid',now()+interval '30 minutes',null),('${revoked}','privacy-owner@example.invalid',now()+interval '30 minutes',now());commit;`);
+assert.equal(sql("select has_function_privilege('anon','public.studio_privacy_submit(text,text,text,uuid)','EXECUTE') or has_function_privilege('authenticated','public.studio_privacy_queue_list(text,timestamptz,uuid)','EXECUTE') or has_table_privilege('service_role','studio_privacy_internal.requests','SELECT')"),'f');
+const endpoint='http://127.0.0.1:54321/functions/v1/studio-privacy-intake';
+async function post(body,{bridge=key,status=200}={}){const r=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json','x-studio-privacy-bridge':bridge},body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(20000)});assert.equal(r.status,status,`Unexpected local Edge status for ${body.action}`);assert.match(r.headers.get('cache-control'),/no-store/);return r.json();}
+const payload={action:'submit',contactEmail:'privacy-fixture@example.invalid',category:'acesso',requestText:'Pedido fictício',requestKey:randomUUID()};
+assert.equal((await post(payload,{bridge:'invalid',status:403})).status,'denied');
+assert.equal((await post({...payload,contactEmail:'invalid'},{status:400})).status,'invalid');
+const accepted=await post(payload);assert.equal(accepted.status,'accepted');assert.match(accepted.requestId,/^[\da-f-]{36}$/);assert.deepEqual(await post(payload),accepted);assert.equal((await post({...payload,requestText:'Outro conteúdo'})).status,'invalid');
+const list=sessionHash=>post({action:'list',sessionHash,before:null,beforeId:null});
+for(const session of [member,revoked,hash()])assert.equal((await list(session)).status,'denied');
+let rows=(await list(owner)).requests;assert.equal(rows.length,1);assert.equal(rows[0].id,accepted.requestId);
+const advance=(revision,next,verification=null,sessionHash=owner)=>post({action:'transition',sessionHash,id:accepted.requestId,revision,next,verification});
+assert.equal((await advance(0,'verification_pending',null,member)).status,'denied');
+assert.equal((await advance(0,'in_progress')).status,'invalid');
+assert.equal((await advance(0,'verification_pending')).status,'ok');
+assert.equal((await advance(0,'identity_verified','identity_manually_reviewed')).status,'conflict');
+assert.equal((await advance(1,'identity_verified','identity_manually_reviewed')).status,'ok');
+assert.equal((await advance(2,'in_progress')).status,'ok');assert.equal((await advance(3,'closed')).status,'ok');
+rows=(await list(owner)).requests;assert.equal(rows[0].state,'closed');assert.equal(rows[0].audit.length,5);
+assert.equal(sql('select count(*) from studio_privacy_internal.requests'),'1');assert.equal(sql('select count(*) from public.studio_users'),'2');assert.equal(sql('select count(*) from public.studio_sessions'),'3');
+console.log('PASS: real local Edge and database privacy queue, app-only key, idempotent request, owner session, revision checks, human verification, no account mutation.');

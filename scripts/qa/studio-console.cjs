@@ -71,6 +71,21 @@ ws.on("connection",c=>{c.send(JSON.stringify({type:"state",state}));c.on("messag
   await page.locator("#zipMenuButton").click();
   for(const name of ["overview","scenes","overlays","audio","clips","modcenter","links","deck","settings","tutorials","about"])
    assert.equal(await page.locator('#zipMenuDrawer [data-page="'+name+'"]').count(),1,name);
+  await page.locator('#zipMenuDrawer [data-page="tutorials"]').click();
+  const help=page.locator("#page-tutorials");
+  await help.waitFor();
+  for(const viewport of [{width:360,height:780},{width:780,height:360}]){
+   await page.setViewportSize(viewport);
+   const search=help.getByRole("searchbox",{name:"Buscar na Central de Ajuda"});
+   await search.fill("gif 50 mib");
+   assert.equal(await help.locator("details:visible").count(),1);
+   await help.locator("details:visible summary").click();
+   assert.ok(await help.locator("details:visible ol").isVisible());
+   await help.locator("details:visible summary").click();
+   await help.getByRole("button",{name:"Limpar busca"}).click();
+   assert.equal(await help.locator("details:visible").count(),15);
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  }
   await page.goto(origin+"/output/fixture");
   await page.waitForFunction(()=>document.documentElement.classList.contains("output-mode"));
   assert.equal(await page.locator("[data-studio-skin],link[href*='studio-console']").count(),0);

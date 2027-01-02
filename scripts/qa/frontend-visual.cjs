@@ -11,7 +11,7 @@ app.get("/studio/:room",(_,r)=>r.type("html").send(renderStudioDocument(html,{co
 app.get("/output/:room",(_,r)=>r.type("html").send(html.replace("</head>",'<script>window.__BOB_LOST_OUTPUT_BOOT__='+JSON.stringify(state)+'</script></head>')));
 app.get("/login",(_,r)=>r.sendFile(resolve("public/login.html")));
 app.get("/support",(_,r)=>r.sendFile(resolve("public/support.html")));
-require("../../server/privacy-page")(app,"test@example.invalid");
+require("../../server/privacy-page")(app,"test@example.invalid",{controllerName:"Controlador Sintético"});
 app.use("/api",(req,r)=>r.json({authenticated:true,user:{role:"user"},state,connections:[],channels:[],clips:[],messages:[],assets:[],tickets:[]}));
 app.use(express.static("public"));
 const server=createServer(app),ws=new WebSocketServer({server});
@@ -128,6 +128,16 @@ ws.on("connection",socket=>socket.send(JSON.stringify({type:"state",state,sceneV
       if(process.env.BL_VISUAL_SCREENSHOTS==="1")await page.screenshot({path:"/tmp/bl-visual-"+width+"-light-editor.png"});
       await page.goto(origin+"/privacy");await verifyTheme("light","#f4f6f7","#00875a");
       await page.getByRole("heading",{name:"Política de Privacidade do Bob Lost Studio"}).waitFor();
+      assert.equal(await page.getByText("Controlador Sintético",{exact:true}).first().isVisible(),true);
+      await page.getByRole("link",{name:"Central de Privacidade",exact:true}).first().click();
+      await page.waitForURL(origin+"/privacy-center");
+      await page.getByRole("heading",{name:"Central de Privacidade",exact:true}).waitFor();
+      await verifyTheme("light","#f4f6f7","#00875a");
+      assert.ok(await page.evaluate(w=>document.documentElement.scrollWidth<=w+1,width));
+      assert.equal(await page.locator('a[href="mailto:test@example.invalid"]').count(),1);
+      assert.equal(await page.locator('a[href="/support?area=privacidade"]').count(),0);
+      await page.getByRole("link",{name:"Política de Privacidade",exact:true}).click();
+      await page.waitForURL(origin+"/privacy");
       await page.goto(origin+"/support");await verifyTheme("light","#f4f6f7","#00875a");
       await page.route("**/api/auth/me",route=>route.fulfill({status:401,body:"{}"}));
       await page.goto(origin+"/login");await verifyTheme("light","#f4f6f7","#00875a");

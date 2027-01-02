@@ -7,6 +7,8 @@ on:
       - scripts/qa/ephemeral/**
       - supabase/migrations/**
       - supabase/functions/studio-sync-v2/**
+      - supabase/functions/studio-privacy-intake/**
+      - supabase/staged/privacy-intake.sql
 permissions:
   contents: read
 jobs:
@@ -16,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [accounts, restore]
+        mode: [accounts, restore, privacy-intake]
     env:
       STUDIO_QA_MODE: ${{ matrix.mode }}
     steps:

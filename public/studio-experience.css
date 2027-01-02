@@ -816,10 +816,21 @@ body.deck-chat-fullscreen #chatDeckView #studioMixerPane>.audio-control .audio-d
  padding-inline-start:12px!important;border-inline-start:2px solid var(--border);box-sizing:border-box
 }
 #studioMenuDrawer [aria-expanded=true] .production-nav-arrow{transform:rotate(90deg)}
-#page-tutorials details{border-bottom:1px solid var(--border);line-height:1.55}
-#page-tutorials summary{cursor:pointer;padding:14px 8px;font-weight:700}
-#page-tutorials ol{margin:0 0 16px;padding-inline-start:28px}
-#page-tutorials li{margin-bottom:6px}
+#page-tutorials .studio-help{display:grid;gap:12px;min-width:0}
+#page-tutorials .studio-help-controls{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end}
+#page-tutorials .studio-help-controls label{grid-column:1/-1;font-weight:700}
+#page-tutorials .studio-help-controls input{width:100%;min-width:0;min-height:44px}
+#page-tutorials .studio-help-controls button{min-height:44px}
+#page-tutorials .studio-help-count{margin:0;font-size:13px;color:var(--muted)}
+#page-tutorials .studio-help-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px;align-items:start}
+#page-tutorials details{border:1px solid var(--border);border-radius:12px;line-height:1.55;min-width:0;padding:0 14px}
+#page-tutorials details[hidden]{display:none!important}
+#page-tutorials summary{cursor:pointer;padding:14px 4px;font-weight:700;overflow-wrap:anywhere;min-height:48px}
+#page-tutorials .studio-help-category{display:block;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:4px}
+#page-tutorials ol{margin:0 0 16px;padding-inline-start:24px;overflow-wrap:anywhere}
+#page-tutorials li{margin-bottom:8px}
+#page-tutorials :is(summary,input,button):focus-visible{outline:2px solid currentColor;outline-offset:3px}
+@media(max-width:360px){#page-tutorials .studio-help-controls{grid-template-columns:minmax(0,1fr)}}
 
 /* Um player por área. O seletor do Deck ocupa a linha do título. */
 #page-modcenter .preview-picker{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:4px 0 8px}

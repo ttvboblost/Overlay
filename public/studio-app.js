@@ -2071,7 +2071,7 @@
       modcenter:modCenterWorkspace.page,
       deck:makePage("deck","Deck e chat","Atalhos manuais e chat ao vivo."),
       settings:makePage("settings","Configurações","Estado da conexão e informações de funcionamento."),
-      tutorials:makePage("tutorials","Tutoriais","Abra um tópico para ver o passo a passo."),
+      tutorials:makePage("tutorials","Central de Ajuda","Encontre guias de configuração, produção e solução de problemas."),
       about:makePage("about","Sobre o Bob Lost Studio","Conheça a proposta, os módulos integrados e os cuidados de segurança da plataforma."),
       ...(newVisualUI?{library:makePage("library","Biblioteca","Arquivos de mídia reais da sua conta."),
         transitions:makePage("transitions","Transições","Ajuste o stinger, áudio e ponto de corte.")}:{}),
@@ -2305,7 +2305,7 @@
     const navGroups=[
       ["Ao vivo",[["overview","⌂ Início"],...(nativeLiveEnabled?[["live","● Live Stream"]]:[]),["deck","▦ Deck + Chat"],["modcenter","◉ MOD CENTER"]]],
       ["Produção",[["scenes","🎬 Cenas"],["overlays","▧ Overlays"],["audio","🎙 Áudio"],["clips","✂ CLIPS"]]],
-      ["Preferências",[["links","🔗 Conexões"],["settings","⚙ Ajustes"],["tutorials","? Tutoriais"],["about","ⓘ Sobre"]]],
+      ["Preferências",[["links","🔗 Conexões"],["settings","⚙ Ajustes"],["tutorials","? Central de Ajuda"],["about","ⓘ Sobre"]]],
     ];
     const navItems=navGroups.flatMap(([,items])=>items);
 
@@ -2371,36 +2371,53 @@
       <footer class="studio-about-footer">© 2026 Bob Lost Setup Pro — Todos os direitos reservados.</footer>
     `;
     pages.about.appendChild(aboutContent);
+    // Help is informational only: no platform calls, permission requests or editor mutations.
     const guides=[
-      ["Primeira transmissão","Entre com a conta autorizada.","Prepare uma cena e abra Conexões.","Faça uma gravação curta antes de iniciar a live."],
-      ["Login e acesso","Escolha a conta Google que recebeu acesso.","Conclua a autorização e volte ao Studio. Se não entrar, confira a conta selecionada."],
-      ["Visão geral","Confira a cena no monitor e o nível no mixer.","Toque em BOB LOST STUDIO para voltar ao início."],
-      ["Cenas","Abra Cenas e escolha a cena que deseja editar.","Ajuste os elementos no editor e confira o resultado na prévia antes de trocar a cena ao vivo."],
-      ["Overlays","Adicione uma imagem, texto ou câmera à cena.","Ajuste a posição e a ordem das camadas. Se algo sumir, confira se outra camada está na frente."],
-      ["Áudio e mixer","No Deck + Chat, toque em Entrada e atualize a lista.","Escolha o microfone e toque em Ativar mic. Fale e reduza o ganho se o nível indicar pico.","Use Mutar para interromper o envio da voz."],
-      ["Mesas e interfaces de áudio","Conecte sua interface USB de áudio ou uma mesa com saída adaptada à entrada do celular. Use os fones no equipamento, se disponível.","Em Entrada, selecione o dispositivo detectado pelo Android. No navegador, marque Mesa / interface externa e atualize as entradas. Comece com ganho de 100%."],
-      ["Conexões e Streamlabs","Copie os links privados de imagem e áudio em Conexões.","No Streamlabs, adicione cada link como fonte web uma única vez. Mantenha os links em segredo."],
-      ["Teste de retorno","Grave sua voz e mute o mic do Studio por alguns segundos.","Se a voz continuar, verifique a captura da interface externa e o microfone do celular da live. Desative a fonte duplicada e grave de novo."],
-      ["Deck + Chat","Use os botões do Deck para trocar de cena.","Acompanhe a prévia e leia as mensagens. Para moderar, abra MOD CENTER e escolha Prévia / Chat."],
-      ["Clips","Entre em CLIPS e confira a conta Twitch conectada.","Copie o link do comando para o bot e teste durante uma live. Confira o histórico e mantenha a chave privada."],
-      ["MOD CENTER","Abra o menu e toque em MOD CENTER para ver as opções.","Confira as autorizações em Conexões e selecione seus canais em Canais.","Use Prévia / Chat para acompanhar a live, Eventos para revisar a atividade e Moderação para ajustar o chat."],
-      ["Configurações e Stinger","Em Configurações, escolha a transição e ajuste o ponto de corte.","Se quiser, adicione uma imagem e áudio. Toque em Testar transição e ajuste o volume."],
-      ["Sobre e ajuda","Abra Sobre para conhecer os módulos do Studio.","No submenu do MOD CENTER, abra Configurações para revisar preferências ou Sobre para conhecer os recursos do módulo."],
-      ["Reportar bugs","Abra Reportar bugs e indique a aba, o aparelho e o que você fez antes do erro.","Descreva o resultado esperado e o que aconteceu. Oculte links privados, códigos e chaves nas capturas."]
+      ["Primeira transmissão","Começar","live RTMP transmissão gravação","Prepare uma cena em Cenas e confirme o destino em Conexões.","Abra Live Stream / Transmissão e gravação no Android, escolha a fonte de vídeo, a entrada de áudio e uma qualidade adequada ao aparelho.","Faça primeiro uma gravação curta fora da live; confira imagem, som e transições no arquivo salvo.","Para transmitir, confira os destinos selecionados e toque em INICIAR LIVE. Se não iniciar, verifique permissões, destino, conexão e a mensagem de erro."],
+      ["Login e acesso","Começar","Google Android G7 Plus Android 10 WebView","Entre com a sua conta Google e conclua a autorização.","Se o login no APK não abrir corretamente, use Entrar pelo navegador quando a opção estiver disponível e volte ao Studio após autorizar.","Feche e reabra o app para confirmar a sessão. Se ainda falhar, anote a versão do app e do Android; não compartilhe códigos ou tokens."],
+      ["Cenas e composição","Produção","camadas editor de cenas orientação 16:9 9:16","Em Cenas, escolha uma cena para editar; use o Editor de cenas para alterar sua composição sem trocar a cena ao vivo.","Adicione fontes, selecione uma camada e ajuste sua posição, tamanho e ordem; trabalhe na orientação pretendida.","Salve e confira a prévia da cena. Para testar uma alteração de captura de tela, grave alguns segundos fora da live e confira o MP4."],
+      ["Imagens, GIFs e Biblioteca","Produção","upload galeria overlays GIF tamanho 500 KB MiB","No Editor de cenas, use Imagem da galeria; ou em Overlays/Biblioteca, envie o GIF e toque em Usar para adicionar à cena.","GIFs podem ser enviados com até 50 MiB por arquivo nos dois caminhos nesta versão. Arquivos pesados ainda exigem mais memória e podem demorar para carregar.","Prefira animações leves em aparelhos fracos (por exemplo, até 5 MiB, 720p e 15–20 FPS). Confirme a animação, transparência e posição antes da live."],
+      ["Câmera e captura de tela","Produção","facecam Android nativa jogo G42 tela câmera frontal","Para sobrepor a câmera do mesmo aparelho à captura de tela, use um Android 11 ou superior e confira se a opção nativa aparece.","Ative e ajuste a câmera na cena ou nos controles de câmera disponíveis; autorize a câmera e a captura de tela quando solicitado.","Se não aparecer, confira permissões e se escolheu o aparelho correto. A compatibilidade também depende do hardware; valide com uma gravação offline."],
+      ["Filtros de vídeo","Produção","cor contraste saturação matiz LUT chroma câmera captura","No Editor de cenas, selecione a camada de captura de tela e abra os Filtros nas propriedades.","Para a câmera global, abra Filtros da câmera nos controles disponíveis do Studio.","Aplique o ajuste ou preset e compare o resultado com uma gravação curta: os filtros da captura e da câmera são independentes."],
+      ["Fontes Web","Produção","Web Source URL iframe widget overlay VDO.Ninja","No Editor de cenas, adicione a fonte web com uma URL confiável do widget, e ajuste o tamanho e a posição da camada.","Confira a prévia e o resultado da gravação. Alguns serviços impedem abertura em iframe ou exigem sessão própria.","Se ficar branco, teste o mesmo endereço no navegador e confira se o fornecedor autoriza incorporação; preservar a fonte não garante compatibilidade com todo site."],
+      ["Áudio e mixer","Produção","microfone volume mutar ganho medidor retorno eco","Em Áudio, ou no mixer do Deck + Chat, atualize a lista de entradas e escolha o microfone desejado.","Toque em Ativar mic nos controles disponíveis e observe o medidor enquanto fala. Reduza o ganho se o nível atingir o pico.","Use Mutar para silenciar a entrada. Grave um trecho para verificar se o áudio saiu na composição, não apenas no medidor."],
+      ["Mesa ou interface externa","Produção","V8 BM800 USB P2 interface de áudio","Conecte o BM-800 à mesa V8 ou use uma interface compatível com o Android; conecte a saída adequada ao aparelho.","Atualize as entradas de áudio e selecione o dispositivo detectado. A disponibilidade depende da interface, conexão e permissões do Android.","Escute a gravação de teste. Se mudar ou desconectar a entrada, confira a seleção antes de reativar o microfone."],
+      ["Stinger e transições","Produção","GIF MP3 transição corte","Em Configurações ou Transições, escolha a transição e defina duração e ponto de corte.","Adicione a imagem/GIF e, se desejar, o áudio em seu campo separado; ajuste o volume e teste a transição.","Repita a troca de cenas em uma gravação curta. Confira no arquivo salvo tanto o corte visual quanto o som."],
+      ["Deck + Chat","Acompanhar","prévia chat Twitch YouTube Kick leitura mixer","Abra Deck + Chat e escolha a prévia e os chats das plataformas conectadas.","Use o Stream Deck para controlar a cena e acompanhe as mensagens; este chat é somente leitura.","Para enviar mensagens e moderar, use MOD CENTER. Se uma prévia pedir autenticação, siga as instruções oficiais do player."],
+      ["MOD CENTER","Acompanhar","moderação enviar mensagem chat prévia canais eventos","Em Conexões, autorize as plataformas necessárias; depois confira seus canais no MOD CENTER.","Abra Prévia / Chat para acompanhar a live e enviar mensagens onde permitido. Use as opções de moderação disponíveis para a plataforma.","Se aparecer OFFLINE ou ERRO, confira canal, conexão e estado real da transmissão. Não presuma que um erro de API significa que a live terminou."],
+      ["Conexões e Clips","Acompanhar","OAuth login Twitch YouTube Kick Streamlabs clip bot","Abra Conexões para vincular as plataformas e revisar seu status. A autorização do Studio não equivale a uma sessão de espectador no player.","Para integrar uma ferramenta externa, use apenas os links e permissões apropriados. Mantenha chaves e links privados em segredo.","Em CLIPS, confira a integração e a conta Twitch; use o link de comando configurado no bot e consulte o histórico."],
+      ["Editor de vídeo","Produção","NLE timeline importação mídia exportação","No Android, abra o Editor de vídeo pela opção disponível na interface do Studio.","Importe um arquivo local, selecione um trecho na timeline e confira o corte no monitor.","Antes de exportar um projeto longo, faça uma amostra curta e verifique sincronização, qualidade e espaço livre no aparelho."],
+      ["Atualizações e suporte","Resolver","erro bug versão APK atualização espaço","Em Configurações, toque em Verificar atualizações, se disponível. Siga o fluxo indicado para instalar o APK oficial sobre a versão existente.","Se houver uma falha, abra Reportar bugs ou Central de suporte; informe a versão, o aparelho, a aba, o resultado esperado e o comportamento observado.","Não envie senhas, tokens, chaves, URLs privadas ou conteúdo de terceiros nas capturas. Evite desinstalar ou limpar dados sem confirmar a recuperação do projeto."]
     ];
-    for(const [title,...steps] of guides){
+    const help=document.createElement("section");help.className="studio-help";
+    const controls=document.createElement("div");controls.className="studio-help-controls";
+    const label=document.createElement("label");label.htmlFor="studioHelpSearch";label.textContent="Buscar na Central de Ajuda";
+    const search=document.createElement("input");search.id="studioHelpSearch";search.type="search";search.placeholder="Ex.: GIF, áudio, login…";search.autocomplete="off";
+    const reset=document.createElement("button");reset.type="button";reset.className="secondary";reset.textContent="Limpar busca";
+    const status=document.createElement("p");status.className="studio-help-count";status.setAttribute("role","status");status.setAttribute("aria-live","polite");
+    const grid=document.createElement("div");grid.className="studio-help-grid";
+    const normalize=value=>String(value).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+    const entries=[];
+    for(const [title,category,keywords,...steps] of guides){
       const guide=document.createElement("details");
-      const summary=document.createElement("summary");
-      summary.textContent=title;
+      const summary=document.createElement("summary");const tag=document.createElement("span");tag.className="studio-help-category";tag.textContent=category;
+      const name=document.createElement("span");name.textContent=title;
+      summary.append(tag,name);
       const list=document.createElement("ol");
-      for(const step of steps){
-        const item=document.createElement("li");
-        item.textContent=step;
-        list.appendChild(item);
-      }
-      guide.append(summary,list);
-      pages.tutorials.appendChild(guide);
+      for(const step of steps){const item=document.createElement("li");item.textContent=step;list.appendChild(item);}
+      guide.append(summary,list);grid.appendChild(guide);
+      entries.push({guide,haystack:normalize([title,category,keywords,...steps].join(" "))});
     }
+    const filterHelp=()=>{
+      const terms=normalize(search.value).trim().split(/\s+/).filter(Boolean);
+      let count=0;
+      for(const {guide,haystack} of entries){const show=terms.every(term=>haystack.includes(term));guide.hidden=!show;if(show)count++;}
+      status.textContent=count===0?"Nenhum guia encontrado. Tente outro termo.":count+" "+(count===1?"guia encontrado":"guias encontrados");
+      reset.disabled=!search.value;
+    };
+    search.addEventListener("input",filterHelp);
+    reset.addEventListener("click",()=>{search.value="";filterHelp();search.focus();});
+    controls.append(label,search,reset);help.append(controls,status,grid);pages.tutorials.appendChild(help);filterHelp();
     const reportBugTab=document.createElement("button");reportBugTab.type="button";reportBugTab.textContent="🐞 Reportar Bugs";reportBugTab.addEventListener("click",()=>location.href=newVisualUI?"/support#report":"/support");dashboardNav.appendChild(reportBugTab);
     if(carbonLayout&&document.documentElement.dataset.blVisual==="studio"){
       for(const [id,label,action] of [

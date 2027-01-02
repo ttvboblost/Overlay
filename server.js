@@ -21,7 +21,7 @@ app.disable("x-powered-by");
 app.set("trust proxy",1);
 const {installKickDeck,WEBHOOK:KICK_WEBHOOK}=require("./server/kick-deck");
 const studioJson=express.json({limit:"1mb"});
-app.use((req,res,next)=>req.method==="POST" && req.path.toLowerCase().replace(/\/$/,"")===KICK_WEBHOOK
+app.use((req,res,next)=>req.method==="POST" && [KICK_WEBHOOK,"/privacy/request","/admin/privacy-requests"].includes(req.path.toLowerCase().replace(/\/$/,""))
  ? next() : studioJson(req,res,next));
 app.use((req,res,next)=>{res.setHeader("X-Content-Type-Options","nosniff");res.setHeader("Referrer-Policy","strict-origin-when-cross-origin");res.setHeader("Permissions-Policy","camera=(self), microphone=(self), geolocation=()");next();});
 app.get(["/health","/healthz"],(_req,res)=>res.status(200).type("text").send("ok"));
@@ -60,7 +60,11 @@ app.get("/api/android-update/login",(req,res)=>{
  return res.json(androidUpdate);
 });
 app.use(async(req,res,next)=>{const ownerPages=["/admin.html","/admin-support.html"];const protectedPath=req.path==="/"||req.path==="/index.html"||req.path==="/admin/support"||req.path==="/support"||req.path==="/support.html"||req.path==="/welcome"||req.path==="/welcome.html"||ownerPages.includes(req.path)||/^\/studio\/[a-zA-Z0-9_-]{4,80}$/.test(req.path);if(!protectedPath)return next();const user=readStudioSession(req);if(!user)return res.redirect(302,"/login?next="+encodeURIComponent(req.originalUrl||"/"));if(req.path==="/"||req.path==="/index.html"||req.path.startsWith("/studio/")){if(req.path==="/index.html")return res.redirect(302,"/");return next();}try{const check=await callSyncFunction({action:"validate-session"},user.sid);if(check.valid!==true){res.clearCookie(GOOGLE_SESSION_COOKIE,{httpOnly:true,secure:true,sameSite:"lax",path:"/"});return res.redirect(302,"/login?next="+encodeURIComponent(req.originalUrl||"/"));}if(ownerPages.includes(req.path)&&check.role!=="owner")return res.status(404).type("text").send("Página não encontrada.");}catch(error){console.error("[AUTH] request validation failed");return res.status(503).type("text").send("Não foi possível validar sua sessão. Tente novamente.");}if(req.path==="/index.html")return res.redirect(302,"/");if(req.path==="/support.html")return res.redirect(302,"/support");if(req.path==="/welcome.html")return res.redirect(302,"/welcome");if(req.path==="/admin-support.html")return res.redirect(302,"/admin/support");next();});
-require("./server/privacy-page")(app,process.env.BLS_PRIVACY_CONTACT);
+const registerPrivacyPage=require("./server/privacy-page");
+const privacySupportReady=process.env.BLS_PRIVACY_SUPPORT_READY==="1";
+const privacyContactReady=Boolean(registerPrivacyPage.privacyConfiguration(process.env.BLS_PRIVACY_CONTACT,process.env.BLS_PRIVACY_CONTROLLER_NAME));
+const privacyQueueReady=privacySupportReady&&privacyContactReady&&require("./server/privacy-intake-queue").registerConfiguredPrivacyQueue(app,{syncUrl:SUPABASE_SYNC_URL,readStudioSession,validateSession:sid=>callSyncFunction({action:"validate-session"},sid)});
+registerPrivacyPage(app,process.env.BLS_PRIVACY_CONTACT,{controllerName:process.env.BLS_PRIVACY_CONTROLLER_NAME,supportReady:privacySupportReady,queueReady:privacyQueueReady});
 require("./server/privacy-export")(app,{enabled:process.env.BLS_PRIVACY_EXPORT_ENABLED==="1",readStudioSession,callSyncFunction});
 app.use(express.static(PUBLIC_DIR,{etag:true,maxAge:"1h",index:false,setHeaders:(res,filePath)=>{if(/\.(?:html|js|css)$/.test(filePath)||filePath.endsWith("/sw.js")||filePath.endsWith("/pwa-update.js"))res.setHeader("Cache-Control","no-cache, must-revalidate");}}));
 app.get("/login",(_req,res)=>res.sendFile(path.join(PUBLIC_DIR,"login.html")));

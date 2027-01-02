@@ -89,7 +89,7 @@
     about: ["Sobre", "Info"],
     library: ["Biblioteca", "Library"],
     live: ["Transmissão e gravação", "Radio"],
-    tutorials: ["Tutoriais", "BookOpen"],
+    tutorials: ["Central de Ajuda", "BookOpen"],
   };
   if (screen !== "studio") {
     document.addEventListener("DOMContentLoaded", () => {
