@@ -120,8 +120,8 @@ test("Unauthorized or invalid platform requests make no provider or database cal
  const f=fixture({authenticated:false});assert.equal((await f.request("twitch")).code,401);assert.deepEqual(f.calls,[]);
  const g=fixture();assert.equal((await g.request("kick")).code,400);assert.deepEqual(g.calls,[]);
 });
-test("Both UI disconnect entry points require confirmation and display the actual API outcome",()=>{
- for(const path of ["public/studio-app.js","public/studio-mod-center-management.js"]){
+test("The canonical disconnect entry point requires confirmation and displays the actual API outcome",()=>{
+ for(const path of ["public/studio-app.js"]){
   const source=file(path);
   assert.match(source,/Desconectar YouTube somente do Studio\?/);
   assert.match(source,/não será revogada automaticamente, para proteger o login/);
@@ -149,21 +149,19 @@ test("Connections UI cancel sends no DELETE; a refresh error does not hide a con
  assert.match(status.textContent,/Conexão local confirmada; Google não revogado/);assert.match(status.textContent,/atualize manualmente/);
  assert.equal(button.disabled,false);
 });
-test("MOD CENTER UI cancel sends no DELETE and displays the API outcome after rerender",async()=>{
+test("MOD CENTER shows connection status but only routes management to the canonical Conexões tab",()=>{
  const source=file("public/studio-mod-center-management.js");
- const start=source.indexOf("    card.append(heading,status);");
- const end=source.indexOf("    cards.appendChild(card);",start);
- assert.ok(start>=0&&end>start);
- let handler,accepted=false,requests=0;
- const alerts=[],button={disabled:false};
- vm.runInNewContext(source.slice(start,end),{
-  card:{append(){},appendChild(){}},heading:{},status:{},item:{status:"connected"},platform:"twitch",
-  button:(_label,fn)=>{handler=fn;return button;},confirm:()=>accepted,
-  api:async(path,options)=>{requests++;assert.equal(path,"/api/platform-connections/twitch");assert.equal(options.method,"DELETE");return{message:"Revogação não confirmada."};},
-  loadWorkspaceData:async()=>{},reloadChannels:async()=>{},workspace:{load:async()=>{}},
-  window:{alert:text=>alerts.push(text)},message:()=>{throw Error("Unexpected UI error");}
+ const section=source.slice(source.indexOf("  function renderConnections()"),source.indexOf("  function cardElement()"));
+ assert.doesNotMatch(section,/window\.open|startStudioNativeAuth|method:\s*"DELETE"/);
+ assert.match(section,/item.status==="connected"/);
+ assert.match(section,/window.BobLostStudioOpenConnections\(\)/);
+ let handler,opened=0,requests=0;
+ const start=section.indexOf('   const manage=button('),end=section.indexOf('   actions.append',start);
+ vm.runInNewContext(section.slice(start,end),{
+  button:(_label,fn)=>{handler=fn;return {};},
+  window:{BobLostStudioOpenConnections:()=>opened++},
+  message:()=>{throw Error("Unexpected UI error");},
+  api:()=>requests++
  });
- await handler();assert.equal(requests,0);assert.deepEqual(alerts,[]);
- accepted=true;await handler();assert.equal(requests,1);assert.deepEqual(alerts,["Revogação não confirmada."]);
- assert.equal(button.disabled,false);
+ handler();assert.equal(opened,1);assert.equal(requests,0);
 });

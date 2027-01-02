@@ -40,8 +40,9 @@ test("CLIPS exposes its full workspace inside Studio and uses same-origin manage
 });
 
 test("Studio authorizes Twitch and YouTube directly without opening a second app", () => {
-  assert.match(management, /window\.open\("\/auth\/platform\/"\+platform/);
-  assert.match(management, /window\.open\("\/auth\/platform\/"\+platform/);
+  assert.doesNotMatch(management, /window\.open\("\/auth\/platform\/"\+platform/);
+  assert.match(management, /BobLostStudioOpenConnections/);
+  assert.match(studioApp, /window\.open\("\/auth\/platform\/"\+platform/);
   assert.match(server, /app\.get\("\/auth\/platform\/:platform"/);
   assert.doesNotMatch(management, /boblostchats\.lovable\.app/);
 });

@@ -591,10 +591,12 @@
       if (d.id === "twitch") {
         if (d.automaticReady) {
           keyBox.append(el("p", { class: "note" }, "Transmissão autorizada pela conta Twitch. Você não precisa colar a chave."));
-        } else if (window.startStudioNativeAuth) {
-          const authorize = el("button", { type: "button" }, "AUTORIZAR TRANSMISSÃO TWITCH");
-          authorize.addEventListener("click", () => guarded(authorize,
-            () => window.startStudioNativeAuth("twitch", { twitchBroadcast: true })));
+        } else if (window.BobLostStudioOpenConnections && window.startStudioNativeAuth) {
+          const authorize = el("button", { type: "button" }, "AUTORIZAR TRANSMISSÃO EM CONEXÕES");
+          authorize.addEventListener("click", () => {
+            dialog.close();
+            window.BobLostStudioOpenConnections({twitchBroadcast:true});
+          });
           keyBox.prepend(authorize);
         }
       }
