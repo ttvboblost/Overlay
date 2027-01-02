@@ -483,7 +483,7 @@
     if(!scene){if(label)label.textContent="Crie ou selecione uma cena para visualizar.";return;}
     if(label)label.textContent="PRÉVIA • "+scene.name+" • "+(scene.orientation==="portrait"?"VERTICAL":"HORIZONTAL");
     stage.classList.toggle("portrait",scene.orientation==="portrait");
-    const layers=studioCore.visibleCompositionLayers(state,scene.id);
+    const layers=nativeLiveEnabled&&isAndroidCameraDevice()?state.layers.filter(l=>String(l.sceneId)===String(scene.id)&&l.visible!==false):studioCore.visibleCompositionLayers(state,scene.id);
     // The captured texture lives in the native encoder. The idle layout
     // shows its authored rectangle, never a simulated gameplay image.
     layers.sort((a,b)=>Number(b.type==="screen")-Number(a.type==="screen"));
@@ -724,7 +724,7 @@
     pending.resolve?.(ok);
     renderChatDeck();
   }
-  function setGlobalCameraVisibility(visible,videoFilters){
+  function setGlobalCameraVisibility(visible,videoFilters,nativeCaptureEnabled){
     const status=document.getElementById("chatDeckStatus");
     if(pendingDeckFacecam||ws?.readyState!==WebSocket.OPEN||pendingSave){
       if(status)status.textContent="Aguarde a sincronização antes de mudar a facecam.";
@@ -734,7 +734,7 @@
     return new Promise(resolve=>{
       pendingDeckFacecam={requestId,resolve,timer:setTimeout(()=>finishDeckFacecam(requestId,false),8000)};
       try{
-        ws.send(JSON.stringify({type:"deck-facecam",requestId,...(Array.isArray(videoFilters)?{scope:"global-filters",videoFilters}:{scope:"global",visible})}));
+        ws.send(JSON.stringify({type:"deck-facecam",requestId,...(Array.isArray(videoFilters)?{scope:"global-filters",videoFilters}:{scope:"global",visible,...(typeof nativeCaptureEnabled==="boolean"?{nativeCaptureEnabled}:{})})}));
         renderChatDeck();
       }catch{finishDeckFacecam(requestId,false);}
     });
@@ -765,16 +765,16 @@
     if(carbonDeck){
       const configured=state.settings?.globalCamera;
       const layer=state.layers.find(l=>l.sceneId===state.currentScene&&l.type==="camera");
-      const on=typeof configured?.enabled==="boolean"?configured.enabled:Boolean(layer&&layer.visible!==false);
+      const on=nativeLiveEnabled&&isAndroidCameraDevice()?(typeof configured?.nativeCaptureEnabled==="boolean"?configured.nativeCaptureEnabled:true):(typeof configured?.enabled==="boolean"?configured.enabled:Boolean(layer&&layer.visible!==false));
       const facecam=document.createElement("button");
       facecam.type="button";
       facecam.className="chatdeck-key deck-facecam";
       facecam.dataset.deckAction="facecam";
       facecam.textContent=on?"Desligar facecam":"Ligar facecam";
-      facecam.title="Mostra ou oculta a câmera frontal global em todas as cenas. Para capturar neste celular, use Câmera frontal no Início.";
+      facecam.title=nativeLiveEnabled&&isAndroidCameraDevice()?"Ativa ou desativa a captura autorizada no transmissor. A imagem só aparece nas cenas com câmera.":"Mostra ou oculta a câmera frontal global em todas as cenas.";
       facecam.setAttribute("aria-pressed",String(on));
       facecam.disabled=Boolean(pendingDeckFacecam);
-      facecam.addEventListener("click",()=>void setGlobalCameraVisibility(!on));
+      facecam.addEventListener("click",()=>void setGlobalCameraVisibility(!on,undefined,!on));
       keys.appendChild(facecam);
     }
     for(const node of keys.children)node.dataset.deckSceneContent="";
@@ -892,6 +892,7 @@
       if(state?.settings?.globalCamera?.enabled!==true&&!await setGlobalCameraVisibility(true))throw Error("camera_room_update_failed");
       if(!eligible())throw Error("camera_role_changed");
       if(isAndroidCameraDevice())studioCore.safeStorageSet(globalCameraPreferenceKey,"1");
+      if(!automatic&&typeof sceneCameraPreference==="function")sceneCameraPreference(null);
       setCameraNote("Câmera frontal ativa neste aparelho • global em todas as cenas.");
       front.addEventListener?.("ended",()=>{if(nativeCameraStream===stream){stopGlobalLocalCamera();setCameraNote("Câmera desconectada. Reative neste aparelho.");renderStudio();}},{once:true});
       renderStudio();return true;
@@ -914,7 +915,7 @@
       globalRestoreAttempted=false;
       return;
     }
-    if(!cameraRoomAuthorized||cameraBlockedByNative||globalLocalActive||cameraOpening||globalRestoreAttempted||!optedIn()||document.hidden)return;
+    if((typeof nativeLiveEnabled!=="undefined"&&nativeLiveEnabled&&isAndroidCameraDevice())||!cameraRoomAuthorized||cameraBlockedByNative||globalLocalActive||cameraOpening||globalRestoreAttempted||!optedIn()||document.hidden)return;
     globalRestoreAttempted=true;void requestGlobalFront(true);
   }
   function mountGlobalCameraControl(page){
@@ -1007,18 +1008,17 @@
     return window.BobLostSceneOutput?.compatibleNativeFacecamPlacement(layer)||null;
   }
   function localSceneCameraIntent(){
-    if(globalLocalActive||state?.settings?.globalCamera?.enabled===true)return null;
-    const layers=(state?.layers||[]).filter(l=>l.type==="camera");
+    if(!isAndroidCameraDevice()||!cameraRoomAuthorized)return null;
+    const intent=intentionalCamera||sceneCameraPreference();
+    if(!optedIn()&&!intent)return null; // never arm a camera on a controller from shared state
     const track=nativeCameraStream?.getVideoTracks().find(t=>t.readyState==="live");
+    const layers=(state?.layers||[]).filter(l=>l.type==="camera");
     const current=authoredSceneCamera();
-    const compatible=l=>!intentionalCamera||!l.cameraDeviceId||l.cameraDeviceId==="default"||l.cameraDeviceId===intentionalCamera.device;
+    const compatible=l=>!intent||!l.cameraDeviceId||l.cameraDeviceId==="default"||l.cameraDeviceId===intent.device;
     const layer=(current&&compatible(current)?current:layers.find(compatible));
-    if(!layer)return null;
-    // Starting live/recording is an explicit local action. A saved native lens
-    // can be handed to Android even when the browser track is not open yet.
-    // Never silently substitute an unknown external/USB camera.
-    const facing=localCameraFacing(track,layer,intentionalCamera?.device||layer.cameraDeviceId);
-    return facing?{facing,placement:current===layer?sceneCameraPlacement(layer):null}:null;
+    const selectedFacing=intent?.facing||localCameraFacing(track,layer,intent?.device);
+    const facing=intent?selectedFacing:optedIn()?"front":null;
+    return facing?{facing,placement:current&&current===layer?sceneCameraPlacement(layer):null,captureEnabled:state?.settings?.globalCamera?.nativeCaptureEnabled!==false}:null;
   }
   if(mode==="studio")window.BobStudioLocalSceneCamera=Object.freeze({intent:localSceneCameraIntent});
   // An explicit Overlays selection during a native screen capture belongs to
@@ -1057,12 +1057,13 @@
     if(result?.facecamState==="unavailable")throw Error("O Android não conseguiu abrir a câmera da cena.");
     layer.cameraDeviceId=selected;layer.cameraStreamId="camera";layer.facingMode=facing==="front"?"user":"environment";
     if(add&&!state.layers.some(l=>l.id===layer.id)){state.layers.push(layer);selectedLayerId=layer.id;}
-    intentionalCamera={device:selected};sceneCameraPreference(intentionalCamera);
+    intentionalCamera={device:selected,facing};sceneCameraPreference(intentionalCamera);
     send();renderStudio();
     return result?.facecamState==="active"?"Câmera da cena ativa no encoder.":"Abrindo câmera da cena no encoder…";
   }
   const outputTrackAlive=(stream)=>Boolean(stream?.getVideoTracks().some(track=>track.readyState==="live"));
   function scheduleIntentionalSceneCamera(){
+    if(typeof nativeLiveEnabled!=="undefined"&&nativeLiveEnabled&&isAndroidCameraDevice())return; // native producer starts with the capture session
     if(!intentionalCamera&&!cameraBlockedByNative&&(typeof globalLocalActive==="undefined"||!globalLocalActive)&&typeof cameraRoomAuthorized!=="undefined"&&cameraRoomAuthorized){
       intentionalCamera=sceneCameraPreference();
     }
@@ -1098,7 +1099,7 @@
   function releaseOrphanCamera(){
     if(state?.settings?.globalCamera?.enabled===true||!Array.isArray(state?.layers)||state.layers.some(l=>l.type==="camera"))return;
     intentionalCamera=null;
-    if(typeof studioStateIsPlaceholder!=="undefined"&&!studioStateIsPlaceholder&&!studioStateFromCache)sceneCameraPreference(null);
+    if(!(nativeLiveEnabled&&isAndroidCameraDevice())&&typeof studioStateIsPlaceholder!=="undefined"&&!studioStateIsPlaceholder&&!studioStateFromCache)sceneCameraPreference(null);
     if(!nativeCameraStream)return;
     nativeCameraStream.getTracks().forEach(t=>t.stop());
     nativeCameraStream=null;
@@ -1134,8 +1135,8 @@
     });
   });
   // BOB LIVE: a live nativa assume câmera e microfone; ao terminar, a câmera da cena volta.
-  if(nativeLiveEnabled){window.addEventListener("bls-live-release-media",event=>{const detail=event.detail||{};detail.hasCameraLayer=Boolean(visibleSceneCamera());stopStudioMicrophone("Microfone em uso pela live do app.");cameraBlockedByNative=!detail.keepCamera;cameraResumeAttempt="";if(cameraBlockedByNative&&typeof stopGlobalLocalCamera==="function")stopGlobalLocalCamera();if(cameraBlockedByNative&&nativeCameraStream){nativeCameraStream.getTracks().forEach(t=>t.stop());nativeCameraStream=null;if(cameraPeer){try{cameraPeer.close();}catch{}cameraPeer=null;cameraPendingCandidates=[];}if(typeof releaseCameraPublisher==="function")releaseCameraPublisher();const s=document.getElementById("nativeCameraStatus");if(s)s.textContent="Câmera em uso pela live do app.";}});
-  window.addEventListener("bls-native-facecam-status",event=>{const s=document.getElementById("nativeCameraStatus");if(!s||!cameraBlockedByNative)return;const label={armed:"Câmera autorizada, aguardando início.",opening:"Abrindo câmera no Android…",active:"Câmera ativa no encoder.",unavailable:"Câmera indisponível no Android; a captura continua.",off:"Câmera desligada."};if(label[event.detail])s.textContent=label[event.detail];});
+  if(nativeLiveEnabled){window.addEventListener("bls-live-release-media",event=>{const detail=event.detail||{};detail.hasCameraLayer=Boolean(visibleSceneCamera());detail.cameraOpening=()=>cameraOpening;stopStudioMicrophone("Microfone em uso pela live do app.");cameraBlockedByNative=!detail.keepCamera||cameraOpening||!outputTrackAlive(nativeCameraStream);cameraResumeAttempt="";if(cameraBlockedByNative&&typeof stopGlobalLocalCamera==="function")stopGlobalLocalCamera();if(cameraBlockedByNative&&nativeCameraStream){nativeCameraStream.getTracks().forEach(t=>t.stop());nativeCameraStream=null;if(cameraPeer){try{cameraPeer.close();}catch{}cameraPeer=null;cameraPendingCandidates=[];}if(typeof releaseCameraPublisher==="function")releaseCameraPublisher();const s=document.getElementById("nativeCameraStatus");if(s)s.textContent="Câmera em uso pela live do app.";}});
+  window.addEventListener("bls-native-facecam-status",event=>{const s=document.getElementById("nativeCameraStatus");if(!s||!cameraBlockedByNative)return;const label={armed:"Câmera autorizada, aguardando início.",opening:"Abrindo câmera no Android…",active:"Câmera ativa no encoder.",unavailable:"Câmera indisponível no Android; a captura continua.",disabled:"Captura de câmera desligada pelo Deck.",off:"Câmera desligada."};if(label[event.detail])s.textContent=label[event.detail];});
   window.addEventListener("bls-live-restore-media",()=>{cameraBlockedByNative=false;cameraResumeAttempt="";if(typeof syncGlobalCamera==="function"){globalRestoreAttempted=false;syncGlobalCamera();}scheduleIntentionalSceneCamera();const s=document.getElementById("micStatus");if(s)s.textContent="Live encerrada. Ative o microfone de novo quando quiser.";});}
   async function addNativeCameraLayer(){return requestCamera(null,true);}
   async function requestCamera(saved,add,automatic=null){
@@ -1194,11 +1195,11 @@
         id:crypto.randomUUID?crypto.randomUUID():String(Date.now()),type:"camera",sceneId:scene,src:"",
         mirror:document.getElementById("nativeCameraMirror").checked,x:68,y:65,width:28,height:30,visible:true};
       if(!automatic){
-        intentionalCamera={device:actual||device||""};sceneCameraPreference(intentionalCamera);
+        intentionalCamera={device:actual||device||""};
         layer.cameraDeviceId=actual||device;
         layer.cameraStreamId="camera";
         const facing=localCameraFacing(track,(!device||device===saved?.cameraDeviceId)?saved:null,actual||device);
-        if(facing)layer.facingMode=facing==="front"?"user":"environment";
+        if(facing){layer.facingMode=facing==="front"?"user":"environment";intentionalCamera.facing=facing;}sceneCameraPreference(intentionalCamera);
         if(add){state.layers.push(layer);selectedLayerId=layer.id;}
       }
       const resolution=window.BobLostStudioCore.cameraResolution(track);
@@ -1774,7 +1775,8 @@
       const camera=nativeSceneCameraOutput?authoredCamera:sceneLayers.find(layer=>layer.type==="camera");
       window.BobNativeFacecamPlacement=visuals.compatibleNativeFacecamPlacement(camera);
       const configured=state.settings?.globalCamera;
-      window.BobNativeFacecamVisible=nativeSceneCameraOutput?Boolean(camera):(typeof configured?.enabled==="boolean"?configured.enabled:null);
+      window.BobNativeFacecamCaptureEnabled=nativeSceneCameraOutput?configured?.nativeCaptureEnabled!==false:true;
+      window.BobNativeFacecamVisible=nativeSceneCameraOutput?Boolean(camera&&window.BobNativeFacecamPlacement):Boolean(camera&&configured?.enabled!==false&&window.BobNativeFacecamPlacement);
       window.BobNativeFacecamMirror=camera?camera.mirror===true:true;
     }
     if(nativeSceneCameraOutput)sceneLayers=sceneLayers.filter(layer=>layer.type!=="camera");
@@ -2292,7 +2294,7 @@
       ["Login e acesso","Começar","Google Android G7 Plus Android 10 WebView","Entre com a sua conta Google e conclua a autorização.","Se o login no APK não abrir corretamente, use Entrar pelo navegador quando a opção estiver disponível e volte ao Studio após autorizar.","Feche e reabra o app para confirmar a sessão. Se ainda falhar, anote a versão do app e do Android; não compartilhe códigos ou tokens."],
       ["Cenas e composição","Produção","camadas editor de cenas orientação 16:9 9:16","Em Cenas, escolha uma cena para editar; use o Editor de cenas para alterar sua composição sem trocar a cena ao vivo.","Adicione fontes, selecione uma camada e ajuste sua posição, tamanho e ordem; trabalhe na orientação pretendida.","Salve e confira a prévia da cena. Para testar uma alteração de captura de tela, grave alguns segundos fora da live e confira o MP4."],
       ["Imagens, GIFs e Biblioteca","Produção","upload galeria overlays GIF tamanho 500 KB MiB","No Editor de cenas, use Imagem da galeria; ou em Overlays/Biblioteca, envie o GIF e toque em Usar para adicionar à cena.","GIFs podem ser enviados com até 50 MiB por arquivo nos dois caminhos nesta versão. Arquivos pesados ainda exigem mais memória e podem demorar para carregar.","Prefira animações leves em aparelhos fracos (por exemplo, até 5 MiB, 720p e 15–20 FPS). Confirme a animação, transparência e posição antes da live."],
-      ["Câmera e captura de tela","Produção","facecam Android nativa jogo G42 tela câmera frontal","Para sobrepor a câmera do mesmo aparelho à captura de tela, use um Android 11 ou superior e confira se a opção nativa aparece.","Ative e ajuste a câmera na cena ou nos controles de câmera disponíveis; autorize a câmera e a captura de tela quando solicitado.","Se não aparecer, confira permissões e se escolheu o aparelho correto. A compatibilidade também depende do hardware; valide com uma gravação offline."],
+      ["Câmera e captura de tela","Produção","facecam Android nativa jogo G42 tela câmera frontal","A câmera nativa em captura de tela usa a capacidade do aparelho a partir do Android 10. Confira a opção nativa e as permissões; o modo competitivo ou sem overlays não usa esse compositor.","Autorize a câmera no transmissor/gravador e configure frente ou traseira. A captura permanece disponível entre cenas; só aparece quando a cena tem uma camada de câmera visível. Desative a captura no Deck.","Se não aparecer, confira permissões e se escolheu o aparelho correto. A compatibilidade também depende do hardware; valide com uma gravação offline."],
       ["Filtros de vídeo","Produção","cor contraste saturação matiz LUT chroma câmera captura","No Editor de cenas, selecione a camada de captura de tela e abra os Filtros nas propriedades.","Para a câmera global, abra Filtros da câmera nos controles disponíveis do Studio.","Aplique o ajuste ou preset e compare o resultado com uma gravação curta: os filtros da captura e da câmera são independentes."],
       ["Fontes Web","Produção","Web Source URL iframe widget overlay VDO.Ninja","No Editor de cenas, adicione a fonte web com uma URL confiável do widget, e ajuste o tamanho e a posição da camada.","Confira a prévia e o resultado da gravação. Alguns serviços impedem abertura em iframe ou exigem sessão própria.","Se ficar branco, teste o mesmo endereço no navegador e confira se o fornecedor autoriza incorporação; preservar a fonte não garante compatibilidade com todo site."],
       ["Áudio e mixer","Produção","microfone volume mutar ganho medidor retorno eco","Em Áudio, ou no mixer do Deck + Chat, atualize a lista de entradas e escolha o microfone desejado.","Toque em Ativar mic nos controles disponíveis e observe o medidor enquanto fala. Reduza o ganho se o nível atingir o pico.","Use Mutar para silenciar a entrada. Grave um trecho para verificar se o áudio saiu na composição, não apenas no medidor."],

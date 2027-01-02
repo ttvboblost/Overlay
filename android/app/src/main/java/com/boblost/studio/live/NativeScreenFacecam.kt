@@ -55,6 +55,7 @@ internal class NativeScreenFacecam(
     @Volatile private var firstFrame = false
     @Volatile private var shown = true
     private var closed = false
+    private var opening = false
     private var sensorOrientation = 0
     private var deviceOrientation = 0
     private val orientationListener = object : OrientationEventListener(context, SensorManager.SENSOR_DELAY_NORMAL) {
@@ -114,7 +115,7 @@ internal class NativeScreenFacecam(
     @Suppress("DEPRECATION")
     @SuppressLint("MissingPermission")
     private fun open(texture: SurfaceTexture) {
-        if (closed) return
+        if (closed || opening || camera != null || session != null) return
         if (context.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return problem()
         val surface = filter.surface ?: return problem()
         try {
@@ -136,8 +137,10 @@ internal class NativeScreenFacecam(
             val fps = chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES).orEmpty()
                 .filter { it.lower > 0 && it.upper <= 30 }
                 .minByOrNull { abs(it.upper-15)*2 + abs(it.lower-15) }
+            opening = true
             manager.openCamera(id, object : CameraDevice.StateCallback() {
                 override fun onOpened(device: CameraDevice) {
+                    opening = false
                     if (closed) { device.close(); return }
                     camera = device
                     try {
@@ -173,6 +176,7 @@ internal class NativeScreenFacecam(
     fun close() {
         if (closed) return
         closed = true
+        opening = false
         orientationListener.disable()
         canDraw = false
         handler.removeCallbacks(timeout)

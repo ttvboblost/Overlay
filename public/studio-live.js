@@ -426,8 +426,9 @@
       liveFacecamLabel.classList.toggle("hidden",!showLiveFacecam);
       liveFacecamHint.classList.toggle("hidden",!showLiveFacecam);
       liveFacecamSource.disabled=competitiveInput.checked;
-      const localFront=window.BobStudioGlobalCamera?.isLocalEnabled?.()===true;
-      if(!liveFacecamChosen&&showLiveFacecam)liveFacecamSource.value=localFront&&!competitiveInput.checked?"front":"off";
+      const localIntent=window.BobStudioLocalSceneCamera?.intent?.();
+      const localFront=Boolean(localIntent);
+      if(!liveFacecamChosen&&showLiveFacecam)liveFacecamSource.value=localFront&&!competitiveInput.checked?localIntent.facing:"off";
       if(!recordFacecamChosen&&showFacecam)facecamSource.value=localFront&&caps.nativeScreenFacecam===true?"g42":"off";
       if(showLiveFacecam)liveFacecamHint.textContent=competitiveInput.checked
         ?"Desative o modo competitivo para usar a câmera deste celular."
@@ -643,7 +644,11 @@
       window.dispatchEvent(new CustomEvent("bls-live-release-media", { detail }));
       hasCameraLayer = detail.hasCameraLayer;
       document.documentElement.classList.add("bls-native-live"); // o Studio pausa prévias pesadas
-      return new Promise((r) => later(r, 400)); // dá tempo do Android liberar câmera/mic
+      return (async()=>{ // wait for any pending Web camera request to unwind before native owns hardware
+        for(let i=0;i<12&&!detail.keepCamera&&detail.cameraOpening?.();i++)await new Promise(r=>later(r,150));
+        if(!detail.keepCamera&&detail.cameraOpening?.())throw new Error("A câmera anterior ainda está sendo liberada. Tente novamente quando concluir.");
+        await new Promise(r=>later(r,400));
+      })();
     }
     function restoreWebMedia() {
       document.documentElement.classList.remove("bls-native-live");
@@ -732,32 +737,36 @@
           activeOverlay = !competitive && overlayToggle.checked;
           const requireSourceFilters=requireScreenComposition(source,activeOverlay);
           await requireWiredMixer();
-          const preferFront=!liveFacecamChosen&&window.BobStudioGlobalCamera?.isLocalEnabled?.()===true;
-          const chosenFacing=preferFront?"front":liveFacecamSource.value;
-          let sceneCamera=!competitive&&activeOverlay&&source==="screen"&&caps?.nativeSceneCamera===true&&chosenFacing==="off"
-            ?window.BobStudioLocalSceneCamera?.intent?.():null;
-          let facecamFacing=sceneCamera?.facing||(!competitive && source==="screen" && caps?.nativeScreenFacecam===true &&
-            ["front","back"].includes(chosenFacing) ? chosenFacing : null);
+          const localIntent=window.BobStudioLocalSceneCamera?.intent?.();
+          const manualFacing=liveFacecamChosen?liveFacecamSource.value:null;
+          let sceneCamera=!competitive&&activeOverlay&&source==="screen"&&caps?.nativeSceneCamera===true
+            ?(manualFacing===null?localIntent:["front","back"].includes(manualFacing)?{...localIntent,facing:manualFacing}:null):null;
+          if(!competitive&&activeOverlay&&source==="screen"&&["front","back"].includes(manualFacing)&&!sceneCamera)
+            throw new Error("Atualize o APK para usar a câmera deste celular na cena.");
+          let facecamFacing=sceneCamera?.facing||null;
           let facecamRequested=false, mediaReleased=false;
           liveFacecamFacing=null;
           try {
             if(facecamFacing){
               try{await requireLocalFacecamPermission();}
               catch(error){
-                if(!sceneCamera)throw error;
+                if(!sceneCamera||liveFacecamChosen)throw error;
                 sceneCamera=null;facecamFacing=null;
                 say("Câmera da cena indisponível; iniciando a live sem ela.","warn");
               }
             }
             mediaReleased=true;
-            await releaseWebMedia(source,activeOverlay&&!facecamFacing);
+            // Older bridges cannot acquire a native scene camera. Keep their existing
+            // authorized browser publisher for overlays; never retain it if Android
+            // owns the camera or the new native scene pipeline is available.
+            await releaseWebMedia(source,activeOverlay&&caps?.nativeSceneCamera!==true&&!facecamFacing);
             if(facecamFacing){
               facecamRequested=true;
               try{
-                await plugin("setFacecamConfig",{enabled:true,facing:facecamFacing,...(sceneCamera?{sceneCamera:true,...(sceneCamera.placement?{placement:sceneCamera.placement}:{})}:{})});
+                await plugin("setFacecamConfig",{enabled:true,facing:facecamFacing,...(sceneCamera?{sceneCamera:true,captureEnabled:sceneCamera.captureEnabled!==false,...(sceneCamera.placement?{placement:sceneCamera.placement}:{})}:{})});
                 liveFacecamFacing=facecamFacing;liveSceneCamera=Boolean(sceneCamera);
               }catch(error){
-                if(!sceneCamera)throw error;
+                if(!sceneCamera||liveFacecamChosen)throw error;
                 try{await plugin("setFacecamConfig",{enabled:false});}catch{}
                 facecamRequested=false;sceneCamera=null;facecamFacing=null;
                 say("Não foi possível abrir a câmera da cena; a live continua.","warn");
@@ -795,10 +804,11 @@
         lastNativeError="";
         say("Preparando a gravação…");
         const requireSourceFilters=requireScreenComposition(source,true);
-        const preferFront=!recordFacecamChosen&&caps?.nativeScreenFacecam===true&&window.BobStudioGlobalCamera?.isLocalEnabled?.()===true;
-        const selected=facecamPilot && source==="screen" ? (preferFront?"g42":facecamSource.value) : "off";
-        let sceneCamera=source==="screen"&&caps?.nativeSceneCamera===true&&selected==="off"
-          ?window.BobStudioLocalSceneCamera?.intent?.():null;
+        const localIntent=window.BobStudioLocalSceneCamera?.intent?.();
+        const selected=facecamPilot&&source==="screen"&&recordFacecamChosen?facecamSource.value:"off";
+        let sceneCamera=source==="screen"&&caps?.nativeSceneCamera===true
+          ?(!recordFacecamChosen?localIntent:selected==="g42"?{...localIntent,facing:localIntent?.facing||"front"}:null):null;
+        if(selected==="g42"&&!sceneCamera)throw new Error("Atualize o APK para usar a câmera deste celular na cena.");
         const chosen=sceneCamera?"g42":selected;
         let mode=chosen==="g42"&&caps?.nativeScreenFacecam===true ? "g42" :
           chosen==="a01"&&caps?.recordingFacecamA01===true ? "a01" : "off";
@@ -809,7 +819,7 @@
           if(mode==="g42"){
             try{await requireLocalFacecamPermission("Permita a câmera neste aparelho ou selecione outra fonte.");}
             catch(error){
-              if(!sceneCamera)throw error;
+              if(!sceneCamera||recordFacecamChosen)throw error;
               mode="off";sceneCamera=null;
               say("Câmera da cena indisponível; iniciando a gravação sem ela.","warn");
             }
@@ -819,10 +829,10 @@
             // For the scene hand-off, release the single browser producer before arming Android.
             if(sceneCamera)await releaseWebMedia(source,false);
             try{
-              await plugin("setFacecamConfig",{enabled:true,facing:sceneCamera?.facing||"front",...(sceneCamera?{sceneCamera:true,...(sceneCamera.placement?{placement:sceneCamera.placement}:{})}:{})});
+              await plugin("setFacecamConfig",{enabled:true,facing:sceneCamera?.facing||"front",...(sceneCamera?{sceneCamera:true,captureEnabled:sceneCamera.captureEnabled!==false,...(sceneCamera.placement?{placement:sceneCamera.placement}:{})}:{})});
               armed=true;
             }catch(error){
-              if(!sceneCamera)throw error;
+              if(!sceneCamera||recordFacecamChosen)throw error;
               try{await plugin("setFacecamConfig",{enabled:false});}catch{}
               mode="off";sceneCamera=null;
               say("Câmera da cena indisponível; a gravação continua.","warn");
@@ -830,7 +840,7 @@
           }else if(caps?.nativeScreenFacecam===true){
             await plugin("setFacecamConfig",{enabled:false});
           }
-          if(!sceneCamera)await releaseWebMedia(source, mode==="off");
+          if(!sceneCamera)await releaseWebMedia(source,mode==="off"&&caps?.nativeSceneCamera!==true);
           await plugin("startRecording", {
             requireSourceFilters, recordingDeck: caps?.recordingDeck === true && recordingDeckInput.checked,
             ...(mode==="a01"?{recordingFacecamA01:true}:{}),
@@ -880,15 +890,16 @@
       if(typeof s.facecamSceneCamera==="boolean")liveSceneCamera=s.facecamSceneCamera;
       if(s.facecamState)window.dispatchEvent(new CustomEvent("bls-native-facecam-status",{detail:s.facecamState}));
       if(!recordingActive&&live&&s.source==="screen"&&["front","back"].includes(s.facecamFacing) &&
-        ["armed","opening","active","unavailable"].includes(s.facecamState))liveFacecamFacing=s.facecamFacing;
+        ["armed","opening","active","disabled","unavailable"].includes(s.facecamState))liveFacecamFacing=s.facecamFacing;
       const facecamVisible=live&&!recordingActive&&s.source==="screen"&&s.competitive!==true&&Boolean(liveFacecamFacing);
       liveFacecamControl.classList.toggle("hidden",!facecamVisible);
       if(facecamVisible){
         const enabled=["armed","opening","active"].includes(s.facecamState);
+        changeLiveFacecam.disabled=s.facecamState==="disabled";
         changeLiveFacecam.dataset.active=enabled?"1":"0";
-        changeLiveFacecam.textContent=enabled?"Desligar facecam":"Ligar facecam";
+        changeLiveFacecam.textContent=s.facecamState==="disabled"?"Ligue pelo Deck":enabled?"Desligar facecam":"Ligar facecam";
         liveFacecamStatus.textContent=s.facecamState==="active"?"Facecam ativa":
-          enabled?"Abrindo a facecam…":s.facecamState==="unavailable"?"Facecam indisponível":"Facecam desligada";
+          enabled?"Abrindo a facecam…":s.facecamState==="unavailable"?"Facecam indisponível":s.facecamState==="disabled"?"Captura desligada pelo Deck":"Facecam desligada";
       }
       const outputLabels = { connecting: "conectando", live: "envio ativo", reconnecting: "reconectando", failed: "sem conexão" };
       const defaults = { youtube:"YouTube", twitch:"Twitch", kick:"Kick", custom:"RTMP personalizado" };

@@ -219,30 +219,57 @@ class LiveEngine(
     private var facecamStatus = "off"
     private var facecamFacing = "front"
     private var facecamPlacement = FacecamPlacement.DEFAULT
-    // Poll presentation independently of bitrate telemetry (2 s). The camera
-    // stays open even while a scene or a stinger temporarily hides its image.
+    private var facecamCaptureEnabled = true
+    private var facecamPresentationEpoch = 0
+    private var facecamPresentationAllowed = true
+    private var lastFacecamPresentation = 0L
+    private var facecamReadSequence = 0L
+    private var facecamAppliedSequence = 0L
+    // Scene switching only changes placement/visibility. Explicit room capture
+    // disable closes Camera2 but keeps the already-authorized session armed.
     private val facecamPresentationPoll = object : Runnable {
         override fun run() {
-            val camera = screenFacecam ?: return
+            if (!facecamArmed || stream == null) return
             val layer = overlay
-            if (layer != null) layer.readNativeFacecamPresentation(facecamSceneCamera) { position, visible, mirror, transition ->
-                if (screenFacecam !== camera || overlay !== layer) return@readNativeFacecamPresentation
+            if (layer == null || !facecamPresentationAllowed || SystemClock.elapsedRealtime() - lastFacecamPresentation > 800L) screenFacecam?.setVisible(false)
+            val epoch = facecamPresentationEpoch
+            val sequence = ++facecamReadSequence
+            if (layer != null) layer.readNativeFacecamPresentation(facecamSceneCamera) { position, visible, mirror, transition, captureEnabled ->
+                if (!facecamArmed || epoch != facecamPresentationEpoch || overlay !== layer || sequence <= facecamAppliedSequence) return@readNativeFacecamPresentation
+                facecamAppliedSequence = sequence
+                lastFacecamPresentation = SystemClock.elapsedRealtime()
+                if (facecamSceneCamera && captureEnabled != null && captureEnabled != facecamCaptureEnabled) {
+                    facecamCaptureEnabled = captureEnabled
+                    if (!captureEnabled) {
+                        stopScreenFacecam(keepPresentationPoll = true)
+                        facecamStatus = "disabled"
+                        emitState()
+                    } else runCatching { mountScreenFacecam() }.onFailure {
+                        suspendScreenFacecam("Câmera indisponível; a captura continua.")
+                    }
+                }
+                val camera = screenFacecam ?: return@readNativeFacecamPresentation
                 if (position != null && position != facecamPlacement) {
                     facecamPlacement = position
                     camera.place(position)
                 }
                 mirror?.let { camera.setMirror(it) }
-                camera.setVisible(!transition && (visible ?: !facecamSceneCamera))
+                camera.setVisible(facecamPresentationAllowed && !transition && visible == true && position != null)
             }
-            main.postDelayed(this, 150L)
+            if (facecamArmed) main.postDelayed(this, 150L)
         }
+    }
+    private fun startFacecamPresentationPoll() {
+        main.removeCallbacks(facecamPresentationPoll)
+        main.post(facecamPresentationPoll)
     }
 
     @MainThread
-    internal fun configureScreenFacecam(enabled: Boolean?, facing: String?, placement: FacecamPlacement?, cameraForeground: Boolean, sceneCamera: Boolean? = null): Boolean {
+    internal fun configureScreenFacecam(enabled: Boolean?, facing: String?, placement: FacecamPlacement?, cameraForeground: Boolean, sceneCamera: Boolean? = null, captureEnabled: Boolean? = null): Boolean {
         if (enabled == true && (state == State.STOPPING ||
             (state != State.IDLE && (source != LiveConfig.SOURCE_SCREEN || cfg?.competitive == true || !cameraForeground ||
                 (sceneCamera == true && overlay == null))))) return false
+        if (captureEnabled != null) facecamCaptureEnabled = captureEnabled
         if (sceneCamera != null) {
             facecamSceneCamera = sceneCamera
             overlay?.setNativeSceneCameraActive(sceneCamera)
@@ -259,7 +286,7 @@ class LiveEngine(
                 facecamFacing = facing ?: facecamFacing
                 facecamForeground = cameraForeground
                 facecamArmed = true
-                if (screenFacecam == null) facecamStatus = "armed"
+                if (screenFacecam == null) facecamStatus = if (facecamCaptureEnabled) "armed" else "disabled"
                 if (state != State.IDLE) runCatching { mountScreenFacecam() }.onFailure {
                     suspendScreenFacecam("Facecam indisponível; a captura continua.")
                 }
@@ -281,12 +308,14 @@ class LiveEngine(
     private fun mountScreenFacecam() {
         val s = stream ?: return
         if (!facecamArmed || screenFacecam != null) return
+        if (!facecamCaptureEnabled && facecamSceneCamera) { startFacecamPresentationPoll(); return }
         if (source != LiveConfig.SOURCE_SCREEN || cfg?.competitive == true || !facecamForeground) {
             suspendScreenFacecam("A facecam local requer gravação ou live de tela com a câmera autorizada.")
             return
         }
+        val producerEpoch = ++facecamPresentationEpoch
         val facecam = NativeScreenFacecam(serviceCtx, facecamFacing) { result ->
-            if (stream !== s || screenFacecam == null) return@NativeScreenFacecam
+            if (stream !== s || facecamPresentationEpoch != producerEpoch || screenFacecam == null) return@NativeScreenFacecam
             if (result == "unavailable") suspendScreenFacecam("Câmera indisponível; a captura continua sem facecam.")
             else { facecamStatus = result; emitState() }
         }
@@ -297,14 +326,14 @@ class LiveEngine(
         facecam.mount(facecamPlacement)
         try {
             s.getGlInterface().addFilter(facecam.filter)
-            main.removeCallbacks(facecamPresentationPoll)
-            main.post(facecamPresentationPoll)
+            startFacecamPresentationPoll()
         }
         catch (_: Exception) { suspendScreenFacecam("Facecam indisponível; a captura continua.") }
     }
 
-    private fun stopScreenFacecam() {
-        main.removeCallbacks(facecamPresentationPoll)
+    private fun stopScreenFacecam(keepPresentationPoll: Boolean = false) {
+        ++facecamPresentationEpoch
+        if (!keepPresentationPoll) main.removeCallbacks(facecamPresentationPoll)
         val facecam = screenFacecam ?: return
         screenFacecam = null
         facecam.close()
@@ -900,6 +929,8 @@ class LiveEngine(
 
     @MainThread
     fun setOverlayVisible(visible: Boolean) {
+        facecamPresentationAllowed = visible
+        if (!visible) screenFacecam?.setVisible(false)
         val s = stream ?: return
         val layer = overlay
         if (layer == null) {
@@ -1110,6 +1141,9 @@ class LiveEngine(
         stopScreenFacecam()
         facecamArmed = false
         facecamSceneCamera = false
+        facecamCaptureEnabled = true
+        facecamPresentationAllowed = true
+        lastFacecamPresentation = 0L
         facecamForeground = false
         facecamStatus = "off"
         stream?.let { s ->

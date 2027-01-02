@@ -5,7 +5,10 @@ const {updateGlobalCamera,updateGlobalCameraFilters}=require("./global-camera");
 // Never accept a scene snapshot from a remote Deck, which can be stale.
 function updateDeckFacecam(state, command) {
   if(command?.scope==="global-filters")return updateGlobalCameraFilters(state,command.videoFilters);
-  if(command?.scope==="global")return updateGlobalCamera(state,command.visible);
+  if(command?.scope==="global"){
+    if(command.nativeCaptureEnabled!==undefined&&typeof command.nativeCaptureEnabled!=="boolean")return null;
+    return updateGlobalCamera(state,command.visible,command.nativeCaptureEnabled);
+  }
   if (!state || typeof command?.visible !== "boolean" ||
       typeof command.sceneId !== "string" || command.sceneId !== state.currentScene ||
       typeof command.layerId !== "string") return null;
