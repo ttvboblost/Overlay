@@ -34,3 +34,14 @@ node --check scripts/qa/ephemeral/accounts.mjs
 Um resultado verde não representa login Google real, OAuth Twitch/YouTube,
 pareamento com dois aparelhos, Streamlabs/V8, bots autenticados, backup do
 banco existente nem deploy de homologação persistente.
+
+## Cobertura recuperada da PR #103
+
+O modo accounts preserva os testes atuais e agrega tentativas negativas de salas, mídia, conexões e administração entre duas contas, sessão expirada, conta inativa, revogação e projeção de campos privados persistidos.
+
+O modo restore inicia outro ambiente descartável, em job separado. Usa pg_dump apenas de quatro tabelas com duas contas fictícias, apaga somente essas fixtures e restaura o snapshot em memória. Na mesma transação, revoga todas as sessões restauradas e cria novas sessões fictícias antes de testar leituras: uma revogação posterior ao snapshot não pode ressuscitar acesso. Não executa TRUNCATE, não lê credenciais, não guarda o backup nem usa dados hospedados. É um ensaio de ida e volta do banco local, não um procedimento de recuperação real: não inclui Storage, Clips, anexos, logs, nem replay de exclusões posteriores. Para recuperação real, reconciliar revogações e exclusões antes de liberar acesso e testar os objetos do Storage em separado.
+
+Para executar o segundo modo localmente em host explicitamente descartável:
+```sh
+STUDIO_QA_ALLOW_LOCAL=1 STUDIO_QA_MODE=restore bash scripts/qa/ephemeral/run.sh
+```
