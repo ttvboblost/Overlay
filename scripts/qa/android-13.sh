@@ -12,7 +12,8 @@ emulator -avd studio33 -port 5554 -no-window -no-boot-anim -no-snapshot -gpu swi
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 npm ci --ignore-scripts
-node scripts/android/prepare-android.mjs
+# Explicit disposable predecessor; independent of the source release default.
+BLS_VERSION_CODE=15 BLS_VERSION_NAME=1.0.14 node scripts/android/prepare-android.mjs
 npx cap sync android
 # Only this job replaces the web entry point. Its APK is never uploaded.
 assets=android/app/src/main/assets
@@ -57,7 +58,7 @@ adb shell dumpsys package "$app" | grep -E 'User [0-9]+:|android.permission.(CAM
 python3 scripts/android/device-check.py "$RUNNER_TEMP/denied.csv"
 adb shell pm grant "$app" android.permission.CAMERA
 adb shell pm grant "$app" android.permission.RECORD_AUDIO
-BLS_VERSION_CODE=2 BLS_VERSION_NAME=1.0.1 BLS_PREVIOUS_VERSION_CODE=1 node scripts/android/prepare-android.mjs
+BLS_VERSION_CODE=16 BLS_VERSION_NAME=1.0.15 BLS_PREVIOUS_VERSION_CODE=15 node scripts/android/prepare-android.mjs
 (cd android && ./gradlew assembleDebug --console=plain)
 adb install -r "$apk"
 adb shell run-as "$app" ls bls-marker
@@ -66,7 +67,7 @@ adb shell dumpsys package "$app" | grep -E 'User [0-9]+:|android.permission.(CAM
 python3 scripts/android/device-check.py "$RUNNER_TEMP/granted.csv"
 python3 - "$RUNNER_TEMP" <<'PY'
 import csv,sys,pathlib
-for state,version,value in [('denied','1','false'),('granted','2','true')]:
+for state,version,value in [('denied','15','false'),('granted','16','true')]:
     with open(pathlib.Path(sys.argv[1])/(state+'.csv')) as f:
         row=next(csv.DictReader(f))
         print(row)

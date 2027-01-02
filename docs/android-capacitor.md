@@ -4,7 +4,7 @@ O projeto Capacitor 8 usa o identificador `com.boblost.studio` e carrega o Studi
 
 ## Compilar
 
-Use Node 22 ou superior, Java 21 e Android SDK 36. Na raiz do repositório, execute os comandos abaixo.
+Use Node 22 ou superior, Java 21 e Android SDK 36. Na raiz do repositório, execute os comandos abaixo. Use a main revisada ou o ZIP de um commit aprovado; a branch histórica `feat/android-capacitor` não acompanha automaticamente a main. A compilação e assinatura final são feitas no Android Studio.
 
 ```sh
 npm ci --ignore-scripts
@@ -42,6 +42,18 @@ Antes de executar `node scripts/android/prepare-android.mjs`, defina `BLS_VERSIO
 BLS_PREVIOUS_VERSION_CODE=7 BLS_VERSION_CODE=8 BLS_VERSION_NAME=1.2.3 node scripts/android/prepare-android.mjs
 ```
 
-Sem essas variáveis o preparo mantém a versão existente. O GitHub Actions continua gerando um APK de depuração e um AAB sem assinatura de distribuição.
+Sem essas variáveis o preparo mantém a versão existente. Em 25/12/2026, a release pública confirmada era 1.0.14 (versionCode 15); o projeto foi preparado com 1.0.15 (versionCode 16), não publicado. Antes de assinar, confirme o build real instalado em cada aparelho, inclusive candidatos privados. Se qualquer build já for 16 ou maior, ajuste para um código superior e escolha a versão correspondente. O ZIP exportado inclui build-info.json com versão e commit fonte; o CI compara a versão do APK debug com esse manifesto. O GitHub Actions continua gerando um APK de depuração e um AAB sem assinatura de distribuição.
 
 Para assinar, use o assistente Generate Signed Bundle / APK do Android Studio na máquina de confiança. Confirme a identidade com.boblost.studio, o canal de instalação e o certificado de assinatura ou upload aplicável antes de prosseguir. Mantenha a chave, as senhas e as respectivas cópias de segurança fora do projeto e do ZIP. A verificação de exportação cobre nomes e padrões conhecidos e não substitui a revisão do pacote. Para distribuição por APK, verifique o certificado do APK com apksigner e compare com a versão anterior. Para AAB, verifique a assinatura com jarsigner e o certificado de upload esperado. Guarde os hashes SHA-256 dos pacotes verificados.
+
+## Verificação antes de atualizar sem desinstalar
+
+No Android Studio: Build → Generate Signed Bundle / APK → APK → release. Selecione a chave original de distribuição. Não crie outra para atualizar o mesmo aplicativo. Nunca envie chaves ou senhas em chat.
+
+Use o utilitário `validacao/verify-update.py` no ZIP (ou `scripts/android/verify-update.py` no repositório). Informe os dois APKs e a pasta dos Build Tools 36: 
+
+```sh
+python validacao/verify-update.py anterior.apk candidato.apk --build-tools CAMINHO_DO_SDK/build-tools/36.0.0
+```
+
+O utilitário verifica assinatura dos dois APKs, identidade e versão crescente, compara a impressão digital com o certificado oficial de distribuição e imprime o SHA-256 do candidato. Para testar a atualização sobre uma instalação, o APK anterior deve ser o APK realmente instalado (ou uma cópia cuja versão e assinatura tenham sido confirmadas no dispositivo). Se o dispositivo estiver em versão privada superior, usar um APK público mais antigo como baseline não é suficiente. O script não instala, não altera dados e não distribui. Uma prévia/assinatura aprovada não substitui teste no aparelho: preservação da sessão, cenas, conexões, câmera, gravação, captura e retorno local; testar fora de live. Consulte [controle de versões](https://developer.android.com/studio/publish/versioning) e [assinatura](https://developer.android.com/studio/publish/app-signing).
