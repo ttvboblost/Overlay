@@ -94,8 +94,9 @@
     </section>
     <section class="panel">
       <h2>Biblioteca de imagens e GIFs</h2>
-      <div class="field"><label for="assetFile">Enviar da galeria do celular (PNG, JPG, WEBP ou GIF • até 50 MB)</label><input id="assetFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple></div>
+      <div class="field"><label for="assetFile">Enviar da galeria do celular (PNG, JPG, WEBP ou GIF • até 50 MiB)</label><input id="assetFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple></div>
       <div class="row"><button hidden type="button" id="openVideoEditor">Editar vídeo</button><button id="uploadAsset">Enviar arquivo</button><button id="refreshAssets" class="secondary">Atualizar biblioteca</button></div>
+      <p class="small">Em celulares mais fracos, prefira GIFs de até 5 MiB, 720p e 15–20 FPS. Muitos GIFs ou quadros grandes podem causar travamentos; teste a prévia antes da live.</p>
       <p id="assetStatus" class="small">Arquivos ficam guardados no armazenamento do projeto e podem ser usados em qualquer cena (até 100 arquivos por sala).</p>
       <div id="assetList"></div>
     </section>
@@ -150,7 +151,8 @@
 <script src="/studio-live-facecam.js?v=3"></script>
 <script src="/studio-audio-inputs.js?v=4"></script>
 <script src="/studio-live-monitor.js?v=2"></script>
-<script src="/studio-app.js?v=87"></script>
+<script src="/studio-asset-upload.js?v=1"></script>
+<script src="/studio-app.js?v=88"></script>
 <script src="/studio-live.js?v=22" defer></script>
 <script src="/studio-live-remote.js?v=10" defer></script>
 <script src="/native-update.js?v=5" defer></script>
