@@ -1456,22 +1456,14 @@
     const status = document.getElementById("assetStatus");
     const button = document.getElementById("uploadAsset");
     if (!files.length) return alert("Selecione uma ou mais imagens/GIFs na galeria.");
-    const allowed = ["image/png","image/jpeg","image/webp","image/gif"];
-    const invalid = files.find(file => !allowed.includes(file.type) || file.size > 50 * 1024 * 1024);
-    if (invalid) return alert(!allowed.includes(invalid.type) ? "Formato não aceito em " + invalid.name + ". Use PNG, JPG, WEBP ou GIF." : invalid.name + " ultrapassa o limite de 50 MB.");
+    try { for(const file of files) await window.BobStudioAssetUpload.validate(file); } catch(error) { return alert(error.message); }
     button.disabled = true;
     let uploaded = 0;
     const failures = [];
     try {
       for (const file of files) {
         try {
-          status.textContent = "Preparando " + (uploaded + 1) + " de " + files.length + ": " + file.name;
-          const signed = await assetApi("create-upload",{name:file.name,mime:file.type,size:file.size});
-          const safePath = signed.path.split("/").map(encodeURIComponent).join("/");
-          const uploadUrl = signed.projectUrl + "/storage/v1/object/upload/sign/" + encodeURIComponent(signed.bucket) + "/" + safePath + "?token=" + encodeURIComponent(signed.token);
-          status.textContent = "Enviando " + (uploaded + 1) + " de " + files.length + ": " + file.name;
-          const response = await fetch(uploadUrl,{method:"PUT",headers:{"Content-Type":file.type,"x-upsert":"false"},body:file});
-          if (!response.ok) { let detail = ""; try { const payload = await response.json(); detail = payload.message || payload.error || payload.code || ""; } catch {} throw new Error("HTTP " + response.status + (detail ? ": " + detail : "")); }
+          await window.BobStudioAssetUpload.upload(file,key,message=>{status.textContent=message;});
           uploaded++;
         } catch (error) { failures.push(file.name + ": " + error.message); }
       }
