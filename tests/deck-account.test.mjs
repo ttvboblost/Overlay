@@ -7,11 +7,15 @@ const server=readFileSync(new URL("../server.js",import.meta.url),"utf8");
 const start=server.indexOf("function deckAccountScope(");
 const end=server.indexOf("\n});",server.indexOf('app.post("/api/mod-center/deck"',start))+4;
 const routes={},storage=new Map();
+let snapshotReads=0;
+let ownedChannels;
 const channels=[{id:"own",is_owner:true},{id:"other",is_owner:false}];
 vm.runInNewContext(server.slice(start,end),{
  crypto,MOD_CENTER_SCOPE:"TEST ",app:{get:(k,v)=>routes.get=v,post:(k,v)=>routes.post=v},
- readStudioSession:req=>req.user,getNativeChannels:async()=>channels,
- getNativeSetting:async(user,key)=>storage.get(user.email+key),
+ readStudioSession:req=>req.user,
+ allStudioConnections:async()=>{snapshotReads++;return [];},
+ getNativeChannels:async(_user,rows)=>{if(rows===undefined)snapshotReads++;return ownedChannels||channels;},
+ getNativeSetting:async(user,key,_fallback,rows)=>{if(rows===undefined)snapshotReads++;return storage.get(user.email+key);},
  saveNativeSetting:async(user,key,value)=>storage.set(user.email+key,value)
 });
 async function run(method,email,body){
@@ -46,3 +50,19 @@ test("Concurrent sessions cannot overwrite a newer Deck revision in one Studio p
  assert.equal((await save(first.options.time,first.revision)).code,409);
  assert.equal((await run("get",email)).value.deck.options.time,!first.options.time);
 });
+
+ test("owned Deck GET reads one authorized snapshot, including Kick fallback",async()=>{
+  const email="quota-case";
+  ownedChannels=[{id:"own",platform:"twitch",provider_id:"123",is_owner:true}];
+  try {
+   snapshotReads=0;
+   const a=await run("get",email);
+   assert.equal(a.code,200);assert.equal(snapshotReads,1);
+   await run("post",email,{scope:a.value.scope,options:{preview:"own",chat:["own"]}});
+   ownedChannels=[...ownedChannels,{id:"kick",platform:"kick",provider_id:"456",is_owner:true}];
+   snapshotReads=0;
+   const b=await run("get",email);
+   assert.equal(b.code,200);assert.equal(snapshotReads,1);assert.deepEqual([...b.value.deck.options.chat],["own","kick"]);
+   snapshotReads=0;assert.equal((await run("get",null)).code,401);assert.equal(snapshotReads,0);
+  } finally {ownedChannels=undefined;}
+ });

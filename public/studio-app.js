@@ -1456,22 +1456,14 @@
     const status = document.getElementById("assetStatus");
     const button = document.getElementById("uploadAsset");
     if (!files.length) return alert("Selecione uma ou mais imagens/GIFs na galeria.");
-    const allowed = ["image/png","image/jpeg","image/webp","image/gif"];
-    const invalid = files.find(file => !allowed.includes(file.type) || file.size > 50 * 1024 * 1024);
-    if (invalid) return alert(!allowed.includes(invalid.type) ? "Formato não aceito em " + invalid.name + ". Use PNG, JPG, WEBP ou GIF." : invalid.name + " ultrapassa o limite de 50 MB.");
+    try { for(const file of files) await window.BobStudioAssetUpload.validate(file); } catch(error) { return alert(error.message); }
     button.disabled = true;
     let uploaded = 0;
     const failures = [];
     try {
       for (const file of files) {
         try {
-          status.textContent = "Preparando " + (uploaded + 1) + " de " + files.length + ": " + file.name;
-          const signed = await assetApi("create-upload",{name:file.name,mime:file.type,size:file.size});
-          const safePath = signed.path.split("/").map(encodeURIComponent).join("/");
-          const uploadUrl = signed.projectUrl + "/storage/v1/object/upload/sign/" + encodeURIComponent(signed.bucket) + "/" + safePath + "?token=" + encodeURIComponent(signed.token);
-          status.textContent = "Enviando " + (uploaded + 1) + " de " + files.length + ": " + file.name;
-          const response = await fetch(uploadUrl,{method:"PUT",headers:{"Content-Type":file.type,"x-upsert":"false"},body:file});
-          if (!response.ok) { let detail = ""; try { const payload = await response.json(); detail = payload.message || payload.error || payload.code || ""; } catch {} throw new Error("HTTP " + response.status + (detail ? ": " + detail : "")); }
+          await window.BobStudioAssetUpload.upload(file,key,message=>{status.textContent=message;});
           uploaded++;
         } catch (error) { failures.push(file.name + ": " + error.message); }
       }
@@ -2386,9 +2378,9 @@
       ["Cenas","Abra Cenas e escolha a cena que deseja editar.","Ajuste os elementos no editor e confira o resultado na prévia antes de trocar a cena ao vivo."],
       ["Overlays","Adicione uma imagem, texto ou câmera à cena.","Ajuste a posição e a ordem das camadas. Se algo sumir, confira se outra camada está na frente."],
       ["Áudio e mixer","No Deck + Chat, toque em Entrada e atualize a lista.","Escolha o microfone e toque em Ativar mic. Fale e reduza o ganho se o nível indicar pico.","Use Mutar para interromper o envio da voz."],
-      ["Mesa V8 e BM800","Conecte o BM800 à mesa e o celular do Studio à LIVE1 via P2. Use os fones na V8.","Em Entrada, marque Mesa externa, atualize a lista e selecione a entrada da mesa. Comece com ganho de 100%."],
+      ["Mesas e interfaces de áudio","Conecte sua interface USB de áudio ou uma mesa com saída adaptada à entrada do celular. Use os fones no equipamento, se disponível.","Em Entrada, selecione o dispositivo detectado pelo Android. No navegador, marque Mesa / interface externa e atualize as entradas. Comece com ganho de 100%."],
       ["Conexões e Streamlabs","Copie os links privados de imagem e áudio em Conexões.","No Streamlabs, adicione cada link como fonte web uma única vez. Mantenha os links em segredo."],
-      ["Teste de retorno","Grave sua voz e mute o mic do Studio por alguns segundos.","Se a voz continuar, verifique a captura USB da V8 e o microfone do celular da live. Desative a fonte duplicada e grave de novo."],
+      ["Teste de retorno","Grave sua voz e mute o mic do Studio por alguns segundos.","Se a voz continuar, verifique a captura da interface externa e o microfone do celular da live. Desative a fonte duplicada e grave de novo."],
       ["Deck + Chat","Use os botões do Deck para trocar de cena.","Acompanhe a prévia e leia as mensagens. Para moderar, abra MOD CENTER e escolha Prévia / Chat."],
       ["Clips","Entre em CLIPS e confira a conta Twitch conectada.","Copie o link do comando para o bot e teste durante uma live. Confira o histórico e mantenha a chave privada."],
       ["MOD CENTER","Abra o menu e toque em MOD CENTER para ver as opções.","Confira as autorizações em Conexões e selecione seus canais em Canais.","Use Prévia / Chat para acompanhar a live, Eventos para revisar a atividade e Moderação para ajustar o chat."],
@@ -2602,7 +2594,17 @@
       }
       for(const [platform,connectId,disconnectId,status] of [["twitch","connectNativeTwitch","disconnectNativeTwitch",twitchStatus],["youtube","connectNativeYouTube","disconnectNativeYouTube",youtubeStatus]]){
         connectionPanel.querySelector("#"+connectId).addEventListener("click",()=>{status.textContent="Abrindo autorização segura…";if(window.startStudioNativeAuth)return window.startStudioNativeAuth(platform);window.dispatchEvent(new Event("bls-platform-oauth-start"));const popup=window.open("/auth/platform/"+platform,"bobLostStudio"+platform+"OAuth","popup,width=520,height=720");if(!popup){window.dispatchEvent(new Event("bls-platform-oauth-cancel"));status.textContent="O navegador bloqueou a janela de autorização. Permita pop-ups para o Bob Lost Studio e tente novamente.";return;}try{popup.focus();}catch{}});
-        connectionPanel.querySelector("#"+disconnectId).addEventListener("click",async event=>{const button=event.currentTarget;button.disabled=true;status.textContent="Desconectando…";try{await connectionRequest("/api/platform-connections/"+platform,{method:"DELETE"});await refreshNativePlatformStatus();await modCenterWorkspace.load();renderDeckChatChannelOptions();status.textContent="Conta desconectada do Studio.";}catch(error){status.textContent="Falha ao desconectar: "+error.message;}finally{button.disabled=false;}});
+        connectionPanel.querySelector("#"+disconnectId).addEventListener("click",async event=>{
+          const warning=platform==="youtube"?"Desconectar YouTube somente do Studio? Chat, prévia e moderação podem ser interrompidos. A autorização na conta Google não será revogada automaticamente, para proteger o login.":"Desconectar Twitch do Studio e solicitar a revogação do token de acesso, quando aplicável? Isso pode interromper chat, prévia e moderação.";
+          if(!confirm(warning))return;
+          const button=event.currentTarget;button.disabled=true;status.textContent="Desconectando…";
+          try{
+            const result=await connectionRequest("/api/platform-connections/"+platform,{method:"DELETE"});
+            let refreshFailed=false;
+            try{await refreshNativePlatformStatus();await modCenterWorkspace.load();renderDeckChatChannelOptions();}catch{refreshFailed=true;}
+            status.textContent=(result.message||"Atualize o status e confira as permissões na plataforma.")+(refreshFailed?" Não foi possível atualizar a tela; atualize manualmente.":"");
+          }catch(error){status.textContent="Falha ao desconectar: "+error.message;}finally{button.disabled=false;}
+        });
       }
       const authParams=new URLSearchParams(location.search),authPlatform=authParams.get("platformAuth"),authResult=authParams.get("result");
       window.addEventListener("bls-platform-oauth-result",async event=>{const result=event.detail;if(!result||!["twitch","youtube"].includes(result.platform))return;try{await refreshNativePlatformStatus();await modCenterWorkspace.load();renderDeckChatChannelOptions();const target=result.platform==="twitch"?twitchStatus:youtubeStatus;if(target)target.textContent=result.result==="connected"?"Conta vinculada ao Studio.":result.reason||"Autorização não concluída.";}catch(error){console.warn("Falha ao atualizar Studio após OAuth");}});if(authPlatform&&["twitch","youtube"].includes(authPlatform)){const status=authPlatform==="twitch"?twitchStatus:youtubeStatus;if(authResult==="connected")status.textContent="Autorização concluída. Conta vinculada ao Studio.";else if(authResult==="cancelled")status.textContent="Autorização cancelada.";else if(authResult==="error")status.textContent="Falha na autorização: "+(authParams.get("reason")||"verifique as credenciais OAuth do servidor.");const modCenterNav=document.querySelector('.dashboard-nav [data-page="modcenter"]');if(modCenterNav)modCenterNav.click();const modCenterConnections=document.querySelector('.modcenter-module [data-mod-view="connections"]');if(modCenterConnections)modCenterConnections.click();history.replaceState({},document.title,location.pathname+location.hash);}const clipsAuth=authParams.get("clipsAuth");if(clipsAuth){platformLoginStatus.textContent=clipsAuth==="connected"?"Bob Lost Clips conectado diretamente ao Studio.":clipsAuth==="cancelled"?"Autorização do CLIPS cancelada.":"Não foi possível concluir a autorização do CLIPS.";history.replaceState({},document.title,location.pathname+location.hash);}

@@ -1,9 +1,33 @@
 package com.boblost.studio.live
 
+import android.media.AudioDeviceInfo
+
 internal object AudioInputPolicy {
     data class Candidate(val id: Int, val priority: Int)
 
-    /** Candidates are sorted USB, P2, Bluetooth, internal by the Android inventory. */
+    data class Kind(val connection: String, val priority: Int, val fallbackLabel: String) {
+        fun label(productName: String?) = productName?.takeIf { it.isNotBlank() }
+            ?.let { "$it ($connection)" } ?: fallbackLabel
+    }
+
+    /** Only real input devices exposed by Android, independent of manufacturer/model. */
+    fun kind(type: Int, isSource: Boolean): Kind? {
+        if (!isSource) return null
+        return when (type) {
+            AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_ACCESSORY ->
+                Kind("USB", 0, "Interface de áudio (USB)")
+            AudioDeviceInfo.TYPE_WIRED_HEADSET -> Kind("P2", 1, "Entrada de áudio / headset (P2)")
+            AudioDeviceInfo.TYPE_LINE_ANALOG -> Kind("Linha analógica", 1, "Entrada de linha analógica")
+            AudioDeviceInfo.TYPE_LINE_DIGITAL -> Kind("Linha digital", 1, "Entrada de linha digital")
+            AudioDeviceInfo.TYPE_DOCK, AudioDeviceInfo.TYPE_DOCK_ANALOG -> Kind("Dock", 1, "Interface de áudio (dock)")
+            AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLUETOOTH_SCO ->
+                Kind("Bluetooth", 2, "Entrada de áudio (Bluetooth)")
+            AudioDeviceInfo.TYPE_BUILTIN_MIC -> Kind("Interno", INTERNAL, "Microfone interno")
+            else -> null // No outputs, calls, virtual/submix or tuner inputs.
+        }
+    }
+
+    /** Candidates are sorted USB, wired line/headset/dock, Bluetooth, internal. */
     fun isExternal(priority: Int): Boolean = priority in 0..2
 
     const val INTERNAL = 3
@@ -16,7 +40,7 @@ internal object AudioInputPolicy {
         val explicit = candidates.firstOrNull { it.id == requested && isExternal(it.priority) }
         val wired = candidates.firstOrNull { it.priority in 0..1 }
         return when {
-            legacy -> explicit?.takeIf { it.priority <= 1 && !prefer }?.id ?: wired?.id
+            legacy -> if (prefer) wired?.id else explicit?.takeIf { it.priority <= 1 }?.id
             prefer -> wired?.id ?: explicit?.id
             else -> explicit?.id
         }

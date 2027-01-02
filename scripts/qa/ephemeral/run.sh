@@ -15,6 +15,12 @@ done
 
 # Re-enter with no cloud credentials, CLI account, ambient PG variables or remote Docker context.
 qa="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+if [[ "${1:-}" == --isolated ]]; then
+  mode="${STUDIO_QA_MODE:-accounts}"
+else
+  mode="${1:-${STUDIO_QA_MODE:-accounts}}"
+fi
+case "$mode" in accounts|restore|retention) ;; *) echo "Unknown disposable QA mode." >&2; exit 2 ;; esac
 if [[ "${1:-}" != --isolated ]]; then
   work="$(mktemp -d /tmp/studio-qa.XXXXXXXX)"
   trap 'rm -rf -- "$work"' EXIT
@@ -22,7 +28,7 @@ if [[ "${1:-}" != --isolated ]]; then
   env -i PATH="$PATH" HOME="$work/home" LC_ALL=C CI=1 NO_COLOR=1 \
     XDG_CONFIG_HOME="$work/home/config" DOCKER_CONFIG="$work/home/docker" \
     DOCKER_HOST=unix:///var/run/docker.sock \
-    STUDIO_QA_WORK="$work" STUDIO_QA_ALLOW_LOCAL=1 \
+    STUDIO_QA_WORK="$work" STUDIO_QA_ALLOW_LOCAL=1 STUDIO_QA_MODE="$mode" \
     bash "$qa/run.sh" --isolated
   exit
 fi
@@ -58,6 +64,8 @@ for migration in \
   cp "$root/supabase/migrations/$migration.sql" supabase/migrations/
 done
 cp -R "$root/supabase/functions/studio-sync-v2" supabase/functions/
+# Disposable stack only; never copied to a linked project.
+printf 'BLS_PRIVACY_EXPORT_ENABLED=1\n' > supabase/functions/.env
 mkdir -p supabase/functions/_shared
 cp "$root/supabase/functions/_shared/scene-layer-fields.mjs" supabase/functions/_shared/
 cp "$root/supabase/functions/_shared/source-video-filters.mjs" supabase/functions/_shared/
@@ -82,5 +90,11 @@ if ! supabase start > "$work/start.log" 2>&1; then
   exit 1
 fi
 docker exec -i "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < "$qa/check.sql"
-node "$qa/accounts.mjs" "$container"
-echo "PASS: disposable schema, two account-bound scenes and connections, persistence, and session revocation."
+if [[ "$mode" == restore ]]; then
+  node "$qa/restore.mjs" "$container"
+elif [[ "$mode" == retention ]]; then
+  node "$qa/session-retention.mjs" "$container"
+else
+  node "$qa/accounts.mjs" "$container"
+  echo "PASS: disposable schema, two account-bound scenes and connections, persistence, and session revocation."
+fi
