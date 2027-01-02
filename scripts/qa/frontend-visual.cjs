@@ -109,20 +109,25 @@ ws.on("connection",socket=>socket.send(JSON.stringify({type:"state",state,sceneV
       await page.locator("#page-library #assetFile").waitFor();
       assert.equal(await page.locator("#assetFile").count(),1);
       await nav("overlays");await page.locator("#page-overlays #assetFile").waitFor();
+      // Transições agora ficam em Cenas → Editor de cenas → Transições.
       await page.locator("#zipMenuButton").click();
-      await page.locator('#zipMenuDrawer [data-page="transitions"]').click();
+      assert.equal(await page.locator('#zipMenuDrawer [data-page="transitions"],#zipMenuDrawer [data-page="editor"]').count(),0);
+      await page.locator('#zipMenuDrawer [data-page="scenes"]').click();
+      await page.locator('#page-scenes [data-scene-card="scene_b"]').click();
+      await page.waitForURL("**/scene-editor.html?room=fixture&scene=scene_b");
+      await page.locator("#sceneName").getByText("Cena B").waitFor();
+      await page.locator("#editorTransitions").click();
+      await page.waitForURL("**/studio/fixture?area=transitions&scene=scene_b");
       await page.locator("#page-transitions #transitionSettings").waitFor();
       assert.equal(await page.locator("#transitionSettings").count(),1);
-      await nav("settings");await page.locator("#page-settings #transitionSettings").waitFor();
-      await nav("scenes");
-      await page.locator('#page-scenes [data-scene-card="scene_b"]').click();
+      await page.getByRole("button",{name:"Voltar ao editor de cenas",exact:true}).click();
       await page.waitForURL("**/scene-editor.html?room=fixture&scene=scene_b");
       await page.locator("#sceneName").getByText("Cena B").waitFor();
       await page.goto(origin+"/studio/fixture");
       await page.locator("#homeActiveScene").getByText("Cena A",{exact:true}).waitFor();
       assert.equal(await page.locator("#page-overview video,#page-overview iframe,#carbonHomePreview").count(),0);
-      await page.locator("#zipMenuButton").click();
-      await page.locator('#zipMenuDrawer [data-page="editor"]').click();
+      await nav("settings");assert.equal(await page.locator("#page-settings #transitionSettings").count(),0);
+      await nav("scenes");await page.getByRole("button",{name:"Abrir editor de cenas",exact:true}).click();
       await page.waitForURL("**/scene-editor.html?room=fixture");
       // The theme survives navigation into the standalone real editor.
       await page.locator("#stage [data-layer]").first().waitFor();await verifyTheme("light","#f4f6f7","#00875a");
