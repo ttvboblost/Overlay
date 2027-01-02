@@ -26,6 +26,35 @@ object SubtitleTrack {
             if (a >= b) null else Subtitle(a - start + offset, b - start + offset, it.text)
         }
 
+    /** One source of truth for burned captions and project SRT, including
+     * trims, speed changes, visibility, and transition overlap. */
+    fun project(p:NleProject):List<Subtitle>{
+        val cues=p.videoSegments.flatMap { seg->
+            val c=seg.clip
+            if(!c.showText||c.srt.isBlank())emptyList()else
+                window(read(c.srt,c.origin),c.start,c.end,0).map{
+                    Subtitle(seg.from+NleTime.timelineAt(it.from,c.speed),
+                        minOf(seg.until,seg.from+NleTime.timelineAt(it.until,c.speed)),it.text)
+                }.filter{it.until>it.from}
+        }.sortedBy{it.from}
+        // A transition can create overlapping captions. Match a single
+        // displayed caption at every instant, preferring the newest start.
+        val boundaries=cues.flatMap{listOf(it.from,it.until)}.distinct().sorted()
+        val result=mutableListOf<Subtitle>()
+        val active=java.util.PriorityQueue<Int>(compareByDescending<Int>{cues[it].from}.thenByDescending{it})
+        var i=0
+        for((start,end) in boundaries.zipWithNext()){
+            while(i<cues.size&&cues[i].from<=start)active.add(i++)
+            while(active.isNotEmpty()&&cues[active.peek()].until<=start)active.poll()
+            val cue=active.peek()?.let{cues[it]}?:continue
+            val last=result.lastOrNull()
+            if(last!=null&&last.until==start&&last.text==cue.text)
+                result[result.lastIndex]=last.copy(until=end)
+            else result+=Subtitle(start,end,cue.text)
+        }
+        return result
+    }
+
     fun write(cues: List<Subtitle>): String {
         fun stamp(ms: Long) = String.format(java.util.Locale.ROOT, "%02d:%02d:%02d,%03d",
             ms / 3600000, ms / 60000 % 60, ms / 1000 % 60, ms % 1000)

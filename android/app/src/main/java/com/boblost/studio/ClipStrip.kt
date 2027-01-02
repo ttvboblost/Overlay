@@ -69,9 +69,11 @@ private const val TRIM_OUT=3
 
 @androidx.annotation.OptIn(markerClass=[androidx.media3.common.util.UnstableApi::class])
 @Composable
-internal fun NleTimeline(s:EditState,model:CutModel,viewport:NleViewport,cache:NleMediaCache,modifier:Modifier=Modifier){
+internal fun NleTimeline(s:EditState,model:CutModel,viewport:NleViewport,cache:NleMediaCache,modifier:Modifier=Modifier,onTransition:(String)->Unit={}){
     val current by rememberUpdatedState(s)
     val project=s.project
+    val rowCount=3+project.audioTrackCount
+    val textRow=rowCount-1
     val segments=remember(project){project.segments()}
     val fps=if(project.output.fps>0)project.output.fps else 30
     var width by remember{mutableIntStateOf(0)}
@@ -110,11 +112,12 @@ internal fun NleTimeline(s:EditState,model:CutModel,viewport:NleViewport,cache:N
             if(map[seg.clip.uri]==null)cache.waveform(seg.clip)?.let{map[seg.clip.uri]=it;value=map.toMap()}
         }
     }
-    Row(modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(Color(0xFF12161C)).border(1.dp,Color(0xFF343B43),RoundedCornerShape(9.dp))){
-        Column(Modifier.width(58.dp).fillMaxHeight().background(Color(0xFF181D26))){
-            Box(Modifier.height(25.dp).fillMaxWidth(),contentAlignment=Alignment.Center){Text("TEMPO",style=MaterialTheme.typography.labelSmall,color=Color(0xFF8993A0))}
-            listOf("V1\nVídeo","A1\nOrig.","A2\nÁudio","T1\nTexto").forEach{
-                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().background(Color(0xFF181D26)),contentAlignment=Alignment.Center){
+    Row(modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(Color(0xFF12161C)).border(1.dp,EditorBorder,RoundedCornerShape(9.dp))){
+        Column(Modifier.width(58.dp).fillMaxHeight().background(EditorPanel)){
+            Box(Modifier.height(25.dp).fillMaxWidth(),contentAlignment=Alignment.Center){Text("TEMPO",style=MaterialTheme.typography.labelSmall,color=EditorMuted)}
+            (listOf("V1\nVídeo","A1\nOrig.")+
+                List(project.audioTrackCount){i->"A${i+2}\nÁudio"}+"T1\nTexto").forEach{
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().background(EditorPanel),contentAlignment=Alignment.Center){
                     val compact=maxHeight<39.dp
                     Text(if(compact)it.replace('\n',' ')else it,style=MaterialTheme.typography.labelSmall,
                         fontSize=if(compact)9.sp else MaterialTheme.typography.labelSmall.fontSize,
@@ -133,15 +136,19 @@ internal fun NleTimeline(s:EditState,model:CutModel,viewport:NleViewport,cache:N
                     val p=current.project
                     if(p.total<=0){down.consume();return@awaitEachGesture}
                     val ruler=minOf(25.dp.toPx(),size.height*0.22f)
-                    val row=(size.height-ruler)/4f
+                    val row=(size.height-ruler)/rowCount
                     val startVisible=viewport.visible(p.total)
                     val startOffset=viewport.offset
                     fun time(x:Float)= (viewport.offset+x/size.width.coerceAtLeast(1)*viewport.visible(p.total)).roundToLong().coerceIn(0,p.total)
                     fun x(t:Long)=((t-startOffset)/startVisible*size.width).toFloat()
                     val lane=((down.position.y-ruler)/row).toInt()
                     val downTime=time(down.position.x)
+                    val transitionHit=if(lane==0&&down.position.y>ruler+row*.62f) p.videoSegments.zipWithNext()
+                        .minByOrNull{(a,b)->abs(x((a.until+b.from)/2)-down.position.x)}
+                        ?.takeIf{(a,b)->abs(x((a.until+b.from)/2)-down.position.x)<=9.dp.toPx()}?.first?.clip?.id else null
                     val hit=if(down.position.y<ruler)null else p.segments().lastOrNull{seg->
-                        val laneMatch=when(lane){0,1->seg.clip.lane==NleLane.VIDEO;2->seg.clip.lane==NleLane.AUDIO;else->seg.clip.lane==NleLane.TEXT}
+                        val laneMatch=when(lane){0,1->seg.clip.lane==NleLane.VIDEO;textRow->seg.clip.lane==NleLane.TEXT
+                            else->seg.clip.lane==NleLane.AUDIO&&seg.clip.audioTrack==lane-2}
                         laneMatch&&downTime in seg.from..seg.until
                     }
                     var mode=SCRUB
@@ -210,13 +217,14 @@ internal fun NleTimeline(s:EditState,model:CutModel,viewport:NleViewport,cache:N
                         if(d!=null&&moved){
                             if(d.mode==MOVE)model.move(d.id,d.target,(startVisible*8.dp.toPx()/size.width.coerceAtLeast(1)).roundToLong())
                             else model.trim(d.id,d.sourceIn,d.sourceOut)
-                        }else if(!moved&&hit!=null)model.seek(downTime)
+                        }else if(!moved&&transitionHit!=null)onTransition(transitionHit)
+                        else if(!moved&&hit!=null)model.seek(downTime)
                     }
                     drag=null;model.cancelTrim()
                 }
             }){
-            val bg=Color(0xFF12161C);val accent=Color(0xFFA8B8A6);val line=Color(0xFF343B43)
-            val ruler=minOf(25.dp.toPx(),size.height*.22f);val row=(size.height-ruler)/4f
+            val bg=Color(0xFF12161C);val accent=EditorAccent;val line=EditorBorder
+            val ruler=minOf(25.dp.toPx(),size.height*.22f);val row=(size.height-ruler)/rowCount
             val ms=viewport.visible(project.total)
             val offset=viewport.offset
             val sx=size.width/ms
@@ -245,7 +253,7 @@ internal fun NleTimeline(s:EditState,model:CutModel,viewport:NleViewport,cache:N
                 var tick=(offset.toLong()/step)*step
                 while(tick<offset+ms+step){drawTick(tick);tick+=step}
             }
-            repeat(4){i->drawLine(line,Offset(0f,ruler+i*row),Offset(size.width,ruler+i*row),1f)}
+            repeat(rowCount){i->drawLine(line,Offset(0f,ruler+i*row),Offset(size.width,ruler+i*row),1f)}
             clipRect(0f,ruler,size.width,size.height){
                 fun drawClip(seg:NleSegment,lane:Int,color:Color,thumb:Boolean,wave:Boolean){
                     val c=seg.clip;val y=ruler+lane*row+2.dp.toPx()
@@ -288,7 +296,7 @@ internal fun NleTimeline(s:EditState,model:CutModel,viewport:NleViewport,cache:N
                                     val source=c.duration*(i+.5)/peaks.size
                                     if(source>=c.start&&source<c.end){
                                         val t=from+((source-c.start)*100/c.speed).roundToLong();val xp=px(t)
-                                        val amp=(peaks[i]*c.volume/100f*h*.43f).coerceAtLeast(1f)
+                                        val amp=(peaks[i]*c.volume/100f*h*.43f)
                                         drawLine(Color(0xFFD3E0D1),Offset(xp,y+h/2-amp),Offset(xp,y+h/2+amp),2.dp.toPx())
                                     }
                                 }
@@ -305,8 +313,19 @@ internal fun NleTimeline(s:EditState,model:CutModel,viewport:NleViewport,cache:N
                         if(r<=size.width)drawRect(accent,Offset(right-hw,y),Size(hw,h))
                     }
                 }
-                segments.filter{it.clip.lane==NleLane.VIDEO}.forEach{drawClip(it,0,Color(0xFF394D58),true,false);if(it.clip.hasAudio)drawClip(it,1,Color(0xFF355744),false,true)}
-                segments.filter{it.clip.lane==NleLane.AUDIO}.forEach{drawClip(it,2,Color(0xFF34483E),false,true)}
+                segments.filter{it.clip.lane==NleLane.VIDEO}.forEach{drawClip(it,0,Color(0xFF354A4A),true,false);if(it.clip.hasAudio)drawClip(it,1,Color(0xFF355744),false,true)}
+                if(row>=14.dp.toPx())project.videoSegments.zipWithNext().forEach{(a,b)->
+                    val x=px((a.until+b.from)/2)
+                    if(x>=0f&&x<=size.width){
+                        val cy=ruler+row*.8f
+                        val radius=minOf(8.dp.toPx(),row*.2f)
+                        val active=project.transitions.any{it.leftId==a.clip.id&&it.rightId==b.clip.id}
+                        drawCircle(if(active)accent else EditorBorder,radius,Offset(x,cy))
+                        drawLine(if(active)bg else accent,Offset(x-radius*.35f,cy),Offset(x+radius*.35f,cy),2f)
+                        drawLine(if(active)bg else accent,Offset(x,cy-radius*.35f),Offset(x,cy+radius*.35f),2f)
+                    }
+                }
+                segments.filter{it.clip.lane==NleLane.AUDIO}.forEach{drawClip(it,2+it.clip.audioTrack,Color(0xFF34483E),false,true)}
                 // Imported SRT is anchored to its video; independent titles
                 // are movable clips on the text/overlay lane.
                 for(seg in segments.filter{it.clip.lane==NleLane.VIDEO&&it.clip.showText&&it.clip.srt.isNotBlank()}){
@@ -314,17 +333,17 @@ internal fun NleTimeline(s:EditState,model:CutModel,viewport:NleViewport,cache:N
                     for(cue in SubtitleTrack.window(SubtitleTrack.read(c.srt,c.origin),c.start,c.end,0)){
                         val l=px(seg.from+NleTime.timelineAt(cue.from,c.speed)).coerceAtLeast(0f)
                         val r=px(seg.from+NleTime.timelineAt(cue.until,c.speed)).coerceAtMost(size.width)
-                        if(r>l)drawRect(Color(0xFF796D91),Offset(l,ruler+3.65f*row),Size(r-l,row*.27f))
+                        if(r>l)drawRect(Color(0xFF796D91),Offset(l,ruler+(textRow+.65f)*row),Size(r-l,row*.27f))
                     }
                 }
-                segments.filter{it.clip.lane==NleLane.TEXT}.forEach{drawClip(it,3,Color(0xFF594B70),false,false)}
+                segments.filter{it.clip.lane==NleLane.TEXT}.forEach{drawClip(it,textRow,Color(0xFF594B70),false,false)}
             }
             val cursor=px(s.playhead)
             if(cursor>=0&&cursor<=size.width){
-                drawLine(Color(0xFFD7BC8F),Offset(cursor,0f),Offset(cursor,size.height),2.dp.toPx())
-                drawCircle(Color(0xFFD7BC8F),4.dp.toPx(),Offset(cursor,4.dp.toPx()))
+                drawLine(EditorAccent,Offset(cursor,0f),Offset(cursor,size.height),2.dp.toPx())
+                drawCircle(EditorAccent,4.dp.toPx(),Offset(cursor,4.dp.toPx()))
             }
         }
     }
 }
-@Composable private fun HorizontalRule(){Box(Modifier.height(1.dp).fillMaxWidth().background(Color(0xFF343B43)))}
+@Composable private fun HorizontalRule(){Box(Modifier.height(1.dp).fillMaxWidth().background(EditorBorder))}

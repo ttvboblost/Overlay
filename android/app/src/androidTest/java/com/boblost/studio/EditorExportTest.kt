@@ -21,6 +21,181 @@ import org.junit.Test
 
 @UnstableApi
 class EditorExportTest {
+    @Test fun extractAndMixIndependentAudioWithFades(){
+        val instrumentation=InstrumentationRegistry.getInstrumentation()
+        val context=instrumentation.targetContext
+        context.getSharedPreferences("video_draft",0).edit().clear().commit()
+        fun fixture(name:String)=File(context.cacheDir,"mix-$name").also{file->
+            instrumentation.context.assets.open(name).use{src->file.outputStream().use{src.copyTo(it)}}
+        }
+        val red=fixture("editor-red.mp4")
+        val blue=fixture("editor-blue.mp4")
+        val output=File(context.cacheDir,"editor-mix.mp4").apply{delete()}
+        ActivityScenario.launch(VideoEditorActivity::class.java).use{scenario->
+            lateinit var model:CutModel
+            fun waitUntil(label:String,test:()->Boolean){
+                val until=SystemClock.elapsedRealtime()+90000L
+                while(!test()&&SystemClock.elapsedRealtime()<until)SystemClock.sleep(100)
+                assertTrue(label,test())
+            }
+            scenario.onActivity{activity->model=ViewModelProvider(activity)[CutModel::class.java];model.load(Uri.fromFile(red))}
+            waitUntil("video import"){!model.state.value.busy&&model.state.value.clips.size==1}
+            scenario.onActivity{
+                model.trim(model.state.value.clips.first().id,0,2000)
+                model.extractAudio()
+                val p=model.state.value.project
+                assertEquals(0,p.clips.first().volume)
+                assertEquals(1,p.audio.size)
+                assertEquals(0,p.audio.first().audioTrack)
+                model.fades(500,500);model.seek(0);model.loadAudio(Uri.fromFile(blue))
+            }
+            waitUntil("second audio import"){!model.state.value.busy&&model.state.value.project.audio.size==2}
+            scenario.onActivity{
+                assertEquals(1,model.state.value.cut!!.audioTrack)
+                model.volume(50);model.fades(500,500)
+                model.export(Uri.fromFile(output))
+            }
+            waitUntil("audio mix export"){!model.state.value.busy}
+            assertEquals("Vídeo salvo.",model.state.value.note)
+        }
+        val probe=MediaMetadataRetriever()
+        try{probe.setDataSource(output.absolutePath)
+            assertEquals("yes",probe.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO))
+            assertTrue(probe.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong() in 1900..2150)
+        }finally{probe.release()}
+    }
+    @Test fun importPhotoTransformAndExportProjectCaptions(){
+        val instrumentation=InstrumentationRegistry.getInstrumentation()
+        val context=instrumentation.targetContext
+        context.getSharedPreferences("video_draft",0).edit().clear().commit()
+        val photo=File(context.cacheDir,"editor-still.png")
+        val bitmap=Bitmap.createBitmap(320,180,Bitmap.Config.ARGB_8888)
+        val canvas=android.graphics.Canvas(bitmap)
+        val paint=android.graphics.Paint().apply{color=android.graphics.Color.RED}
+        canvas.drawRect(0f,0f,160f,180f,paint)
+        paint.color=android.graphics.Color.BLUE
+        canvas.drawRect(160f,0f,320f,180f,paint)
+        photo.outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)}
+        bitmap.recycle()
+        val video=File(context.cacheDir,"editor-photo-video.mp4")
+        instrumentation.context.assets.open("editor-input.mp4").use{input->video.outputStream().use{input.copyTo(it)}}
+        val srt=File(context.cacheDir,"editor-photo.srt").apply{
+            writeText(SubtitleTrack.write(listOf(Subtitle(500,1000,"Legenda manual"))))
+        }
+        val output=File(context.cacheDir,"editor-photo-output.mp4").apply{delete()}
+        val projectSrt=File(context.cacheDir,"editor-project.srt").apply{delete()}
+        ActivityScenario.launch(VideoEditorActivity::class.java).use{scenario->
+            lateinit var model:CutModel
+            fun waitUntil(label:String,test:()->Boolean){
+                val until=SystemClock.elapsedRealtime()+90000L
+                while(!test()&&SystemClock.elapsedRealtime()<until)SystemClock.sleep(100)
+                assertTrue(label,test())
+            }
+            scenario.onActivity{activity->
+                model=ViewModelProvider(activity)[CutModel::class.java];model.loadImage(Uri.fromFile(photo))
+            }
+            waitUntil("photo import"){!model.state.value.busy&&model.state.value.clips.size==1}
+            scenario.onActivity{
+                assertTrue(model.state.value.clips.first().isImage)
+                model.imageDuration(2000L)
+                model.visual(NleVisual(flipX=true))
+            }
+            waitUntil("photo preview"){model.state.value.previewReady}
+            scenario.onActivity{model.load(Uri.fromFile(video))}
+            waitUntil("video import"){!model.state.value.busy&&model.state.value.clips.size==2}
+            scenario.onActivity{
+                model.trim(model.state.value.clips.last().id,0L,2000L)
+                model.importSubtitles(Uri.fromFile(srt))
+            }
+            waitUntil("SRT read"){!model.state.value.busy}
+            scenario.onActivity{
+                val p=model.state.value.project
+                assertEquals(4000L,p.total)
+                val cues=SubtitleTrack.project(p)
+                assertEquals(listOf(Subtitle(2500,3000,"Legenda manual")),cues)
+                model.saveSrt(Uri.fromFile(projectSrt),SubtitleTrack.write(cues))
+            }
+            waitUntil("SRT saved"){!model.state.value.busy}
+            assertEquals(listOf(Subtitle(2500,3000,"Legenda manual")),SubtitleTrack.read(projectSrt.readText(),0))
+            scenario.onActivity{model.seek(500);model.export(Uri.fromFile(output))}
+            waitUntil("photo and video export"){!model.state.value.busy}
+            assertEquals("Vídeo salvo.",model.state.value.note)
+        }
+        val probe=MediaMetadataRetriever()
+        try{
+            probe.setDataSource(output.absolutePath)
+            assertTrue(probe.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong() in 3850..4200)
+            assertEquals("yes",probe.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO))
+            val frame=probe.getFrameAtTime(500000L,MediaMetadataRetriever.OPTION_CLOSEST)!!
+            try{
+                val left=frame.getPixel(frame.width/4,frame.height/2)
+                val right=frame.getPixel(frame.width*3/4,frame.height/2)
+                assertTrue("mirrored photo blue on left",android.graphics.Color.blue(left)>150&&android.graphics.Color.red(left)<50)
+                assertTrue("mirrored photo red on right",android.graphics.Color.red(right)>150&&android.graphics.Color.blue(right)<50)
+            }finally{frame.recycle()}
+            assertNotNull(probe.getFrameAtTime(3000000L,MediaMetadataRetriever.OPTION_CLOSEST))
+        }finally{probe.release()}
+    }
+    @Test fun exportRealTransitions(){
+        val instrumentation=InstrumentationRegistry.getInstrumentation()
+        val context=instrumentation.targetContext
+        context.getSharedPreferences("video_draft",0).edit().clear().commit()
+        fun fixture(name:String):File=File(context.cacheDir,name).also{file->
+            instrumentation.context.assets.open(name).use{input->file.outputStream().use{input.copyTo(it)}}
+        }
+        val red=fixture("editor-red.mp4")
+        val blue=fixture("editor-blue.mp4")
+        val output=File(context.cacheDir,"editor-transition.mp4").apply{delete()}
+        ActivityScenario.launch(VideoEditorActivity::class.java).use{scenario->
+            lateinit var model:CutModel
+            fun waitUntil(label:String,test:()->Boolean){
+                val until=SystemClock.elapsedRealtime()+90000L
+                while(!test()&&SystemClock.elapsedRealtime()<until)SystemClock.sleep(100)
+                assertTrue(label,test())
+            }
+            scenario.onActivity{activity->model=ViewModelProvider(activity)[CutModel::class.java];model.load(Uri.fromFile(red))}
+            waitUntil("red import"){!model.state.value.busy&&model.state.value.clips.size==1}
+            scenario.onActivity{model.load(Uri.fromFile(blue))}
+            waitUntil("blue import"){!model.state.value.busy&&model.state.value.clips.size==2}
+            scenario.onActivity{
+                // MP4/AAC containers can report trailing encoder padding
+                // beyond the two seconds of video. Trim both actual imported
+                // sources to the exact test interval instead of assuming the
+                // container's reported duration is exactly 2000 ms.
+                val clips=model.state.value.clips
+                assertEquals(2,clips.size)
+                clips.forEach { clip ->
+                    assertTrue("fixture too short: ${clip.duration}",clip.duration>=2000L)
+                    model.trim(clip.id,0L,2000L)
+                }
+                assertEquals(4000L,model.state.value.total)
+                val id=clips.first().id
+                model.transition(id,NleTransitionKind.DISSOLVE,800)
+                assertEquals(3200L,model.state.value.total)
+                model.seek(1600)
+            }
+            waitUntil("Transition monitor first frame"){model.state.value.previewReady}
+            scenario.onActivity{model.export(Uri.fromFile(output))}
+            waitUntil("Transition export completes"){!model.state.value.busy}
+            assertEquals("Vídeo salvo.",model.state.value.note)
+            assertTrue(output.length()>0)
+        }
+        val probe=MediaMetadataRetriever()
+        try{
+            probe.setDataSource(output.absolutePath)
+            val duration=probe.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong()
+            assertTrue("duration $duration",duration in 3050..3350)
+            fun sample(us:Long):Int{
+                val frame=probe.getFrameAtTime(us,MediaMetadataRetriever.OPTION_CLOSEST)!!
+                return try{frame.getPixel(frame.width/2,frame.height/2)}finally{frame.recycle()}
+            }
+            val first=sample(500000);val blend=sample(1600000);val last=sample(2700000)
+            assertTrue("red first",android.graphics.Color.red(first)>150&&android.graphics.Color.blue(first)<50)
+            assertTrue("dissolve contains BOTH real source colors",android.graphics.Color.red(blend)>55&&android.graphics.Color.blue(blend)>55)
+            assertTrue("blue after transition",android.graphics.Color.blue(last)>150&&android.graphics.Color.red(last)<50)
+            assertEquals("yes",probe.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO))
+        }finally{probe.release()}
+    }
     @Test fun exportTrimmedSequence() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
@@ -133,7 +308,16 @@ class EditorExportTest {
                 val timeline=bounds(ui,"Linha do tempo")
                 val export=bounds(ui,"Exportar MP4")
                 val density=context.resources.displayMetrics.density
-                assertTrue("Timeline four tracks must have usable height",timeline.height()/density>=95)
+                // Approved layout: every contextual tool is inside one lower
+                // bar, not a floating button or an overlapped preview.
+                val tools=listOf("Cortar","Áudio","Texto","Imagem","Efeitos","Mais").map{bounds(ui,"Ferramenta $it")}
+                for(tool in tools){
+                    assertTrue("Tools must be below timeline",tool.top>=timeline.bottom)
+                    assertTrue("Tools must not overlap the monitor",!Rect.intersects(tool,monitor))
+                    assertTrue("Tool touch target too narrow",tool.width()/density>=36)
+                }
+                tools.zipWithNext().forEach{(a,b)->assertTrue("Tool cards overlap",a.right<=b.left)}
+                assertTrue("Timeline four tracks must have usable height: ${timeline.height()/density}dp in $name",timeline.height()/density>=95)
                 assertTrue("Export must remain visible",export.width()/density>=30&&export.height()/density>=28)
                 val until=SystemClock.elapsedRealtime()+15000
                 var hasColor=false
@@ -160,6 +344,17 @@ class EditorExportTest {
             scenario.onActivity{model.select(0);model.seek(500)}
             SystemClock.sleep(1000)
             capture("editor-nle-portrait.png")
+            val originalTimeline=bounds(transport,"Linha do tempo").height()
+            tap(transport,"Ferramenta Cortar")
+            waitUntil("Collapsing contextual panel must expand the real timeline"){bounds(transport,"Linha do tempo").height()>originalTimeline}
+            tap(transport,"Ferramenta Áudio")
+            bounds(transport,"Importar áudio")
+            tap(transport,"Ferramenta Texto")
+            bounds(transport,"Adicionar texto")
+            tap(transport,"Ferramenta Imagem")
+            bounds(transport,"Importar foto")
+            tap(transport,"Ferramenta Cortar")
+            bounds(transport,"Dividir no cursor")
             // Request Play with a new seek still pending on the composition graph.
             scenario.onActivity { model.seek(400); model.setPlaying(true) }
             waitUntil("Composition playback did not advance after pending seek") {
@@ -188,6 +383,9 @@ class EditorExportTest {
             waitUntil("Monitor restores after rotation") { model.state.value.previewReady }
             SystemClock.sleep(2200)
             capture("editor-nle-landscape.png")
+            // Compact landscape opens contextual tools on demand instead of shrinking the tracks.
+            tap(transport,"Ferramenta Áudio")
+            bounds(transport,"Importar áudio")
         }
     }
     // Find the real Compose accessibility node, then inject pointer events

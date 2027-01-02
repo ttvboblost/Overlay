@@ -24,3 +24,45 @@ NleTimelineTest: 918 s, limites In/Out, split, speed/volume, trilhas e gaps, his
 V1 é sequencial; A1 acompanha o vídeo, A2 é independente e pode conter vários clipes sem sobreposição; T1 admite títulos e SRT. Não há múltiplas faixas simultâneas de vídeo/PIP, crossfade ou IA nesta etapa: composição multivídeo em tempo real ainda tem limitações do Media3 e pode exceder os recursos de celulares antigos. Não prometer ausência absoluta de bugs. A interface e o modelo permitem extensão controlada.
 
 A QA Android também injeta gestos reais na régua, pinça, alça IN, Split e Undo, além de verificar os pulsos audiovisuais sintéticos em exportações normal e 2× (tolerância de 100 ms).
+
+
+## Transições (em desenvolvimento, validar em CI antes de integrar)
+Cortes adjacentes recebem uma transição por par de IDs estáveis. Dissolução,
+fade preto, deslize e zoom usam a sobreposição dos dois clipes, não uma tela
+opaca falsa. Duração de 100 a 2000 ms, limitada à metade de cada clipe para
+não gerar três decodificadores simultâneos. A duração do projeto considera a
+sobreposição. Preview e export usam a mesma composição com duas sequências
+intercaladas, ganhos lineares de áudio e máscaras transparentes nos gaps.
+Sem transição, preserva-se a composição simples. A resolução de exportação
+é limitada a 1080p mesmo em Original, preservando a proporção sem upscale.
+Testar vídeo vermelho/azul e audio sintético, duração, cor do quadro
+intermediário, seleção do corte, undo/redo e restauração do rascunho.
+A aprovação de CI não substitui testes de desempenho real no G42/A01.
+
+## Ferramentas manuais por clipe
+A faixa principal aceita fotos JPEG/PNG/WebP (duração inicial de 3 s, ajustável)
+e vídeos. Fotos usam o mesmo modelo sem trilha de áudio e a pipeline de
+composição, com thumbnails decodificadas em tamanho reduzido. Rotação de 90°,
+espelhamento e brilho/contraste/saturação são estados não destrutivos por clipe;
+o usuário pode aplicar os ajustes a todos. O projeto mantém os arquivos originais.
+O SRT de projeto e a legenda queimada usam a mesma função que considera trim,
+velocidade e sobreposição, sem reintroduzir IA. O SRT do clipe continua disponível.
+Validação física: Moto G42, Galaxy A01 e Moto G7 Plus (não assumir desempenho/codec).
+
+## Áudio manual multifaixa
+Além da trilha original A1, três faixas extras (A2–A4) acomodam áudio simultâneo.
+Importação seleciona a primeira faixa sem colisão; o usuário pode mover um item
+para outra faixa. Extração reaproveita a fonte, trim, velocidade e nível; silencia
+o original sem modificar arquivos e é um passo de undo. Fade in/out em tempo
+final é limitado à metade do clipe, combinado com fades de transição.
+Preview e export compartilham a mistura. Teste espectral de dois tons confirma
+ganho, ausência de duplicação da voz e fades nos dois extremos.
+
+### Interface aprovada (protótipo de 02/01)
+
+- Somente o editor local: cabeçalho com voltar/desfazer/refazer/exportar, prévia real com formato e ampliação, timeline real com zoom/importação e faixa inferior contextual (Cortar, Áudio, Texto, Imagem, Efeitos, Mais). Toque novamente na ferramenta ativa para recolher o painel e ganhar espaço na timeline.
+- Retrato: prévia acima da timeline. Paisagem: mesma interface e funções, monitor à esquerda, edição à direita. Os controles acessíveis de transporte, corte e zoom continuam operando o `CutModel`, sem lógica de demonstração. Exportar abre as opções reais e então o seletor de arquivo MP4.
+- Resolução 480/720/1080, proporções 16:9, 9:16, 1:1, 4:5 ou original dentro do teto. Dimensões pares para os encoders. A gravação/live não é alterada.
+- Ensaios Android: limites reais de monitor/timeline/toolbar em ambas orientações, recolhimento e troca dos painéis, scrub/pinça/corte/undo e reprodução/exportação MP4. Confirmação em aparelhos físicos é uma etapa separada.
+
+- Em telas de pouca altura, as ferramentas contextuais abrem em diálogo sob demanda, preservando a área útil da timeline. Em telas maiores, o painel permanece embutido e pode ser recolhido.
