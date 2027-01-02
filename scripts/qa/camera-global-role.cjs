@@ -5,14 +5,20 @@ let state={currentScene:"A",scenes:[{id:"A",name:"Scene A",orientation:"landscap
 const app=express();app.get("/studio/:room",(_,res)=>res.type("html").send(renderStudioDocument(fs.readFileSync("public/index.html","utf8"),{consoleEnabled:true})));
 app.use("/api",(req,res)=>res.json({authenticated:true,user:{role:"user"},state,connections:[],channels:[],messages:[]}));
 app.use(express.static("public"));
-const server=createServer(app),wss=new WebSocketServer({server});let publisher=null;
+const server=createServer(app),wss=new WebSocketServer({noServer:true});let publisher=null,upgrades=0,filterRequests=0;
+// The controller can receive the HTTP state before the WebSocket handshake.
+// Exercise that ordering explicitly instead of relying on runner timing.
+server.on("upgrade",(req,socket,head)=>{
+ const finish=()=>{if(!socket.destroyed)wss.handleUpgrade(req,socket,head,w=>wss.emit("connection",w,req));};
+ if(++upgrades===2)setTimeout(finish,1200);else finish();
+});
 const broadcast=()=>{for(const w of wss.clients)if(w.readyState===1)w.send(JSON.stringify({type:"state",state}));};
 wss.on("connection",w=>{
  w.send(JSON.stringify({type:"state",state}));
  w.on("message",raw=>{const m=JSON.parse(raw);
  if(m.type==="camera-publisher-claim"){const ok=!publisher||publisher===w;if(ok)publisher=w;w.send(JSON.stringify({type:"camera-publisher-result",ok,requestId:m.requestId}));}
  if(m.type==="camera-publisher-release"&&publisher===w)publisher=null;
- if(m.type==="deck-facecam"){const updated=updateDeckFacecam(state,m);if(updated){state=updated;broadcast();}w.send(JSON.stringify({type:"deck-facecam-result",requestId:m.requestId,ok:Boolean(updated)}));}
+ if(m.type==="deck-facecam"){if(m.scope==="global-filters")filterRequests++;const updated=updateDeckFacecam(state,m);if(updated){state=updated;broadcast();}w.send(JSON.stringify({type:"deck-facecam-result",requestId:m.requestId,ok:Boolean(updated)}));}
  });
  w.on("close",()=>{if(publisher===w)publisher=null;});
 });
@@ -50,7 +56,11 @@ wss.on("connection",w=>{
   assert.equal(await page.evaluate(()=>localStorage.getItem("bls.frontCamera.v1:roomA")),"1");
   await page.waitForFunction(()=>document.querySelector("#carbonHomePreview video")?.srcObject===window.fixtureCamera);
   const ctrl=await newContext(),control=await ctrl.newPage();await control.goto(origin+"/studio/roomA");
-  await control.locator("#globalCameraLocalToggle").waitFor();await control.waitForTimeout(400);
+  await control.locator("#globalCameraLocalToggle").waitFor();
+  // HTTP fallback can render cached room controls before the controller receives
+  // its authorized WebSocket state. Wait for the same readiness used by the
+  // camera button above; a fixed elapsed delay is not a synchronization signal.
+  await control.waitForFunction(()=>document.getElementById("globalCameraLocalToggle")?.disabled===false);
   assert.equal(await control.evaluate(()=>cameraCalls.length),0);
   // Controller may edit the room-wide camera look without opening a new camera or changing visibility.
   await control.getByRole("button",{name:"Filtros da câmera",exact:true}).click();
@@ -61,6 +71,7 @@ wss.on("connection",w=>{
   assert.equal(await catalog.getByLabel("Presets de cor").inputValue(),"vibrante");
   assert.equal(state.settings.globalCamera.enabled,true);
   assert.equal(state.settings.globalCamera.videoFilters[0].params.saturation,20);
+  assert.equal(filterRequests,1);
   await catalog.getByRole("button",{name:"Fechar",exact:true}).click();
   assert.equal(await control.evaluate(()=>cameraCalls.length),0);
   assert.equal(await page.evaluate(()=>cameraCalls.length),1);
