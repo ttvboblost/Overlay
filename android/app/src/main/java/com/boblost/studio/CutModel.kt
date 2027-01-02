@@ -100,6 +100,16 @@ class CutModel(private val app:Application):AndroidViewModel(app) {
         mutable.value=history.commit(p,id,at)
         if(history.state.project!=old.project)persist()
     }
+    // Publish the new project and the idle state atomically. Other observers
+    // must never see busy=false while the imported clip is still absent.
+    private fun completeImport(p:NleProject,id:String?=state.value.selectedId,at:Long=state.value.playhead,message:String=""){
+        val old=history.state.project
+        history.transient{it.copy(busy=false,note="")}
+        history.commit(p,id,at)
+        val ready=history.transient{it.copy(note=message)}
+        if(ready.project!=old)persist()
+        mutable.value=ready
+    }
     fun configure(options:OutputOptions)=commit(state.value.project.copy(output=options.copy(size=options.size.coerceIn(2,1080),fps=options.fps.coerceIn(0,60))))
     fun transition(leftId:String,kind:NleTransitionKind,duration:Long,all:Boolean=false){
         val s=state.value
@@ -239,11 +249,10 @@ class CutModel(private val app:Application):AndroidViewModel(app) {
                     app.contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }.isSuccess
                 val c=NleClip(uri=uri.toString(),name=meta.second,duration=3000L,hasAudio=false,imageMime=meta.first)
-                transient{it.copy(busy=false,note="")}
                 val p=NleEdit.add(s.project,c)
-                if(p.segment(c.id)==null){note("Sem espaço na timeline.");return@launch}
-                commit(p,c.id,p.segment(c.id)?.from?:0L)
-                if(!persistent)note("Esta foto pode exigir nova autorização ao reabrir.")
+                if(p.segment(c.id)==null){transient{it.copy(busy=false,note="Sem espaço na timeline.")};return@launch}
+                completeImport(p,c.id,p.segment(c.id)?.from?:0L,
+                    if(!persistent)"Esta foto pode exigir nova autorização ao reabrir." else "")
             }catch(e:Exception){
                 if(e is CancellationException)throw e
                 transient{it.copy(busy=false,note="Não foi possível ler a foto. Use JPEG, PNG ou WebP.")}
@@ -278,13 +287,12 @@ class CutModel(private val app:Application):AndroidViewModel(app) {
                 }.isSuccess
                 val at=if(lane==NleLane.VIDEO)0L else s.playhead.coerceAtMost((s.total-1).coerceAtLeast(0))
                 val c=NleClip(lane=lane,uri=uri.toString(),name=meta.third,duration=meta.first,hasAudio=meta.second,at=at)
-                transient{it.copy(busy=false,note="")}
                 val track=if(lane==NleLane.AUDIO)NleEdit.availableAudioTrack(s.project,c)else 0
-                if(track==null){note("As três faixas de áudio estão ocupadas nesse ponto.");return@launch}
+                if(track==null){transient{it.copy(busy=false,note="As três faixas de áudio estão ocupadas nesse ponto.")};return@launch}
                 val p=NleEdit.add(s.project,c.copy(audioTrack=track))
-                if(p.segment(c.id)==null){note("Sem espaço na timeline ou limite de duração atingido.");return@launch}
-                commit(p,c.id,p.segment(c.id)?.from?:0L)
-                if(!persistent)note("Este arquivo pode exigir nova autorização ao reabrir.")
+                if(p.segment(c.id)==null){transient{it.copy(busy=false,note="Sem espaço na timeline ou limite de duração atingido.")};return@launch}
+                completeImport(p,c.id,p.segment(c.id)?.from?:0L,
+                    if(!persistent)"Este arquivo pode exigir nova autorização ao reabrir." else "")
             }catch(e:Exception){
                 if(e is CancellationException)throw e
                 transient{it.copy(busy=false,note="Não foi possível ler esta mídia. Confira o formato e a permissão.")}
@@ -307,8 +315,7 @@ class CutModel(private val app:Application):AndroidViewModel(app) {
                         require(visible.isNotEmpty());SubtitleTrack.write(visible)
                     }
                 }
-                transient{it.copy(busy=false,note="")}
-                commit(NleEdit.update(s.project,c.copy(srt=content,origin=c.start,showText=true)))
+                completeImport(NleEdit.update(s.project,c.copy(srt=content,origin=c.start,showText=true)))
             }catch(e:Exception){if(e is CancellationException)throw e;transient{it.copy(busy=false,note="Confira o SRT e o tempo das legendas.")}}
         }
     }
