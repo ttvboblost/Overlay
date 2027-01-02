@@ -2,6 +2,7 @@ package com.boblost.studio
 
 import android.app.Application
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -36,8 +37,8 @@ class CutModel(private val app:Application):AndroidViewModel(app) {
 
     private fun restore():EditState=runCatching {
         val out=OutputOptions(shape=prefs.getString("shape",null)?:"Original",
-            size=prefs.getInt("size",1080),crop=prefs.getBoolean("crop",false),
-            fps=prefs.getInt("fps",0),mbps=prefs.getInt("mbps",0),silent=prefs.getBoolean("silent",false),
+            size=prefs.getInt("size",1080).coerceIn(2,1080),crop=prefs.getBoolean("crop",false),
+            fps=prefs.getInt("fps",0).coerceIn(0,60),mbps=prefs.getInt("mbps",0),silent=prefs.getBoolean("silent",false),
             brightness=prefs.getInt("brightness",0),contrast=prefs.getInt("contrast",0),saturation=prefs.getInt("saturation",0))
         fun read(key:String,lane:NleLane):List<NleClip>{
             val a=JSONArray(prefs.getString(key,"[]")?:"[]")
@@ -48,10 +49,24 @@ class CutModel(private val app:Application):AndroidViewModel(app) {
                     duration=o.getLong("duration"),start=o.getLong("start"),end=o.getLong("end"),
                     at=o.optLong("at"),speed=o.optInt("speed",100),volume=o.optInt("volume",100).coerceIn(0,100),
                     hasAudio=o.optBoolean("hasAudio",true),srt=o.optString("srt"),origin=o.optLong("origin"),
-                    showText=o.optBoolean("showText",true),text=o.optString("text"))
+                    showText=o.optBoolean("showText",true),text=o.optString("text"),
+                    imageMime=o.optString("imageMime"),
+                    visual=NleVisual(rotation=o.optInt("rotation").takeIf{it in listOf(0,90,180,270)}?:0,
+                        flipX=o.optBoolean("flipX"),flipY=o.optBoolean("flipY"),
+                        brightness=o.optInt("clipBrightness").coerceIn(-100,100),
+                        contrast=o.optInt("clipContrast").coerceIn(-100,100),
+                        saturation=o.optInt("clipSaturation").coerceIn(-100,100)),
+                    audioTrack=o.optInt("audioTrack").coerceIn(0,2),
+                    fadeIn=o.optLong("fadeIn").coerceIn(0,30_000),fadeOut=o.optLong("fadeOut").coerceIn(0,30_000))
             }
         }
-        val p=NleEdit.normalize(NleProject(read("clips",NleLane.VIDEO),read("audio",NleLane.AUDIO),read("titles",NleLane.TEXT),out))
+        val transitions=runCatching {
+            val a=JSONArray(prefs.getString("transitions","[]")?:"[]")
+            List(a.length()){i->val o=a.getJSONObject(i)
+                NleTransition(o.getString("left"),o.getString("right"),
+                    NleTransitionKind.valueOf(o.getString("kind")),o.getLong("duration"))}
+        }.getOrDefault(emptyList())
+        val p=NleEdit.normalize(NleProject(read("clips",NleLane.VIDEO),read("audio",NleLane.AUDIO),read("titles",NleLane.TEXT),out,transitions))
         val selected=prefs.getString("selectedId",null)?:p.clips.getOrNull(prefs.getInt("index",0))?.id
         EditState(project=p,selectedId=selected,playhead=prefs.getLong("playhead",0))
     }.getOrElse{EditState(note="O rascunho antigo não pôde ser lido. Os arquivos originais continuam intactos.")}
@@ -62,9 +77,18 @@ class CutModel(private val app:Application):AndroidViewModel(app) {
             items.forEach{c->put(JSONObject().put("id",c.id).put("uri",c.uri).put("name",c.name)
                 .put("duration",c.duration).put("start",c.start).put("end",c.end).put("at",c.at)
                 .put("speed",c.speed).put("volume",c.volume).put("hasAudio",c.hasAudio)
-                .put("srt",c.srt).put("origin",c.origin).put("showText",c.showText).put("text",c.text))}
+                .put("srt",c.srt).put("origin",c.origin).put("showText",c.showText).put("text",c.text)
+                .put("imageMime",c.imageMime).put("rotation",c.visual.rotation)
+                .put("flipX",c.visual.flipX).put("flipY",c.visual.flipY)
+                .put("clipBrightness",c.visual.brightness).put("clipContrast",c.visual.contrast)
+                .put("clipSaturation",c.visual.saturation)
+                .put("audioTrack",c.audioTrack).put("fadeIn",c.fadeIn).put("fadeOut",c.fadeOut))}
         }.toString()
-        prefs.edit().putString("clips",encode(p.clips)).putString("audio",encode(p.audio)).putString("titles",encode(p.titles))
+        val transitions=JSONArray().apply { p.transitions.forEach { t->
+            put(JSONObject().put("left",t.leftId).put("right",t.rightId)
+                .put("kind",t.kind.name).put("duration",t.duration))
+        }}.toString()
+        prefs.edit().putString("transitions",transitions).putString("clips",encode(p.clips)).putString("audio",encode(p.audio)).putString("titles",encode(p.titles))
             .putString("selectedId",s.selectedId).putLong("playhead",s.playhead).putInt("index",s.index)
             .putString("shape",o.shape).putInt("size",o.size).putBoolean("crop",o.crop).putInt("fps",o.fps)
             .putInt("mbps",o.mbps).putBoolean("silent",o.silent).putInt("brightness",o.brightness)
@@ -76,7 +100,38 @@ class CutModel(private val app:Application):AndroidViewModel(app) {
         mutable.value=history.commit(p,id,at)
         if(history.state.project!=old.project)persist()
     }
-    fun configure(options:OutputOptions)=commit(state.value.project.copy(output=options))
+    // Publish the new project and the idle state atomically. Other observers
+    // must never see busy=false while the imported clip is still absent.
+    private fun completeImport(p:NleProject,id:String?=state.value.selectedId,at:Long=state.value.playhead,message:String=""){
+        val old=history.state.project
+        history.transient{it.copy(busy=false,note="")}
+        history.commit(p,id,at)
+        val ready=history.transient{it.copy(note=message)}
+        if(ready.project!=old)persist()
+        mutable.value=ready
+    }
+    fun configure(options:OutputOptions)=commit(state.value.project.copy(output=options.copy(size=options.size.coerceIn(2,1080),fps=options.fps.coerceIn(0,60))))
+    fun transition(leftId:String,kind:NleTransitionKind,duration:Long,all:Boolean=false){
+        val s=state.value
+        if(s.busy)return
+        val p=NleEdit.transition(s.project,leftId,kind,duration,all)
+        if(p==s.project&&kind!=NleTransitionKind.NONE){note("Selecione dois clipes com duração suficiente.");return}
+        val window=TransitionTimeline.windows(p).firstOrNull{it.transition.leftId==leftId}
+        commit(p,leftId,window?.from?:s.playhead)
+    }
+    fun visual(options:NleVisual,all:Boolean=false){
+        val s=state.value
+        val c=s.cut?:return
+        if(s.busy||c.lane!=NleLane.VIDEO)return
+        val p=if(all)s.project.copy(clips=s.project.clips.map{it.copy(visual=options)})
+            else NleEdit.update(s.project,c.copy(visual=options))
+        commit(p,c.id)
+    }
+    fun imageDuration(duration:Long){
+        val s=state.value;val c=s.cut?:return
+        if(s.busy||!c.isImage)return
+        commit(NleEdit.imageDuration(s.project,c.id,duration),c.id)
+    }
     fun undo(){mutable.value=history.undo();persist()}
     fun redo(){mutable.value=history.redo();persist()}
     fun select(index:Int){state.value.clips.getOrNull(index)?.let{selectId(it.id)}}
@@ -116,6 +171,24 @@ class CutModel(private val app:Application):AndroidViewModel(app) {
     }
     fun speed(percent:Int){val s=state.value;val id=s.selectedId?:return;commit(NleEdit.speed(s.project,id,percent))}
     fun volume(percent:Int){val s=state.value;val id=s.selectedId?:return;commit(NleEdit.volume(s.project,id,percent))}
+    fun fades(fadeIn:Long,fadeOut:Long){
+        val s=state.value;val id=s.selectedId?:return
+        commit(NleEdit.fades(s.project,id,fadeIn,fadeOut))
+    }
+    fun audioTrack(track:Int){
+        val s=state.value;val c=s.cut?:return
+        val p=NleEdit.audioTrack(s.project,c.id,track)
+        if(p==s.project&&c.audioTrack!=track){note("Esta faixa já tem áudio nesse intervalo.");return}
+        commit(p,c.id)
+    }
+    fun extractAudio(){
+        val s=state.value;val c=s.cut?:return
+        if(s.busy)return
+        val (p,id)=NleEdit.extractAudio(s.project,c.id,UUID.randomUUID().toString())
+        if(p==s.project){note("Não há áudio disponível ou as três faixas estão ocupadas.");return}
+        commit(p,id,p.segment(id)?.from?:s.playhead)
+        note("Áudio extraído; original silenciado. Desfazer restaura.")
+    }
     fun edit(action:String,position:Long=0,end:Long=0){
         val s=state.value;val c=s.cut?:return
         when(action){
@@ -153,6 +226,39 @@ class CutModel(private val app:Application):AndroidViewModel(app) {
 
     fun load(uri:Uri)=importMedia(uri,NleLane.VIDEO)
     fun loadAudio(uri:Uri)=importMedia(uri,NleLane.AUDIO)
+    fun loadImage(uri:Uri){
+        val s=state.value
+        if(s.busy)return
+        transient{it.copy(busy=true,playing=false,note="Lendo foto…")}
+        viewModelScope.launch {
+            try{
+                val meta=withContext(Dispatchers.IO){
+                    val options=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+                    requireNotNull(app.contentResolver.openInputStream(uri)).use{
+                        BitmapFactory.decodeStream(it,null,options)
+                    }
+                    val mime=requireNotNull(options.outMimeType)
+                    require(mime in listOf("image/jpeg","image/png","image/webp")&&options.outWidth>0&&options.outHeight>0)
+                    val name=if(uri.scheme=="file")File(requireNotNull(uri.path)).name else
+                        app.contentResolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use{
+                            if(it.moveToFirst())it.getString(0)else null
+                        }?:"Foto"
+                    mime to name
+                }
+                val persistent=uri.scheme=="file"||runCatching{
+                    app.contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }.isSuccess
+                val c=NleClip(uri=uri.toString(),name=meta.second,duration=3000L,hasAudio=false,imageMime=meta.first)
+                val p=NleEdit.add(s.project,c)
+                if(p.segment(c.id)==null){transient{it.copy(busy=false,note="Sem espaço na timeline.")};return@launch}
+                completeImport(p,c.id,p.segment(c.id)?.from?:0L,
+                    if(!persistent)"Esta foto pode exigir nova autorização ao reabrir." else "")
+            }catch(e:Exception){
+                if(e is CancellationException)throw e
+                transient{it.copy(busy=false,note="Não foi possível ler a foto. Use JPEG, PNG ou WebP.")}
+            }
+        }
+    }
     private fun importMedia(uri:Uri,lane:NleLane){
         val s=state.value
         if(s.busy||lane==NleLane.AUDIO&&s.total==0L)return
@@ -181,11 +287,12 @@ class CutModel(private val app:Application):AndroidViewModel(app) {
                 }.isSuccess
                 val at=if(lane==NleLane.VIDEO)0L else s.playhead.coerceAtMost((s.total-1).coerceAtLeast(0))
                 val c=NleClip(lane=lane,uri=uri.toString(),name=meta.third,duration=meta.first,hasAudio=meta.second,at=at)
-                transient{it.copy(busy=false,note="")}
-                val p=NleEdit.add(s.project,c)
-                if(p.segment(c.id)==null){note("Sem espaço na timeline ou limite de duração atingido.");return@launch}
-                commit(p,c.id,p.segment(c.id)?.from?:0L)
-                if(!persistent)note("Este arquivo pode exigir nova autorização ao reabrir.")
+                val track=if(lane==NleLane.AUDIO)NleEdit.availableAudioTrack(s.project,c)else 0
+                if(track==null){transient{it.copy(busy=false,note="As três faixas de áudio estão ocupadas nesse ponto.")};return@launch}
+                val p=NleEdit.add(s.project,c.copy(audioTrack=track))
+                if(p.segment(c.id)==null){transient{it.copy(busy=false,note="Sem espaço na timeline ou limite de duração atingido.")};return@launch}
+                completeImport(p,c.id,p.segment(c.id)?.from?:0L,
+                    if(!persistent)"Este arquivo pode exigir nova autorização ao reabrir." else "")
             }catch(e:Exception){
                 if(e is CancellationException)throw e
                 transient{it.copy(busy=false,note="Não foi possível ler esta mídia. Confira o formato e a permissão.")}
@@ -208,8 +315,7 @@ class CutModel(private val app:Application):AndroidViewModel(app) {
                         require(visible.isNotEmpty());SubtitleTrack.write(visible)
                     }
                 }
-                transient{it.copy(busy=false,note="")}
-                commit(NleEdit.update(s.project,c.copy(srt=content,origin=c.start,showText=true)))
+                completeImport(NleEdit.update(s.project,c.copy(srt=content,origin=c.start,showText=true)))
             }catch(e:Exception){if(e is CancellationException)throw e;transient{it.copy(busy=false,note="Confira o SRT e o tempo das legendas.")}}
         }
     }
