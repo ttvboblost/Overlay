@@ -64,3 +64,5 @@ ganho, ausência de duplicação da voz e fades nos dois extremos.
 - Retrato: prévia acima da timeline. Paisagem: mesma interface e funções, monitor à esquerda, edição à direita. Os controles acessíveis de transporte, corte e zoom continuam operando o `CutModel`, sem lógica de demonstração. Exportar abre as opções reais e então o seletor de arquivo MP4.
 - Resolução 480/720/1080, proporções 16:9, 9:16, 1:1, 4:5 ou original dentro do teto. Dimensões pares para os encoders. A gravação/live não é alterada.
 - Ensaios Android: limites reais de monitor/timeline/toolbar em ambas orientações, recolhimento e troca dos painéis, scrub/pinça/corte/undo e reprodução/exportação MP4. Confirmação em aparelhos físicos é uma etapa separada.
+
+- Em telas de pouca altura, as ferramentas contextuais abrem em diálogo sob demanda, preservando a área útil da timeline. Em telas maiores, o painel permanece embutido e pode ser recolhido.

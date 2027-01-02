@@ -317,7 +317,7 @@ class EditorExportTest {
                     assertTrue("Tool touch target too narrow",tool.width()/density>=36)
                 }
                 tools.zipWithNext().forEach{(a,b)->assertTrue("Tool cards overlap",a.right<=b.left)}
-                assertTrue("Timeline four tracks must have usable height",timeline.height()/density>=95)
+                assertTrue("Timeline four tracks must have usable height: ${timeline.height()/density}dp in $name",timeline.height()/density>=95)
                 assertTrue("Export must remain visible",export.width()/density>=30&&export.height()/density>=28)
                 val until=SystemClock.elapsedRealtime()+15000
                 var hasColor=false
@@ -383,6 +383,9 @@ class EditorExportTest {
             waitUntil("Monitor restores after rotation") { model.state.value.previewReady }
             SystemClock.sleep(2200)
             capture("editor-nle-landscape.png")
+            // Compact landscape opens contextual tools on demand instead of shrinking the tracks.
+            tap(transport,"Ferramenta Áudio")
+            bounds(transport,"Importar áudio")
         }
     }
     // Find the real Compose accessibility node, then inject pointer events

@@ -120,13 +120,15 @@ class VideoEditorActivity:ComponentActivity(){
                     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal=8.dp,vertical=4.dp)){
                         val wide=maxWidth>maxHeight && maxWidth>=540.dp
                         val compact=maxHeight<650.dp
+                        // Short landscape displays preserve the full timeline. Contextual controls open on demand.
+                        val compactSheet=if(wide)maxHeight<480.dp else maxHeight<510.dp
                         val monitorHeight=if(compact)(maxHeight*.29f).coerceIn(115.dp,195.dp)
                             else (maxHeight*.35f).coerceIn(195.dp,300.dp)
                         val inspectorHeight=if(wide)(maxHeight*.29f).coerceIn(72.dp,110.dp)
                             else if(compact)94.dp else 136.dp
                         val openOutput:()->Unit={pause();exportingFromDialog=false;outputDialog=true}
                         Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(5.dp)){
-                            Row(Modifier.fillMaxWidth().height(46.dp),verticalAlignment=Alignment.CenterVertically,
+                            Row(Modifier.fillMaxWidth().height(if(compactSheet)40.dp else 46.dp),verticalAlignment=Alignment.CenterVertically,
                                 horizontalArrangement=Arrangement.spacedBy(4.dp)){
                                 NleButton("‹","Voltar",!s.busy){pause();finish()}
                                 Column(Modifier.weight(1f)){
@@ -179,8 +181,8 @@ class VideoEditorActivity:ComponentActivity(){
                                 Column(m,verticalArrangement=Arrangement.spacedBy(4.dp)){
                                     trackHeader()
                                     NleTimeline(s,model,viewport,cache,Modifier.weight(1f).fillMaxWidth(),onTransition=openTransition)
-                                    NleInspector(s,model,Modifier.fillMaxWidth().height((if(toolsExpanded)inspectorHeight else 0.dp)+(if(wide)44.dp else 52.dp)),
-                                        compact=wide,expanded=toolsExpanded,onExpanded={toolsExpanded=it},onEditTitle={titleEntry(true)},
+                                    NleInspector(s,model,Modifier.fillMaxWidth().height((if(toolsExpanded&&!compactSheet)inspectorHeight else 0.dp)+(if(wide)44.dp else 52.dp)),
+                                        compact=wide,compactSheet=compactSheet,expanded=toolsExpanded,onExpanded={toolsExpanded=it},onEditTitle={titleEntry(true)},
                                         onAddTitle={titleEntry(false)},
                                         onAddAudio={pause();audio.launch(arrayOf("audio/*"))},
                                         onAddPhoto={pause();photo.launch(arrayOf("image/jpeg","image/png","image/webp"))},
@@ -267,7 +269,7 @@ class VideoEditorActivity:ComponentActivity(){
 
 @androidx.annotation.OptIn(markerClass=[androidx.media3.common.util.UnstableApi::class])
 @Composable
-internal fun NleInspector(s:EditState,model:CutModel,modifier:Modifier=Modifier,compact:Boolean=false,expanded:Boolean=true,onExpanded:(Boolean)->Unit,
+internal fun NleInspector(s:EditState,model:CutModel,modifier:Modifier=Modifier,compact:Boolean=false,compactSheet:Boolean=false,expanded:Boolean=true,onExpanded:(Boolean)->Unit,
                          onEditTitle:()->Unit,onAddTitle:()->Unit,onAddAudio:()->Unit,onAddPhoto:()->Unit,onOutput:()->Unit,
                          onImportSrt:()->Unit,onSaveSrt:()->Unit,onSaveProjectSrt:()->Unit,onTransition:(String)->Unit){
     val c=s.cut
@@ -294,9 +296,11 @@ internal fun NleInspector(s:EditState,model:CutModel,modifier:Modifier=Modifier,
         else->c!=null
     }}
     var tabChoice by rememberSaveable(group){mutableStateOf("")}
+    var sheetOpen by rememberSaveable{mutableStateOf(false)}
+    LaunchedEffect(compactSheet){if(!compactSheet)sheetOpen=false}
     val tab=tabChoice.takeIf{it in tabs}?:tabs.firstOrNull()
-    Column(modifier,verticalArrangement=Arrangement.spacedBy(4.dp)){
-        if(expanded)Column(Modifier.weight(1f).fillMaxWidth().background(EditorPanel,RoundedCornerShape(12.dp))
+    val panel: @Composable (Modifier)->Unit={panelModifier->
+        Column(panelModifier.fillMaxWidth().background(EditorPanel,RoundedCornerShape(12.dp))
             .border(1.dp,EditorBorder,RoundedCornerShape(12.dp)).padding(horizontal=8.dp,vertical=4.dp)){
             Row(Modifier.fillMaxWidth().height(19.dp),verticalAlignment=Alignment.CenterVertically){
                 Text(when(group){"Cortar"->"Cortar clipe";"Áudio"->"Mixagem";"Texto"->"Texto e legendas";
@@ -311,16 +315,16 @@ internal fun NleInspector(s:EditState,model:CutModel,modifier:Modifier=Modifier,
                 if(group=="Áudio"||group=="Texto"||group=="Imagem"||group=="Mais"){
                     Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
                         when(group){
-                            "Áudio"->NleButton("+ Áudio","Importar áudio",!s.busy&&s.total>0,onClick=onAddAudio)
+                            "Áudio"->NleButton("+ Áudio","Importar áudio",!s.busy&&s.total>0,onClick={sheetOpen=false;onAddAudio()})
                             "Texto"->{
-                                NleButton("+ Texto","Adicionar texto",!s.busy&&s.total>0,onClick=onAddTitle)
-                                NleButton("SRT projeto","Salvar SRT do projeto inteiro",!s.busy&&SubtitleTrack.project(s.project).isNotEmpty(),onClick=onSaveProjectSrt)
+                                NleButton("+ Texto","Adicionar texto",!s.busy&&s.total>0,onClick={sheetOpen=false;onAddTitle()})
+                                NleButton("SRT projeto","Salvar SRT do projeto inteiro",!s.busy&&SubtitleTrack.project(s.project).isNotEmpty(),onClick={sheetOpen=false;onSaveProjectSrt()})
                             }
                             "Imagem"->{
-                                NleButton("+ Foto","Importar foto",!s.busy,onClick=onAddPhoto)
-                                NleButton("Formato","Proporção do projeto",!s.busy,onClick=onOutput)
+                                NleButton("+ Foto","Importar foto",!s.busy,onClick={sheetOpen=false;onAddPhoto()})
+                                NleButton("Formato","Proporção do projeto",!s.busy,onClick={sheetOpen=false;onOutput()})
                             }
-                            "Mais"->NleButton("Saída","Formato e qualidade",!s.busy,onClick=onOutput)
+                            "Mais"->NleButton("Saída","Formato e qualidade",!s.busy,onClick={sheetOpen=false;onOutput()})
                         }
                         if(group!="Cortar"&&tabs.size>1)tabs.forEach{t->NleButton(t,t,selected=tab==t){tabChoice=t}}
                     }
@@ -365,7 +369,7 @@ internal fun NleInspector(s:EditState,model:CutModel,modifier:Modifier=Modifier,
                 "Transição"->{
                     val effect=s.project.transitions.firstOrNull{it.leftId==c.id}
                     Text(effect?.let{"${it.kind.label} · ${it.duration} ms"}?:"Corte direto",fontSize=12.sp)
-                    NleButton("Editar transição","Editar transição após o clipe",enabled){onTransition(c.id)}
+                    NleButton("Editar transição","Editar transição após o clipe",enabled){sheetOpen=false;onTransition(c.id)}
                 }
                 "Trim / Split"->{
                     val source=c.sourceAt(s.playhead-seg.from)
@@ -433,12 +437,12 @@ internal fun NleInspector(s:EditState,model:CutModel,modifier:Modifier=Modifier,
                 "Texto"->{
                     if(c.lane==NleLane.TEXT){
                         Text(c.text,fontSize=12.sp,maxLines=3,overflow=TextOverflow.Ellipsis)
-                        NleButton("Editar","Editar texto",enabled,onClick=onEditTitle)
+                        NleButton("Editar","Editar texto",enabled,onClick={sheetOpen=false;onEditTitle()})
                     }else{
                         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
-                            NleButton("Importar SRT","Importar legendas",enabled,onClick=onImportSrt)
+                            NleButton("Importar SRT","Importar legendas",enabled,onClick={sheetOpen=false;onImportSrt()})
                             NleButton(if(c.showText)"Ocultar" else "Mostrar","Alternar legenda",enabled&&c.srt.isNotBlank()){model.edit("captions")}
-                            NleButton("Salvar SRT","Salvar legendas",enabled&&c.srt.isNotBlank(),onClick=onSaveSrt)
+                            NleButton("Salvar SRT","Salvar legendas",enabled&&c.srt.isNotBlank(),onClick={sheetOpen=false;onSaveSrt()})
                         }
                     }
                 }
@@ -446,6 +450,9 @@ internal fun NleInspector(s:EditState,model:CutModel,modifier:Modifier=Modifier,
                 }
             }
         }
+    }
+    Column(modifier,verticalArrangement=Arrangement.spacedBy(4.dp)){
+        if(expanded&&!compactSheet)panel(Modifier.weight(1f).fillMaxWidth())
         Row(Modifier.fillMaxWidth().height(if(compact)40.dp else 48.dp)
             .background(EditorPanel,RoundedCornerShape(12.dp)).padding(2.dp),horizontalArrangement=Arrangement.spacedBy(2.dp)){
             groups.forEach{g->
@@ -453,8 +460,11 @@ internal fun NleInspector(s:EditState,model:CutModel,modifier:Modifier=Modifier,
                 val tint=if(selected)EditorAccent else EditorMuted
                 Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(8.dp))
                     .background(if(selected)Color(0xFF232C22) else EditorPanel)
-                    .clickable(role=Role.Tab){if(group==g)onExpanded(!expanded)else{group=g;tabChoice="";onExpanded(true)}}
-                    .semantics{contentDescription="Ferramenta $g";stateDescription=if(selected&&expanded)"Selecionada" else if(selected)"Recolhida" else "Não selecionada"},
+                    .clickable(role=Role.Tab){
+                        if(compactSheet){group=g;tabChoice="";sheetOpen=true}
+                        else if(group==g)onExpanded(!expanded)else{group=g;tabChoice="";onExpanded(true)}
+                    }
+                    .semantics{contentDescription="Ferramenta $g";stateDescription=if(selected&&(expanded&&!compactSheet||sheetOpen))"Selecionada" else if(selected)"Recolhida" else "Não selecionada"},
                     verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){
                     EditorGlyph(g,tint,Modifier.size(if(compact)16.dp else 21.dp))
                     Spacer(Modifier.height(2.dp))
@@ -463,6 +473,9 @@ internal fun NleInspector(s:EditState,model:CutModel,modifier:Modifier=Modifier,
             }
         }
     }
+    if(compactSheet&&sheetOpen)AlertDialog(onDismissRequest={sheetOpen=false},title={Text(group)},
+        text={panel(Modifier.fillMaxWidth().height(145.dp))},
+        confirmButton={TextButton(onClick={sheetOpen=false}){Text("Concluir")}})
 }
 
 @Composable
