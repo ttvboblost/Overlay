@@ -1,5 +1,11 @@
 name: Check Android distribution
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/android-distribution-check.yml"
+      - "scripts/android/check-download-headers.mjs"
+      - "tests/android-download-headers.test.mjs"
   workflow_dispatch:
     inputs:
       version:
@@ -10,30 +16,83 @@ on:
         description: Official Android versionCode
         required: true
         type: string
+      expected_sha256:
+        description: Optional published SHA-256 (lowercase hex)
+        required: false
+        type: string
+      external_only:
+        description: Validate the anonymous direct APK without requiring an in-app notice
+        default: false
+        type: boolean
       require_login_notice:
         description: Also verify the update offered on the logged-out screen
         default: false
         type: boolean
-permissions: {}
+permissions:
+  contents: read
 concurrency:
   group: studio-android-distribution-verification
   cancel-in-progress: false
 jobs:
   verify-both-channels:
-    if: github.repository == 'ttvboblost/Overlay' && github.ref == 'refs/heads/main'
+    # PR checks read the already-public baseline only; release verification remains main-only.
+    if: >-
+      github.repository == 'ttvboblost/Overlay' &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-latest
     timeout-minutes: 12
     env:
-      VERSION: ${{ inputs.version }}
-      BUILD: ${{ inputs.build }}
-      REQUIRE_LOGIN_NOTICE: ${{ inputs.require_login_notice }}
+      EXTERNAL_ONLY: ${{ github.event_name == 'pull_request' || inputs.external_only }}
+      VERSION: ${{ github.event_name == 'pull_request' && '1.0.14' || inputs.version }}
+      BUILD: ${{ github.event_name == 'pull_request' && '15' || inputs.build }}
+      REQUIRE_LOGIN_NOTICE: ${{ github.event_name == 'workflow_dispatch' && inputs.require_login_notice }}
+      EXPECTED_SHA256: ${{ github.event_name == 'pull_request' && '1b1c7f6cd9225ca783bcb28e7aab0671d7e81aa866712c880e03c89b639c622a' || inputs.expected_sha256 }}
       CERT_SHA256: 98a23f3e472615204e72bc5d08c0132189a2534a1cd922a2564a3d1692affc60
     steps:
-      - name: Verify exact internal version and resolve its external APK
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Test the HTTP response checker
+        run: node --test tests/android-download-headers.test.mjs
+      - name: Verify anonymous external download
         run: |
           set -euo pipefail
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && ${#VERSION} -le 24 ]]
           [[ "$BUILD" =~ ^[1-9][0-9]{0,9}$ ]] && (( BUILD <= 2100000000 ))
+          [[ -z "$EXPECTED_SHA256" || "$EXPECTED_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          if [[ "$EXTERNAL_ONLY" == "true" && "$REQUIRE_LOGIN_NOTICE" == "true" ]]; then
+            echo "external_only and require_login_notice are mutually exclusive." >&2
+            exit 1
+          fi
+          url="https://github.com/ttvboblost/Overlay/releases/download/studio-v$VERSION/BOB-LOST-STUDIO.apk"
+          curl --silent --show-error --fail --location --proto '=https' --proto-redir '=https' \
+            --connect-timeout 10 --max-time 120 --max-filesize 209715200 --dump-header "$RUNNER_TEMP/studio-release.headers" \
+            --output "$RUNNER_TEMP/studio-release.apk" "$url"
+          node scripts/android/check-download-headers.mjs "$RUNNER_TEMP/studio-release.headers" "$RUNNER_TEMP/studio-release.apk"
+      - name: Install Android Build Tools 36
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;36.0.0' || test -x "$ANDROID_HOME/build-tools/36.0.0/apksigner"
+      - name: Verify package, build, version, and official signature
+        run: |
+          set -euo pipefail
+          apk="$RUNNER_TEMP/studio-release.apk"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          unzip -tq "$apk"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          badging=$("$tools/aapt" dump badging "$apk")
+          grep -Fq "package: name='com.boblost.studio' versionCode='$BUILD' versionName='$VERSION'" <<< "$badging"
+          signers=$("$tools/apksigner" verify --verbose --print-certs "$apk")
+          grep -Eq '^Verified using v2 scheme .*: true$' <<< "$signers"
+          actual=$(sed -n 's/^Signer #[0-9][0-9]* certificate SHA-256 digest: //p' <<< "$signers")
+          [[ "$actual" == "$CERT_SHA256" ]]
+          digest=$(sha256sum "$apk" | cut -d' ' -f1)
+          if [[ -n "$EXPECTED_SHA256" ]]; then [[ "$digest" == "$EXPECTED_SHA256" ]]; fi
+          printf 'Studio %s (%s): APK externo oficial conferido.\n' "$VERSION" "$BUILD" >> "$GITHUB_STEP_SUMMARY"
+          printf 'SHA-256: %s\n' "$digest" >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify matching update inside Studio
+        if: github.event_name == 'workflow_dispatch' && inputs.external_only != true
+        run: |
+          set -euo pipefail
           url="https://github.com/ttvboblost/Overlay/releases/download/studio-v$VERSION/BOB-LOST-STUDIO.apk"
           verify_update() {
             curl --silent --show-error --fail --proto '=https' --connect-timeout 10 --max-time 90 \
@@ -42,22 +101,6 @@ jobs:
                 '.applicationId == "com.boblost.studio" and .version == $version and .build == $build and .url == $url' >/dev/null
           }
           verify_update status
-          # 1.0.2 repairs Google login on devices that may be unable to sign in.
-          if [[ "$VERSION" == "1.0.2" || "$REQUIRE_LOGIN_NOTICE" == "true" ]]; then
-            verify_update login
-          fi
-          curl --silent --show-error --fail --location --proto '=https' --proto-redir '=https' \
-            --connect-timeout 10 --max-time 120 --max-filesize 209715200 --output "$RUNNER_TEMP/studio-release.apk" "$url"
-      - name: Install Android Build Tools 36
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;36.0.0' || test -x "$ANDROID_HOME/build-tools/36.0.0/apksigner"
-      - name: Verify package, build, version, and official signature
-        run: |
-          set -euo pipefail
-          apk="$RUNNER_TEMP/studio-release.apk"
-          tools="$ANDROID_HOME/build-tools/36.0.0"
-          badging=$("$tools/aapt" dump badging "$apk")
-          grep -Fq "package: name='com.boblost.studio' versionCode='$BUILD' versionName='$VERSION'" <<< "$badging"
-          signers=$("$tools/apksigner" verify --print-certs "$apk")
-          actual=$(sed -n 's/^Signer #[0-9][0-9]* certificate SHA-256 digest: //p' <<< "$signers")
-          [[ "$actual" == "$CERT_SHA256" ]]
-          printf 'Studio %s (%s): APK externo oficial e atualização interna conferidos.\n' "$VERSION" "$BUILD" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$VERSION" == "1.0.2" || "$REQUIRE_LOGIN_NOTICE" == "true" ]]; then verify_update login; fi
+          echo 'Atualização interna aponta para o mesmo APK conferido.' >> "$GITHUB_STEP_SUMMARY"
+
