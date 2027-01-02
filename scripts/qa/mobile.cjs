@@ -212,6 +212,19 @@ const server=app.listen(0,"127.0.0.1",async()=>{
     await page.locator('#studioMenuDrawer [data-page="tutorials"]').click();
     const topics=page.locator("#page-tutorials details");
     assert.equal(await topics.count(),15);
+    const helpSearch=page.getByRole("searchbox",{name:"Buscar na Central de Ajuda"});
+    await helpSearch.fill("gif 50 mib");
+    assert.equal(await page.locator("#page-tutorials details:visible").count(),1);
+    assert.match(await page.locator("#page-tutorials details:visible").textContent(),/50 MiB/);
+    await helpSearch.fill("audio");
+    assert.ok(await page.locator("#page-tutorials details:visible").count()>=2);
+    await helpSearch.fill("inexistente xyz");
+    assert.equal(await page.locator("#page-tutorials details:visible").count(),0);
+    assert.match(await page.locator(".studio-help-count").textContent(),/Nenhum guia/);
+    await page.getByRole("button",{name:"Limpar busca"}).click();
+    assert.equal(await page.locator("#page-tutorials details:visible").count(),15);
+    assert.equal(await helpSearch.inputValue(),"");
+
     for(const topic of await topics.all()){
       await topic.locator("summary").click();
       assert.ok(await topic.locator("ol").isVisible());

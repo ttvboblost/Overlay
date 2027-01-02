@@ -541,22 +541,9 @@
     renderStudioPreview(stage,document.getElementById("liveCompositionLabel"),true);
   }
 
-  let homePreviewSignature="",homeLiveMonitor=null;
   function updateHomeCompositionPreview(){
-    const stage=document.getElementById("carbonHomePreview"),page=document.getElementById("page-overview");
-    if(!stage||!page||!state)return;
-    homeLiveMonitor?.sync();
-    if(page.classList.contains("hidden")){
-      if(stage.hasChildNodes())stage.replaceChildren();
-      homePreviewSignature="";
-      return;
-    }
-    const scene=state.scenes?.find(item=>String(item.id)===String(state.currentScene));
-    const layers=studioCore.visibleCompositionLayers(state,state.currentScene);
-    const signature=JSON.stringify([scene?.id,scene?.name,scene?.orientation,layers,state.settings?.globalCamera,nativeCameraStream?.getVideoTracks().map(track=>[track.id,track.readyState])||"off"]);
-    if(signature===homePreviewSignature)return;
-    homePreviewSignature=signature;
-    renderStudioPreview(stage,document.getElementById("carbonHomeSceneLabel"),"home");
+    // Home is a status dashboard. No preview/encoder/widget/camera is mounted here.
+    if(!studioStateIsPlaceholder)window.BLSInterface?.scenes(state);
   }
 
   function renderStudio() {
@@ -1456,22 +1443,14 @@
     const status = document.getElementById("assetStatus");
     const button = document.getElementById("uploadAsset");
     if (!files.length) return alert("Selecione uma ou mais imagens/GIFs na galeria.");
-    const allowed = ["image/png","image/jpeg","image/webp","image/gif"];
-    const invalid = files.find(file => !allowed.includes(file.type) || file.size > 50 * 1024 * 1024);
-    if (invalid) return alert(!allowed.includes(invalid.type) ? "Formato não aceito em " + invalid.name + ". Use PNG, JPG, WEBP ou GIF." : invalid.name + " ultrapassa o limite de 50 MB.");
+    try { for(const file of files) await window.BobStudioAssetUpload.validate(file); } catch(error) { return alert(error.message); }
     button.disabled = true;
     let uploaded = 0;
     const failures = [];
     try {
       for (const file of files) {
         try {
-          status.textContent = "Preparando " + (uploaded + 1) + " de " + files.length + ": " + file.name;
-          const signed = await assetApi("create-upload",{name:file.name,mime:file.type,size:file.size});
-          const safePath = signed.path.split("/").map(encodeURIComponent).join("/");
-          const uploadUrl = signed.projectUrl + "/storage/v1/object/upload/sign/" + encodeURIComponent(signed.bucket) + "/" + safePath + "?token=" + encodeURIComponent(signed.token);
-          status.textContent = "Enviando " + (uploaded + 1) + " de " + files.length + ": " + file.name;
-          const response = await fetch(uploadUrl,{method:"PUT",headers:{"Content-Type":file.type,"x-upsert":"false"},body:file});
-          if (!response.ok) { let detail = ""; try { const payload = await response.json(); detail = payload.message || payload.error || payload.code || ""; } catch {} throw new Error("HTTP " + response.status + (detail ? ": " + detail : "")); }
+          await window.BobStudioAssetUpload.upload(file,key,message=>{status.textContent=message;});
           uploaded++;
         } catch (error) { failures.push(file.name + ": " + error.message); }
       }
@@ -2079,7 +2058,7 @@
       modcenter:modCenterWorkspace.page,
       deck:makePage("deck","Deck e chat","Atalhos manuais e chat ao vivo."),
       settings:makePage("settings","Configurações","Estado da conexão e informações de funcionamento."),
-      tutorials:makePage("tutorials","Tutoriais","Abra um tópico para ver o passo a passo."),
+      tutorials:makePage("tutorials","Central de Ajuda","Encontre guias de configuração, produção e solução de problemas."),
       about:makePage("about","Sobre o Bob Lost Studio","Conheça a proposta, os módulos integrados e os cuidados de segurança da plataforma."),
       ...(newVisualUI?{library:makePage("library","Biblioteca","Arquivos de mídia reais da sua conta."),
         transitions:makePage("transitions","Transições","Ajuste o stinger, áudio e ponto de corte.")}:{}),
@@ -2167,106 +2146,10 @@
       if(scene)url.searchParams.set("scene",scene);
       location.assign(url.href);
     };
-    let homeGallery,sceneGallery,homeGallerySignature="",sceneGallerySignature="";
     let consoleActions=null;
     if(carbonLayout){
-      const monitor=document.createElement("section");
-      monitor.className="carbon-home-monitor";
-      monitor.innerHTML='<div class="carbon-section-title"><h2>Prévia da cena</h2><span>MONITOR</span></div><div id="carbonHomePreview" class="studio-live-preview" aria-label="Prévia silenciosa da composição da cena"></div><div class="carbon-scene-row"><span id="carbonHomeSceneLabel">Aguardando suas cenas…</span><button class="secondary" type="button" data-console-scenes>Editar cena</button></div><div class="carbon-home-actions"></div>';
-      const homeStage=monitor.querySelector("#carbonHomePreview");
-      if(nativeLiveEnabled&&window.BobLiveMonitor?.attachHome){
-        const homeFrame=document.createElement("img");
-        homeFrame.hidden=true;homeFrame.alt="Imagem atual da composição do encoder";
-        homeFrame.className="home-encoder-frame";
-        homeFrame.style.cssText="width:100%;height:auto;max-height:60vh;object-fit:contain;background:#050b0d";
-        const returnStatus=document.createElement("p");returnStatus.className="small";returnStatus.setAttribute("role","status");
-        const returnButton=document.createElement("button");returnButton.type="button";returnButton.className="secondary";
-        homeStage.after(homeFrame,returnStatus,returnButton);
-        const prefKey="bls.home.remote-return:"+key;
-        let remotePreference=false;try{remotePreference=localStorage.getItem(prefKey)==="1";}catch{}
-        homeLiveMonitor=window.BobLiveMonitor.attachHome({stage:homeStage,image:homeFrame,status:returnStatus,remoteButton:returnButton,
-          plugin:window.Capacitor?.Plugins?.BobLive,remotePreference,saveRemotePreference:enabled=>{try{localStorage.setItem(prefKey,enabled?"1":"0");}catch{}},
-          isVisible:()=>!document.hidden&&!pages.overview.classList.contains("hidden")&&!studioStateIsPlaceholder&&!studioStateFromCache,
-          fetchRemote:async(kind,signal)=>{const result=await fetch("/api/live/"+(kind==="recording"?"recording/status":"status")+"?preview=1",{credentials:"same-origin",cache:"no-store",signal});if(!result.ok)throw Error("return_unavailable");return result.json();}
-        });
-        document.addEventListener("visibilitychange",()=>homeLiveMonitor?.sync());
-        window.addEventListener("pagehide",()=>homeLiveMonitor?.stop());
-        window.addEventListener("pageshow",()=>homeLiveMonitor?.sync());
-      }
-      consoleActions=monitor.querySelector(".carbon-home-actions");
-      const openDeck=document.createElement("button");
-      openDeck.type="button";openDeck.className="secondary";openDeck.textContent="Abrir Deck";
-      openDeck.addEventListener("click",()=>document.getElementById("openChatDeck")?.click());
-      const openMod=document.createElement("button");
-      openMod.type="button";openMod.className="secondary";openMod.textContent="Mod Center";
-      openMod.addEventListener("click",()=>navigateDashboard("modcenter"));
-      consoleActions.append(openDeck,openMod);
-      if(newVisualUI&&!nativeLiveEnabled){
-        const unavailable=document.createElement("button");unavailable.type="button";unavailable.className="secondary";
-        unavailable.textContent="Transmissão e gravação";unavailable.title="Disponibilidade depende da conta e do Android";
-        unavailable.onclick=()=>alert("O módulo nativo não está habilitado nesta sessão. Abra o Studio no Android e verifique sua conta.");
-        consoleActions.prepend(unavailable);
-      }
-      if(document.documentElement.dataset.blVisual==="studio"){
-        const createScene=document.createElement("button");createScene.type="button";createScene.id="blHomeNewScene";createScene.className="carbon-primary";
-        createScene.textContent="+ Nova cena";
-        createScene.addEventListener("click",()=>{navigateDashboard("scenes");document.getElementById("newScene")?.click();});
-        const intro=document.createElement("section");intro.className="bl-home-intro";
-        const copy=document.createElement("div");copy.innerHTML="<small>Seu estúdio</small><h2>Controle sua produção</h2>";
-        intro.append(copy,createScene);pages.overview.prepend(intro);
-        const quickHeading=document.createElement("h2");quickHeading.className="bl-section-heading";quickHeading.textContent="Acesso rápido";
-        const gallerySection=document.createElement("section");gallerySection.className="bl-scene-gallery";
-        const row=document.createElement("div");row.className="bl-gallery-heading";
-        const title=document.createElement("h2");title.textContent="Minhas cenas";
-        const viewAll=document.createElement("button");viewAll.type="button";viewAll.className="secondary";viewAll.textContent="Ver todas";
-        viewAll.onclick=()=>navigateDashboard("scenes");row.append(title,viewAll);
-        homeGallery=document.createElement("div");homeGallery.className="bl-scene-grid";gallerySection.append(row,homeGallery);
-        pages.overview.prepend(intro,monitor,quickHeading,consoleActions,gallerySection);
-        const fullGallery=document.createElement("section");fullGallery.className="bl-scene-gallery";
-        const fullTitle=document.createElement("h2");fullTitle.textContent="Editar sem trocar a cena ao vivo";
-        sceneGallery=document.createElement("div");sceneGallery.className="bl-scene-grid";fullGallery.append(fullTitle,sceneGallery);
-        pages.scenes.querySelector(".dashboard-heading")?.after(fullGallery);
-        renderVisualSceneGallery=()=>{
-          if(!state?.scenes||studioStateIsPlaceholder)return;
-          const onHome=!pages.overview.classList.contains("hidden"),onScenes=!pages.scenes.classList.contains("hidden");
-          if(!onHome&&!onScenes)return;
-          const target=onHome?homeGallery:sceneGallery;
-          const items=state.scenes.slice(0,onHome?4:20).map(s=>[s,studioCore.visibleCompositionLayers(state,s.id).slice(0,12)]);
-          const signature=JSON.stringify([state.currentScene,items]);
-          if((onHome?homeGallerySignature:sceneGallerySignature)===signature)return;
-          if(onHome)homeGallerySignature=signature;else sceneGallerySignature=signature;
-          target.replaceChildren();
-          if(!items.length){const p=document.createElement("p");p.textContent="Crie sua primeira cena.";target.append(p);return;}
-          for(const [scene,layers] of items){
-            const button=document.createElement("button");button.type="button";button.className="bl-scene-thumb";
-            button.dataset.sceneCard=scene.id;button.setAttribute("aria-label","Editar "+scene.name+" sem trocar a cena ao vivo");
-            const active=scene.id===state.currentScene;button.classList.toggle("selected",active);
-            const thumb=document.createElement("div");thumb.className="bl-thumb-canvas"+(scene.orientation==="portrait"?" portrait":"");
-            const label=document.createElement("strong");label.textContent=scene.name;
-            const meta=document.createElement("small");meta.textContent=(active?"Em exibição · ":"")+(scene.orientation==="portrait"?"9:16":"16:9")+" · "+layers.length+" fontes";
-            // Thumbnails never start camera, capture, iframe or audio. The main
-            // Home monitor remains the real encoder return. Only explicit Cenas
-            // navigation loads still-image thumbnails; Home never preloads GIFs.
-            for(const [index,layer] of layers.entries()){
-              const frame=document.createElement("div");frame.className="bl-thumb-layer";
-              const t=window.BobLostSceneOutput.applyFrame(frame,layer,index);
-              if(layer.type==="text"){
-                const text=document.createElement("span");text.textContent=layer.text||"";text.style.color=layer.color||"#fff";frame.append(text);
-              }else if(!onHome&&layer.type==="image"&&validImageSource(layer.src)&&!isAnimatedGifSource(layer.src)){
-                const img=document.createElement("img");img.alt="";img.loading="lazy";img.decoding="async";img.referrerPolicy="no-referrer";img.src=layer.src;
-                window.BobLostSceneOutput.applyMediaFit(img,layer,t);frame.append(img);
-              }else{
-                const typeNames={image:"Imagem / GIF",camera:"Câmera",iframe:"Web Source",screen:"Captura de tela",countdown:"Contador"};
-                const hint=document.createElement("span");hint.textContent=typeNames[layer.type]||"Fonte";frame.classList.add("placeholder-source");frame.append(hint);
-              }
-              thumb.append(frame);
-            }
-            button.append(thumb,label,meta);button.onclick=()=>openVisualSceneEditor(scene.id);target.append(button);
-          }
-        };
-      } else pages.overview.prepend(consoleActions,monitor);
-
-      monitor.querySelector("[data-console-scenes]").addEventListener("click",()=>newVisualUI?openVisualSceneEditor():navigateDashboard("scenes"));
+      consoleActions=document.createElement("div");consoleActions.className="carbon-home-actions";
+      pages.overview.prepend(consoleActions);
     }
     if(nativeLiveEnabled){
     const homeLive=document.createElement("section");homeLive.className="panel studio-audio-summary";
@@ -2280,26 +2163,28 @@
       homeLive.append(open,hint);pages.overview.insertBefore(homeLive,audioSummary);
     }
     const preview=document.createElement("section");preview.className="panel";
-    const previewLabel=document.createElement("h3");previewLabel.id="liveCompositionLabel";previewLabel.tabIndex=-1;previewLabel.textContent="Prévia da cena";
-    const previewHint=document.createElement("p");previewHint.textContent="Prévia silenciosa da composição. Não é o vídeo da transmissão: não captura a tela, câmera ou microfone e não abre widgets.";
+    const previewLabel=document.createElement("h3");previewLabel.id="liveCompositionLabel";previewLabel.tabIndex=-1;previewLabel.textContent="Monitor de saída";
+    const previewHint=document.createElement("p");previewHint.textContent="Composição silenciosa da cena; quando disponível, o retorno real do encoder substitui a composição.";
     const previewStage=document.createElement("div");previewStage.className="studio-live-preview";previewStage.id="liveCompositionPreview";
     previewStage.style.maxHeight="none";
     preview.append(previewLabel,previewHint,previewStage);pages.live.appendChild(preview);
     const nativePlugin=window.Capacitor?.Plugins?.BobLive;
-    if(nativePlugin&&window.BobLiveMonitor){
-      const monitor=document.createElement("section");monitor.className="panel";
-      const heading=document.createElement("h3");heading.textContent="Retorno da transmissão";
-      const note=document.createElement("p");note.className="small";note.textContent="Amostras locais e silenciosas, tiradas do vídeo transmitido por este celular.";
-      const monitorStatus=document.createElement("p");monitorStatus.className="small";monitorStatus.setAttribute("role","status");
+    if(window.BobLiveMonitor?.attachHome){
+      const note=document.createElement("p");note.className="small";note.setAttribute("role","status");
       const button=document.createElement("button");button.type="button";button.className="secondary";
-      const image=document.createElement("img");image.hidden=true;image.alt="Imagem atual da transmissão";
-      image.style.cssText="width:100%;max-height:60vh;object-fit:contain;margin:8px 0";
-      monitor.append(heading,note,button,monitorStatus,image);
-      pages.live.insertBefore(monitor,preview);
-      localLiveMonitor=window.BobLiveMonitor.attach({button,image,status:monitorStatus,plugin:nativePlugin,
-        isVisible:()=>!document.hidden&&!pages.live.classList.contains("hidden")});
+      const image=document.createElement("img");image.hidden=true;image.alt="Imagem atual da transmissão ou gravação";
+      image.className="home-encoder-frame";image.style.cssText="width:100%;max-height:60vh;object-fit:contain;margin:8px 0";
+      previewStage.after(image,note,button);
+      const prefKey="bls.home.remote-return:"+key;
+      let remotePreference=false;try{remotePreference=localStorage.getItem(prefKey)==="1";}catch{}
+      localLiveMonitor=window.BobLiveMonitor.attachHome({stage:previewStage,image,status:note,remoteButton:button,
+        plugin:nativePlugin,remotePreference,saveRemotePreference:enabled=>{try{localStorage.setItem(prefKey,enabled?"1":"0");}catch{}},
+        isVisible:()=>!document.hidden&&!pages.live.classList.contains("hidden")&&!studioStateIsPlaceholder&&!studioStateFromCache,
+        fetchRemote:async(kind,signal)=>{const result=await fetch("/api/live/"+(kind==="recording"?"recording/status":"status")+"?preview=1",{credentials:"same-origin",cache:"no-store",signal});if(!result.ok)throw Error("return_unavailable");return result.json();}
+      });
       document.addEventListener("visibilitychange",()=>void localLiveMonitor?.sync());
       window.addEventListener("pagehide",()=>localLiveMonitor?.stop());
+      window.addEventListener("pageshow",()=>localLiveMonitor?.sync());
     }
     const liveRemoteControls=document.createElement("section");liveRemoteControls.id="liveRemoteControls";pages.live.appendChild(liveRemoteControls);
     const nativeLiveSetup=document.createElement("section");nativeLiveSetup.id="nativeLiveSetup";pages.live.insertBefore(nativeLiveSetup,preview);
@@ -2313,7 +2198,7 @@
     const navGroups=[
       ["Ao vivo",[["overview","⌂ Início"],...(nativeLiveEnabled?[["live","● Live Stream"]]:[]),["deck","▦ Deck + Chat"],["modcenter","◉ MOD CENTER"]]],
       ["Produção",[["scenes","🎬 Cenas"],["overlays","▧ Overlays"],["audio","🎙 Áudio"],["clips","✂ CLIPS"]]],
-      ["Preferências",[["links","🔗 Conexões"],["settings","⚙ Ajustes"],["tutorials","? Tutoriais"],["about","ⓘ Sobre"]]],
+      ["Preferências",[["links","🔗 Conexões"],["settings","⚙ Ajustes"],["tutorials","? Central de Ajuda"],["about","ⓘ Sobre"]]],
     ];
     const navItems=navGroups.flatMap(([,items])=>items);
 
@@ -2379,36 +2264,53 @@
       <footer class="studio-about-footer">© 2026 Bob Lost Setup Pro — Todos os direitos reservados.</footer>
     `;
     pages.about.appendChild(aboutContent);
+    // Help is informational only: no platform calls, permission requests or editor mutations.
     const guides=[
-      ["Primeira transmissão","Entre com a conta autorizada.","Prepare uma cena e abra Conexões.","Faça uma gravação curta antes de iniciar a live."],
-      ["Login e acesso","Escolha a conta Google que recebeu acesso.","Conclua a autorização e volte ao Studio. Se não entrar, confira a conta selecionada."],
-      ["Visão geral","Confira a cena no monitor e o nível no mixer.","Toque em BOB LOST STUDIO para voltar ao início."],
-      ["Cenas","Abra Cenas e escolha a cena que deseja editar.","Ajuste os elementos no editor e confira o resultado na prévia antes de trocar a cena ao vivo."],
-      ["Overlays","Adicione uma imagem, texto ou câmera à cena.","Ajuste a posição e a ordem das camadas. Se algo sumir, confira se outra camada está na frente."],
-      ["Áudio e mixer","No Deck + Chat, toque em Entrada e atualize a lista.","Escolha o microfone e toque em Ativar mic. Fale e reduza o ganho se o nível indicar pico.","Use Mutar para interromper o envio da voz."],
-      ["Mesa V8 e BM800","Conecte o BM800 à mesa e o celular do Studio à LIVE1 via P2. Use os fones na V8.","Em Entrada, marque Mesa externa, atualize a lista e selecione a entrada da mesa. Comece com ganho de 100%."],
-      ["Conexões e Streamlabs","Copie os links privados de imagem e áudio em Conexões.","No Streamlabs, adicione cada link como fonte web uma única vez. Mantenha os links em segredo."],
-      ["Teste de retorno","Grave sua voz e mute o mic do Studio por alguns segundos.","Se a voz continuar, verifique a captura USB da V8 e o microfone do celular da live. Desative a fonte duplicada e grave de novo."],
-      ["Deck + Chat","Use os botões do Deck para trocar de cena.","Acompanhe a prévia e leia as mensagens. Para moderar, abra MOD CENTER e escolha Prévia / Chat."],
-      ["Clips","Entre em CLIPS e confira a conta Twitch conectada.","Copie o link do comando para o bot e teste durante uma live. Confira o histórico e mantenha a chave privada."],
-      ["MOD CENTER","Abra o menu e toque em MOD CENTER para ver as opções.","Confira as autorizações em Conexões e selecione seus canais em Canais.","Use Prévia / Chat para acompanhar a live, Eventos para revisar a atividade e Moderação para ajustar o chat."],
-      ["Configurações e Stinger","Em Configurações, escolha a transição e ajuste o ponto de corte.","Se quiser, adicione uma imagem e áudio. Toque em Testar transição e ajuste o volume."],
-      ["Sobre e ajuda","Abra Sobre para conhecer os módulos do Studio.","No submenu do MOD CENTER, abra Configurações para revisar preferências ou Sobre para conhecer os recursos do módulo."],
-      ["Reportar bugs","Abra Reportar bugs e indique a aba, o aparelho e o que você fez antes do erro.","Descreva o resultado esperado e o que aconteceu. Oculte links privados, códigos e chaves nas capturas."]
+      ["Primeira transmissão","Começar","live RTMP transmissão gravação","Prepare uma cena em Cenas e confirme o destino em Conexões.","Abra Live Stream / Transmissão e gravação no Android, escolha a fonte de vídeo, a entrada de áudio e uma qualidade adequada ao aparelho.","Faça primeiro uma gravação curta fora da live; confira imagem, som e transições no arquivo salvo.","Para transmitir, confira os destinos selecionados e toque em INICIAR LIVE. Se não iniciar, verifique permissões, destino, conexão e a mensagem de erro."],
+      ["Login e acesso","Começar","Google Android G7 Plus Android 10 WebView","Entre com a sua conta Google e conclua a autorização.","Se o login no APK não abrir corretamente, use Entrar pelo navegador quando a opção estiver disponível e volte ao Studio após autorizar.","Feche e reabra o app para confirmar a sessão. Se ainda falhar, anote a versão do app e do Android; não compartilhe códigos ou tokens."],
+      ["Cenas e composição","Produção","camadas editor de cenas orientação 16:9 9:16","Em Cenas, escolha uma cena para editar; use o Editor de cenas para alterar sua composição sem trocar a cena ao vivo.","Adicione fontes, selecione uma camada e ajuste sua posição, tamanho e ordem; trabalhe na orientação pretendida.","Salve e confira a prévia da cena. Para testar uma alteração de captura de tela, grave alguns segundos fora da live e confira o MP4."],
+      ["Imagens, GIFs e Biblioteca","Produção","upload galeria overlays GIF tamanho 500 KB MiB","No Editor de cenas, use Imagem da galeria; ou em Overlays/Biblioteca, envie o GIF e toque em Usar para adicionar à cena.","GIFs podem ser enviados com até 50 MiB por arquivo nos dois caminhos nesta versão. Arquivos pesados ainda exigem mais memória e podem demorar para carregar.","Prefira animações leves em aparelhos fracos (por exemplo, até 5 MiB, 720p e 15–20 FPS). Confirme a animação, transparência e posição antes da live."],
+      ["Câmera e captura de tela","Produção","facecam Android nativa jogo G42 tela câmera frontal","Para sobrepor a câmera do mesmo aparelho à captura de tela, use um Android 11 ou superior e confira se a opção nativa aparece.","Ative e ajuste a câmera na cena ou nos controles de câmera disponíveis; autorize a câmera e a captura de tela quando solicitado.","Se não aparecer, confira permissões e se escolheu o aparelho correto. A compatibilidade também depende do hardware; valide com uma gravação offline."],
+      ["Filtros de vídeo","Produção","cor contraste saturação matiz LUT chroma câmera captura","No Editor de cenas, selecione a camada de captura de tela e abra os Filtros nas propriedades.","Para a câmera global, abra Filtros da câmera nos controles disponíveis do Studio.","Aplique o ajuste ou preset e compare o resultado com uma gravação curta: os filtros da captura e da câmera são independentes."],
+      ["Fontes Web","Produção","Web Source URL iframe widget overlay VDO.Ninja","No Editor de cenas, adicione a fonte web com uma URL confiável do widget, e ajuste o tamanho e a posição da camada.","Confira a prévia e o resultado da gravação. Alguns serviços impedem abertura em iframe ou exigem sessão própria.","Se ficar branco, teste o mesmo endereço no navegador e confira se o fornecedor autoriza incorporação; preservar a fonte não garante compatibilidade com todo site."],
+      ["Áudio e mixer","Produção","microfone volume mutar ganho medidor retorno eco","Em Áudio, ou no mixer do Deck + Chat, atualize a lista de entradas e escolha o microfone desejado.","Toque em Ativar mic nos controles disponíveis e observe o medidor enquanto fala. Reduza o ganho se o nível atingir o pico.","Use Mutar para silenciar a entrada. Grave um trecho para verificar se o áudio saiu na composição, não apenas no medidor."],
+      ["Mesa ou interface externa","Produção","V8 BM800 USB P2 interface de áudio","Conecte o BM-800 à mesa V8 ou use uma interface compatível com o Android; conecte a saída adequada ao aparelho.","Atualize as entradas de áudio e selecione o dispositivo detectado. A disponibilidade depende da interface, conexão e permissões do Android.","Escute a gravação de teste. Se mudar ou desconectar a entrada, confira a seleção antes de reativar o microfone."],
+      ["Stinger e transições","Produção","GIF MP3 transição corte","Em Configurações ou Transições, escolha a transição e defina duração e ponto de corte.","Adicione a imagem/GIF e, se desejar, o áudio em seu campo separado; ajuste o volume e teste a transição.","Repita a troca de cenas em uma gravação curta. Confira no arquivo salvo tanto o corte visual quanto o som."],
+      ["Deck + Chat","Acompanhar","prévia chat Twitch YouTube Kick leitura mixer","Abra Deck + Chat e escolha a prévia e os chats das plataformas conectadas.","Use o Stream Deck para controlar a cena e acompanhe as mensagens; este chat é somente leitura.","Para enviar mensagens e moderar, use MOD CENTER. Se uma prévia pedir autenticação, siga as instruções oficiais do player."],
+      ["MOD CENTER","Acompanhar","moderação enviar mensagem chat prévia canais eventos","Em Conexões, autorize as plataformas necessárias; depois confira seus canais no MOD CENTER.","Abra Prévia / Chat para acompanhar a live e enviar mensagens onde permitido. Use as opções de moderação disponíveis para a plataforma.","Se aparecer OFFLINE ou ERRO, confira canal, conexão e estado real da transmissão. Não presuma que um erro de API significa que a live terminou."],
+      ["Conexões e Clips","Acompanhar","OAuth login Twitch YouTube Kick Streamlabs clip bot","Abra Conexões para vincular as plataformas e revisar seu status. A autorização do Studio não equivale a uma sessão de espectador no player.","Para integrar uma ferramenta externa, use apenas os links e permissões apropriados. Mantenha chaves e links privados em segredo.","Em CLIPS, confira a integração e a conta Twitch; use o link de comando configurado no bot e consulte o histórico."],
+      ["Editor de vídeo","Produção","NLE timeline importação mídia exportação","No Android, abra o Editor de vídeo pela opção disponível na interface do Studio.","Importe um arquivo local, selecione um trecho na timeline e confira o corte no monitor.","Antes de exportar um projeto longo, faça uma amostra curta e verifique sincronização, qualidade e espaço livre no aparelho."],
+      ["Atualizações e suporte","Resolver","erro bug versão APK atualização espaço","Em Configurações, toque em Verificar atualizações, se disponível. Siga o fluxo indicado para instalar o APK oficial sobre a versão existente.","Se houver uma falha, abra Reportar bugs ou Central de suporte; informe a versão, o aparelho, a aba, o resultado esperado e o comportamento observado.","Não envie senhas, tokens, chaves, URLs privadas ou conteúdo de terceiros nas capturas. Evite desinstalar ou limpar dados sem confirmar a recuperação do projeto."]
     ];
-    for(const [title,...steps] of guides){
+    const help=document.createElement("section");help.className="studio-help";
+    const controls=document.createElement("div");controls.className="studio-help-controls";
+    const label=document.createElement("label");label.htmlFor="studioHelpSearch";label.textContent="Buscar na Central de Ajuda";
+    const search=document.createElement("input");search.id="studioHelpSearch";search.type="search";search.placeholder="Ex.: GIF, áudio, login…";search.autocomplete="off";
+    const reset=document.createElement("button");reset.type="button";reset.className="secondary";reset.textContent="Limpar busca";
+    const status=document.createElement("p");status.className="studio-help-count";status.setAttribute("role","status");status.setAttribute("aria-live","polite");
+    const grid=document.createElement("div");grid.className="studio-help-grid";
+    const normalize=value=>String(value).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+    const entries=[];
+    for(const [title,category,keywords,...steps] of guides){
       const guide=document.createElement("details");
-      const summary=document.createElement("summary");
-      summary.textContent=title;
+      const summary=document.createElement("summary");const tag=document.createElement("span");tag.className="studio-help-category";tag.textContent=category;
+      const name=document.createElement("span");name.textContent=title;
+      summary.append(tag,name);
       const list=document.createElement("ol");
-      for(const step of steps){
-        const item=document.createElement("li");
-        item.textContent=step;
-        list.appendChild(item);
-      }
-      guide.append(summary,list);
-      pages.tutorials.appendChild(guide);
+      for(const step of steps){const item=document.createElement("li");item.textContent=step;list.appendChild(item);}
+      guide.append(summary,list);grid.appendChild(guide);
+      entries.push({guide,haystack:normalize([title,category,keywords,...steps].join(" "))});
     }
+    const filterHelp=()=>{
+      const terms=normalize(search.value).trim().split(/\s+/).filter(Boolean);
+      let count=0;
+      for(const {guide,haystack} of entries){const show=terms.every(term=>haystack.includes(term));guide.hidden=!show;if(show)count++;}
+      status.textContent=count===0?"Nenhum guia encontrado. Tente outro termo.":count+" "+(count===1?"guia encontrado":"guias encontrados");
+      reset.disabled=!search.value;
+    };
+    search.addEventListener("input",filterHelp);
+    reset.addEventListener("click",()=>{search.value="";filterHelp();search.focus();});
+    controls.append(label,search,reset);help.append(controls,status,grid);pages.tutorials.appendChild(help);filterHelp();
     const reportBugTab=document.createElement("button");reportBugTab.type="button";reportBugTab.textContent="🐞 Reportar Bugs";reportBugTab.addEventListener("click",()=>location.href=newVisualUI?"/support#report":"/support");dashboardNav.appendChild(reportBugTab);
     if(carbonLayout&&document.documentElement.dataset.blVisual==="studio"){
       for(const [id,label,action] of [
@@ -2527,7 +2429,17 @@
     
      const linkHelp=scenePanel.querySelector("p.small");if(linkHelp)pages.links.appendChild(linkHelp);
      const connectionPanel=document.createElement("section");connectionPanel.className="panel";
-     connectionPanel.innerHTML='<div class="row" style="justify-content:space-between;align-items:center"><h2>Conexões</h2><button type="button" class="secondary" id="refreshConnections">↻ Atualizar status</button></div><p class="small">Autorize Twitch, YouTube e Kick diretamente no Bob Lost Studio. O chat, canais, moderação e prévia ficam no próprio Studio.</p><div style="display:grid;gap:16px;margin-top:14px"><section class="panel" style="margin:0"><h3>TWITCH</h3><p class="small">Autorize seu canal Twitch para conectar chat, envio de mensagens e ferramentas de moderação.</p><div class="row"><button type="button" id="connectNativeTwitch">Autorizar Twitch</button><button type="button" class="secondary" id="disconnectNativeTwitch">Desconectar</button></div><p class="small" id="nativeTwitchStatus" aria-live="polite">Verificando autorização…</p></section><section class="panel" style="margin:0"><h3>YOUTUBE</h3><p class="small">Autorize seu canal YouTube para conectar chat ao vivo, envio de mensagens e ferramentas de moderação.</p><div class="row"><button type="button" id="connectNativeYouTube">Autorizar YouTube</button><button type="button" class="secondary" id="disconnectNativeYouTube">Desconectar</button></div><p class="small" id="nativeYouTubeStatus" aria-live="polite">Verificando autorização…</p></section><section class="panel" style="margin:0"><h3>BOB LOST CLIPS • integração com o Studio</h3><p class="small">A aba CLIPS mantém o gerenciamento completo. Aqui você configura a credencial que permite ao Studio acionar a API pelo Deck e consultar os registros.</p><form id="clipConnectionForm" style="display:grid;gap:9px"><label>URL da API (opcional)<input id="clipApiEndpoint" type="url" maxlength="2048" placeholder="Vazio = Bob Lost Clips padrão"></label><label>Chave pessoal da API (opcional)<input id="clipApiSecret" type="password" maxlength="4096" autocomplete="new-password" placeholder="Cole sua chave do Bob Lost Clips"></label><p class="small">A chave é criptografada no servidor. Se deixar o campo vazio, a chave já salva será mantida.</p><div class="row"><button type="submit" id="saveClipConnection">Salvar URL da API</button><button type="button" class="secondary" id="clearClipConnection">Usar padrão</button></div><p class="small" id="clipConnectionStatus" aria-live="polite"></p></form></section><section class="panel" style="margin:0"><h3>DECK + CHAT • CONTAS CONECTADAS</h3><p class="small">Escolha a prévia e o chat em MOD CENTER → Configurações.</p><div id="deckChatChannelOptions" style="display:grid;gap:8px;margin:10px 0"><p class="small">Carregando canais cadastrados…</p></div><button type="button" id="saveDeckChatChannels">Configurar Deck + Chat</button><p class="small" id="deckChatChannelStatus" aria-live="polite"></p></section><section class="panel" style="margin:0"><h3>LOGIN DO BOB LOST CLIPS</h3><p class="small">A conta Twitch do CLIPS mantém sua autorização própria e independente da autorização Twitch usada pelo Studio.</p><button type="button" class="secondary" id="connectClipsTwitch">Conectar Twitch ao CLIPS</button><p class="small" id="platformLoginStatus" aria-live="polite">Autorização do CLIPS em janela segura.</p></section></div>';
+     connectionPanel.innerHTML='<div class="row" style="justify-content:space-between;align-items:center"><h2>Conexões</h2><button type="button" class="secondary" id="refreshConnections">↻ Atualizar status</button></div><p class="small">Gerencie aqui as autorizações únicas de Twitch, YouTube e Kick usadas pelo Studio, MOD CENTER e Deck + Chat.</p><div style="display:grid;gap:16px;margin-top:14px"><section class="panel" style="margin:0"><h3>TWITCH</h3><p class="small">Autorize seu canal Twitch para consultar canais, usar chat e ferramentas de moderação. A autorização da API não substitui a sessão de espectador nem o consentimento exigido pelo player oficial da Twitch.</p><div class="row"><button type="button" id="connectNativeTwitch">Autorizar Twitch</button><button type="button" class="secondary" id="disconnectNativeTwitch">Desconectar</button></div><p class="small" id="nativeTwitchStatus" aria-live="polite">Verificando autorização…</p></section><section class="panel" style="margin:0"><h3>YOUTUBE</h3><p class="small">Autorize seu canal YouTube para conectar chat ao vivo, envio de mensagens e ferramentas de moderação.</p><div class="row"><button type="button" id="connectNativeYouTube">Autorizar YouTube</button><button type="button" class="secondary" id="disconnectNativeYouTube">Desconectar</button></div><p class="small" id="nativeYouTubeStatus" aria-live="polite">Verificando autorização…</p></section><section class="panel" style="margin:0"><h3>BOB LOST CLIPS • integração com o Studio</h3><p class="small">A aba CLIPS mantém o gerenciamento completo. Aqui você configura a credencial que permite ao Studio acionar a API pelo Deck e consultar os registros.</p><form id="clipConnectionForm" style="display:grid;gap:9px"><label>URL da API (opcional)<input id="clipApiEndpoint" type="url" maxlength="2048" placeholder="Vazio = Bob Lost Clips padrão"></label><label>Chave pessoal da API (opcional)<input id="clipApiSecret" type="password" maxlength="4096" autocomplete="new-password" placeholder="Cole sua chave do Bob Lost Clips"></label><p class="small">A chave é criptografada no servidor. Se deixar o campo vazio, a chave já salva será mantida.</p><div class="row"><button type="submit" id="saveClipConnection">Salvar URL da API</button><button type="button" class="secondary" id="clearClipConnection">Usar padrão</button></div><p class="small" id="clipConnectionStatus" aria-live="polite"></p></form></section><section class="panel" style="margin:0"><h3>DECK + CHAT • CONTAS CONECTADAS</h3><p class="small">Escolha a prévia e o chat em MOD CENTER → Configurações.</p><div id="deckChatChannelOptions" style="display:grid;gap:8px;margin:10px 0"><p class="small">Carregando canais cadastrados…</p></div><button type="button" id="saveDeckChatChannels">Configurar Deck + Chat</button><p class="small" id="deckChatChannelStatus" aria-live="polite"></p></section><section class="panel" style="margin:0"><h3>LOGIN DO BOB LOST CLIPS</h3><p class="small">A conta Twitch do CLIPS mantém sua autorização própria e independente da autorização Twitch usada pelo Studio.</p><button type="button" class="secondary" id="connectClipsTwitch">Conectar Twitch ao CLIPS</button><p class="small" id="platformLoginStatus" aria-live="polite">Autorização do CLIPS em janela segura.</p></section></div>';
+     // The optional broadcast scope belongs to this same account, but is a
+     // separate explicit permission. Never request it just for preview/chat.
+     if(typeof window.startStudioNativeAuth==="function"){
+       const twitchBroadcastButton=document.createElement("button");
+       twitchBroadcastButton.type="button";twitchBroadcastButton.id="connectNativeTwitchBroadcast";
+       twitchBroadcastButton.className="secondary";twitchBroadcastButton.textContent="Autorizar também transmissão Twitch";
+       twitchBroadcastButton.title="Permissão adicional para usar a chave de transmissão da mesma conta Twitch.";
+       connectionPanel.querySelector("#connectNativeTwitch").parentNode.append(twitchBroadcastButton);
+       twitchBroadcastButton.addEventListener("click",()=>window.startStudioNativeAuth("twitch",{twitchBroadcast:true}));
+     }
      const kickConnection=document.createElement("section");
      kickConnection.className="panel";
      kickConnection.style.margin="0";
@@ -2565,6 +2477,8 @@
       });
       async function refreshKickStatus(){
         const status=await connectionRequest("/api/kick/status").catch(()=>null);
+        window.BLSInterface?.connection("kick",status==null?"indisponível":status.configured!==true?"não configurado":status.connected===true?"conectado":"não conectado");
+        kickStatus.dataset.connectionSummary=status==null?"indisponível":status.configured!==true?"não configurado":status.connected===true?"conectado":"não conectado";
         kickConnection.hidden=status?.configured!==true;
         kickDisconnect.hidden=status?.connected!==true;
         kickRepair.hidden=status?.connected!==true||status?.chatWrite!==true;
@@ -2598,14 +2512,43 @@
       });
       async function refreshNativePlatformStatus(){
         const [data]=await Promise.all([connectionRequest("/api/platform-connections"),refreshKickStatus()]);
-        for(const [platform,status] of [["twitch",twitchStatus],["youtube",youtubeStatus]]){const item=(data.connections||[]).find(row=>row.platform===platform);status.textContent=item?.connected?("Conectado • "+(item.accountName||item.accountId)):"Não conectado.";}
+        for(const [platform,status] of [["twitch",twitchStatus],["youtube",youtubeStatus]]){const item=(data.connections||[]).find(row=>row.platform===platform);status.textContent=item?.connected?("Conectado • "+(item.accountName||item.accountId)):"Não conectado.";status.dataset.connectionSummary=item?.connected?"conectado":"não conectado";window.BLSInterface?.connection(platform,status.dataset.connectionSummary);}
       }
       for(const [platform,connectId,disconnectId,status] of [["twitch","connectNativeTwitch","disconnectNativeTwitch",twitchStatus],["youtube","connectNativeYouTube","disconnectNativeYouTube",youtubeStatus]]){
         connectionPanel.querySelector("#"+connectId).addEventListener("click",()=>{status.textContent="Abrindo autorização segura…";if(window.startStudioNativeAuth)return window.startStudioNativeAuth(platform);window.dispatchEvent(new Event("bls-platform-oauth-start"));const popup=window.open("/auth/platform/"+platform,"bobLostStudio"+platform+"OAuth","popup,width=520,height=720");if(!popup){window.dispatchEvent(new Event("bls-platform-oauth-cancel"));status.textContent="O navegador bloqueou a janela de autorização. Permita pop-ups para o Bob Lost Studio e tente novamente.";return;}try{popup.focus();}catch{}});
-        connectionPanel.querySelector("#"+disconnectId).addEventListener("click",async event=>{const button=event.currentTarget;button.disabled=true;status.textContent="Desconectando…";try{await connectionRequest("/api/platform-connections/"+platform,{method:"DELETE"});await refreshNativePlatformStatus();await modCenterWorkspace.load();renderDeckChatChannelOptions();status.textContent="Conta desconectada do Studio.";}catch(error){status.textContent="Falha ao desconectar: "+error.message;}finally{button.disabled=false;}});
+        connectionPanel.querySelector("#"+disconnectId).addEventListener("click",async event=>{
+          const warning=platform==="youtube"?"Desconectar YouTube somente do Studio? Chat, prévia e moderação podem ser interrompidos. A autorização na conta Google não será revogada automaticamente, para proteger o login.":"Desconectar Twitch do Studio e solicitar a revogação do token de acesso, quando aplicável? Isso pode interromper chat, prévia e moderação.";
+          if(!confirm(warning))return;
+          const button=event.currentTarget;button.disabled=true;status.textContent="Desconectando…";
+          try{
+            const result=await connectionRequest("/api/platform-connections/"+platform,{method:"DELETE"});
+            let refreshFailed=false;
+            try{await refreshNativePlatformStatus();await modCenterWorkspace.load();renderDeckChatChannelOptions();}catch{refreshFailed=true;}
+            status.textContent=(result.message||"Atualize o status e confira as permissões na plataforma.")+(refreshFailed?" Não foi possível atualizar a tela; atualize manualmente.":"");
+          }catch(error){status.textContent="Falha ao desconectar: "+error.message;}finally{button.disabled=false;}
+        });
       }
       const authParams=new URLSearchParams(location.search),authPlatform=authParams.get("platformAuth"),authResult=authParams.get("result");
-      window.addEventListener("bls-platform-oauth-result",async event=>{const result=event.detail;if(!result||!["twitch","youtube"].includes(result.platform))return;try{await refreshNativePlatformStatus();await modCenterWorkspace.load();renderDeckChatChannelOptions();const target=result.platform==="twitch"?twitchStatus:youtubeStatus;if(target)target.textContent=result.result==="connected"?"Conta vinculada ao Studio.":result.reason||"Autorização não concluída.";}catch(error){console.warn("Falha ao atualizar Studio após OAuth");}});if(authPlatform&&["twitch","youtube"].includes(authPlatform)){const status=authPlatform==="twitch"?twitchStatus:youtubeStatus;if(authResult==="connected")status.textContent="Autorização concluída. Conta vinculada ao Studio.";else if(authResult==="cancelled")status.textContent="Autorização cancelada.";else if(authResult==="error")status.textContent="Falha na autorização: "+(authParams.get("reason")||"verifique as credenciais OAuth do servidor.");const modCenterNav=document.querySelector('.dashboard-nav [data-page="modcenter"]');if(modCenterNav)modCenterNav.click();const modCenterConnections=document.querySelector('.modcenter-module [data-mod-view="connections"]');if(modCenterConnections)modCenterConnections.click();history.replaceState({},document.title,location.pathname+location.hash);}const clipsAuth=authParams.get("clipsAuth");if(clipsAuth){platformLoginStatus.textContent=clipsAuth==="connected"?"Bob Lost Clips conectado diretamente ao Studio.":clipsAuth==="cancelled"?"Autorização do CLIPS cancelada.":"Não foi possível concluir a autorização do CLIPS.";history.replaceState({},document.title,location.pathname+location.hash);}
+      window.addEventListener("bls-platform-oauth-result",async event=>{
+        const result=event.detail;if(!result||!["twitch","youtube"].includes(result.platform))return;
+        const target=result.platform==="twitch"?twitchStatus:youtubeStatus;
+        try{await refreshNativePlatformStatus();await modCenterWorkspace.load();renderDeckChatChannelOptions();
+          if(result.result!=="connected")target.textContent+=(result.reason?" • "+result.reason:" • Autorização não concluída.");
+        }catch(error){target.textContent="Não foi possível atualizar o estado da autorização. Atualize o status.";}
+      });
+      if(authPlatform&&["twitch","youtube","kick"].includes(authPlatform)){
+        // The redirect may load a new page. Navigate only after the dashboard,
+        // modal controls and the responsive shell are fully initialized.
+        queueMicrotask(()=>{
+          window.BobLostStudioOpenConnections?.();
+          const status=authPlatform==="twitch"?twitchStatus:authPlatform==="youtube"?youtubeStatus:kickStatus;
+          if(authResult!=="connected")status.textContent=authResult==="cancelled"?"Autorização cancelada.":"Falha na autorização. Atualize o status.";
+          else void refreshNativePlatformStatus().catch(()=>{status.textContent="Autorização concluída. Atualize o status.";});
+        });
+        authParams.delete("platformAuth");authParams.delete("result");authParams.delete("reason");
+        history.replaceState({},document.title,location.pathname+(authParams.toString()?"?"+authParams.toString():"")+location.hash);
+      }
+      const clipsAuth=authParams.get("clipsAuth");if(clipsAuth){platformLoginStatus.textContent=clipsAuth==="connected"?"Bob Lost Clips conectado diretamente ao Studio.":clipsAuth==="cancelled"?"Autorização do CLIPS cancelada.":"Não foi possível concluir a autorização do CLIPS.";history.replaceState({},document.title,location.pathname+location.hash);}
       window.BobLostStudioConnectClips=()=>{platformLoginStatus.textContent="Abrindo autorização segura do Bob Lost Clips…";if(window.startStudioNativeAuth)return window.startStudioNativeAuth("clips");location.href="/auth/clips";};
       connectionPanel.querySelector("#connectClipsTwitch").addEventListener("click",()=>window.BobLostStudioConnectClips());
       const refreshClipConnectionStatus=async()=>{try{const response=await connectionRequest("/api/clip/status");if(response.configured){const extra=savedClipConnection?.secretConfigured?" • chave individual protegida":" • credencial padrão do servidor";clipStatus.textContent="Bob Lost Clips disponível para o Studio"+extra+".";}else{clipStatus.textContent="A aba CLIPS pode estar autenticada, mas o Studio ainda não tem uma chave de API vinculada. Gere uma chave em CLIPS > APIs e bots e cole-a aqui.";}}catch(error){clipStatus.textContent="Não foi possível verificar a API de clips: "+error.message;}};
@@ -2613,7 +2556,7 @@
        const label=location.hostname.includes("staging")?"Canais exibidos no Deck + Chat [STAGING]":"Canais exibidos no Deck + Chat";
        const legacy=(data.connections||[]).find(item=>item.kind==="chat"&&item.label===label);
        modCenterWorkspace.setLegacyDeckSelection(legacy?.public_value);
-       await refreshNativePlatformStatus();const healthy=await modCenterWorkspace.load();renderDeckChatChannelOptions();if(!healthy)twitchStatus.textContent="Conecte Twitch, YouTube ou Kick para ativar o chat e a prévia nativos.";if(savedClipConnection)connectionPanel.querySelector("#clipApiEndpoint").value=savedClipConnection.endpoint||"";await refreshClipConnectionStatus();}catch(error){twitchStatus.textContent="Não foi possível carregar as conexões: "+error.message;youtubeStatus.textContent=error.message;clipStatus.textContent=error.message;}};
+       await refreshNativePlatformStatus();const healthy=await modCenterWorkspace.load();renderDeckChatChannelOptions();if(!healthy)console.warn("Não foi possível atualizar o MOD CENTER. O estado de autorização é independente.");if(savedClipConnection)connectionPanel.querySelector("#clipApiEndpoint").value=savedClipConnection.endpoint||"";await refreshClipConnectionStatus();}catch(error){for(const id of ["twitch","youtube"]){window.BLSInterface?.connection(id,"indisponível");}twitchStatus.textContent="Não foi possível carregar as conexões: "+error.message;youtubeStatus.textContent=error.message;clipStatus.textContent=error.message;}};
       connectionPanel.querySelector("#clipConnectionForm").addEventListener("submit",async event=>{event.preventDefault();const button=connectionPanel.querySelector("#saveClipConnection");let endpoint=connectionPanel.querySelector("#clipApiEndpoint").value.trim();let secret=connectionPanel.querySelector("#clipApiSecret").value.trim();try{if(endpoint){const parsed=new URL(endpoint);const legacyKey=parsed.searchParams.get("key")||"";if(legacyKey){if(!secret)secret=legacyKey;parsed.searchParams.delete("key");endpoint=parsed.toString();}}}catch{}connectionPanel.querySelector("#clipApiEndpoint").value=endpoint;button.disabled=true;clipStatus.textContent="Salvando conexão segura…";try{if(endpoint&&!/^https:\/\//i.test(endpoint))throw new Error("Use uma URL HTTPS válida.");const payload={id:savedClipConnection?.id||"",kind:"clips",label:"API de clips",endpoint,publicValue:"",notes:"Endpoint personalizado de clips."};if(secret)payload.secret=secret;const result=await saveConnection(payload);savedClipConnection={...(savedClipConnection||{}),id:result.id||savedClipConnection?.id,kind:"clips",endpoint,secretConfigured:Boolean(secret)||Boolean(savedClipConnection?.secretConfigured),secretMasked:secret?"••••"+secret.slice(-4):savedClipConnection?.secretMasked||""};connectionPanel.querySelector("#clipApiSecret").value="";clipStatus.textContent=endpoint?"URL salva nesta conta. "+(savedClipConnection.secretConfigured?"Chave protegida no servidor.":"Sem chave individual; confirme se o endpoint não exige chave."):"Bob Lost Clips padrão ativado."; }catch(error){clipStatus.textContent="Falha ao salvar: "+error.message;}finally{button.disabled=false;}});
      connectionPanel.querySelector("#clearClipConnection").addEventListener("click",async()=>{const button=connectionPanel.querySelector("#clearClipConnection");button.disabled=true;try{if(savedClipConnection?.public_value==="studio-oauth"){try{await connectionRequest("/api/clip/management/revoke",{method:"POST",body:"{}"});}catch(error){if(error.status!==401&&error.status!==403)throw error;}}if(savedClipConnection?.id)await connectionRequest("/api/connections/"+encodeURIComponent(savedClipConnection.id),{method:"DELETE"});savedClipConnection=null;connectionPanel.querySelector("#clipApiEndpoint").value="";connectionPanel.querySelector("#clipApiSecret").value="";clipStatus.textContent="Conexão dedicada do Bob Lost Clips revogada e removida do Studio."; }catch(error){clipStatus.textContent=error.message;}finally{button.disabled=false;}});
      connectionPanel.querySelector("#refreshConnections").addEventListener("click",async()=>{const button=connectionPanel.querySelector("#refreshConnections");button.disabled=true;button.textContent="Atualizando…";try{await loadConnections();}finally{button.disabled=false;button.textContent="↻ Atualizar status";}});
@@ -2781,6 +2724,13 @@
     document.getElementById("dashboardRoomKey").textContent=key;
     const connectionObserver=new MutationObserver(()=>{const value=document.getElementById("connection")?.textContent||"Aguardando conexão…";const target=document.getElementById("dashboardConnection");if(target)target.textContent=value;const workspace=document.getElementById("workspaceConnection");if(workspace)workspace.textContent=value;});connectionObserver.observe(document.getElementById("connection"),{childList:true,subtree:true,characterData:true});
     function navigateDashboard(id){if(!pages[id])return;window.BLSInterface?.enter(id);if(id!=="modcenter"){liveModPanel?.classList.remove("bl-chat-only");syncVisualModTabs();}syncBottomNav(id);placeVisualPanels(id);placeMixer(id);menuDrawer.classList.toggle("studio-menu-modcenter-active",id==="modcenter");if(id!=="modcenter"&&modCenterNav)modCenterNav.querySelectorAll("[data-mod-view]").forEach(button=>{button.classList.remove("active");button.setAttribute("aria-current","false");});else if(id==="modcenter"&&modCenterWorkspace.activateView)modCenterWorkspace.activateView(modCenterWorkspace.getActiveView?.()||"live",false);const wasDeck=chatDeckView.classList.contains("active");if(id==="deck"&&!wasDeck)history.pushState({bobLostDeckGuard:true},"",location.href);if(id!=="deck"&&wasDeck){deckBackPressedAt=0;history.replaceState({bobLostStudioGuard:true},"",location.href);}Object.entries(pages).forEach(([key,page])=>page.classList.toggle("hidden",key!==id));dashboardNav.querySelectorAll("button[data-page],button[data-bl-shortcut]").forEach(button=>button.classList.toggle("active",(button.dataset.page||button.dataset.blShortcut)===id));chatDeckView.classList.toggle("active",id==="deck");modCenterWorkspace.setDeckVisible(id==="deck");document.body.classList.toggle("deck-chat-fullscreen",id==="deck");document.getElementById("openChatDeck").textContent=id==="deck"?"VOLTAR AO STUDIO":"CHAT / DECK";if(id==="deck"){renderChatDeck();}else if(id==="modcenter"){modCenterWorkspace.mountPreview(modCenterPreviewHost);}if(id==="audio")refreshMicrophoneDevices();if(id==="overlays"||id==="library")loadVisibleAssetLibrary();if(id==="clips")clipsWorkspace.loadHistory();if(carbonLayout)updateHomeCompositionPreview();renderVisualSceneGallery();if(!studioStateIsPlaceholder)window.BLSInterface?.scenes(state);if(nativeLiveEnabled){updateNativeLivePreview();window.dispatchEvent(new Event("bls-live-panel-changed"));}}
+    window.BobLostStudioOpenConnections=function(options={}){
+      closeStudioMenu();navigateDashboard("links");
+      if(options.twitchBroadcast===true){
+        const button=document.getElementById("connectNativeTwitchBroadcast");
+        button?.scrollIntoView?.({block:"center"});button?.focus?.({preventScroll:true});
+      }else window.scrollTo(0,0);
+    };
     // Android/PWA: um único toque em Voltar sai do Deck + Chat e retorna ao Studio.
     let deckBackPressedAt=0;
     window.addEventListener("popstate",()=>{
@@ -2894,7 +2844,7 @@
       if((!pages.overlays.classList.contains("hidden")||(pages.library&&!pages.library.classList.contains("hidden")))&&!assetLibraryLoaded&&!assetLibraryLoading)void refreshAssets();
     }
     loadVisibleAssetLibrary();
-    window.BLSInterface?.mount({pages,makePage,modCenterWorkspace,navigateDashboard,closeStudioMenu,libraryPanel,transitionSettings,refreshLibrary:()=>{if(!assetLibraryLoaded&&!assetLibraryLoading)void refreshAssets()},key,getState:()=>studioStateIsPlaceholder?null:state,updateHomeCompositionPreview,validImageSource,isAnimatedGifSource});
+    window.BLSInterface?.mount({pages,makePage,modCenterWorkspace,navigateDashboard,closeStudioMenu,libraryPanel,transitionSettings,refreshLibrary:()=>{if(!assetLibraryLoaded&&!assetLibraryLoading)void refreshAssets()},key,getState:()=>studioStateIsPlaceholder?null:state,switchScene:switchSceneWithTransition,updateHomeCompositionPreview,validImageSource,isAnimatedGifSource});
     document.getElementById("addCurrentToDeck").onclick=()=>{
       if(!state.currentScene)return alert("Crie uma cena antes de adicioná-la ao Deck.");
       if(!state.deck)state.deck=[];

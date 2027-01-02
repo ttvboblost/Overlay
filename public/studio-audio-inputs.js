@@ -96,7 +96,7 @@
     const status = element("p", {className:"small"});
     status.setAttribute("role","status");
     const priority = element("label", {});
-    priority.append(prefer, " Selecionar automaticamente entrada USB ou P2");
+    priority.append(prefer, " Seleção automática de entrada externa com fio (USB, P2 ou linha)");
     root.append(element("legend", {textContent:"Entrada do Android • Live e Gravação"}), select, priority, status);
     const view = {root, select, prefer, status};
     views.add(view);

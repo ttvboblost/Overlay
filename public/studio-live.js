@@ -193,8 +193,8 @@
     const srcSel = el("select", {}, el("option", { value: "camera" }, "Câmera"), el("option", { value: "screen" }, "Tela (jogos, apps)"));
     const v8Mode = value => value === "v8" || value === "v8+internal";
     const audSel = el("select", {}, el("option", { value: "mic" }, "Só microfone"), el("option", { value: "mic+internal" }, "Microfone + som do celular"), el("option", { value: "internal" }, "Só som do celular"),
-      el("option", { value: "v8", hidden: true, disabled: true }, "Mesa V8 (P2)"),
-      el("option", { value: "v8+internal", hidden: true, disabled: true }, "Mesa V8 (P2) + som do jogo"));
+      el("option", { value: "v8", hidden: true, disabled: true }, "Mesa / interface externa com fio"),
+      el("option", { value: "v8+internal", hidden: true, disabled: true }, "Mesa / interface externa com fio + som do jogo"));
     const nativeInputHost = el("div", {});
     window.mountStudioAudioInputs?.(nativeInputHost);
     const wiredMixerHint = el("p", { class:"note hidden", role:"status" });
@@ -204,10 +204,10 @@
     const destinationAudioSetupStatus = el("p", {class:"note", role:"status"});
     const destinationAudioConfig = el("fieldset", {class:"hidden"},
       el("legend",{},"Áudio por destino"),
-      el("label",{},isolatedAnalog," Confirme: não entra música pelo USB da V8"),
+      el("label",{},isolatedAnalog," Confirme: não entra música pela interface USB"),
       el("label",{},destinationAudioEnabled," Faixa VOD separada na Twitch (desligado = faixa única sem música do Studio)"),
       destinationAudioChoose,destinationAudioSetupStatus,
-      el("p",{class:"note"},"Se a call do outro celular entra na V8, ela segue junto ao microfone. Cortar a música não altera essa rota. Configure antes de transmitir, com ou sem destino selecionado. A segunda faixa vale para Twitch direta compatível; YouTube e RTMP de retransmissão recebem uma faixa sem o WAV do Studio."));
+      el("p",{class:"note"},"Se a call do outro celular entra na mesma interface de áudio, ela segue junto ao microfone. Cortar a música não altera essa rota. Configure antes de transmitir, com ou sem destino selecionado. A segunda faixa vale para Twitch direta compatível; YouTube e RTMP de retransmissão recebem uma faixa sem o WAV do Studio."));
     let destinationAudio = null, destinationAudioBusy = false;
     const canConfigureDestinationAudio = () => state === "idle" && mode === "live" && destinationAudio?.canConfigure === true;
     function renderDestinationAudio() {
@@ -227,7 +227,7 @@
       const outputSummary = !outputActive ? "" : destinationAudio.fallbackReason ?
          destinationAudio.fallbackReason :
         "Música: "+(destinationAudio.musicState==="active"?"ativa":destinationAudio.musicState==="cut"?"cortada":"não confirmada")+
-        (destinationAudio.callViaV8===true?" · Call/P2: via V8 (não medida separadamente)":"");
+        (destinationAudio.callViaV8===true?" · Entrada USB confirmada • Call não medida separadamente":"");
       for(const note of [destinationAudioLiveStatus,entryAudioStatus]){
         note.classList.toggle("hidden",!outputActive);
         if(note.textContent!==outputSummary)note.textContent=outputSummary;
@@ -256,8 +256,8 @@
     async function requireWiredMixer() {
       if (externalAudioMigration) await externalAudioMigration;
       if (!v8Mode(audSel.value)) return;
-      if (caps?.wiredMixerAudio !== true) throw new Error("Atualize o Studio para captar a mesa V8.");
-      if (audSel.value === "v8+internal" && !caps.internalAudio) throw new Error("Mesa V8 + som do jogo exige Android 10 ou mais novo.");
+      if (caps?.wiredMixerAudio !== true) throw new Error("Atualize o Studio para captar a interface externa com fio.");
+      if (audSel.value === "v8+internal" && !caps.internalAudio) throw new Error("Interface externa + som do jogo exige Android 10 ou mais novo.");
     }
     const qualSel = el("select", {}, el("option", { value: "auto" }, "Automática"), el("option", { value: "1080p" }, "1080p30"), el("option", { value: "720p" }, "720p30"), el("option", { value: "480p" }, "480p30 (leve)"));
     const qualLabel = el("label", {}, "Qualidade", qualSel);
@@ -351,7 +351,8 @@
         el("button", { type: "button", "aria-label": "Fechar", onclick: () => dialog.close() }, "✕")),
       netNote, msg, setup, liveBox));
     (document.getElementById("nativeLiveSetup") || document.body).append(entry);
-    document.body.append(dialog);
+    const inlineSetup=document.documentElement.dataset.bl==="studio"&&document.getElementById("nativeLiveSetup");
+    (inlineSetup||document.body).append(dialog);
     disposers.push(() => { if (dialog.open) dialog.close(); dialog.remove(); entry.remove(); });
 
     srcSel.value = prefs.source; audSel.value = prefs.audio; qualSel.value = prefs.quality; camSel.value = prefs.cameraFacing; privSel.value = prefs.privacy;
@@ -367,7 +368,8 @@
       // Bring a start failure/requirement into view instead of leaving it above
       // the visible INICIAR LIVE button with no apparent response to the tap.
       if(text && (kind === "err" || kind === "warn") && dialog.open) {
-        msg.scrollIntoView({block:"nearest",inline:"nearest"});
+        if(inlineSetup){if(!setup.classList.contains("hidden"))goBtn.before(msg);else liveBox.before(msg);}
+        msg.scrollIntoView({block:"center",inline:"nearest",behavior:"instant"});
       }
     };
 
@@ -591,10 +593,12 @@
       if (d.id === "twitch") {
         if (d.automaticReady) {
           keyBox.append(el("p", { class: "note" }, "Transmissão autorizada pela conta Twitch. Você não precisa colar a chave."));
-        } else if (window.startStudioNativeAuth) {
-          const authorize = el("button", { type: "button" }, "AUTORIZAR TRANSMISSÃO TWITCH");
-          authorize.addEventListener("click", () => guarded(authorize,
-            () => window.startStudioNativeAuth("twitch", { twitchBroadcast: true })));
+        } else if (window.BobLostStudioOpenConnections && window.startStudioNativeAuth) {
+          const authorize = el("button", { type: "button" }, "AUTORIZAR TRANSMISSÃO EM CONEXÕES");
+          authorize.addEventListener("click", () => {
+            dialog.close();
+            window.BobLostStudioOpenConnections({twitchBroadcast:true});
+          });
           keyBox.prepend(authorize);
         }
       }
@@ -990,7 +994,7 @@
     every(() => { if (LIVE_STATES.includes(state) && Date.now() - lastEventAt > STALE_EVENTS_MS) resync(); }, 5_000);
 
     async function openPanel(next) {
-      if (!dialog.open) dialog.showModal();
+      if (!dialog.open) {if(inlineSetup&&typeof dialog.show==="function")dialog.show();else dialog.showModal();}
       await loadCaps();
       if (!alive || !dialog.open) return;
       if (state === "idle") selectMode(next);
@@ -1000,6 +1004,10 @@
     loadCaps();
 
     return {
+      dashboardConfiguration() {
+        return {quality:qualSel.selectedOptions[0]?.textContent||"",
+          destinations:selectedRows().map(row=>String(row.name||"").slice(0,60)).filter(Boolean)};
+      },
       destroy() {
         if (!alive) return;
         alive = false;
@@ -1025,7 +1033,7 @@
     document.getElementById(STYLE_ID)?.remove();
   }
 
-  window.BobLiveUI = Object.freeze({ mount, unmount, get mounted() { return Boolean(instance); } });
+  window.BobLiveUI = Object.freeze({ mount, unmount, dashboardConfiguration:()=>instance?.dashboardConfiguration(), get mounted() { return Boolean(instance); } });
   // A live nativa continua no serviço Android; desmontar o painel não encerra a transmissão.
   window.addEventListener("pagehide", unmount);
   window.addEventListener("pageshow", () => mount());

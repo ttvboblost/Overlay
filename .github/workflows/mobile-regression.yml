@@ -27,10 +27,13 @@ jobs:
       - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/qa/mobile.cjs
       - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROME_PATH="$(which google-chrome)" node scripts/qa/live-release.cjs
       - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROME_PATH="$(which google-chrome)" node scripts/qa/studio-console.cjs
+      - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROME_PATH="$(which google-chrome)" node scripts/qa/guest-dashboard.cjs
+      - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROME_PATH="$(which google-chrome)" node scripts/qa/account-profile.cjs
       - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROME_PATH="$(which google-chrome)" node scripts/qa/frontend-visual.cjs
       - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROME_PATH="$(which google-chrome)" node scripts/qa/carbon-deck-smoke.cjs
       - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROME_PATH="$(which google-chrome)" node scripts/qa/mod-chat-scroll.cjs
       - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROME_PATH="$(which google-chrome)" node scripts/qa/mod-center-preview.cjs
+      - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROME_PATH="$(which google-chrome)" node scripts/qa/platform-connections.cjs
       - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROME_PATH="$(which google-chrome)" node scripts/qa/studio-opening-select.cjs
       - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROME_PATH="$(which google-chrome)" node scripts/qa/assets-egress.cjs
       - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROME_PATH="$(which google-chrome)" node scripts/qa/public-chat-room.cjs
@@ -41,6 +44,8 @@ jobs:
       - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROME_PATH="$(which google-chrome)" node scripts/qa/native-update-settings.cjs
       - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROME_PATH="$(which google-chrome)" node scripts/qa/source-video-filters.cjs
       - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROME_PATH="$(which google-chrome)" node scripts/qa/scene-camera-native.cjs
+      - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROME_PATH="$(which google-chrome)" node scripts/qa/privacy-export-download.cjs
+      - run: PLAYWRIGHT_MODULE=playwright-core NODE_PATH="$RUNNER_TEMP/browser/node_modules" CHROMIUM_EXECUTABLE="$(which google-chrome)" node scripts/qa/scene-gif-import.cjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:

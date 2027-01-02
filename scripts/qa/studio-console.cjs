@@ -30,9 +30,9 @@ ws.on("connection",c=>{c.send(JSON.stringify({type:"state",state}));c.on("messag
   await page.route("**/*",q=>new URL(q.request().url()).origin===origin?q.continue():q.abort());
   await page.addInitScript(()=>{window.captureCount=0;if(navigator.mediaDevices)navigator.mediaDevices.getUserMedia=()=>{window.captureCount++;return Promise.reject(new Error("capture forbidden"));};});
   await page.goto(origin+"/studio/fixture");
-  await page.locator("#carbonHomePreview").getByText("Exemplo da conta",{exact:true}).waitFor();
+  await page.locator("#homeActiveScene").getByText("Cena A",{exact:true}).waitFor();
   assert.equal(await page.locator(".production-home-hero").count(),0);
-  assert.equal(await page.locator("#carbonHomePreview iframe,#carbonHomePreview video,#openNativeLive").count(),0);
+  assert.equal(await page.locator("#page-overview iframe,#page-overview video,#carbonHomePreview,#openNativeLive").count(),0);
   assert.equal(await page.evaluate(()=>window.captureCount),0);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=360),true);
   const checkQuickNavigation=async()=>{
@@ -51,7 +51,7 @@ ws.on("connection",c=>{c.send(JSON.stringify({type:"state",state}));c.on("messag
   // HTTP can finish startup before the socket opens. This check is for the connected command path.
   await page.waitForFunction(()=>document.getElementById("connection")?.textContent?.startsWith("Conectado"));
   await page.locator("#scenes").getByRole("button",{name:"Cena B",exact:true}).click();
-  await page.waitForFunction(()=>document.querySelector("#carbonHomePreview")?.childElementCount===0);
+  assert.equal(await page.locator("#carbonHomePreview").count(),0);
   const changedScene=()=>received.some(x=>x.type==="scene-switch"&&x.nextSceneId==="scene_b");
   const deadline=Date.now()+3000;
   while(!changedScene()&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,25));
@@ -71,12 +71,30 @@ ws.on("connection",c=>{c.send(JSON.stringify({type:"state",state}));c.on("messag
   await page.locator("#zipMenuButton").click();
   for(const name of ["overview","scenes","overlays","audio","clips","modcenter","links","deck","settings","tutorials","about"])
    assert.equal(await page.locator('#zipMenuDrawer [data-page="'+name+'"]').count(),1,name);
+  await page.locator('#zipMenuDrawer [data-page="tutorials"]').click();
+  const help=page.locator("#page-tutorials");
+  await help.waitFor();
+  for(const viewport of [{width:360,height:780},{width:780,height:360}]){
+   await page.setViewportSize(viewport);
+   const search=help.getByRole("searchbox",{name:"Buscar na Central de Ajuda"});
+   await search.fill("gif 50 mib");
+   assert.equal(await help.locator("details:visible").count(),1);
+   await help.locator("details:visible summary").click();
+   assert.ok(await help.locator("details:visible ol").isVisible());
+   await help.locator("details:visible summary").click();
+   await help.getByRole("button",{name:"Limpar busca"}).click();
+   assert.equal(await help.locator("details:visible").count(),15);
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  }
   await page.goto(origin+"/output/fixture");
   await page.waitForFunction(()=>document.documentElement.classList.contains("output-mode"));
   assert.equal(await page.locator("[data-studio-skin],link[href*='studio-console']").count(),0);
   await page.waitForFunction(()=>getComputedStyle(document.body).backgroundColor==="rgba(0, 0, 0, 0)");
   await page.route("**/api/auth/me",q=>q.fulfill({status:401,body:"{}"}));
   await page.goto(origin+"/login");
+  await page.getByRole("heading",{name:"Explore antes de entrar"}).waitFor();
+  assert.equal(await page.locator("#guestLoginPanel").isVisible(),false);
+  await page.locator("#guestDashboard [data-guest-login]").first().click();
   assert.match(await page.getByRole("link",{name:"Entrar com Google"}).getAttribute("href"),/^\/auth\/google/);
   assert.deepEqual(errors,[]);
   console.log("Studio console: approved bottom navigation, scene switch, mixer, drawer, light preference, login and transparent Web Source passed.");
