@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioDeviceInfo
 import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
 import android.media.MediaRecorder
@@ -35,20 +36,41 @@ internal class RoutedMicrophoneAudioSource(
     @Volatile private var token: Any? = null
     private var worker: Thread? = null
 
-    override fun create(sampleRate: Int, isStereo: Boolean, echoCanceler: Boolean, noiseSuppressor: Boolean): Boolean =
-        AudioRecord.getMinBufferSize(sampleRate, channelMask(isStereo), AudioFormat.ENCODING_PCM_16BIT) > 0
+    private fun analog(target: AudioInputManager.Input?) =
+        target?.type == AudioDeviceInfo.TYPE_WIRED_HEADSET || target?.type == AudioDeviceInfo.TYPE_LINE_ANALOG
+
+    override fun create(sampleRate: Int, isStereo: Boolean, echoCanceler: Boolean, noiseSuppressor: Boolean): Boolean {
+        if (AudioRecord.getMinBufferSize(sampleRate, channelMask(isStereo), AudioFormat.ENCODING_PCM_16BIT) > 0) return true
+        // A mono headset can be valid even when its stereo capture format cannot be opened.
+        return projection == null && analog(inputs.selected(wiredLegacy)) &&
+            listOf(sampleRate, 44_100).any {
+                AudioRecord.getMinBufferSize(it, channelMask(false), AudioFormat.ENCODING_PCM_16BIT) > 0
+            }
+    }
 
     private fun channelMask(stereo: Boolean): Int =
         if (stereo) AudioFormat.CHANNEL_IN_STEREO else AudioFormat.CHANNEL_IN_MONO
 
+    private data class OpenedMic(val record: AudioRecord, val plan: MicCapturePlan, val next: Int)
+
     @SuppressLint("MissingPermission")
-    private fun openMic(target: AudioInputManager.Input, format: AudioFormat, buffer: Int, systemEffects: Boolean): AudioRecord {
-        val sources = buildList {
-            if (!systemEffects && inputs.supportsRaw()) add(MediaRecorder.AudioSource.UNPROCESSED)
-            add(MediaRecorder.AudioSource.MIC)
-            add(MediaRecorder.AudioSource.CAMCORDER)
-        }
-        for (source in sources) {
+    private fun openMic(target: AudioInputManager.Input, systemEffects: Boolean, first: Int): OpenedMic {
+        val plans = MicCapturePlan.options(analog(target), sampleRate, isStereo, !systemEffects && inputs.supportsRaw())
+        // Try other compatible AudioRecord configurations, NEVER another physical device.
+        for (offset in plans.indices) {
+            val index = (first + offset) % plans.size
+            val plan = plans[index]
+            val source = when (plan.source) {
+                MicCapturePlan.Source.RAW -> MediaRecorder.AudioSource.UNPROCESSED
+                MicCapturePlan.Source.MIC -> MediaRecorder.AudioSource.MIC
+                MicCapturePlan.Source.CAMCORDER -> MediaRecorder.AudioSource.CAMCORDER
+            }
+            val mask = channelMask(plan.stereo)
+            val minimum = AudioRecord.getMinBufferSize(plan.rate, mask, AudioFormat.ENCODING_PCM_16BIT)
+            if (minimum <= 0) continue
+            val format = AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .setSampleRate(plan.rate).setChannelMask(mask).build()
+            val buffer = maxOf(minimum, 1024 * (if (plan.stereo) 4 else 2) * 4)
             var record: AudioRecord? = null
             try {
                 val candidate = AudioRecord.Builder().setAudioSource(source).setAudioFormat(format)
@@ -58,8 +80,10 @@ internal class RoutedMicrophoneAudioSource(
                 check(inputs.selected(wiredLegacy)?.id == target.id)
                 candidate.startRecording()
                 check(candidate.recordingState == AudioRecord.RECORDSTATE_RECORDING)
-                return candidate
-            } catch (_: RuntimeException) {
+                Log.i(AudioInputManager.TAG, "$purpose capture source=${plan.source} rate=${plan.rate} channels=${if (plan.stereo) 2 else 1} preferredDevice.id=${target.id}")
+                return OpenedMic(candidate, plan, if (analog(target)) MicCapturePlan.next(index, plans.size) else 0)
+            } catch (e: RuntimeException) {
+                Log.w(AudioInputManager.TAG, "$purpose capture rejected source=${plan.source} rate=${plan.rate} stereo=${plan.stereo} preferredDevice.id=${target.id}: ${e.javaClass.simpleName}")
                 close(record)
             }
         }
@@ -88,6 +112,9 @@ internal class RoutedMicrophoneAudioSource(
             runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) }
             val pcm = ByteArray(chunkBytes)
             val gamePcm = ByteArray(chunkBytes)
+            val micPcm = ByteArray(chunkBytes)
+            var adapter: MicPcmAdapter? = null
+            var nextPlan = 0
             var target: AudioInputManager.Input? = null
             var mic: AudioRecord? = null
             var playback: AudioRecord? = null
@@ -136,6 +163,8 @@ internal class RoutedMicrophoneAudioSource(
                         close(mic); mic = null
                         runCatching { sco?.close() }; sco = null
                         target = selection
+                        adapter = null
+                        nextPlan = 0
                         lastRouteId = null
                         confirmed = false
                         retryAt = 0L
@@ -150,7 +179,11 @@ internal class RoutedMicrophoneAudioSource(
                     if (selection != null && mic == null && started >= retryAt) {
                         try {
                             sco = inputs.openSco(selection)
-                            val opened = openMic(selection, format, buffer, effectConfig.first || effectConfig.second)
+                            val attempt = openMic(selection, effectConfig.first || effectConfig.second, nextPlan)
+                            val opened = attempt.record
+                            nextPlan = attempt.next
+                            adapter = if (!attempt.plan.stereo && (isStereo || attempt.plan.rate != sampleRate))
+                                MicPcmAdapter(attempt.plan.rate, sampleRate, isStereo) else null
                             mic = opened
                             if (effectConfig.first) echo = runCatching { AcousticEchoCanceler.create(opened.audioSessionId) }.getOrNull()
                             if (effectConfig.second) noise = runCatching { NoiseSuppressor.create(opened.audioSessionId) }.getOrNull()
@@ -171,7 +204,13 @@ internal class RoutedMicrophoneAudioSource(
                     // Do not pull PCM from a route that Android already switched away from.
                     val selectedRoute = selection != null && before?.id == selection.id && before.type == selection.type
                     val stamp = TimeUtils.getCurrentTimeMicro()
-                    val count = if (selectedRoute) current.read(pcm, 0, pcm.size, AudioRecord.READ_NON_BLOCKING) else 0
+                    val conversion = adapter
+                    val count = if (!selectedRoute) 0 else if (conversion == null) {
+                        current.read(pcm, 0, pcm.size, AudioRecord.READ_NON_BLOCKING)
+                    } else {
+                        val read = current.read(micPcm, 0, conversion.maxInputBytes(pcm.size), AudioRecord.READ_NON_BLOCKING)
+                        if (read > 0) conversion.convert(micPcm, read, pcm) else read
+                    }
                     val actual = current?.routedDevice
                     if (actual?.id != lastRouteId) {
                         Log.i(AudioInputManager.TAG, "$purpose preferredDevice.id=${selection?.id} routedDevice.id=${actual?.id} type=${actual?.type}")
@@ -179,11 +218,14 @@ internal class RoutedMicrophoneAudioSource(
                     }
                     val matches = selectedRoute && actual?.type == selection.type &&
                         AudioInputPolicy.routeMatches(selection.id, before.id, actual.id, inputs.selected(wiredLegacy)?.id)
+                    if (!matches) conversion?.reset()
                     if (count >= bytesPerFrame) receivedAt = started
                     if (matches) timeWithoutRoute = started
                     if (current != null && (count < 0 || started - receivedAt > 1500L || started - timeWithoutRoute > 2600L)) {
+                        Log.w(AudioInputManager.TAG, "$purpose capture retry preferredDevice.id=${selection?.id} routedDevice.id=${actual?.id} readBytes=$count nextFormat=$nextPlan")
                         releaseEffects()
                         voice.reset()
+                        adapter = null
                         close(current); mic = null
                         runCatching { sco?.close() }; sco = null
                         retryAt = started + 1500L
@@ -192,6 +234,7 @@ internal class RoutedMicrophoneAudioSource(
                     }
                     // Never pass the first block buffered while a route was being established.
                     val trusted = matches && confirmed && count >= bytesPerFrame && mic != null
+                    if (!trusted) conversion?.reset()
                     confirmed = matches && mic != null
                     if (confirmed) inputs.capture(owner, "routed", actual)
                     else if (mic != null || selection == null) inputs.capture(owner, "waiting")
@@ -209,6 +252,7 @@ internal class RoutedMicrophoneAudioSource(
                     if (trusted && (inputs.selected(wiredLegacy)?.id != selection.id ||
                             current.routedDevice?.let { it.id == selection.id && it.type == selection.type } != true)) {
                         frame.fill(0)
+                        conversion?.reset()
                         confirmed = false
                         inputs.capture(owner, "waiting")
                     }
